@@ -264,7 +264,10 @@ fn is_energy_rule(t: Trigger) -> bool {
 }
 
 fn is_tool_rule(t: Trigger) -> bool {
-    matches!(t, Trigger::OnDamagedActive | Trigger::Passive(_))
+    matches!(
+        t,
+        Trigger::OnDamagedActive | Trigger::Passive(_) | Trigger::EndOfTurnActive
+    )
 }
 
 /// Texts on the card that have no program yet, or only one with the wrong trigger, each with

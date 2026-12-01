@@ -11,6 +11,36 @@ use crate::state::Special;
 const TR: &str = "Team Rocket's ";
 
 pub(super) fn add_all(m: &mut Table) {
+    // Marnie's Grimmsnarl ex
+    add(
+        m,
+        "grimmsnarl_attaches_darkness_to_marnies",
+        "When you play this Pokémon from your hand to evolve 1 of your Pokémon during your turn, you may search your deck for up to 5 Basic Darkness Energy cards and attach them to your Marnie's Pokémon in any way you like. Then, shuffle your deck.",
+        ability(
+            Trigger::OnEvolveFromHand { name_limit: None },
+            vec![
+                Op::Require(Cond::DeckNotEmpty),
+                Op::AttachAny {
+                    zone: Zone::Deck,
+                    max: 5,
+                    min: 0,
+                    filter: Filter::BasicEnergyOfType(Darkness),
+                    target: Target::MyNamed("Marnie's "),
+                },
+                Op::ShuffleDeck,
+            ],
+        ),
+    );
+    // Froslass (the hook is `checkup::freezing_shroud`)
+    add(
+        m,
+        "freezing_shroud_hits_pokemon_with_abilities",
+        "During Pokémon Checkup, put 1 damage counter on each Pokémon that has an Ability (both yours and your opponent's), except any Froslass.",
+        ability(
+            Trigger::Passive(Passive::CheckupCountersOnAbilities),
+            vec![],
+        ),
+    );
     // Drakloak: Recon Directive
     add(
         m,

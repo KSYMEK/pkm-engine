@@ -7,7 +7,8 @@ use pkm_engine::state::{EventKind, InPlay, Slot};
 use pkm_engine::testing::{blank_state, energy, in_main, in_play, logged, options, print};
 
 use crate::common::{
-    ability_base, can_use, charmander, choose_slot, froakie, kangaskhan, sorted, use_ability, water,
+    ability_base, can_use, charmander, choose_slot, froakie, kangaskhan, mine, sorted, use_ability,
+    water,
 };
 
 fn drakloak() -> CardId {
@@ -509,4 +510,43 @@ fn jewel_seeker_needs_tera() {
     // "Reveal them": the opponent sees both cards.
     assert_eq!(logged(&game, EventKind::Reveal).len(), 2);
     assert_eq!(logged(&game, EventKind::Shuffle), vec![(0, None, 0)]);
+}
+
+#[test]
+fn grimmsnarl_attaches_darkness_to_marnies() {
+    let (impidimp, morgrem, grimmsnarl) = (
+        print("DRI", "134"),
+        print("DRI", "135"),
+        print("DRI", "136"),
+    );
+    let dark = energy(EnergyType::Darkness);
+    let mut s = ability_base();
+    s.players[0].active = Some(InPlay::new(morgrem, 0));
+    s.players[0].bench = vec![InPlay::new(impidimp, 0), InPlay::new(charmander(), 0)];
+    s.players[0].hand = vec![grimmsnarl];
+    s.players[0].deck = vec![dark, water(), dark, dark];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Evolve {
+        card: grimmsnarl,
+        target: Slot::Active,
+    })
+    .unwrap();
+    assert_eq!(game.legal_actions(), vec![Action::Yes, Action::Done]);
+    game.step(&Action::Yes).unwrap();
+    game.step(&Action::ChooseCard(dark)).unwrap();
+    // Only the Marnie's Pokémon may take it, not Charmander.
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine(Slot::Active), mine(Slot::Bench(0))]
+    );
+    game.step(&mine(Slot::Active)).unwrap();
+    game.step(&Action::ChooseCard(dark)).unwrap();
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert!(in_main(&game));
+    let p = &game.state.players[0];
+    assert_eq!(p.active.as_ref().unwrap().energy, vec![dark]);
+    assert_eq!(p.bench[0].energy, vec![dark]);
+    assert_eq!(sorted(p.deck.clone()), sorted(vec![water(), dark]));
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
 }

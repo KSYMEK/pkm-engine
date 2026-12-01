@@ -5,12 +5,12 @@ use pkm_engine::cards::{CardId, EnergyType};
 use pkm_engine::effects::PromptKind;
 use pkm_engine::game::Game;
 use pkm_engine::observe::effect_prompt;
-use pkm_engine::state::{EventKind, InPlay, Slot};
+use pkm_engine::state::{EventKind, InPlay, Rotation, Slot};
 use pkm_engine::testing::{coin_seed, energy, in_main, logged, print};
 
 use crate::common::{
-    can_play, charmander, choose_slot, froakie, kangaskhan, mine, play_trainer, sorted, theirs,
-    trainer_base, trainer_options, water,
+    can_play, charmander, choose_slot, dragapult, froakie, kangaskhan, mine, play_trainer, sorted,
+    theirs, trainer_base, trainer_options, water,
 };
 
 fn judge() -> CardId {
@@ -526,4 +526,64 @@ fn surfer_switches_then_draws_to_five() {
     assert!(in_main(&game));
     assert_eq!(active_of(&game, 0), froakie());
     assert_eq!(game.state.players[0].hand.len(), 5);
+}
+
+fn az_tranquility() -> CardId {
+    print("CRI", "76")
+}
+
+#[test]
+fn az_tranquility_heals_the_ex_it_benches() {
+    let make = |active: CardId, damage: u16| {
+        let mut s = trainer_base(3);
+        let mut hurt = InPlay::new(active, 0);
+        hurt.damage = damage;
+        s.players[0].active = Some(hurt);
+        s.players[0].bench = vec![InPlay::new(froakie(), 0)];
+        s.players[0].hand = vec![az_tranquility()];
+        Game::from_state(s, 1)
+    };
+    // Dragapult ex goes to the Bench and heals 80.
+    let mut game = make(dragapult(), 100);
+    game.step(&Action::PlayTrainer(az_tranquility())).unwrap();
+    assert_eq!(game.legal_actions(), vec![mine(Slot::Bench(0))]);
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    let p = &game.state.players[0];
+    assert_eq!(p.active.as_ref().unwrap().top_card(), froakie());
+    assert_eq!(
+        (p.bench[0].top_card(), p.bench[0].damage),
+        (dragapult(), 20)
+    );
+    assert!(in_main(&game));
+    // A Pokémon that is not ex switches without healing.
+    let mut game = make(charmander(), 30);
+    game.step(&Action::PlayTrainer(az_tranquility())).unwrap();
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert_eq!(game.state.players[0].bench[0].damage, 30);
+    // No Bench: not playable.
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![az_tranquility()];
+    assert!(!can_play(&Game::from_state(s, 1), az_tranquility()));
+}
+
+fn dark_bell() -> CardId {
+    print("PBL", "75")
+}
+
+#[test]
+fn dark_bell_confuses_non_darkness_actives() {
+    let rotation = |game: &Game, p: usize| game.state.players[p].active.as_ref().unwrap().rotation;
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![dark_bell()];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::PlayTrainer(dark_bell())).unwrap();
+    assert_eq!(rotation(&game, 0), Some(Rotation::Confused));
+    assert_eq!(rotation(&game, 1), Some(Rotation::Confused));
+    assert!(in_main(&game));
+    // A Darkness Active (Marnie's Impidimp) is not Confused.
+    s.players[1].active = Some(InPlay::new(print("DRI", "134"), 0));
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(dark_bell())).unwrap();
+    assert_eq!(rotation(&game, 0), Some(Rotation::Confused));
+    assert_eq!(rotation(&game, 1), None);
 }

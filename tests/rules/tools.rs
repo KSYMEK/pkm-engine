@@ -687,3 +687,59 @@ fn brave_bangle_and_maximum_belt_hit_ex_actives() {
     assert_eq!(arrow_at(Slot::Active), 150);
     assert_eq!(arrow_at(Slot::Bench(0)), 100);
 }
+
+fn powerglass() -> CardId {
+    print("SFA", "63")
+}
+
+#[test]
+fn powerglass_attaches_at_the_end_of_turn() {
+    let fire = energy(Fire);
+    let make = |tool_on_active: bool| {
+        let mut s = board(claws(), InPlay::new(charmander(), 0));
+        let glass = holding(InPlay::new(froakie(), 0), powerglass());
+        if tool_on_active {
+            s.players[0].active = Some(holding(claws(), powerglass()));
+        }
+        s.players[0].bench = vec![glass];
+        s.players[0].discard = vec![fire, water()];
+        s
+    };
+    // After the attack, the turn's end asks: a Basic Energy from the discard pile, or Done.
+    let mut game = attack_with(make(true), 0);
+    assert_eq!(
+        game.legal_actions(),
+        vec![
+            Action::ChooseCard(fire),
+            Action::ChooseCard(water()),
+            Action::Done
+        ]
+    );
+    game.step(&Action::ChooseCard(water())).unwrap();
+    let active = game.state.players[0].active.as_ref().unwrap();
+    assert_eq!(active.energy, vec![fire, fire, water()]);
+    assert_eq!(game.state.players[0].discard, vec![fire]);
+    assert_eq!(game.state.turn, 4);
+
+    // Ending the turn without attacking asks too; Done attaches nothing.
+    let mut game = Game::from_state(make(true), 1);
+    game.step(&Action::EndTurn).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert_eq!(game.state.players[0].discard.len(), 2);
+    assert_eq!(game.state.turn, 4);
+
+    // On the Bench, with no Basic Energy in the discard pile, or under Jamming Tower: nothing.
+    let mut game = Game::from_state(make(false), 1);
+    game.step(&Action::EndTurn).unwrap();
+    assert_eq!(game.state.turn, 4);
+    let mut s = make(true);
+    s.players[0].discard.clear();
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::EndTurn).unwrap();
+    assert_eq!(game.state.turn, 4);
+    let mut s = make(true);
+    s.stadium = Some((tower(), 1));
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::EndTurn).unwrap();
+    assert_eq!(game.state.turn, 4);
+}

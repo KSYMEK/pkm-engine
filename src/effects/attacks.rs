@@ -20,6 +20,20 @@ const HIDERS: Count = Count::InZone(
 );
 
 pub(super) fn add_all(m: &mut Table) {
+    // Elgyem
+    add(
+        m,
+        "elgyem_moves_an_opponents_energy",
+        "Move an Energy from 1 of your opponent's Pokémon to another of their Pokémon.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::MoveEnergy {
+                from: Target::OppAny,
+                to: Target::OppAny,
+                filter: Filter::Energy,
+            },
+        ]),
+    );
     // Dragapult ex: Phantom Dive
     add(
         m,

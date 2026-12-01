@@ -501,8 +501,8 @@ pub(super) fn apply(
         }
         (Op::MoveEnergy { .. }, Action::ChooseSlot { side, slot }) => {
             if frame(state).held.is_empty() {
-                // The Pokémon the Energy leaves.
-                frame(state).target = Some((owner, *slot));
+                // The Pokémon the Energy leaves (the opponent's for Elgyem).
+                frame(state).target = Some((side_player(*side, owner), *slot));
             } else {
                 let f = frame(state);
                 let e = f.held.pop().expect("an Energy is held");

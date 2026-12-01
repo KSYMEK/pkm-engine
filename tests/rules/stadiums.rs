@@ -446,3 +446,25 @@ fn grand_tree_does_not_evolve_on_the_first_turn() {
     assert!(!game.legal_actions().contains(&Action::UseStadium));
     assert_eq!(game.state.players[0].deck.len(), 2);
 }
+
+fn spikemuth_gym() -> CardId {
+    print("DRI", "169")
+}
+
+#[test]
+fn spikemuth_gym_finds_a_marnies_pokemon() {
+    let impidimp = print("DRI", "134");
+    let mut s = trainer_base(3);
+    s.stadium = Some((spikemuth_gym(), 1));
+    s.players[0].deck = vec![water(), impidimp, charmander(), water()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::UseStadium).unwrap();
+    // Only the Marnie's Pokémon, and Done (the deck is hidden).
+    assert_eq!(trainer_options(&game), (vec![impidimp], true));
+    game.step(&Action::ChooseCard(impidimp)).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].hand, vec![impidimp]);
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    // Once per turn.
+    assert!(!game.legal_actions().contains(&Action::UseStadium));
+}

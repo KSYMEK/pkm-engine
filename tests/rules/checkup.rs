@@ -202,3 +202,51 @@ fn simultaneous_knockouts_in_checkup_tie() {
     game.step(&Action::EndTurn).unwrap();
     assert_eq!(game.result(), Some(GameResult::Tie));
 }
+
+/// Froslass with Freezing Shroud.
+fn froslass() -> CardId {
+    print("PR-SV", "117")
+}
+
+fn battle_cage() -> CardId {
+    print("PFL", "85")
+}
+
+#[test]
+fn freezing_shroud_hits_pokemon_with_abilities() {
+    let (latias, fezandipiti) = (print("SSP", "76"), print("ASC", "142"));
+    let make = || {
+        let mut s = base(3, 0);
+        s.players[0].bench = vec![InPlay::new(froslass(), 0), InPlay::new(fezandipiti, 0)];
+        s.players[1].active = Some(InPlay::new(latias, 0));
+        s.players[1].bench = vec![InPlay::new(fezandipiti, 0)];
+        s
+    };
+    let damage = |game: &Game| {
+        let p = &game.state.players;
+        [
+            p[0].active.as_ref().unwrap().damage,
+            p[0].bench[0].damage,
+            p[0].bench[1].damage,
+            p[1].active.as_ref().unwrap().damage,
+            p[1].bench[0].damage,
+        ]
+    };
+    // Every Pokémon with an Ability gets 1 counter; Charmander (none) and Froslass itself don't.
+    let mut game = Game::from_state(make(), 1);
+    game.step(&Action::EndTurn).unwrap();
+    assert_eq!(damage(&game), [0, 0, 10, 10, 10]);
+    assert_eq!(logged(&game, EventKind::Counters).len(), 3);
+    // Two Froslass: 2 counters each.
+    let mut s = make();
+    s.players[0].bench.push(InPlay::new(froslass(), 0));
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::EndTurn).unwrap();
+    assert_eq!(damage(&game), [0, 0, 20, 20, 20]);
+    // Battle Cage: none on the opponent's Benched Pokémon; its own still get theirs.
+    let mut s = make();
+    s.stadium = Some((battle_cage(), 1));
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::EndTurn).unwrap();
+    assert_eq!(damage(&game), [0, 0, 10, 10, 0]);
+}

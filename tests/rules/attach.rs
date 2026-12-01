@@ -621,3 +621,39 @@ fn tuck_tail_returns_the_tool_to_the_hand() {
     game.step(&Action::Attack(0)).unwrap();
     assert!(game.state.players[0].hand.contains(&helmet()));
 }
+
+/// Elgyem: Slight Shift (P) moves an Energy between the opponent's Pokémon.
+fn elgyem() -> CardId {
+    print("BLK", "40")
+}
+
+#[test]
+fn elgyem_moves_an_opponents_energy() {
+    let fire = energy(EnergyType::Fire);
+    let mut s = blank_state(3, 0);
+    let mut attacker = in_play(elgyem(), &[energy(EnergyType::Psychic)]);
+    attacker.turn_played = 0;
+    s.players[0].active = Some(attacker);
+    s.players[1].active = Some(in_play(print("ASC", "20"), &[fire]));
+    s.players[1].bench = vec![in_play(print("SCR", "57"), &[])];
+    for pl in &mut s.players {
+        pl.deck = vec![energy(EnergyType::Water); 10];
+        pl.prizes = vec![energy(EnergyType::Water); 6];
+    }
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    let theirs = |slot| Action::ChooseSlot {
+        side: Side::Theirs,
+        slot,
+    };
+    // The opponent's Pokémon with Energy, then the Energy, then another of their Pokémon.
+    assert_eq!(game.legal_actions(), vec![theirs(Slot::Active)]);
+    game.step(&theirs(Slot::Active)).unwrap();
+    game.step(&Action::ChooseCard(fire)).unwrap();
+    assert_eq!(game.legal_actions(), vec![theirs(Slot::Bench(0))]);
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    let p = &game.state.players[1];
+    assert!(p.active.as_ref().unwrap().energy.is_empty());
+    assert_eq!(p.bench[0].energy, vec![fire]);
+    assert_eq!(game.state.turn, 4);
+}

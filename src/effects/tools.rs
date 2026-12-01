@@ -1,9 +1,30 @@
 //! Pokémon Tool rules of the effect table. Keys are copied verbatim from data/cards.json.
 
-use super::{Cond, Filter, Op, Passive, Table, Target, Trigger, Who, ability, add, passive_rule};
+use super::{
+    Cond, Filter, Op, Passive, Table, Target, Trigger, Who, Zone, ability, add, passive_rule,
+};
 use crate::cards::EnergyType;
 
 pub(super) fn add_all(m: &mut Table) {
+    // Powerglass (the hook is `effect::end_of_turn_tool`)
+    add(
+        m,
+        "powerglass_attaches_at_the_end_of_turn",
+        "At the end of your turn (after your attack), if the Pokémon this card is attached to is in the Active Spot, you may attach a Basic Energy card from your discard pile to it.",
+        ability(
+            Trigger::EndOfTurnActive,
+            vec![
+                Op::Require(Cond::InZone(Zone::Discard, Filter::BasicEnergy)),
+                Op::AttachAny {
+                    zone: Zone::Discard,
+                    max: 1,
+                    min: 0,
+                    filter: Filter::BasicEnergy,
+                    target: Target::This,
+                },
+            ],
+        ),
+    );
     // Hero's Cape (the hook is `passive::max_hp`)
     add(
         m,

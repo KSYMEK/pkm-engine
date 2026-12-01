@@ -8,6 +8,22 @@ use crate::cards::EnergyType;
 use crate::cards::EnergyType::{Darkness, Grass};
 
 pub(super) fn add_all(m: &mut Table) {
+    // Spikemuth Gym
+    add(
+        m,
+        "spikemuth_gym_finds_a_marnies_pokemon",
+        "Once during each player's turn, that player may search their deck for a Marnie's Pokémon, reveal it, and put it into their hand. Then, that player shuffles their deck.",
+        stadium_action(vec![
+            Op::Require(Cond::DeckNotEmpty),
+            search(
+                Zone::Deck,
+                Filter::AllOf(&[Filter::Pokemon, Filter::NamePrefix("Marnie's ")]),
+                1,
+                Dest::Hand,
+            ),
+            Op::ShuffleDeck,
+        ]),
+    );
     // Area Zero Underdepths (the hook is `passive::bench_limit`; leaving play runs the program)
     add(
         m,

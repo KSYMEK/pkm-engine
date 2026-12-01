@@ -114,6 +114,13 @@ fn advance_steps(state: &mut State, rng: &mut ChaCha8Rng) {
         match state.step {
             TurnStep::StartNextTurn => start_turn(state),
             TurnStep::Checkup => {
+                // End of the turn, before Pokémon Checkup: Powerglass may ask its owner.
+                if !state.flags.end_of_turn_done {
+                    state.flags.end_of_turn_done = true;
+                    if effect::end_of_turn_tool(state, rng) {
+                        continue;
+                    }
+                }
                 turn::close_turn(state);
                 energy::end_of_turn(state);
                 pokemon_checkup(state, rng);

@@ -225,6 +225,7 @@ fn has_checkup_extra(c: CardId) -> bool {
                 | Passive::OppBurnedMore(_)
                 | Passive::PoisonedNonTypeMore(..)
                 | Passive::HealAllIfAsleep
+                | Passive::CheckupCountersOnAbilities
         )
     };
     let rule = match rule_effect(c).map(|e| e.trigger) {

@@ -128,6 +128,8 @@ pub enum Target {
     MyHpAtMost(u16),
     /// The owner's Pokémon (Active or Bench) of this type (`passive::types`).
     MyAnyOfType(EnergyType),
+    /// The owner's Pokémon (Active or Bench) whose name starts with this prefix ("Marnie's ").
+    MyNamed(&'static str),
 }
 
 /// What a turn marker on a Pokémon does during the turn it applies (`state::Marker`).
@@ -836,6 +838,15 @@ pub enum Op {
         recover: bool,
         energy_to_hand: bool,
     },
+    /// Choice (`SwitchMine`): switch the owner's Active with a Benched Pokémon; if the one that went
+    /// to the Bench is a Pokémon ex, heal it this much (AZ's Tranquility).
+    SwitchHealEx(u16),
+    /// No choice: each Active Pokémon (both players) not of the type gets the Special Condition
+    /// (Dark Bell).
+    InflictActives {
+        special: Special,
+        except: EnergyType,
+    },
 }
 
 /// What an effect decision asks for (`decision[2]` = kind + 1, see docs/interface.md). The order
@@ -933,6 +944,7 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
             ..
         } => PromptKind::Heal,
         Op::HealChosen { .. } => PromptKind::Heal,
+        Op::SwitchHealEx(_) => PromptKind::SwitchMine,
         Op::DiscardEnergyThis { .. } | Op::EnergyToHand => PromptKind::DiscardEnergy,
         Op::MoveEnergy { .. } | Op::MoveEnergyAnyToThis(_) => PromptKind::MoveEnergy,
         Op::MultiplyCounters { .. } => PromptKind::PlaceCounters,
@@ -1048,6 +1060,7 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         | Op::CountersOnAttached(_)
         | Op::SwitchThisToActive
         | Op::RecoverThis
+        | Op::InflictActives { .. }
         | Op::HeldToDiscard => return None,
     };
     Some(kind)
@@ -1082,6 +1095,9 @@ pub enum Trigger {
     OnDamagedActive,
     /// Stadium: playing it runs nothing; `UseStadium` runs the program (once per player per turn).
     StadiumAction,
+    /// Tool: at the end of its owner's turn, before Pokémon Checkup, while the holder is Active
+    /// (Powerglass; `effect::end_of_turn_tool`).
+    EndOfTurnActive,
 }
 
 /// Rules of a card that need no program steps, only a hook in the engine.
@@ -1316,6 +1332,10 @@ pub enum Passive {
     /// damage counter goes on the Attacking Pokémon per holder in play (Spiteful Swirl;
     /// `passive::team_dark_retaliate`).
     TeamDarkRetaliate(u8),
+    /// Ability: in Pokémon Checkup, 1 damage counter per working holder on each Pokémon in play
+    /// with a working Ability, both players', except ones named like the holder (Froslass's
+    /// Freezing Shroud; `checkup::pokemon_checkup`).
+    CheckupCountersOnAbilities,
 }
 
 #[derive(Debug)]

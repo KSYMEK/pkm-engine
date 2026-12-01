@@ -363,7 +363,8 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         | Op::MayDiscardStadium
         | Op::MayShuffleThisIntoDeck
         | Op::DiscardBenchToLimit
-        | Op::MarkChosen { .. } => board::options(state, f, op),
+        | Op::MarkChosen { .. }
+        | Op::SwitchHealEx(_) => board::options(state, f, op),
         Op::DiscardUpTo { .. }
         | Op::DiscardFromHand { .. }
         | Op::HandToDeckTop
@@ -746,6 +747,7 @@ fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
         | Op::KnockOut(_)
         | Op::SwitchThisToActive
         | Op::RecoverThis
+        | Op::InflictActives { .. }
         | Op::BoostThisAttack(_) => board::execute(state, rng, owner, op),
         Op::EndTurn => state.step = TurnStep::Checkup,
         // `WinGame` clears the frames.
@@ -885,6 +887,24 @@ fn requires(source: &Source) -> u8 {
 }
 
 /// Pushes a new frame for `source` and runs it, past the `Require`s `can_start` checked.
+/// Powerglass: at the end of the current player's turn, the working Tool of their Active with an
+/// `EndOfTurnActive` program runs when it can start. True if it started.
+pub(crate) fn end_of_turn_tool(state: &mut State, rng: &mut ChaCha8Rng) -> bool {
+    let owner = state.current;
+    let Some(tool) = state.players[owner].active.as_ref().and_then(|a| a.tool) else {
+        return false;
+    };
+    let Some(e) = rule_effect(tool).filter(|e| e.trigger == Trigger::EndOfTurnActive) else {
+        return false;
+    };
+    let source = Source::Trainer(tool);
+    if !passive::tools_work(state) || !can_start(state, owner, &source, &e.ops) {
+        return false;
+    }
+    start(state, rng, owner, source);
+    true
+}
+
 pub(crate) fn start(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, source: Source) {
     push_frame(state, owner, source);
     frame(state).pc = requires(&source);
@@ -980,7 +1000,8 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             | Op::MayShuffleThisIntoDeck
             | Op::MayDiscardStadium
             | Op::DiscardToolSpecialOrStadium
-            | Op::MarkChosen { .. },
+            | Op::MarkChosen { .. }
+            | Op::SwitchHealEx(_),
             _,
         ) => board::apply(state, rng, owner, op, action),
         (

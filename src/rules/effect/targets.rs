@@ -28,7 +28,8 @@ pub(super) fn target_slots(
         | Target::MyBasic
         | Target::MyMegaEx
         | Target::MyHpAtMost(_)
-        | Target::MyAnyOfType(_) => (Side::Mine, owner, true, true),
+        | Target::MyAnyOfType(_)
+        | Target::MyNamed(_) => (Side::Mine, owner, true, true),
         Target::MyActive => (Side::Mine, owner, true, false),
         Target::MyBench
         | Target::MyBenchOfType(_)
@@ -63,7 +64,9 @@ pub(super) fn target_slots(
                 Target::MyBenchOfType(t) | Target::MyAnyOfType(t) => {
                     passive::types(mon).contains(&t)
                 }
-                Target::MyBenchNamed(prefix) => mon.top().name.starts_with(prefix),
+                Target::MyBenchNamed(prefix) | Target::MyNamed(prefix) => {
+                    mon.top().name.starts_with(prefix)
+                }
                 Target::MyBenchOfTypeExcept(t, name) => {
                     passive::types(mon).contains(&t) && mon.top().name != name
                 }

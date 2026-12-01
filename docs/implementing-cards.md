@@ -231,6 +231,10 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
 - **Special Conditions from Abilities.** Can a Pokémon get a condition: `passive::immune_to`. Extra damage at
   Pokémon Checkup (Pecharunt, Magmortar, Perilous Jungle, Snorlax's heal): `passive::checkup_extra`, one pass that
   runs before the Poison/Burn loop. A Knock Out at Checkup is between turns: not "during your opponent's last turn".
+  Damage counters put on every Pokémon with an Ability (Froslass's Freezing Shroud) are `checkup::freezing_shroud`,
+  after those extras; Battle Cage stops the opponent's holders' counters on a Benched Pokémon.
+- **End of the turn.** A Tool with `Trigger::EndOfTurnActive` (Powerglass) runs from `effect::end_of_turn_tool`
+  once per turn when the turn ends (after an attack or `EndTurn`), before Pokémon Checkup, while its holder is Active.
 - **Torment.** `Op::LockOppAttack` asks the attacker (kind 25, answered with `Attack(i)`, public); the marker
   `CantUseAttack` ends when that Pokémon leaves the Active Spot or evolves. A shield (Mist Energy) skips the question.
 

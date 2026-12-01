@@ -6,7 +6,7 @@ use rand_chacha::ChaCha8Rng;
 
 use super::{
     EffectFrame, attack_name, attacker_slot, bench, blocked, choose, discard_tool, distinct, fits,
-    frame, marker, next_op, passive, public_event, push_event, reachable, removable_cards,
+    frame, heal, marker, next_op, passive, public_event, push_event, reachable, removable_cards,
     shuffle_deck, side_player, slot_actions, swap_active, take, target_slots, this_slot,
 };
 use crate::actions::{Action, Side};
@@ -40,6 +40,9 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         }
         Op::SwitchMine(t) if f.count == 0 => {
             slot_actions(target_slots(state, f.owner, t, |_| true))
+        }
+        Op::SwitchHealEx(_) if f.count == 0 => {
+            slot_actions(target_slots(state, f.owner, Target::MyBench, |_| true))
         }
         Op::MaySwitchMine if f.count == 0 => {
             let mut out = slot_actions(target_slots(state, f.owner, Target::MyBench, |_| true));
@@ -202,6 +205,15 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
                 marker::place(state, player, slot, kind, turn);
             }
         }
+        Op::InflictActives { special, except } => {
+            for p in [owner, 1 - owner] {
+                let hit = (state.players[p].active.as_ref())
+                    .is_some_and(|a| !passive::types(a).contains(&except));
+                if hit {
+                    inflict(state, p, Slot::Active, special);
+                }
+            }
+        }
         Op::RecoverThis => {
             let slot = this_slot(frame(state));
             if let Some(mon) = state.players[owner].slot_mut(slot) {
@@ -325,6 +337,24 @@ pub(super) fn apply(
             },
         ) => {
             switch_in(state, 1 - owner, *i);
+            frame(state).count += 1;
+        }
+        (
+            Op::SwitchHealEx(amount),
+            Action::ChooseSlot {
+                slot: Slot::Bench(i),
+                ..
+            },
+        ) => {
+            switch_in(state, owner, *i);
+            // The Pokémon that just went to the Bench sits where the new Active was.
+            let benched = Slot::Bench(*i);
+            let ex = state.players[owner]
+                .slot(benched)
+                .is_some_and(|m| m.top().has_subtype("ex"));
+            if ex {
+                heal(state, owner, benched, amount);
+            }
             frame(state).count += 1;
         }
         (

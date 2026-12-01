@@ -3,8 +3,10 @@
 use rand::RngExt;
 use rand_chacha::ChaCha8Rng;
 
-use super::effect::heal;
-use super::passive::{checkup_extra, has_passive, recover_immune};
+use super::effect::{heal, put_counters};
+use super::passive::{
+    abilities_on, bench_counters_blocked, checkup_extra, has_passive, passives, recover_immune,
+};
 use crate::effects::Passive;
 use crate::state::{EventKind, Rotation, Slot, State, public_event, push_event};
 
@@ -35,6 +37,7 @@ pub(crate) fn pokemon_checkup(state: &mut State, rng: &mut ChaCha8Rng) {
                 .damage += extra;
         }
     }
+    freezing_shroud(state);
     for owner in [current, 1 - current] {
         let Some(mon) = &state.players[owner].active else {
             continue;
@@ -67,6 +70,58 @@ pub(crate) fn pokemon_checkup(state: &mut State, rng: &mut ChaCha8Rng) {
                 .is_some_and(|m| m.rotation == Some(Rotation::Asleep));
             if asleep && has_passive(state, owner, Slot::Active, Passive::HealAllIfAsleep) {
                 heal(state, owner, Slot::Active, u16::MAX);
+            }
+        }
+    }
+}
+
+/// The Pokémon in play of `player`, Active first.
+fn slots(state: &State, player: usize) -> Vec<Slot> {
+    let p = &state.players[player];
+    let bench = (0..p.bench.len()).map(|i| Slot::Bench(i as u8));
+    p.active.iter().map(|_| Slot::Active).chain(bench).collect()
+}
+
+/// Froslass's Freezing Shroud: 1 damage counter per working holder (either player's) on each
+/// Pokémon in play with a working Ability, except ones named like the holder. Battle Cage stops
+/// the counters of the opponent's holders on a Benched Pokémon.
+fn freezing_shroud(state: &mut State) {
+    if state.absent.checkup_extras {
+        return;
+    }
+    let mut holders = [0u16; 2];
+    let mut name = None;
+    for (p, count) in holders.iter_mut().enumerate() {
+        for s in slots(state, p) {
+            let mon = state.players[p].slot(s).expect("in play");
+            if passives(mon).contains(&Passive::CheckupCountersOnAbilities)
+                && abilities_on(state, p, s)
+            {
+                *count += 1;
+                name = Some(mon.top().name.clone());
+            }
+        }
+    }
+    let Some(name) = name else {
+        return;
+    };
+    for p in 0..2 {
+        for s in slots(state, p) {
+            let mon = state.players[p].slot(s).expect("in play");
+            if mon.top().abilities.is_empty()
+                || mon.top().name == name
+                || !abilities_on(state, p, s)
+            {
+                continue;
+            }
+            let theirs = if bench_counters_blocked(state, 1 - p, p, s) {
+                0
+            } else {
+                holders[1 - p]
+            };
+            let n = holders[p] + theirs;
+            if n > 0 {
+                put_counters(state, p, s, n);
             }
         }
     }

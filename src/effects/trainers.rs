@@ -13,6 +13,23 @@ const TR: &str = "Team Rocket's ";
 const TR_SUPPORTER: Filter = Filter::AllOf(&[Filter::Supporter, Filter::NamePrefix(TR)]);
 
 pub(super) fn add_all(m: &mut Table) {
+    // AZ's Tranquility
+    add(
+        m,
+        "az_tranquility_heals_the_ex_it_benches",
+        "Switch your Active Pokémon with 1 of your Benched Pokémon. If you moved a Pokémon ex to your Bench in this way, heal 80 damage from that Pokémon.",
+        play(vec![Op::Require(Cond::MyHasBench), Op::SwitchHealEx(80)]),
+    );
+    // Dark Bell
+    add(
+        m,
+        "dark_bell_confuses_non_darkness_actives",
+        "Both Active non-Darkness Pokémon are now Confused.",
+        play(vec![Op::InflictActives {
+            special: Special::Confused,
+            except: EnergyType::Darkness,
+        }]),
+    );
     // Ultra Ball
     add(
         m,
