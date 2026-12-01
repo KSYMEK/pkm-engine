@@ -129,8 +129,8 @@ fn copied_attack_uses_the_attackers_type() {
     );
 }
 
-/// Rulings Compendium #2352: Slowking copying Metallic Hammer without Metal Energy may still do
-/// 150 more (a compound action needs only one of its parts to be possible).
+/// Official Q&A ruling (Rulings Compendium #2352): Slowking copying Metallic Hammer without Metal
+/// Energy may still do 150 more.
 #[test]
 fn copied_metallic_hammer_adds_150_without_metal() {
     let mut game = Game::from_state(seek(metagross(), InPlay::new(kangaskhan(), 0)), 1);

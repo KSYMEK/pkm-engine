@@ -86,8 +86,22 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             slots.retain(|(_, slot)| !f.chosen.contains(&(1 - f.owner, *slot)));
             slot_actions(slots)
         }
-        // Asked even without that Energy: the bonus alone is allowed (Compendium #2352).
-        Op::MayDiscardEnergyForBonus { .. } if f.count == 0 => vec![Action::Yes, Action::Done],
+        // The attack's own Pokémon needs all `count` Energy for the bonus. A copied attack (Seek
+        // Inspiration, Memory Helix) may take it with as many as the copier has, even none: the
+        // official Q&A ruling provided by the owner (Rulings Compendium #2352).
+        Op::MayDiscardEnergyForBonus { energy, count, .. } if f.count == 0 => {
+            let copied = match f.source {
+                Source::Attack { card: c, .. } => {
+                    (state.players[f.owner].active.as_ref()).is_some_and(|a| a.top_card() != c)
+                }
+                _ => false,
+            };
+            if copied || energy_providing(state, f.owner, energy).len() >= count as usize {
+                vec![Action::Yes, Action::Done]
+            } else {
+                Vec::new()
+            }
+        }
         Op::CopyBenchAttack(prefix) => bench_attacks(state, f.owner, prefix),
         Op::CopyOppActiveAttack(filter) => opp_attacks(state, f.owner, filter),
         // Even a single attack is a question (the card is public, so is the choice).
