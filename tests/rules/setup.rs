@@ -3,6 +3,7 @@
 use pkm_engine::PRIZE_COUNT;
 use pkm_engine::actions::Action;
 use pkm_engine::deck::Deck;
+use pkm_engine::encode::encode_action;
 use pkm_engine::game::Game;
 use pkm_engine::state::{Decision, EventKind, Pending};
 use pkm_engine::testing::finish_setup;
@@ -47,6 +48,37 @@ fn setup_completes_into_turn_one() {
             assert!(s.players[p].active.is_some());
             assert_eq!(s.cards_of(p).len(), 60);
         }
+    }
+}
+
+/// A mulligan difference larger than the deck: the bonus draw offers at most the deck's cards,
+/// so every option fits the action layout (ChooseNumber 0..=60).
+#[test]
+fn huge_mulligan_difference_offers_at_most_the_deck() {
+    let (fire, water) = decks();
+    let mut game = Game::new(&fire, &water, 3).unwrap();
+    let chooser = game.decision_player();
+    game.state.players[chooser].mulligans = 70;
+    game.step(&Action::GoFirst).unwrap();
+    let bonus = 1 - chooser;
+    let deck = game.state.players[bonus].deck.len() as u8;
+    assert!(matches!(
+        game.state.pending.first(),
+        Some(Pending {
+            decision: Decision::MulliganDraw { max },
+            ..
+        }) if *max == deck
+    ));
+    while game.decision_player() != bonus
+        || !matches!(game.legal_actions()[0], Action::ChooseNumber(_))
+    {
+        let first = game.legal_actions()[0].clone();
+        game.step(&first).unwrap();
+    }
+    let options = game.legal_actions();
+    assert_eq!(options.last(), Some(&Action::ChooseNumber(deck)));
+    for a in &options {
+        encode_action(&game.state, a);
     }
 }
 

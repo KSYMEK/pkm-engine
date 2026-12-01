@@ -74,7 +74,7 @@ fn deal(state: &mut State, rng: &mut ChaCha8Rng) {
                 continue;
             }
             let pl = &mut state.players[p];
-            pl.mulligans += 1;
+            pl.mulligans = pl.mulligans.saturating_add(1);
             pl.deck.append(&mut pl.hand);
             shuffle(rng, &mut pl.deck);
             draw(state, p, OPENING_HAND);
@@ -88,7 +88,10 @@ fn deal(state: &mut State, rng: &mut ChaCha8Rng) {
         state.players[second].mulligans,
     );
     let bonus_player = if m_first > m_second { second } else { first };
-    let max = m_first.abs_diff(m_second);
+    // Never more than the deck holds: the bonus draw is a ChooseNumber, and the layout ends at 60.
+    let max = m_first
+        .abs_diff(m_second)
+        .min(state.players[bonus_player].deck.len() as u8);
     if max > 0 {
         push(state, bonus_player, Decision::MulliganDraw { max });
     }
