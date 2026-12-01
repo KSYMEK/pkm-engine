@@ -1,0 +1,309 @@
+//! "You may ..." attacks (attack templates, `Op::MayFor`): the attacking player is always asked
+//! (Yes / Done); a cost for more damage is paid before the damage, an effect after it.
+
+use crate::common::*;
+use pkm_engine::actions::Action;
+use pkm_engine::cards::CardId;
+use pkm_engine::cards::EnergyType::{
+    self, Fighting, Fire, Grass, Lightning, Metal, Psychic, Water,
+};
+use pkm_engine::effects::{MarkerKind, PromptKind};
+use pkm_engine::game::Game;
+use pkm_engine::observe::effect_prompt;
+use pkm_engine::state::{EventKind, InPlay, Rotation, Slot, State};
+use pkm_engine::testing::{energy, logged, print};
+
+fn mon(card: CardId) -> InPlay {
+    InPlay::new(card, 0)
+}
+
+/// `attacker` (with `types` attached) against a Dragapult ex (320 HP, no Weakness).
+fn duel(attacker: CardId, types: &[EnergyType]) -> State {
+    setup(with_energy(attacker, types), mon(dragapult()))
+}
+
+fn go(s: State, index: u8) -> Game {
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(index)).unwrap();
+    game
+}
+
+fn yes_or_done(game: &Game) {
+    assert_eq!(game.legal_actions(), vec![Action::Yes, Action::Done]);
+    let p = effect_prompt(&game.state).unwrap();
+    assert_eq!(p.kind, PromptKind::UseAbility);
+    assert_eq!((p.count, p.max), (0, 1));
+}
+
+fn attached(game: &Game, player: usize) -> Vec<CardId> {
+    game.state.players[player]
+        .active
+        .as_ref()
+        .unwrap()
+        .energy
+        .clone()
+}
+
+/// `ChooseCard` for each distinct card, ascending by id.
+fn sorted_choices(cards: &[CardId]) -> Vec<Action> {
+    sorted(cards.to_vec())
+        .into_iter()
+        .map(Action::ChooseCard)
+        .collect()
+}
+
+#[test]
+fn optional_costs_for_more_damage() {
+    // Mega Manectric ex MEG 158 Riotous Blasting (index 1) [L x3] vs Kangaskhan (no Weakness).
+    let make = || {
+        let attacker = with_energy(print("MEG", "158"), &[Lightning; 3]);
+        setup(attacker, mon(kangaskhan()))
+    };
+    let mut game = go(make(), 1);
+    yes_or_done(&game);
+    assert!(hits(&game, 1).is_empty());
+    game.step(&Action::Yes).unwrap();
+    // (The 330 Knocks Out Kangaskhan: only my 3 Energy count.)
+    let mine = logged(&game, EventKind::Discard)
+        .into_iter()
+        .filter(|e| e.0 == 0);
+    assert_eq!(mine.count(), 3);
+    assert!(attached(&game, 0).is_empty());
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 330)]);
+    let mut game = go(make(), 1);
+    game.step(&Action::Done).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 200)]);
+    assert_eq!(attached(&game, 0).len(), 3);
+
+    // Zarude SSP 11 Jungle Whip (index 1): Yes puts the 3 Energy into my hand.
+    let mut game = go(duel(print("SSP", "11"), &[Grass; 3]), 1);
+    yes_or_done(&game);
+    game.step(&Action::Yes).unwrap();
+    assert_eq!(game.state.players[0].hand.len(), 3);
+    assert_eq!(logged(&game, EventKind::ToHand).len(), 3);
+    assert!(attached(&game, 0).is_empty());
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 160)]);
+    let mut game = go(duel(print("SSP", "11"), &[Grass; 3]), 1);
+    game.step(&Action::Done).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 80)]);
+    assert_eq!(attached(&game, 0).len(), 3);
+
+    // Dialga MEG 95 Chrono Burst (index 1): Yes shuffles the 3 Energy into my deck.
+    let mut game = go(duel(print("MEG", "95"), &[Metal; 3]), 1);
+    yes_or_done(&game);
+    game.step(&Action::Yes).unwrap();
+    assert_eq!(game.state.players[0].deck.len(), 13);
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 160)]);
+    let mut game = go(duel(print("MEG", "95"), &[Metal; 3]), 1);
+    game.step(&Action::Done).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 80)]);
+    assert!(logged(&game, EventKind::Shuffle).is_empty());
+
+    // Gurdurr TWM 104 Superpower (index 1): Yes is 80, then 30 to itself; Done is 50.
+    let types = [Fighting, Water, Water];
+    let gurdurr = print("TWM", "104");
+    let mut game = go(duel(gurdurr, &types), 1);
+    yes_or_done(&game);
+    game.step(&Action::Yes).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 80)]);
+    assert_eq!(hits(&game, 0), vec![(Some(gurdurr), 30)]);
+    let mut game = go(duel(gurdurr, &types), 1);
+    game.step(&Action::Done).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 50)]);
+    assert!(hits(&game, 0).is_empty());
+
+    // Copperajah SFA 42 Nasal Lariat: Yes is 230 and it can't attack during my next turn.
+    let mut game = go(duel(print("SFA", "42"), &[Metal; 4]), 0);
+    yes_or_done(&game);
+    game.step(&Action::Yes).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 230)]);
+    let mine = game.state.players[0].active.as_ref().unwrap();
+    let kinds: Vec<MarkerKind> = mine.markers.iter().map(|m| m.kind).collect();
+    assert_eq!(kinds, vec![MarkerKind::CantAttack]);
+    let mut game = go(duel(print("SFA", "42"), &[Metal; 4]), 0);
+    game.step(&Action::Done).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 130)]);
+    assert!(
+        game.state.players[0]
+            .active
+            .as_ref()
+            .unwrap()
+            .markers
+            .is_empty()
+    );
+}
+
+#[test]
+fn optional_self_damage_comes_after_the_damage_and_both_knock_outs_resolve() {
+    // Gurdurr (100 HP, 80 damage on it) boosts to 80: Dragapult (280 damage on it) takes the
+    // 80 first, then Gurdurr takes 30 itself; both Active Pokémon are Knocked Out together.
+    let gurdurr = print("TWM", "104");
+    let mut attacker = with_energy(gurdurr, &[Fighting, Water, Water]);
+    attacker.damage = 80;
+    let mut defender = mon(dragapult());
+    defender.damage = 280;
+    let mut s = setup(attacker, defender);
+    s.players[0].bench = vec![mon(charmander())];
+    s.players[1].bench = vec![mon(charmander())];
+    let mut game = go(s, 1);
+    game.step(&Action::Yes).unwrap();
+    let order = logged(&game, EventKind::Damage);
+    assert_eq!(
+        order,
+        vec![(1, Some(dragapult()), 80), (0, Some(gurdurr), 30)]
+    );
+    // Both took Prizes (2 for Dragapult ex, 1 for Gurdurr).
+    assert_eq!(game.state.players[0].prizes.len(), 4);
+    assert_eq!(game.state.players[1].prizes.len(), 5);
+}
+
+#[test]
+fn optional_effects_after_the_damage() {
+    // Pawmot PFL 34 Voltaic Fist: 130 first, then Yes / Done.
+    let types = [Lightning, Lightning];
+    let pawmot = print("PFL", "34");
+    let mut game = go(duel(pawmot, &types), 0);
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 130)]);
+    yes_or_done(&game);
+    game.step(&Action::Yes).unwrap();
+    assert_eq!(hits(&game, 0), vec![(Some(pawmot), 60)]);
+    let rotation = game.state.players[1].active.as_ref().unwrap().rotation;
+    assert!(matches!(rotation, Some(Rotation::Paralyzed { .. })));
+    let mut game = go(duel(pawmot, &types), 0);
+    game.step(&Action::Done).unwrap();
+    assert!(hits(&game, 0).is_empty());
+    assert_eq!(
+        game.state.players[1].active.as_ref().unwrap().rotation,
+        None
+    );
+
+    // Cyclizar ex SSP 228 Zircon Road (index 1): Yes draws 5.
+    let types = [Grass, Fire, Psychic];
+    let mut game = go(duel(print("SSP", "228"), &types), 1);
+    yes_or_done(&game);
+    game.step(&Action::Yes).unwrap();
+    // (Their draw for the new turn comes after mine.)
+    assert_eq!(logged(&game, EventKind::Draw)[0], (0, None, 5));
+    assert_eq!(game.state.players[0].hand.len(), 5);
+    let mut game = go(duel(print("SSP", "228"), &types), 1);
+    game.step(&Action::Done).unwrap();
+    assert!(logged(&game, EventKind::Draw).iter().all(|e| e.0 == 1));
+
+    // Squawkabilly DRI 160 Push Down: Yes, then the OPPONENT picks their new Active.
+    let mut s = duel(print("DRI", "160"), &[Water]);
+    s.players[1].bench = vec![mon(charmander())];
+    let mut game = go(s, 0);
+    yes_or_done(&game);
+    game.step(&Action::Yes).unwrap();
+    assert_eq!(game.state.decision_player(), 1);
+    assert_eq!(
+        effect_prompt(&game.state).unwrap().kind,
+        PromptKind::SwitchMine
+    );
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    let top = game.state.players[1].active.as_ref().unwrap().top_card();
+    assert_eq!(top, charmander());
+    // No Bench: Yes does nothing and the turn passes.
+    let mut game = go(duel(print("DRI", "160"), &[Water]), 0);
+    game.step(&Action::Yes).unwrap();
+    assert_eq!(game.state.turn, 4);
+
+    // Meowstic CRI 37 Tricky Steps: an Energy of their Active moves to their Bench.
+    let mut s = duel(print("CRI", "37"), &[Psychic, Water]);
+    s.players[1].active.as_mut().unwrap().energy = vec![water(), energy(Fire)];
+    s.players[1].bench = vec![mon(charmander())];
+    let mut game = go(s, 0);
+    yes_or_done(&game);
+    game.step(&Action::Yes).unwrap();
+    let p = effect_prompt(&game.state).unwrap();
+    assert_eq!((p.kind, p.count, p.max), (PromptKind::MoveEnergy, 0, 2));
+    assert_eq!(
+        game.legal_actions(),
+        sorted_choices(&[water(), energy(Fire)])
+    );
+    game.step(&Action::ChooseCard(water())).unwrap();
+    let p = effect_prompt(&game.state).unwrap();
+    assert_eq!((p.count, p.max), (1, 2));
+    assert_eq!(game.legal_actions(), vec![theirs(Slot::Bench(0))]);
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    assert_eq!(game.state.players[1].bench[0].energy, vec![water()]);
+    assert_eq!(attached(&game, 1), vec![energy(Fire)]);
+
+    // Unfezant TEF 135 Opposing Winds: 2 Energy of their Active go to their hand, one at a time.
+    let mut s = duel(print("TEF", "135"), &[Water, Water]);
+    s.players[1].active.as_mut().unwrap().energy = vec![water(), energy(Fire)];
+    let mut game = go(s, 0);
+    game.step(&Action::Yes).unwrap();
+    let p = effect_prompt(&game.state).unwrap();
+    assert_eq!((p.kind, p.count, p.max), (PromptKind::DiscardEnergy, 0, 2));
+    game.step(&Action::ChooseCard(water())).unwrap();
+    assert_eq!(game.legal_actions(), vec![Action::ChooseCard(energy(Fire))]);
+    game.step(&Action::ChooseCard(energy(Fire))).unwrap();
+    // (+1: their draw for the new turn.)
+    assert_eq!(game.state.players[1].hand.len(), 3);
+    assert!(attached(&game, 1).is_empty());
+    assert_eq!(logged(&game, EventKind::ToHand).len(), 2);
+    // Only 1 Energy attached: one pick, then it is over.
+    let mut s = duel(print("TEF", "135"), &[Water, Water]);
+    s.players[1].active.as_mut().unwrap().energy = vec![water()];
+    let mut game = go(s, 0);
+    game.step(&Action::Yes).unwrap();
+    game.step(&Action::ChooseCard(water())).unwrap();
+    assert_eq!(game.state.turn, 4);
+    assert_eq!(game.state.players[1].hand.len(), 2);
+
+    // Octillery JTG 34 Aqua Wash ("an Energy"): one pick; Mist Energy protects their Active.
+    let mut s = duel(print("JTG", "34"), &[Water]);
+    s.players[1].active.as_mut().unwrap().energy = vec![water(), energy(Fire)];
+    let mut game = go(s, 0);
+    game.step(&Action::Yes).unwrap();
+    game.step(&Action::ChooseCard(water())).unwrap();
+    assert_eq!(game.state.turn, 4);
+    assert_eq!(game.state.players[1].hand.len(), 2);
+    let mut s = duel(print("JTG", "34"), &[Water]);
+    s.players[1].active.as_mut().unwrap().energy = vec![print("TEF", "161")];
+    let mut game = go(s, 0);
+    yes_or_done(&game);
+    game.step(&Action::Yes).unwrap();
+    assert_eq!(game.state.turn, 4);
+    assert_eq!(game.state.players[1].hand.len(), 1);
+    assert_eq!(attached(&game, 1).len(), 1);
+}
+
+#[test]
+fn discard_any_number_from_hand() {
+    // Slowpoke PBL 29 All-You-Can-Yeet: any number of cards, one at a time, Done when I want.
+    let ball = print("MEG", "131");
+    let mut s = duel(print("PBL", "29"), &[Psychic]);
+    s.players[0].hand = vec![ball, water(), water()];
+    let mut game = go(s, 0);
+    let mut expected = sorted_choices(&[ball, water()]);
+    expected.push(Action::Done);
+    assert_eq!(game.legal_actions(), expected);
+    assert_eq!(
+        effect_prompt(&game.state).unwrap().kind,
+        PromptKind::DiscardFromHand
+    );
+    game.step(&Action::ChooseCard(water())).unwrap();
+    assert_eq!(game.legal_actions(), expected);
+    assert_eq!(effect_prompt(&game.state).unwrap().count, 1);
+    assert_eq!(effect_prompt(&game.state).unwrap().max, 60);
+    game.step(&Action::Done).unwrap();
+    assert_eq!(logged(&game, EventKind::Discard).len(), 1);
+    assert_eq!(game.state.players[0].hand.len(), 2);
+    assert_eq!(game.state.turn, 4);
+
+    // The whole hand can go.
+    let mut s = duel(print("PBL", "29"), &[Psychic]);
+    s.players[0].hand = vec![ball, water()];
+    let mut game = go(s, 0);
+    game.step(&Action::ChooseCard(water())).unwrap();
+    game.step(&Action::ChooseCard(ball)).unwrap();
+    assert_eq!(game.state.turn, 4);
+    assert!(game.state.players[0].hand.is_empty());
+
+    // An empty hand asks nothing.
+    let game = go(duel(print("PBL", "29"), &[Psychic]), 0);
+    assert_eq!(game.state.turn, 4);
+}

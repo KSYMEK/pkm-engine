@@ -1,0 +1,243 @@
+//! Snipe attacks paid with Energy, per attached Energy, or ignoring Weakness (attack templates).
+
+use crate::common::*;
+use pkm_engine::actions::Action;
+use pkm_engine::cards::CardId;
+use pkm_engine::cards::EnergyType::{
+    self, Darkness, Fighting, Fire, Grass, Lightning, Metal, Psychic, Water,
+};
+use pkm_engine::game::Game;
+use pkm_engine::state::{EventKind, InPlay, Slot, State};
+use pkm_engine::testing::{energy, logged, print};
+
+fn mon(card: CardId) -> InPlay {
+    InPlay::new(card, 0)
+}
+
+/// `attacker` (with `types` attached) against a Dragapult ex (no Weakness), their Bench `bench`.
+fn duel(attacker: CardId, types: &[EnergyType], bench: Vec<InPlay>) -> State {
+    let mut s = setup(with_energy(attacker, types), mon(dragapult()));
+    s.players[1].bench = bench;
+    s
+}
+
+fn go(s: State, index: u8) -> Game {
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(index)).unwrap();
+    game
+}
+
+/// Discards the Energy `e` the attack asks for.
+fn discard(game: &mut Game, e: CardId) {
+    game.step(&Action::ChooseCard(e)).unwrap();
+}
+
+fn attached(game: &Game) -> Vec<CardId> {
+    game.state.players[0]
+        .active
+        .as_ref()
+        .unwrap()
+        .energy
+        .clone()
+}
+
+#[test]
+fn snipes_paid_with_energy() {
+    // Mega Skarmory ex POR 106 Sonic Ripper: all Energy into the deck, one shuffle, then 220.
+    let bench = vec![mon(charmander())];
+    let mut game = go(duel(print("POR", "106"), &[Metal, Metal, Water], bench), 0);
+    assert!(attached(&game).is_empty());
+    assert_eq!(game.state.players[0].deck.len(), 13);
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    assert_eq!(
+        game.legal_actions(),
+        vec![theirs(Slot::Active), theirs(Slot::Bench(0))]
+    );
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(charmander()), 220)]);
+
+    // Bombirdier JTG 101 Drop Shot (index 1): all 3 Energy go, then 120 on the chosen Pokémon.
+    let bench = vec![mon(charmander())];
+    let types = [Darkness, Darkness, Water];
+    let mut game = go(duel(print("JTG", "101"), &types, bench), 1);
+    assert_eq!(logged(&game, EventKind::Discard).len(), 3);
+    assert!(attached(&game).is_empty());
+    game.step(&theirs(Slot::Active)).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 120)]);
+
+    // Mega Charizard Y ex ASC 294 Explosion Y: 3 chosen discards, then 280; one Fire stays.
+    let fire = energy(Fire);
+    let bench = vec![mon(charmander())];
+    let mut game = go(duel(print("ASC", "294"), &[Fire; 4], bench), 0);
+    for _ in 0..3 {
+        assert_eq!(game.legal_actions(), vec![Action::ChooseCard(fire)]);
+        discard(&mut game, fire);
+    }
+    assert_eq!(attached(&game), vec![fire]);
+    assert_eq!(logged(&game, EventKind::Discard).len(), 3);
+    game.step(&theirs(Slot::Active)).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 280)]);
+
+    // Greninja ex TWM 214 Mirage Barrage (index 1): 2 discarded, then two different targets.
+    let bench = vec![mon(kangaskhan())];
+    let mut game = go(duel(print("TWM", "214"), &[Water; 3], bench), 1);
+    discard(&mut game, water());
+    discard(&mut game, water());
+    assert_eq!(attached(&game).len(), 1);
+    assert_eq!(
+        game.legal_actions(),
+        vec![theirs(Slot::Active), theirs(Slot::Bench(0))]
+    );
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    assert_eq!(game.legal_actions(), vec![theirs(Slot::Active)]);
+    game.step(&theirs(Slot::Active)).unwrap();
+    assert_eq!(
+        hits(&game, 1),
+        vec![(Some(kangaskhan()), 120), (Some(dragapult()), 120)]
+    );
+
+    // N's Darmanitan JTG 27 Flamebody Cannon (index 1): 90 to the Active, all Energy go, then
+    // 90 to 1 Benched Pokémon (the Active is not offered).
+    let bench = vec![mon(kangaskhan())];
+    let mut game = go(duel(print("JTG", "27"), &[Fire, Fire, Water], bench), 1);
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 90)]);
+    assert!(attached(&game).is_empty());
+    assert_eq!(logged(&game, EventKind::Discard).len(), 3);
+    assert_eq!(game.legal_actions(), vec![theirs(Slot::Bench(0))]);
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    assert_eq!(
+        hits(&game, 1),
+        vec![(Some(dragapult()), 90), (Some(kangaskhan()), 90)]
+    );
+
+    // Pikachu 30C 51 Lightning Crash ("Discard all % Energy", any Pokémon): the 3 Lightning
+    // go, the Water stays, then 90 to the chosen one.
+    let bench = vec![mon(kangaskhan())];
+    let types = [Lightning, Lightning, Lightning, Water];
+    let mut game = go(duel(print("30C", "51"), &types, bench), 0);
+    assert_eq!(attached(&game), vec![water()]);
+    assert_eq!(logged(&game, EventKind::Discard).len(), 3);
+    assert_eq!(
+        game.legal_actions(),
+        vec![theirs(Slot::Active), theirs(Slot::Bench(0))]
+    );
+    game.step(&theirs(Slot::Active)).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 90)]);
+
+    // Armarouge SSP 34 Crimson Blaster (index 1, "Discard all % Energy", Bench only): the 2 Fire
+    // go, the Water stays.
+    let bench = vec![mon(kangaskhan())];
+    let mut game = go(duel(print("SSP", "34"), &[Fire, Fire, Water], bench), 1);
+    assert_eq!(attached(&game), vec![water()]);
+    assert_eq!(logged(&game, EventKind::Discard).len(), 2);
+    assert_eq!(game.legal_actions(), vec![theirs(Slot::Bench(0))]);
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 180)]);
+    // An empty Bench: no decision, no damage.
+    let game = go(duel(print("SSP", "34"), &[Fire, Fire, Water], vec![]), 1);
+    assert_eq!(attached(&game), vec![water()]);
+    assert!(hits(&game, 1).is_empty());
+    assert_eq!(game.state.turn, 4);
+
+    // Blaziken DRI 192 Inferno Kick Flurry (index 1): 120 to the Active, 2 discarded, 120 more.
+    let bench = vec![mon(kangaskhan())];
+    let mut game = go(duel(print("DRI", "192"), &[Fire; 3], bench), 1);
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 120)]);
+    discard(&mut game, fire);
+    discard(&mut game, fire);
+    assert_eq!(game.legal_actions(), vec![theirs(Slot::Bench(0))]);
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    assert_eq!(
+        hits(&game, 1),
+        vec![(Some(dragapult()), 120), (Some(kangaskhan()), 120)]
+    );
+    assert_eq!(attached(&game), vec![fire]);
+}
+
+#[test]
+fn bench_snipes_and_deck_condition() {
+    // Turtonator TEF 35 Spit-Out Shot: only their Bench, nothing on the Active.
+    let bench = vec![mon(charmander())];
+    let mut game = go(duel(print("TEF", "35"), &[Fire, Fire], bench), 0);
+    assert_eq!(game.legal_actions(), vec![theirs(Slot::Bench(0))]);
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(charmander()), 40)]);
+    // Lopunny MEG 108 Dashing Kick: 50.
+    let bench = vec![mon(kangaskhan())];
+    let mut game = go(duel(print("MEG", "108"), &[Water], bench), 0);
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 50)]);
+
+    // Wo-Chien SSP 15 Hazardous Greed: with 3 cards in the deck, 2 Benched Pokémon take 120.
+    let bench = vec![mon(kangaskhan()), mon(kangaskhan())];
+    let mut s = duel(print("SSP", "15"), &[Grass, Water], bench);
+    s.players[0].deck = vec![water(); 3];
+    let mut game = go(s.clone(), 0);
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 20)]);
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    game.step(&theirs(Slot::Bench(1))).unwrap();
+    let all = vec![
+        (Some(dragapult()), 20),
+        (Some(kangaskhan()), 120),
+        (Some(kangaskhan()), 120),
+    ];
+    assert_eq!(hits(&game, 1), all);
+    // 4 cards: only the printed 20, no decision.
+    s.players[0].deck = vec![water(); 4];
+    let game = go(s, 0);
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 20)]);
+    assert_eq!(game.state.turn, 4);
+}
+
+#[test]
+fn snipes_per_attached_energy() {
+    // Raging Bolt SCR 111 Thunderburst Storm [L, F, F]: 30 per Energy = 90 to the chosen one.
+    let bench = vec![mon(kangaskhan())];
+    let types = [Lightning, Fighting, Fighting];
+    let mut game = go(duel(print("SCR", "111"), &types, bench.clone()), 0);
+    assert_eq!(
+        game.legal_actions(),
+        vec![theirs(Slot::Active), theirs(Slot::Bench(0))]
+    );
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 90)]);
+    // Seaking PBL 14 Hydro Jet [W, W, F]: 30 per Water Energy = 60.
+    let types = [Water, Water, Fighting];
+    let mut game = go(duel(print("PBL", "14"), &types, bench.clone()), 0);
+    game.step(&theirs(Slot::Active)).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 60)]);
+    // No Water Energy: no decision, no Damage event.
+    let game = go(duel(print("PBL", "14"), &[Fighting; 3], bench), 0);
+    assert!(logged(&game, EventKind::Damage).is_empty());
+    assert_eq!(game.state.turn, 4);
+}
+
+#[test]
+fn snipes_that_ignore_weakness_and_effects() {
+    let toxicroak = print("SFA", "24");
+    let cetitan = print("SSP", "54");
+    // Iron Crown ex PRE 158 Twin Shotels: Toxicroak (weak to Psychic) takes 50, Benched Cetitan
+    // (takes 30 less) 50.
+    let types = [Psychic, Water, Water];
+    let mut s = duel(print("PRE", "158"), &types, vec![mon(cetitan)]);
+    s.players[1].active = Some(mon(toxicroak));
+    let mut game = go(s, 0);
+    game.step(&theirs(Slot::Active)).unwrap();
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    assert_eq!(
+        hits(&game, 1),
+        vec![(Some(toxicroak), 50), (Some(cetitan), 50)]
+    );
+
+    // Sigilyph WHT 121 Telekinesis (index 1): only Weakness and Resistance are ignored.
+    let mut s = duel(print("WHT", "121"), &types, vec![]);
+    s.players[1].active = Some(mon(toxicroak));
+    let mut game = go(s, 1);
+    game.step(&theirs(Slot::Active)).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(toxicroak), 70)]);
+    let mut s = duel(print("WHT", "121"), &types, vec![]);
+    s.players[1].active = Some(mon(cetitan));
+    let mut game = go(s, 1);
+    game.step(&theirs(Slot::Active)).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(cetitan), 40)]);
+}

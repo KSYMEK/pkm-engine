@@ -1,0 +1,117 @@
+//! Game setup: turn order, opening hands, bench placement and rejected decks.
+
+use pkm_engine::PRIZE_COUNT;
+use pkm_engine::actions::Action;
+use pkm_engine::deck::Deck;
+use pkm_engine::game::Game;
+use pkm_engine::state::{Decision, EventKind, Pending};
+use pkm_engine::testing::finish_setup;
+use std::fs;
+
+fn decks() -> (Deck, Deck) {
+    let fire = fs::read_to_string("decks/vanilla-fire.txt").unwrap();
+    let water = fs::read_to_string("decks/vanilla-water.txt").unwrap();
+    (Deck::parse(&fire).unwrap(), Deck::parse(&water).unwrap())
+}
+
+#[test]
+fn new_game_starts_with_turn_order_choice() {
+    let (a, b) = decks();
+    let game = Game::new(&a, &b, 1).unwrap();
+    assert_eq!(game.state.turn, 0);
+    assert_eq!(
+        game.legal_actions(),
+        vec![Action::GoFirst, Action::GoSecond]
+    );
+}
+
+#[test]
+fn going_second_makes_opponent_first() {
+    let (a, b) = decks();
+    let mut game = Game::new(&a, &b, 7).unwrap();
+    let chooser = game.decision_player();
+    game.step(&Action::GoSecond).unwrap();
+    assert_eq!(game.state.first_player, 1 - chooser);
+}
+
+#[test]
+fn setup_completes_into_turn_one() {
+    let (a, b) = decks();
+    for seed in 0..20 {
+        let mut game = Game::new(&a, &b, seed).unwrap();
+        finish_setup(&mut game);
+        let s = &game.state;
+        assert_eq!((s.turn, s.current), (1, s.first_player));
+        for p in 0..2 {
+            assert_eq!(s.players[p].prizes.len(), PRIZE_COUNT);
+            assert!(s.players[p].active.is_some());
+            assert_eq!(s.cards_of(p).len(), 60);
+        }
+    }
+}
+
+#[test]
+fn one_basic_deck_finishes_setup() {
+    let one_basic = Deck::parse("1 Charmander ASC 20\n59 Basic Fire Energy SVE 2").unwrap();
+    let (_, water) = decks();
+    let mut saw_bonus = false;
+    for seed in 0..20 {
+        let mut game = Game::new(&one_basic, &water, seed).unwrap();
+        game.step(&Action::GoFirst).unwrap();
+        let m = [
+            game.state.players[0].mulligans,
+            game.state.players[1].mulligans,
+        ];
+        if let Some(Pending {
+            player: 1,
+            decision: Decision::MulliganDraw { max },
+        }) = game.state.pending.first()
+        {
+            assert_eq!(*max, m[0] - m[1]);
+            saw_bonus = true;
+        }
+        finish_setup(&mut game);
+        assert_eq!(game.state.turn, 1);
+        assert_eq!(
+            game.state.players[0].active.as_ref().unwrap().top().name,
+            "Charmander"
+        );
+    }
+    assert!(saw_bonus);
+}
+
+#[test]
+fn illegal_action_is_rejected_without_change() {
+    let (a, b) = decks();
+    let mut game = Game::new(&a, &b, 3).unwrap();
+    let before = game.state.clone();
+    assert!(game.step(&Action::EndTurn).is_err());
+    assert_eq!(game.state, before);
+}
+
+#[test]
+fn deck_with_unimplemented_card_is_rejected() {
+    let bad = Deck::parse(&fs::read_to_string("tests/fixtures/ns-zoroark.txt").unwrap()).unwrap();
+    let (a, _) = decks();
+    let err = Game::new(&bad, &a, 0).unwrap_err();
+    assert!(!err.problems[0].is_empty());
+    assert!(err.problems[1].is_empty());
+    assert!(err.to_string().starts_with("deck A:"));
+}
+
+#[test]
+fn setup_bench_events_are_private() {
+    let (a, b) = decks();
+    let mut seen = 0;
+    for seed in 0..20 {
+        let mut game = Game::new(&a, &b, seed).unwrap();
+        finish_setup(&mut game);
+        for e in &game.state.events {
+            if e.kind == EventKind::Bench {
+                assert_eq!(e.private_to, Some(e.player));
+                seen += 1;
+            }
+        }
+    }
+    assert!(seen > 0);
+}

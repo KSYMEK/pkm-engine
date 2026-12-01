@@ -1,0 +1,209 @@
+//! The two paths for damage dealt by an effect: `deal_attack_damage` (to the opponent) and
+//! `deal_own_damage` (to the owner's own Pokémon).
+
+use super::effect::{ability_trigger, discard_tool};
+use super::marker::{has, now};
+use super::passive;
+use crate::cards::card;
+use crate::effects::{Ignore, MarkerKind, Passive, Trigger, rule_effect};
+use crate::state::{EventKind, Slot, Source, State, public_event, push_event};
+
+/// The only path for attack damage. Target: player `1 - owner`, `slot`; the attacker is the
+/// owner's Active. Returns the damage dealt. The steps, in the order of the rules:
+/// 1. `base` (printed × times + bonus); 0 stays 0 (no bonus, no event);
+/// 2. only on the Active: the attacker's side (+ Black Belt's Training against an ex, + Binding
+///    Mochi while Poisoned, + its `DealsMore` / `AttackDealsMore` markers, − its `DealsLess`
+///    markers, − the defending Active's "do N less" Abilities, `passive::opp_deals_less`);
+/// 3. only on the Active: Weakness ×2, then Resistance;
+/// 4. the defender's side, all in `passive::damage_taken`: markers, Abilities, Tool, Bench
+///    shields, Stadium;
+/// 5. a Benched Tera Pokémon takes nothing (so step 4 is not run for it: no Berry is used up);
+/// 6. full HP and Knocked Out: 10 HP left (`passive::survives`, Sturdy, Survival Brace).
+///
+/// A used-up Tool (Berry, Survival Brace) is discarded after the Damage event.
+/// `ignore` skips Weakness and/or Resistance (step 3) or the whole defender's side (step 4).
+pub(crate) fn deal_attack_damage(
+    state: &mut State,
+    owner: usize,
+    slot: Slot,
+    base: u16,
+    ignore: Option<Ignore>,
+) -> u16 {
+    if base == 0 {
+        return 0;
+    }
+    let (opp, turn) = (1 - owner, state.turn);
+    let attacker = state.players[owner].active.as_ref();
+    let target = state.players[opp].slot(slot).expect("target is in play");
+    let defender = target.top();
+    let mut d = base;
+    if slot == Slot::Active
+        && let Some(atk) = attacker
+    {
+        if state.flags.ex_attack_bonus > 0 && defender.has_subtype("ex") {
+            d += state.flags.ex_attack_bonus;
+        }
+        if atk.poisoned
+            && let Some(Passive::PoisonedDealsMore(n)) = passive::tool_passive(state, atk)
+        {
+            d += n;
+        }
+        for p in passive::typed_passives(state, atk) {
+            if let Passive::DealsMoreForType(_, n) = p {
+                d += n;
+            }
+        }
+        // Every "more" adds before any "less" subtracts.
+        let mut less = 0;
+        for kind in now(atk, turn) {
+            match kind {
+                MarkerKind::DealsLess(n) => less += n,
+                // "Do N more damage" during the next turn (all attacks, or one by name).
+                MarkerKind::DealsMore(n) => d += n,
+                MarkerKind::AttackDealsMore(name, n) if attack_name(state) == Some(name) => d += n,
+                _ => {}
+            }
+        }
+        d = d.saturating_sub(less);
+        d = d.saturating_sub(passive::opp_deals_less(state, owner));
+        let types = passive::types(atk);
+        let weak = passive::weakness(state, opp, target);
+        if !matches!(ignore, Some(Ignore::WeaknessResistance | Ignore::All))
+            && weak.is_some_and(|w| types.contains(&w))
+        {
+            d *= 2;
+        }
+        if matches!(ignore, None | Some(Ignore::DefenderEffects))
+            && let Some(r) = &defender.resistance
+            && types.contains(&r.energy_type)
+        {
+            d = d.saturating_sub(r.amount);
+        }
+    }
+    let tera_on_bench = matches!(slot, Slot::Bench(_)) && defender.has_subtype("Tera");
+    let mut used = false;
+    if !tera_on_bench && !matches!(ignore, Some(Ignore::DefenderEffects | Ignore::All)) {
+        (d, used) = passive::damage_taken(state, owner, opp, slot, d);
+    }
+    if tera_on_bench {
+        d = 0;
+    }
+    let (d, brace) = passive::survives(state, opp, slot, d);
+    let target = state.players[opp]
+        .slot_mut(slot)
+        .expect("target is in play");
+    target.damage += d;
+    let hit = target.top_card();
+    if d > 0 {
+        target.hit_by_attack = true;
+        let event = public_event(EventKind::Damage, opp, Some(hit), d as i16);
+        push_event(state, event);
+        // The Active reacts, even if it is Knocked Out afterwards.
+        if slot == Slot::Active {
+            react(state, opp);
+        }
+    }
+    if used || brace {
+        discard_tool(state, opp, slot);
+    }
+    d
+}
+
+/// Queues the damage reactions of `player`'s Active, hit by an attack: its Tool, then its
+/// Special Energy in the order attached, then its Abilities by number. They run after the attack,
+/// before Knock Outs, each against the Attacking Pokémon (`effect::attacker_slot`). An Ability
+/// reacts only while it works. Its `Retaliate` markers queue last.
+/// ponytail: queued per damage instance, so an attack hitting the Active twice reacts twice; no
+/// current card does that.
+pub(crate) fn react(state: &mut State, player: usize) {
+    let Some(mon) = state.players[player].active.as_ref() else {
+        return;
+    };
+    let reacts = |c| rule_effect(c).is_some_and(|e| e.trigger == Trigger::OnDamagedActive);
+    // Jamming Tower: a Tool does not react (the Special Energy still does).
+    let tool = mon.tool.filter(|_| passive::tools_work(state));
+    for c in tool.iter().chain(&mon.energy) {
+        if reacts(*c) {
+            state.queued.push((player, Source::Trainer(*c)));
+        }
+    }
+    let top = mon.top();
+    if !top.abilities.is_empty() && passive::abilities_on(state, player, Slot::Active) {
+        let card = mon.top_card();
+        for index in 0..top.abilities.len() as u8 {
+            if ability_trigger(card, index) == Some(Trigger::OnDamagedActive) {
+                let slot = Slot::Active;
+                state
+                    .queued
+                    .push((player, Source::Ability { slot, card, index }));
+            }
+        }
+    }
+    // "Put N damage counters on the Attacking Pokémon" markers react after the attack too
+    // (even if this Pokémon is Knocked Out).
+    let n: u16 = now(mon, state.turn)
+        .map(|k| match k {
+            MarkerKind::Retaliate(n) => n as u16,
+            _ => 0,
+        })
+        .sum();
+    if n > 0 {
+        let card = mon.top_card();
+        state.queued.push((player, Source::Retaliate(card, n)));
+    }
+}
+
+/// The name of the attack whose frame is the top attack frame (`None` outside an attack).
+pub(crate) fn attack_name(state: &State) -> Option<&'static str> {
+    state.effects.iter().rev().find_map(|f| match f.source {
+        Source::Attack { card: c, index } => Some(card(c).attacks[index as usize].name.as_str()),
+        _ => None,
+    })
+}
+
+/// Is the Pokémon at (`player`, `slot`) shielded from the effects of player `by`'s attack
+/// (`ability == false`) or Ability (`ability == true`)? Damage is not an effect, and Trainers are
+/// never stopped. An attack's effects are stopped by a `PreventEffects` marker, Ability or attached
+/// Special Energy, and on the Bench by Bench shields; an Ability's only by
+/// `PreventEffectsAndAbilities`.
+pub(crate) fn shielded(state: &State, by: usize, player: usize, slot: Slot, ability: bool) -> bool {
+    let Some(mon) = state.players[player].slot(slot) else {
+        return false;
+    };
+    if player == by {
+        return false;
+    }
+    let both = Passive::PreventEffectsAndAbilities;
+    if passive::has_passive(state, player, slot, both) {
+        return true;
+    }
+    !ability
+        && (has(mon, state.turn, MarkerKind::PreventEffects)
+            || passive::has_passive(state, player, slot, Passive::PreventEffects)
+            || passive::energy_passives(mon).any(|p| p == Passive::PreventEffects)
+            || passive::typed_passives(state, mon)
+                .any(|p| matches!(p, Passive::PreventEffectsForType(_)))
+            || passive::team_prevents_effects(state, player, slot)
+            || passive::bench_safe(state, player, slot))
+}
+
+/// The only path for an attack hurting its own side (self-damage, Confusion). Target: player
+/// `owner`, `slot`. No Weakness, Resistance or modifiers; a Benched Tera Pokémon takes nothing
+/// (its text protects both players' Bench). A Damage event (who = owner) when more than 0.
+/// Returns the damage dealt.
+pub(crate) fn deal_own_damage(state: &mut State, owner: usize, slot: Slot, amount: u16) -> u16 {
+    let Some(target) = state.players[owner].slot_mut(slot) else {
+        return 0;
+    };
+    let tera_on_bench = matches!(slot, Slot::Bench(_)) && target.top().has_subtype("Tera");
+    let d = if tera_on_bench { 0 } else { amount };
+    target.damage += d;
+    let card = target.top_card();
+    if d > 0 {
+        push_event(
+            state,
+            public_event(EventKind::Damage, owner, Some(card), d as i16),
+        );
+    }
+    d
+}

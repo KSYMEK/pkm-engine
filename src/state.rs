@@ -1,0 +1,440 @@
+//! The complete, hashable game state.
+
+use crate::cards::{CardDef, CardId, card};
+use crate::effects::{Ignore, MarkerKind};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Slot {
+    Active,
+    Bench(u8),
+}
+
+/// Asleep, Confused and Paralyzed are mutually exclusive.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Rotation {
+    Asleep,
+    Confused,
+    Paralyzed { since_turn: u16 },
+}
+
+/// An attack's effect on a Pokémon that applies during turn `turn` only (`rules/marker.rs`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Marker {
+    pub kind: MarkerKind,
+    pub turn: u16,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct InPlay {
+    /// Evolution stack, last = top.
+    pub cards: Vec<CardId>,
+    pub energy: Vec<CardId>,
+    pub tool: Option<CardId>,
+    pub damage: u16,
+    pub poisoned: bool,
+    pub burned: bool,
+    pub rotation: Option<Rotation>,
+    /// Turn it was put into play or last evolved; 0 = setup.
+    pub turn_played: u16,
+    /// Turn each ability index was last used; 0 = never.
+    pub ability_used_turn: [u16; 2],
+    /// Turn markers, oldest first. Cleared by `clear_conditions` (it left the Active Spot or
+    /// evolved) and after their turn (`marker::expire`).
+    pub markers: Vec<Marker>,
+    /// The attack being resolved dealt it more than 0 damage (`damage::deal_attack_damage`).
+    /// Cleared by `resolve_knockouts`; a Knock Out with it set is a Knock Out by attack damage.
+    pub hit_by_attack: bool,
+    /// The turn this Pokémon last attacked (`begin_attack`, after the flips); 0 = never. It
+    /// finds the Attacking Pokémon even after it switched to the Bench.
+    pub attacked_turn: u16,
+}
+
+impl InPlay {
+    pub fn new(card: CardId, turn: u16) -> InPlay {
+        InPlay {
+            cards: vec![card],
+            energy: Vec::new(),
+            tool: None,
+            damage: 0,
+            poisoned: false,
+            burned: false,
+            rotation: None,
+            turn_played: turn,
+            ability_used_turn: [0; 2],
+            markers: Vec::new(),
+            hit_by_attack: false,
+            attacked_turn: 0,
+        }
+    }
+
+    pub fn top(&self) -> &'static CardDef {
+        card(self.top_card())
+    }
+
+    pub fn top_card(&self) -> CardId {
+        *self.cards.last().expect("in-play stack is never empty")
+    }
+
+    /// The HP printed on the top card. The rules use `max_hp`, which counts Tools and Stadiums.
+    pub fn printed_hp(&self) -> u16 {
+        self.top().hp
+    }
+
+    pub fn clear_conditions(&mut self) {
+        self.poisoned = false;
+        self.burned = false;
+        self.rotation = None;
+        self.markers.clear();
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct PlayerState {
+    /// Last = top of the deck.
+    pub deck: Vec<CardId>,
+    pub hand: Vec<CardId>,
+    pub prizes: Vec<CardId>,
+    pub discard: Vec<CardId>,
+    pub active: Option<InPlay>,
+    pub bench: Vec<InPlay>,
+    pub mulligans: u8,
+}
+
+impl PlayerState {
+    pub fn slot(&self, s: Slot) -> Option<&InPlay> {
+        match s {
+            Slot::Active => self.active.as_ref(),
+            Slot::Bench(i) => self.bench.get(i as usize),
+        }
+    }
+
+    pub fn slot_mut(&mut self, s: Slot) -> Option<&mut InPlay> {
+        match s {
+            Slot::Active => self.active.as_mut(),
+            Slot::Bench(i) => self.bench.get_mut(i as usize),
+        }
+    }
+
+    pub fn has_pokemon_in_play(&self) -> bool {
+        self.active.is_some() || !self.bench.is_empty()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Decision {
+    ChooseTurnOrder,
+    MulliganDraw {
+        max: u8,
+    },
+    SetupActive,
+    SetupBench,
+    PromoteActive,
+    RetreatPayment {
+        remaining: u8,
+        to: u8,
+    },
+    /// Options come from `state.effects.last()`.
+    Effect,
+}
+
+/// The order is part of the contract (the `Condition` event value in docs/interface.md).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Special {
+    Poisoned,
+    Burned,
+    Asleep,
+    Confused,
+    Paralyzed,
+}
+
+/// What started an effect. `Trainer`: a card with rules text (Trainer, Tool or Special Energy).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Source {
+    Trainer(CardId),
+    Attack {
+        card: CardId,
+        index: u8,
+    },
+    Ability {
+        slot: Slot,
+        card: CardId,
+        index: u8,
+    },
+    /// The counters (second field) of the `Retaliate` markers of this Pokémon's card, taken
+    /// when it was hit and put on the Attacking Pokémon after the attack, wherever it is by then.
+    Retaliate(CardId, u16),
+}
+
+impl Source {
+    /// The card whose effect runs: the Trainer, the attacker or the Pokémon with the Ability.
+    pub fn card(&self) -> CardId {
+        match *self {
+            Source::Trainer(c)
+            | Source::Attack { card: c, .. }
+            | Source::Ability { card: c, .. }
+            | Source::Retaliate(c, _) => c,
+        }
+    }
+}
+
+/// An effect program that is paused or running; `held` cards belong to no other zone.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct EffectFrame {
+    pub owner: usize,
+    pub source: Source,
+    pub pc: u8,
+    pub held: Vec<CardId>,
+    /// Whose cards `held` are: the frame owner's, except an Energy Handheld Fan moves off the
+    /// Attacking Pokémon (`State::cards_of`).
+    pub held_owner: usize,
+    pub count: u8,
+    pub target: Option<(usize, Slot)>,
+    /// Second chosen Pokémon (the destination of `MoveCounters`).
+    pub target2: Option<(usize, Slot)>,
+    pub stopped: bool,
+    /// An `OnBenchFromHand` / `OnEvolveFromHand` Ability waiting for its owner's `Yes` or `Done`.
+    pub offer: bool,
+    /// Extra attack damage added by the bonus ops; `AttackDamage` reads it.
+    pub bonus: u16,
+    /// Heads of a "damage for each heads" flip: `AttackDamage` multiplies the printed damage by
+    /// it (`None`: once). `next_op` keeps it.
+    pub times: Option<u16>,
+    /// Pokémon already hit by this `DamageTo`; `next_op` clears it.
+    pub chosen: Vec<(usize, Slot)>,
+    /// The card `DiscardDeckTop` discarded (`None`: the deck was empty); `next_op` keeps it.
+    pub discarded: Option<CardId>,
+    /// Damage the frame's `AttackDamage` dealt to the opponent's Active (`HealDealt` reads it).
+    pub dealt: u16,
+    /// The Pokémon `AttachFromHand` last attached to (`HealAttached` reads it); `next_op` keeps it.
+    pub attached: Option<(usize, Slot)>,
+    /// What the frame's attack damage ignores (`Op::Ignore`); `next_op` keeps it.
+    pub ignore: Option<Ignore>,
+    /// 0 = no open "Choose 1:". Else the pc after the last mode: `next_op` jumps there once the
+    /// chosen mode is done (`Op::ChooseMode`).
+    pub mode_end: u8,
+    /// The player answered Yes to a `MayFor` of this frame (`Cond::MayYes`); `next_op` keeps it.
+    pub may: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum EventKind {
+    Bench,
+    PlayTrainer,
+    Attach,
+    Evolve,
+    Attack,
+    Ability,
+    KnockOut,
+    Reveal,
+    Draw,
+    Discard,
+    CoinFlip,
+    Prizes,
+    Retreat,
+    Shuffle,
+    /// The Active changed other than by retreating (Gust, Switch, promotion); card = new Active.
+    Switch,
+    /// Attack damage dealt; player = target's owner, card = target, value = damage.
+    Damage,
+    /// Damage counters put on (value > 0) or moved off (value < 0) a Pokémon, in HP.
+    Counters,
+    /// A Special Condition; card = target, value = `Special` code.
+    Condition,
+    /// player = the locked player, value = the turn they cannot play Items.
+    ItemLock,
+    /// A card put into the hand from a public place (discard, revealed cards, in play).
+    ToHand,
+    /// A player used the Stadium in play; card = the Stadium, value 0.
+    UseStadium,
+    /// Damage healed; player = the Pokémon's owner, card = the Pokémon, value = HP healed (> 0).
+    Heal,
+    /// A turn marker; player = the Pokémon's owner, card = the Pokémon, value = its kind
+    /// (`marker::column`, 0-9).
+    Marker,
+}
+
+/// One public (or `private_to`) thing that happened.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Event {
+    pub kind: EventKind,
+    pub player: u8,
+    pub card: Option<CardId>,
+    pub value: i16,
+    pub private_to: Option<u8>,
+}
+
+pub const MAX_EVENTS: usize = 64;
+
+/// Appends to the log; the oldest event is dropped beyond `MAX_EVENTS`.
+pub fn push_event(state: &mut State, event: Event) {
+    if state.events.len() >= MAX_EVENTS {
+        state.events.remove(0);
+    }
+    state.events.push(event);
+    state.event_count += 1;
+}
+
+/// Public event with no card and value 0.
+pub fn public_event(kind: EventKind, player: usize, card: Option<CardId>, value: i16) -> Event {
+    Event {
+        kind,
+        player: player as u8,
+        card,
+        value,
+        private_to: None,
+    }
+}
+
+/// A Reveal only `player` sees (looked-at or put-back cards).
+pub fn private_event(player: usize, card: CardId) -> Event {
+    Event {
+        private_to: Some(player as u8),
+        ..public_event(EventKind::Reveal, player, Some(card), 0)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Pending {
+    pub player: usize,
+    pub decision: Decision,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum GameResult {
+    Win(usize),
+    Tie,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum TurnStep {
+    #[default]
+    Main,
+    Checkup,
+    StartNextTurn,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct TurnFlags {
+    pub energy_attached: bool,
+    /// The Supporter played from the hand this turn (`None`: none yet; one per turn).
+    pub supporter: Option<CardId>,
+    pub stadium_played: bool,
+    /// This player already used the action of the Stadium now in play this turn (a newly played
+    /// Stadium resets it).
+    pub stadium_used: bool,
+    pub retreated: bool,
+    pub ability_names_used: Vec<String>,
+    /// More damage this player's attacks do to the opponent's Active Pokémon ex (Black Belt's
+    /// Training).
+    pub ex_attack_bonus: u16,
+    /// Attacks ended this turn (0, 1 or 2; Festival Lead's second is `attack::attack_again`).
+    pub attacks: u8,
+}
+
+/// Card kinds that neither decklist has (`Game::new`, `rules::absent`). No card enters a game
+/// from outside the two decks, so each stays absent all game and its hooks skip their scans.
+/// Engine-internal: no observation, view or replay reads it (the opponent's decklist is hidden).
+/// `Default` (a state built by hand) proves nothing absent, so every hook runs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Absent {
+    /// No Antique fossil (`passive::fossil_hp`).
+    pub fossils: bool,
+    /// No ACE Nullifier (`passive::ace_spec_locked`).
+    pub ace_lock: bool,
+    /// No Energy that gives HP to a type, like Growing Grass Energy (`passive::max_hp`).
+    pub type_hp_energy: bool,
+    /// No card that makes an attached Energy other than one unit of each printed type: Prism,
+    /// Neo Upper and Luminous Energy, Meganium's Wild Growth (`energy::card_units`).
+    pub unit_changers: bool,
+    /// No card that adds to or takes from a Retreat Cost beyond Air Balloon, Skyliner and N's
+    /// Castle (`passive::retreat_cost`).
+    pub retreat_sources: bool,
+    /// No card that adds Pokémon Checkup damage or heals in it (`passive::checkup_extra`).
+    pub checkup_extras: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct State {
+    pub players: [PlayerState; 2],
+    /// 0 = setup, 1 = first player's first turn.
+    pub turn: u16,
+    pub current: usize,
+    pub first_player: usize,
+    /// Stack of open decisions, last = answered next.
+    pub pending: Vec<Pending>,
+    pub step: TurnStep,
+    pub flags: TurnFlags,
+    /// Card and the player who owns it.
+    pub stadium: Option<(CardId, usize)>,
+    pub result: Option<GameResult>,
+    pub actions_this_turn: u16,
+    pub effects: Vec<EffectFrame>,
+    /// Newest last, at most `MAX_EVENTS`.
+    pub events: Vec<Event>,
+    /// Events ever pushed; unlike `events` it never shrinks (the replay recorder counts with it).
+    pub event_count: u32,
+    /// By owner: that player's Pokemon was knocked out this turn.
+    pub ko_this_turn: [bool; 2],
+    /// By owner: during the turn that just ended.
+    pub ko_last_turn: [bool; 2],
+    /// By owner: the top cards of that player's Pokémon Knocked Out this turn.
+    pub ko_cards: [Vec<CardId>; 2],
+    /// By owner: the same, for the turn that just ended.
+    pub ko_cards_last: [Vec<CardId>; 2],
+    /// By owner: that player's Pokémon was knocked out this turn by damage from an attack.
+    pub ko_by_attack: [bool; 2],
+    /// By owner: during the turn that just ended.
+    pub ko_by_attack_last: [bool; 2],
+    /// The player cannot play Items on this turn number; 0 = none.
+    pub item_lock_turn: [u16; 2],
+    /// By owner: that player's Legacy Energy already cut a Prize card this game.
+    pub legacy_used: [bool; 2],
+    /// Energy ids an attack's effects discarded that go back to the attacker after the attack
+    /// (Boomerang Energy). The cards lie in the discard until then; this is not a zone.
+    pub reattach: Vec<CardId>,
+    /// Triggered effects (owner, source) waiting for the attack to end, oldest first.
+    pub queued: Vec<(usize, Source)>,
+    /// The game ended as a Tie because of the turn or action limit.
+    pub truncated: bool,
+    /// What neither deck has; only the rules' hooks read it.
+    pub absent: Absent,
+}
+
+impl State {
+    pub fn decision_player(&self) -> usize {
+        match self.pending.last() {
+            Some(p) => p.player,
+            None => self.current,
+        }
+    }
+
+    pub fn is_over(&self) -> bool {
+        self.result.is_some()
+    }
+
+    /// Every card the player owns, in every zone.
+    pub fn cards_of(&self, player: usize) -> Vec<CardId> {
+        let p = &self.players[player];
+        let mut out = Vec::new();
+        out.extend(&p.deck);
+        out.extend(&p.hand);
+        out.extend(&p.prizes);
+        out.extend(&p.discard);
+        for mon in p.active.iter().chain(p.bench.iter()) {
+            out.extend(&mon.cards);
+            out.extend(&mon.energy);
+            out.extend(mon.tool);
+        }
+        for frame in &self.effects {
+            if frame.held_owner == player {
+                out.extend(&frame.held);
+            }
+        }
+        if let Some((c, owner)) = self.stadium
+            && owner == player
+        {
+            out.push(c);
+        }
+        out
+    }
+}

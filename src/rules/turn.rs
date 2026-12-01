@@ -1,0 +1,658 @@
+//! Main phase: draw at turn start, bench, Trainers, energy, evolution, retreat, end of turn.
+
+use std::mem::{replace, take};
+
+use rand_chacha::ChaCha8Rng;
+
+use super::effect::{
+    ability_trigger, can_start, discard_tool, mark_used, offer, program, start, trainer_trigger,
+};
+use super::knockout::resolve_knockouts;
+use super::{MAX_TURNS, attack, bench, energy, marker, passive, setup::remove_from_hand};
+use crate::actions::Action;
+use crate::cards::{CardId, EnergyType, Stage, Supertype, card};
+use crate::effects::{Filter, MarkerKind, Op, Passive, Trigger, rule_effect};
+use crate::state::{
+    Decision, EventKind, GameResult, InPlay, Pending, Rotation, Slot, Source, State, TurnFlags,
+    TurnStep, public_event, push_event,
+};
+
+/// The turn ends (before the Pokémon Checkup, a phase of its own): its Knock Outs are what "during
+/// your opponent's last turn" means for the next player.
+pub(crate) fn close_turn(state: &mut State) {
+    state.ko_last_turn = state.ko_this_turn;
+    state.ko_cards_last = take(&mut state.ko_cards);
+    state.ko_by_attack_last = state.ko_by_attack;
+}
+
+/// Next turn: swap players, reset flags, drop old markers, draw. An empty deck loses.
+pub(crate) fn start_turn(state: &mut State) {
+    state.turn += 1;
+    if state.turn > MAX_TURNS {
+        state.result = Some(GameResult::Tie);
+        state.truncated = true;
+        return;
+    }
+    state.current = 1 - state.current;
+    state.flags = TurnFlags::default();
+    marker::expire(state);
+    // Knock Outs at the Checkup were not during the turn: `close_turn` already took the record.
+    state.ko_this_turn = [false; 2];
+    state.ko_cards = Default::default();
+    state.ko_by_attack = [false; 2];
+    state.actions_this_turn = 0;
+    state.step = TurnStep::Main;
+    let me = state.current;
+    match state.players[me].deck.pop() {
+        Some(c) => {
+            state.players[me].hand.push(c);
+            push_event(state, public_event(EventKind::Draw, me, None, 1));
+        }
+        None => state.result = Some(GameResult::Win(1 - me)),
+    }
+}
+
+/// The only way a Pokemon reaches the bench after setup. Returns false if Risky Ruins knocked it out.
+pub(crate) fn put_on_bench(state: &mut State, player: usize, mon: InPlay) -> bool {
+    let top = *mon.cards.last().expect("in-play stack is never empty");
+    state.players[player].bench.push(mon);
+    push_event(state, public_event(EventKind::Bench, player, Some(top), 0));
+    // Risky Ruins: 2 damage counters (no Weakness/Resistance) on a Basic non-Darkness Pokémon
+    // benched during its owner's turn. Knockouts are resolved before anything else can trigger.
+    let d = card(top);
+    let mut survived = true;
+    if state
+        .stadium
+        .is_some_and(|(s, _)| card(s).name == "Risky Ruins")
+        && state.turn > 0
+        && player == state.current
+        && passive::plays_as_basic(state.players[player].bench.last().expect("just pushed"))
+        && !d.types.contains(&EnergyType::Darkness)
+    {
+        let mon = state.players[player].bench.last_mut().expect("just pushed");
+        mon.damage += 20;
+        let mon = state.players[player].bench.last().expect("just pushed");
+        survived = !passive::knocked_out(state, mon);
+        resolve_knockouts(state);
+    }
+    survived
+}
+
+/// After card `c` was played from the hand to `slot`: offers each of its Abilities that triggers
+/// then (`OnEvolveFromHand` when it evolved a Pokémon, else `OnBenchFromHand`), if the Ability
+/// works there, its name limit is free and its conditions hold.
+fn offer_abilities(state: &mut State, player: usize, slot: Slot, c: CardId, evolved: bool) {
+    for index in 0..card(c).abilities.len() as u8 {
+        let name_limit = match ability_trigger(c, index) {
+            Some(Trigger::OnBenchFromHand { name_limit }) if !evolved => name_limit,
+            Some(Trigger::OnEvolveFromHand { name_limit }) if evolved => name_limit,
+            _ => continue,
+        };
+        if name_limit.is_some_and(|n| state.flags.ability_names_used.iter().any(|u| u == n))
+            || !passive::abilities_on(state, player, slot)
+        {
+            continue;
+        }
+        let source = Source::Ability {
+            slot,
+            card: c,
+            index,
+        };
+        let ops = program(&source).expect("an offered Ability has a program");
+        if can_start(state, player, &source, ops) {
+            offer(state, player, source);
+        }
+    }
+}
+
+/// Does the evolution card `c` evolve from the Pokémon `mon` (by name)?
+pub(crate) fn evolves_onto(c: CardId, mon: &InPlay) -> bool {
+    card(c).evolves_from.as_deref() == Some(mon.top().name.as_str())
+}
+
+/// The one path for evolving (the Evolve action, Rare Candy, effects that evolve from the deck):
+/// `c` goes on top of the Pokémon at (`player`, `slot`), which keeps its damage, Energy and Tool,
+/// counts as put into play this turn, has fresh Abilities and loses its Special Conditions and
+/// markers; an Evolve event. `from_hand` offers the `OnEvolveFromHand` Abilities of `c` (unless
+/// the lower HP knocks it out). Knockouts are the caller's: the Evolve action resolves them at
+/// once, an effect at the end of its frame.
+pub(crate) fn evolve(state: &mut State, player: usize, slot: Slot, c: CardId, from_hand: bool) {
+    let turn = state.turn;
+    let mon = state.players[player]
+        .slot_mut(slot)
+        .expect("evolves a Pokémon in play");
+    mon.cards.push(c);
+    mon.turn_played = turn;
+    // A new card: its Abilities have not been used yet this turn.
+    mon.ability_used_turn = [0; 2];
+    mon.clear_conditions();
+    push_event(state, public_event(EventKind::Evolve, player, Some(c), 0));
+    let mon = state.players[player].slot(slot).expect("just evolved");
+    if from_hand && !passive::knocked_out(state, mon) {
+        offer_abilities(state, player, slot, c, true);
+    }
+}
+
+/// The index of the `FromHand` Ability of `c` the current player can use now (Talonflame ex):
+/// its name limit is free and its conditions hold for the Bench slot it would take.
+fn from_hand_ability(state: &State, c: CardId) -> Option<u8> {
+    let player = state.current;
+    let slot = Slot::Bench(state.players[player].bench.len() as u8);
+    (0..card(c).abilities.len() as u8).find(|&index| {
+        let Some(Trigger::FromHand { name_limit }) = ability_trigger(c, index) else {
+            return false;
+        };
+        let source = Source::Ability {
+            slot,
+            card: c,
+            index,
+        };
+        let ops = program(&source).expect("a FromHand Ability has a program");
+        name_limit.is_none_or(|n| !state.flags.ability_names_used.iter().any(|u| u == n))
+            && can_start(state, player, &source, ops)
+    })
+}
+
+/// Distinct cards of the current player's hand that satisfy `keep`, in hand order (an iterator:
+/// legal actions are listed on every decision, and an allocation costs more than the scan).
+fn unique_in_hand(state: &State, keep: impl Fn(CardId) -> bool) -> impl Iterator<Item = CardId> {
+    let hand = &state.players[state.current].hand;
+    hand.iter()
+        .enumerate()
+        .filter(move |&(i, &c)| keep(c) && !hand[..i].contains(&c))
+        .map(|(_, &c)| c)
+}
+
+/// Item, Supporter and Stadium rules plus the card's leading `Require`s.
+/// A Pokémon Tool is attached (`AttachTool`), never played.
+fn can_play_trainer(state: &State, c: CardId) -> bool {
+    let Some(e) = rule_effect(c) else {
+        return false;
+    };
+    let (d, me) = (card(c), state.current);
+    // A fossil (an Item with a passive rule) is played with `PlayBasic`, not as a Trainer.
+    let allowed = if d.has_subtype("Item") {
+        e.trigger == Trigger::Play && state.item_lock_turn[me] != state.turn
+    } else if d.has_subtype("Supporter") {
+        e.trigger == Trigger::Play
+            && state.flags.supporter.is_none()
+            && (state.turn != 1 || e.ops.first() == Some(&Op::FirstTurnSupporter))
+    } else if d.has_subtype("Stadium") {
+        !state.flags.stadium_played && state.stadium.is_none_or(|(s, _)| card(s).name != d.name)
+    } else {
+        false
+    };
+    // A Stadium with an action runs nothing when played, so it has no play condition.
+    let on_play = e.trigger != Trigger::StadiumAction;
+    allowed && (!on_play || can_start(state, me, &Source::Trainer(c), &e.ops))
+}
+
+/// `UseStadium` is legal once per player per turn when the Stadium in play has an action
+/// whose conditions hold for the current player (the Stadium's owner does not matter).
+fn can_use_stadium(state: &State) -> bool {
+    let Some((s, _)) = state.stadium else {
+        return false;
+    };
+    if state.flags.stadium_used {
+        return false;
+    }
+    match rule_effect(s) {
+        Some(e) if e.trigger == Trigger::StadiumAction => {
+            can_start(state, state.current, &Source::Trainer(s), &e.ops)
+        }
+        _ => false,
+    }
+}
+
+/// The current player's Active (if any), then the Bench slots.
+fn in_play_slots(state: &State) -> impl Iterator<Item = Slot> {
+    let p = &state.players[state.current];
+    let active = p.active.as_ref().map(|_| Slot::Active);
+    let bench = (0..p.bench.len()).map(|i| Slot::Bench(i as u8));
+    active.into_iter().chain(bench)
+}
+
+/// Distinct energy ids attached to the active Pokémon.
+fn attached_energy(state: &State) -> Vec<CardId> {
+    let mut out: Vec<CardId> = Vec::new();
+    if let Some(active) = &state.players[state.current].active {
+        for &e in &active.energy {
+            if !out.contains(&e) {
+                out.push(e);
+            }
+        }
+    }
+    out
+}
+
+pub(super) fn legal_actions(state: &State) -> Vec<Action> {
+    // Room for a typical main phase, so the list rarely grows.
+    let mut out = Vec::with_capacity(32);
+    if state.step != TurnStep::Main || state.turn == 0 {
+        return out;
+    }
+    if state.flags.attacks > 0 {
+        // Festival Lead's second attack (`attack::attack_again`): the attacks and EndTurn only.
+        attack::legal_actions(state, &mut out);
+        out.push(Action::EndTurn);
+        return out;
+    }
+    let me = &state.players[state.current];
+
+    if me.bench.len() < passive::bench_limit(state, state.current) {
+        // A Basic Pokémon, or a Pokémon whose Ability puts it onto the Bench (Talonflame ex).
+        let benchable = |c| card(c).is_basic_pokemon() || from_hand_ability(state, c).is_some();
+        for c in unique_in_hand(state, benchable) {
+            out.push(Action::PlayBasic(c));
+        }
+        // An Antique fossil is an Item: Itchy Pollen stops it.
+        let item_ok = state.item_lock_turn[state.current] != state.turn;
+        for c in unique_in_hand(state, |c| item_ok && passive::is_fossil(state, c)) {
+            out.push(Action::PlayBasic(c));
+        }
+    }
+    // Genesect's ACE Nullifier: no ACE SPEC card leaves the hand (play or attach).
+    let locked = passive::ace_spec_locked(state, state.current);
+    let allowed = |c: CardId| !(locked && card(c).is_ace_spec());
+    for c in unique_in_hand(state, |c| {
+        card(c).supertype == Supertype::Trainer && allowed(c)
+    }) {
+        if can_play_trainer(state, c) {
+            out.push(Action::PlayTrainer(c));
+        }
+    }
+    if !state.flags.energy_attached {
+        for c in unique_in_hand(state, |c| {
+            card(c).supertype == Supertype::Energy && allowed(c)
+        }) {
+            for target in in_play_slots(state) {
+                if me.slot(target).is_some_and(|m| !energy::can_attach(c, m)) {
+                    continue;
+                }
+                out.push(Action::AttachEnergy { card: c, target });
+            }
+        }
+    }
+    // A Pokémon Tool is not an Item: Itchy Pollen does not stop it.
+    for c in unique_in_hand(state, |c| card(c).has_subtype("Pokémon Tool") && allowed(c)) {
+        for target in in_play_slots(state) {
+            if me.slot(target).is_some_and(|m| m.tool.is_none()) {
+                out.push(Action::AttachTool { card: c, target });
+            }
+        }
+    }
+    if state.turn > 2 {
+        let evolutions = unique_in_hand(state, |c| {
+            matches!(card(c).stage(), Some(Stage::Stage1 | Stage::Stage2))
+        });
+        for c in evolutions {
+            for target in in_play_slots(state) {
+                let mon = me.slot(target).expect("slot is in play");
+                if evolves_onto(c, mon) && passive::may_evolve_now(state, mon, c) {
+                    out.push(Action::Evolve { card: c, target });
+                }
+            }
+        }
+    }
+    ability_actions(state, &mut out);
+    // A fossil alone in its stack may be discarded from play (`UseAbility` index 1).
+    for slot in in_play_slots(state) {
+        let mon = me.slot(slot).expect("slot is in play");
+        if mon.cards.len() == 1 && passive::is_fossil(state, mon.top_card()) {
+            out.push(Action::UseAbility { slot, index: 1 });
+        }
+    }
+    if can_use_stadium(state) {
+        out.push(Action::UseStadium);
+    }
+    if let Some(active) = &me.active
+        && !state.flags.retreated
+        && active.rotation != Some(Rotation::Asleep)
+        && !matches!(active.rotation, Some(Rotation::Paralyzed { .. }))
+        && !marker::has(active, state.turn, MarkerKind::CantRetreat)
+        && !passive::is_fossil(state, active.top_card())
+        && energy::count(state, state.current, active, Filter::Energy)
+            >= passive::retreat_cost(state, state.current, Slot::Active) as u16
+    {
+        for to in 0..me.bench.len() {
+            out.push(Action::Retreat { to: to as u8 });
+        }
+    }
+    attack::legal_actions(state, &mut out);
+    out.push(Action::EndTurn);
+    out
+}
+
+pub(super) fn payment_actions(state: &State) -> Vec<Action> {
+    attached_energy(state)
+        .into_iter()
+        .map(Action::ChooseCard)
+        .collect()
+}
+
+/// Main-phase action (no decision is open).
+pub(super) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
+    let cur = state.current;
+    match action {
+        Action::PlayBasic(c) => {
+            let from_hand = from_hand_ability(state, *c).filter(|_| !card(*c).is_basic_pokemon());
+            remove_from_hand(state, cur, *c);
+            let survived = put_on_bench(state, cur, InPlay::new(*c, state.turn));
+            if let Some(index) = from_hand {
+                // Using the Ability benches the card: no offer, the card is shown (public events).
+                let slot = Slot::Bench(state.players[cur].bench.len() as u8 - 1);
+                mark_used(state, cur, slot, *c, index);
+            } else if survived && !state.is_over() {
+                let slot = Slot::Bench(state.players[cur].bench.len() as u8 - 1);
+                offer_abilities(state, cur, slot, *c, false);
+            }
+        }
+        Action::UseAbility { slot, index } => use_ability(state, rng, *slot, *index),
+        Action::PlayTrainer(c) => play_trainer(state, rng, *c),
+        Action::UseStadium => {
+            let (s, _) = state.stadium.expect("UseStadium needs a Stadium");
+            state.flags.stadium_used = true;
+            push_event(state, public_event(EventKind::UseStadium, cur, Some(s), 0));
+            start(state, rng, cur, Source::Trainer(s));
+        }
+        Action::AttachEnergy { card, target } => {
+            remove_from_hand(state, cur, *card);
+            if let Some(mon) = state.players[cur].slot_mut(*target) {
+                mon.energy.push(*card);
+            }
+            state.flags.energy_attached = true;
+            push_event(state, public_event(EventKind::Attach, cur, Some(*card), 0));
+            attach_trigger(state, rng, *card, *target);
+            // Jet Energy: attached to a Benched Pokémon, it switches in.
+            let jet = matches!(
+                rule_effect(*card).map(|e| e.trigger),
+                Some(Trigger::Passive(Passive::SwitchOnBenchAttach))
+            );
+            if let (true, Slot::Bench(i)) = (jet, *target) {
+                swap_active(state, cur, i);
+                let top = state.players[cur].active.as_ref().map(|m| m.top_card());
+                push_event(state, public_event(EventKind::Switch, cur, top, 0));
+            }
+        }
+        Action::AttachTool { card, target } => {
+            remove_from_hand(state, cur, *card);
+            if let Some(mon) = state.players[cur].slot_mut(*target) {
+                mon.tool = Some(*card);
+            }
+            push_event(state, public_event(EventKind::Attach, cur, Some(*card), 0));
+        }
+        Action::Evolve { card, target } => {
+            remove_from_hand(state, cur, *card);
+            evolve(state, cur, *target, *card, true);
+            // A Stage 2 under Gravity Mountain may have less HP than the damage it carries.
+            resolve_knockouts(state);
+        }
+        Action::Retreat { to } => start_retreat(state, *to),
+        Action::Attack(i) => {
+            let active = state.players[cur].active.as_ref().expect("attacker exists");
+            attack::begin_attack(state, rng, active.top_card(), *i)
+        }
+        Action::AttackWith { bench, index } => attack::apply_with(state, rng, *bench, *index),
+        Action::EndTurn => state.step = TurnStep::Checkup,
+        _ => {}
+    }
+}
+
+/// A Special Energy attached from the hand runs its `OnAttach` program when the Pokémon has
+/// that type.
+fn attach_trigger(state: &mut State, rng: &mut ChaCha8Rng, c: CardId, target: Slot) {
+    let cur = state.current;
+    let Some(Trigger::OnAttach(t)) = rule_effect(c).map(|e| e.trigger) else {
+        return;
+    };
+    let mon = state.players[cur].slot(target);
+    let typed = mon.is_some_and(|m| t.is_none_or(|t| passive::types(m).contains(&t)));
+    if typed {
+        start(state, rng, cur, Source::Trainer(c));
+    }
+}
+
+fn use_ability(state: &mut State, rng: &mut ChaCha8Rng, slot: Slot, index: u8) {
+    let cur = state.current;
+    let c = *state.players[cur]
+        .slot(slot)
+        .expect("in play")
+        .cards
+        .last()
+        .expect("non-empty");
+    if index == 1 && passive::fossil_hp(c).is_some() {
+        discard_from_play(state, cur, slot);
+        return;
+    }
+    mark_used(state, cur, slot, c, index);
+    start(
+        state,
+        rng,
+        cur,
+        Source::Ability {
+            slot,
+            card: c,
+            index,
+        },
+    );
+}
+
+/// A fossil leaves play by its owner's choice: every card of the stack, its Energy and its Tool
+/// go to the discard pile (Discard events). Not a Knock Out: no Prize cards. Then promotion, or
+/// a loss when it was the last Pokémon.
+fn discard_from_play(state: &mut State, player: usize, slot: Slot) {
+    // The Tool leaves through the one Tool-removal path.
+    discard_tool(state, player, slot);
+    let mon = match slot {
+        Slot::Active => state.players[player].active.take(),
+        Slot::Bench(i) => Some(state.players[player].bench.remove(i as usize)),
+    };
+    let mon = mon.expect("a fossil in play");
+    let mut all = mon.cards;
+    all.extend(mon.energy);
+    state.players[player].discard.extend(&all);
+    for c in all {
+        push_event(state, public_event(EventKind::Discard, player, Some(c), 0));
+    }
+    resolve_knockouts(state);
+}
+
+/// `UseAbility` for every Activated Ability of the current player's Pokémon that can be used now.
+fn ability_actions(state: &State, out: &mut Vec<Action>) {
+    let me = &state.players[state.current];
+    for slot in in_play_slots(state) {
+        let mon = me.slot(slot).expect("slot is in play");
+        let c = *mon.cards.last().expect("non-empty");
+        for index in 0..mon.top().abilities.len().min(2) as u8 {
+            let Some(Trigger::Activated {
+                once_per_turn,
+                name_limit,
+            }) = ability_trigger(c, index)
+            else {
+                continue;
+            };
+            if !passive::abilities_on(state, state.current, slot) {
+                continue;
+            }
+            let source = Source::Ability {
+                slot,
+                card: c,
+                index,
+            };
+            let fresh = !once_per_turn || mon.ability_used_turn[index as usize] != state.turn;
+            let free =
+                name_limit.is_none_or(|n| !state.flags.ability_names_used.iter().any(|u| u == n));
+            let ops = program(&source).expect("an Activated Ability has a program");
+            if fresh && free && can_start(state, state.current, &source, ops) {
+                out.push(Action::UseAbility { slot, index });
+            }
+        }
+    }
+}
+
+/// Items and Supporters go to the discard at once, a Stadium replaces the one in play.
+fn play_trainer(state: &mut State, rng: &mut ChaCha8Rng, c: CardId) {
+    let cur = state.current;
+    remove_from_hand(state, cur, c);
+    push_event(state, public_event(EventKind::PlayTrainer, cur, Some(c), 0));
+    let mut old_owner = None;
+    if card(c).has_subtype("Stadium") {
+        old_owner = state.stadium.take().map(|(old, owner)| {
+            state.players[owner].discard.push(old);
+            push_event(state, public_event(EventKind::Discard, owner, Some(old), 0));
+            owner
+        });
+        state.stadium = Some((c, cur));
+        state.flags.stadium_played = true;
+        // "Once during each player's turn" counts per Stadium: the new one is unused.
+        state.flags.stadium_used = false;
+    } else {
+        state.players[cur].discard.push(c);
+        if card(c).has_subtype("Supporter") {
+            state.flags.supporter = Some(c);
+        }
+    }
+    // An activated Stadium runs its program on `UseStadium`; a passive one is read from the board.
+    // A Stadium that lowers HP can knock Pokémon out at once (a different Stadium may have lifted it).
+    if trainer_trigger(c) == Some(Trigger::Play) {
+        start(state, rng, cur, Source::Trainer(c));
+    } else if card(c).has_subtype("Stadium") {
+        resolve_knockouts(state);
+    }
+    // The Bench limit may have dropped (Area Zero Underdepths left play): its owner discards first.
+    if let Some(owner) = old_owner {
+        bench::enforce_bench_limits(state, owner);
+    }
+}
+
+/// Retreat Cost is paid in units, card by card; a card may pay more than is left. Nothing to
+/// choose with a cost of 0, one distinct card, or exactly as many units as the cost.
+fn start_retreat(state: &mut State, to: u8) {
+    let cur = state.current;
+    let active = state.players[cur].active.as_ref().expect("active exists");
+    let cost = passive::retreat_cost(state, cur, Slot::Active);
+    let units = energy::count(state, cur, active, Filter::Energy);
+    if cost == 0 || attached_energy(state).len() == 1 || units == cost as u16 {
+        // Discard the first cards until the cost is paid, each counted before it leaves.
+        let mut left = cost;
+        while left > 0 {
+            let active = state.players[cur].active.as_ref().expect("active exists");
+            let Some(&e) = active.energy.first() else {
+                break;
+            };
+            left = left.saturating_sub(energy::card_units(state, cur, active, e).1);
+            discard_energy(state, None);
+        }
+        finish_retreat(state, to);
+    } else {
+        state.pending.push(Pending {
+            player: cur,
+            decision: Decision::RetreatPayment {
+                remaining: cost,
+                to,
+            },
+        });
+    }
+}
+
+/// Discards the active's energy `which`, or its first one when `None`.
+fn discard_energy(state: &mut State, which: Option<CardId>) {
+    let p = &mut state.players[state.current];
+    let Some(active) = p.active.as_mut() else {
+        return;
+    };
+    let pos = match which {
+        Some(e) => active.energy.iter().position(|&x| x == e),
+        None => Some(0),
+    };
+    if let Some(pos) = pos
+        && pos < active.energy.len()
+    {
+        let e = active.energy.remove(pos);
+        p.discard.push(e);
+        let cur = state.current;
+        push_event(state, public_event(EventKind::Discard, cur, Some(e), 0));
+    }
+}
+
+/// Swaps the player's Active with Bench `to`; the one going to the Bench loses its conditions.
+pub(super) fn swap_active(state: &mut State, player: usize, to: u8) {
+    let p = &mut state.players[player];
+    let mut old = p.active.take().expect("active exists");
+    old.clear_conditions();
+    let new = replace(&mut p.bench[to as usize], old);
+    p.active = Some(new);
+}
+
+fn finish_retreat(state: &mut State, to: u8) {
+    swap_active(state, state.current, to);
+    state.flags.retreated = true;
+    let cur = state.current;
+    push_event(
+        state,
+        public_event(EventKind::Retreat, cur, None, to as i16),
+    );
+    // The Retreat Cost may have been Growing Grass Energy: less HP can Knock the Pokémon Out.
+    resolve_knockouts(state);
+}
+
+/// Answer to `RetreatPayment`; the decision is already popped. The chosen card pays its units,
+/// counted before it leaves.
+pub(super) fn apply_payment(state: &mut State, remaining: u8, to: u8, action: &Action) {
+    if let Action::ChooseCard(e) = action {
+        let cur = state.current;
+        let active = state.players[cur].active.as_ref().expect("active exists");
+        let remaining = remaining.saturating_sub(energy::card_units(state, cur, active, *e).1);
+        discard_energy(state, Some(*e));
+        if remaining > 0 {
+            state.pending.push(Pending {
+                player: state.current,
+                decision: Decision::RetreatPayment { remaining, to },
+            });
+        } else {
+            finish_retreat(state, to);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::Game;
+    use crate::testing::{blank_state, energy, print};
+
+    /// A pre-damaged Pokémon benched under Risky Ruins during a running Poffin search is
+    /// Knocked Out, the opponent takes the prize, and the search finishes normally.
+    #[test]
+    fn risky_ruins_ko_during_an_effect_frame() {
+        let (poffin, froakie) = (print("TEF", "144"), print("SCR", "39"));
+        let water = energy(EnergyType::Water);
+        let mut s = blank_state(3, 0);
+        for pl in &mut s.players {
+            pl.active = Some(InPlay::new(print("ASC", "20"), 0));
+        }
+        s.stadium = Some((print("MEG", "127"), 1));
+        s.players[0].hand = vec![poffin];
+        s.players[0].deck = vec![water, froakie, froakie, froakie];
+        s.players[1].prizes = vec![water; 3];
+        let before = s.cards_of(0).len();
+        let mut game = Game::from_state(s, 1);
+
+        game.step(&Action::PlayTrainer(poffin)).unwrap();
+        game.step(&Action::ChooseCard(froakie)).unwrap();
+        // Mid-frame: bench a Pokémon with 20 HP left (taken from the deck, so no card is added).
+        let mut hurt = InPlay::new(game.state.players[0].deck.pop().unwrap(), 3);
+        hurt.damage = hurt.printed_hp() - 20;
+        assert!(!put_on_bench(&mut game.state, 0, hurt));
+        assert_eq!(game.state.players[0].bench.len(), 1);
+        assert_eq!(game.state.players[1].prizes.len(), 2);
+
+        // The frame is still open and finishes normally.
+        assert_eq!(game.state.effects.len(), 1);
+        game.step(&Action::Done).unwrap();
+        assert!(game.state.effects.is_empty() && game.state.pending.is_empty());
+        assert_eq!(game.state.players[0].bench.len(), 1);
+        assert_eq!(game.state.cards_of(0).len(), before);
+        assert_eq!(game.state.cards_of(1).len(), 1 + 3 + 1); // active, prizes, stadium
+    }
+}

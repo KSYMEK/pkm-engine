@@ -1,0 +1,550 @@
+//! Energy acceleration (attack templates): attach from the deck, the discard pile or the hand.
+
+use crate::common::*;
+use pkm_engine::actions::Action;
+use pkm_engine::cards::CardId;
+use pkm_engine::cards::EnergyType::{
+    self, Fighting, Fire, Grass, Lightning, Metal, Psychic, Water,
+};
+use pkm_engine::game::Game;
+use pkm_engine::observe::{effect_prompt, token};
+use pkm_engine::state::{EventKind, InPlay, Slot, State};
+use pkm_engine::testing::{energy, in_main, logged, options, print};
+
+fn mist() -> CardId {
+    print("TEF", "161")
+}
+
+fn ultra_ball() -> CardId {
+    print("MEG", "131")
+}
+
+/// The attacker (with `types` attached) against Mega Kangaskhan ex, a Charmander on my Bench.
+fn duel(card: CardId, types: &[EnergyType]) -> State {
+    let mut s = setup(with_energy(card, types), with_energy(kangaskhan(), &[]));
+    s.players[0].bench = vec![InPlay::new(charmander(), 0)];
+    s
+}
+
+fn go(s: State, index: u8) -> Game {
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(index)).unwrap();
+    game
+}
+
+fn pick(game: &mut Game, c: CardId) {
+    game.step(&Action::ChooseCard(c)).unwrap();
+}
+
+fn done(game: &mut Game) {
+    game.step(&Action::Done).unwrap();
+}
+
+fn on_bench(game: &Game, i: usize) -> Vec<CardId> {
+    game.state.players[0].bench[i].energy.clone()
+}
+
+fn on_active(game: &Game) -> Vec<CardId> {
+    game.state.players[0]
+        .active
+        .as_ref()
+        .unwrap()
+        .energy
+        .clone()
+}
+
+fn shuffles(game: &Game) -> usize {
+    logged(game, EventKind::Shuffle).len()
+}
+
+fn attaches(game: &Game) -> Vec<CardId> {
+    let all = logged(game, EventKind::Attach);
+    all.iter().filter_map(|a| a.1).collect()
+}
+
+#[test]
+fn deck_energy_attaches_in_any_way() {
+    let (grass, fire, water, lightning) = (
+        energy(Grass),
+        energy(Fire),
+        energy(Water),
+        energy(Lightning),
+    );
+    // Teal Mask Ogerpon DRI 26 Grass Kagura: any of my Pokémon.
+    let mut s = duel(print("DRI", "26"), &[Grass]);
+    s.players[0].deck = vec![grass, water, grass];
+    let mut game = go(s, 0);
+    assert_eq!(options(&game), (vec![grass], true));
+    pick(&mut game, grass);
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine(Slot::Active), mine(Slot::Bench(0))]
+    );
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert_eq!(on_bench(&game, 0), vec![grass]);
+    assert_eq!(logged(&game, EventKind::Attach)[0].1, Some(grass));
+    assert_eq!(shuffles(&game), 1);
+    assert_eq!(game.state.players[0].deck.len(), 2);
+    // An empty deck: nothing is asked.
+    let mut s = duel(print("DRI", "26"), &[Grass]);
+    s.players[0].deck = Vec::new();
+    assert!(in_main(&go(s, 0)));
+
+    // Thundurus BLK 33 Charge: this Pokémon, no slot decision.
+    let mut s = duel(print("BLK", "33"), &[Lightning]);
+    s.players[0].deck = vec![lightning, water];
+    let mut game = go(s, 0);
+    assert_eq!(options(&game), (vec![lightning], true));
+    pick(&mut game, lightning);
+    assert_eq!(on_active(&game), vec![energy(Lightning), lightning]);
+    assert_eq!(shuffles(&game), 1);
+
+    // Bewear SFA 53 Power Charger: any Basic Energy to this Pokémon, after 30 damage.
+    let mut s = duel(print("SFA", "53"), &[Water]);
+    s.players[0].deck = vec![fire, water];
+    let mut game = go(s, 0);
+    assert_eq!(options(&game), (sorted(vec![fire, water]), true));
+    pick(&mut game, fire);
+    assert_eq!(on_active(&game), vec![water, fire]);
+    assert_eq!(hits(&game, 1).len(), 1);
+
+    // Articuno JTG 32 and Cresselia PFL 39: up to 2 of one type to this Pokémon.
+    for (card, t) in [(print("JTG", "32"), Water), (print("PFL", "39"), Psychic)] {
+        let e = energy(t);
+        let mut s = duel(card, &[t]);
+        s.players[0].deck = vec![e, e, e, fire];
+        let mut game = go(s, 0);
+        assert_eq!(options(&game), (vec![e], true));
+        pick(&mut game, e);
+        assert_eq!(options(&game), (vec![e], true));
+        pick(&mut game, e);
+        assert_eq!(on_active(&game).len(), 3);
+        assert_eq!(shuffles(&game), 1);
+    }
+
+    // Altaria SSP 134 Humming Charge: any 2 Basic Energy, in any way.
+    let mut s = duel(print("SSP", "134"), &[Water]);
+    s.players[0].deck = vec![fire, water, fire];
+    let mut game = go(s, 0);
+    assert_eq!(options(&game), (sorted(vec![fire, water]), true));
+    pick(&mut game, fire);
+    game.step(&mine(Slot::Active)).unwrap();
+    pick(&mut game, water);
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert_eq!(on_bench(&game, 0), vec![water]);
+    assert_eq!(on_active(&game), vec![energy(Water), fire]);
+    assert_eq!(shuffles(&game), 1);
+    assert!(in_main(&game));
+
+    // Joltik SCR 150 Jolting Charge: up to 2 Grass, then up to 2 Lightning.
+    let mut s = duel(print("SCR", "150"), &[Lightning]);
+    s.players[0].deck = vec![grass, grass, grass, lightning];
+    let mut game = go(s, 0);
+    assert_eq!(options(&game), (vec![grass], true));
+    pick(&mut game, grass);
+    game.step(&mine(Slot::Active)).unwrap();
+    pick(&mut game, grass);
+    game.step(&mine(Slot::Active)).unwrap();
+    assert_eq!(options(&game), (vec![lightning], true));
+    done(&mut game);
+    assert_eq!(on_active(&game).len(), 3);
+    assert_eq!(game.state.players[0].deck.len(), 2);
+    assert_eq!(shuffles(&game), 1);
+
+    // Boltund TEF 59 Electrifying Dash with an empty Bench: 50 damage, no search and no Shuffle.
+    let mut s = duel(print("TEF", "59"), &[Lightning]);
+    s.players[0].bench.clear();
+    s.players[0].deck = vec![lightning, lightning];
+    let game = go(s, 0);
+    assert_eq!(hits(&game, 1)[0].1, 50);
+    assert!(in_main(&game));
+    assert_eq!(shuffles(&game), 0);
+    assert_eq!(game.state.players[0].deck.len(), 2);
+
+    // Cinderace MEG 28 Turbo Flare: up to 3 Basic Energy to my Benched Pokémon.
+    let mut s = duel(print("MEG", "28"), &[Fire]);
+    s.players[0].deck = vec![fire, water];
+    let mut game = go(s, 0);
+    pick(&mut game, water);
+    assert_eq!(game.legal_actions(), vec![mine(Slot::Bench(0))]);
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert_eq!(on_bench(&game, 0), vec![water]);
+}
+
+fn sorted(mut cards: Vec<CardId>) -> Vec<CardId> {
+    cards.sort();
+    cards
+}
+
+#[test]
+fn deck_attach_decision_hides_the_deck() {
+    let (grass, water) = (energy(Grass), energy(Water));
+    let deck = vec![grass, water, grass];
+    let mut s = duel(print("DRI", "26"), &[Grass]);
+    s.players[0].deck = deck.clone();
+    let mut game = go(s, 0);
+    let (mine_obs, theirs_obs) = (game.observe(0), game.observe(1));
+    let mut seen: Vec<i32> = deck.iter().map(|&c| token(c)).collect();
+    seen.sort();
+    assert_eq!(mine_obs.deck_cards[..3], seen[..]);
+    assert!(mine_obs.deck_cards[3..].iter().all(|&t| t == 0));
+    assert!(theirs_obs.deck_cards.iter().all(|&t| t == 0));
+    assert!(mine_obs.choices.iter().any(|&t| t != 0));
+    assert!(theirs_obs.choices.iter().all(|&t| t == 0));
+    // The same prompt kind (Search) for both.
+    assert_eq!(mine_obs.decision[2], 3);
+    assert_eq!(theirs_obs.decision[2], 3);
+    // The card pick leaks nothing; the Attach event after the slot is in both logs.
+    pick(&mut game, grass);
+    assert!(game.observe(1).choices.iter().all(|&t| t == 0));
+    game.step(&mine(Slot::Active)).unwrap();
+    let attach = EventKind::Attach as i32 + 1;
+    for p in [0, 1] {
+        let obs = game.observe(p);
+        let rows: Vec<_> = obs.events.iter().filter(|r| r[0] == attach).collect();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0][2], token(grass));
+    }
+
+    // No Grass in the deck: the decision still opens, with only Done.
+    let mut s = duel(print("DRI", "26"), &[Grass]);
+    s.players[0].deck = vec![water, water];
+    let game = go(s, 0);
+    assert_eq!(game.legal_actions(), vec![Action::Done]);
+    assert!(game.observe(0).deck_cards.iter().any(|&t| t != 0));
+    assert!(game.observe(1).deck_cards.iter().all(|&t| t == 0));
+}
+
+#[test]
+fn deck_energy_to_one_benched_pokemon() {
+    let (psychic, fire, water) = (energy(Psychic), energy(Fire), energy(Water));
+    // Smoochum SSP 75 Delightful Kiss: up to 2 found, all to one Benched Pokémon.
+    let mut s = setup(
+        with_energy(print("SSP", "75"), &[]),
+        with_energy(kangaskhan(), &[]),
+    );
+    s.players[0].bench = vec![InPlay::new(charmander(), 0), InPlay::new(froakie(), 0)];
+    s.players[0].deck = vec![psychic, psychic, psychic];
+    let mut game = go(s.clone(), 0);
+    assert_eq!(options(&game), (vec![psychic], true));
+    pick(&mut game, psychic);
+    pick(&mut game, psychic);
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine(Slot::Bench(0)), mine(Slot::Bench(1))]
+    );
+    game.step(&mine(Slot::Bench(1))).unwrap();
+    assert_eq!(on_bench(&game, 1), vec![psychic, psychic]);
+    assert_eq!(attaches(&game), vec![psychic, psychic]);
+    assert_eq!(shuffles(&game), 1);
+    assert_eq!(game.state.players[0].deck.len(), 1);
+    // An empty Bench: no decision, no Shuffle event, the deck order is unchanged.
+    s.players[0].bench.clear();
+    s.players[0].deck = vec![psychic, fire, psychic];
+    let game = go(s, 0);
+    assert!(in_main(&game));
+    assert_eq!(shuffles(&game), 0);
+    assert_eq!(game.state.players[0].deck, vec![psychic, fire, psychic]);
+
+    // Flareon ex PRE 146 Burning Charge: 2 Basic Energy found, one Pokémon of mine gets both.
+    let mut s = duel(print("PRE", "146"), &[Fire, Fire]);
+    s.players[0].deck = vec![fire, water, mist()];
+    let mut game = go(s, 0);
+    assert_eq!(options(&game), (sorted(vec![fire, water]), true));
+    pick(&mut game, fire);
+    pick(&mut game, water);
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine(Slot::Active), mine(Slot::Bench(0))]
+    );
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert_eq!(on_bench(&game, 0), vec![fire, water]);
+    assert_eq!(shuffles(&game), 1);
+
+    // Azurill DLR 115: any Energy card to a Benched Pokémon; none on the Bench means no search.
+    let mut s = duel(print("DLR", "115"), &[]);
+    s.players[0].deck = vec![mist(), water];
+    let mut game = go(s.clone(), 0);
+    assert_eq!(options(&game), (sorted(vec![mist(), water]), true));
+    pick(&mut game, mist());
+    assert_eq!(game.legal_actions(), vec![mine(Slot::Bench(0))]);
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert_eq!(on_bench(&game, 0), vec![mist()]);
+    assert_eq!(shuffles(&game), 1);
+    s.players[0].bench.clear();
+    let game = go(s, 0);
+    assert!(in_main(&game));
+    assert_eq!(shuffles(&game), 0);
+    assert_eq!(game.state.players[0].deck, vec![mist(), water]);
+}
+
+#[test]
+fn discard_and_hand_energy_attaches() {
+    let (f, water, fire, grass, psychic) = (
+        energy(Fighting),
+        energy(Water),
+        energy(Fire),
+        energy(Grass),
+        energy(Psychic),
+    );
+    // Mega Lucario ex MEG 77 Aura Jab vs Dragapult ex: 130 damage, then up to 3 to the Bench.
+    let mut s = setup(
+        with_energy(print("MEG", "77"), &[Fighting]),
+        with_energy(dragapult(), &[]),
+    );
+    s.players[0].bench = vec![InPlay::new(charmander(), 0), InPlay::new(froakie(), 0)];
+    s.players[0].discard = vec![f; 4];
+    let mut game = go(s, 0);
+    assert_eq!(hits(&game, 1)[0].1, 130);
+    assert_eq!(options(&game), (vec![f], false));
+    pick(&mut game, f);
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine(Slot::Bench(0)), mine(Slot::Bench(1))]
+    );
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert_eq!(options(&game), (vec![f], true));
+    pick(&mut game, f);
+    game.step(&mine(Slot::Bench(1))).unwrap();
+    pick(&mut game, f);
+    game.step(&mine(Slot::Bench(1))).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(on_bench(&game, 0), vec![f]);
+    assert_eq!(on_bench(&game, 1), vec![f, f]);
+    assert_eq!(game.state.players[0].discard, vec![f]);
+    assert_eq!(attaches(&game), vec![f, f, f]);
+
+    // Registeel ex ASC 145 Regi Charge: 2 at most, all on my Active, no slot decision.
+    let metal = energy(Metal);
+    let mut s = duel(print("ASC", "145"), &[Metal]);
+    s.players[0].discard = vec![metal; 3];
+    let mut game = go(s, 0);
+    assert_eq!(options(&game), (vec![metal], false));
+    pick(&mut game, metal);
+    assert_eq!(options(&game), (vec![metal], true));
+    pick(&mut game, metal);
+    assert!(in_main(&game));
+    assert_eq!(on_active(&game).len(), 3);
+    assert_eq!(game.state.players[0].discard, vec![metal]);
+
+    // Varoom TWM 124: one Metal Energy; an empty discard pile asks nothing.
+    let mut s = duel(print("TWM", "124"), &[Metal]);
+    s.players[0].discard = vec![metal];
+    let mut game = go(s, 0);
+    pick(&mut game, metal);
+    assert_eq!(on_active(&game), vec![metal, metal]);
+    assert!(in_main(&game));
+    let s = duel(print("TWM", "124"), &[Metal]);
+    assert!(in_main(&go(s, 0)));
+
+    // Landorus SSP 110 Fist of Focus: any Energy card (Mist Energy too).
+    let mut s = duel(print("SSP", "110"), &[Fighting]);
+    s.players[0].discard = vec![mist()];
+    let mut game = go(s, 0);
+    assert!(hits(&game, 1).len() == 1);
+    assert_eq!(options(&game), (vec![mist()], false));
+    pick(&mut game, mist());
+    assert_eq!(on_active(&game), vec![f, mist()]);
+
+    // Furfrou SFA 51: a Basic Energy to a Benched Pokémon; an empty Bench asks nothing.
+    let mut s = duel(print("SFA", "51"), &[Water]);
+    s.players[0].discard = vec![water];
+    let mut game = go(s.clone(), 0);
+    pick(&mut game, water);
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert_eq!(on_bench(&game, 0), vec![water]);
+    s.players[0].bench.clear();
+    let game = go(s, 0);
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].discard, vec![water]);
+
+    // Oricorio SSP 26 Energy Assist: the Benched Pokémon first, then up to 2 cards onto it.
+    let mut s = duel(print("SSP", "26"), &[Fire]);
+    s.players[0].bench.push(InPlay::new(froakie(), 0));
+    s.players[0].discard = vec![water, fire, water];
+    let mut game = go(s, 0);
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine(Slot::Bench(0)), mine(Slot::Bench(1))]
+    );
+    game.step(&mine(Slot::Bench(1))).unwrap();
+    assert_eq!(options(&game), (sorted(vec![water, fire]), false));
+    pick(&mut game, water);
+    assert_eq!(options(&game), (sorted(vec![water, fire]), true));
+    pick(&mut game, fire);
+    assert!(in_main(&game));
+    assert_eq!(on_bench(&game, 1), vec![water, fire]);
+
+    // Morpeko TWM 72 Pick and Stick: up to 2, in any way, from the discard pile.
+    let mut s = duel(print("TWM", "72"), &[Lightning]);
+    s.players[0].discard = vec![water, fire];
+    let mut game = go(s, 0);
+    pick(&mut game, water);
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    pick(&mut game, fire);
+    game.step(&mine(Slot::Active)).unwrap();
+    assert_eq!(on_bench(&game, 0), vec![water]);
+    assert!(in_main(&game));
+
+    // Tornadus WHT 78 Wrapped in Wind: only a Basic Energy card of the hand, on this Pokémon.
+    let mut s = duel(print("WHT", "78"), &[Water]);
+    s.players[0].hand = vec![water, ultra_ball()];
+    let mut game = go(s, 0);
+    assert_eq!(game.legal_actions(), vec![Action::ChooseCard(water)]);
+    pick(&mut game, water);
+    assert_eq!(on_active(&game), vec![water, water]);
+    assert_eq!(game.state.players[0].hand, vec![ultra_ball()]);
+
+    // Chansey TWM 187: a Pokémon first, then the card.
+    let mut s = duel(print("TWM", "187"), &[Water]);
+    s.players[0].hand = vec![fire];
+    let mut game = go(s, 0);
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine(Slot::Active), mine(Slot::Bench(0))]
+    );
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    pick(&mut game, fire);
+    assert_eq!(on_bench(&game, 0), vec![fire]);
+
+    // Mesprit SSP 204 Full Heart: 2 at most, in any way.
+    let mut s = duel(print("SSP", "204"), &[Psychic]);
+    s.players[0].hand = vec![psychic; 3];
+    let mut game = go(s, 0);
+    assert_eq!(options(&game), (vec![psychic], false));
+    pick(&mut game, psychic);
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert_eq!(options(&game), (vec![psychic], true));
+    pick(&mut game, psychic);
+    game.step(&mine(Slot::Active)).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].hand, vec![psychic]);
+
+    // Pikachu ex 30C 150 Zip-Zap Frenzy: Done is offered from the start.
+    let mut s = duel(print("30C", "150"), &[Lightning]);
+    s.players[0].hand = vec![fire, water, grass, ultra_ball()];
+    let mut game = go(s, 0);
+    assert_eq!(options(&game), (sorted(vec![fire, water, grass]), true));
+    pick(&mut game, fire);
+    game.step(&mine(Slot::Active)).unwrap();
+    done(&mut game);
+    assert_eq!(game.state.players[0].hand.len(), 3);
+    assert!(in_main(&game));
+
+    // Mewtwo 30C 63 Empower: up to 2 to one of my Pokémon (the Pokémon first).
+    let mut s = duel(print("30C", "63"), &[Psychic]);
+    s.players[0].discard = vec![water, fire];
+    let mut game = go(s, 0);
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    pick(&mut game, water);
+    pick(&mut game, fire);
+    assert_eq!(on_bench(&game, 0), vec![water, fire]);
+}
+
+#[test]
+fn top_cards_energy_and_energy_moves() {
+    let (water, fire, lightning, filler) =
+        (energy(Water), energy(Fire), energy(Lightning), froakie());
+    // Lapras ex SCR 158 Larimar Rain: the top 20 of a 25-card deck hold 3 Energy cards.
+    let mut deck = vec![filler; 5];
+    deck.extend(vec![filler; 17]);
+    deck.extend([water, fire, lightning]);
+    let mut s = duel(print("SCR", "158"), &[Water, Psychic, Metal]);
+    s.players[0].deck = deck;
+    let mut game = go(s, 1);
+    let reveal = EventKind::Reveal as i32 + 1;
+    let revealed = |g: &Game, p: usize| {
+        g.observe(p)
+            .events
+            .iter()
+            .filter(|r| r[0] == reveal)
+            .count()
+    };
+    assert_eq!(revealed(&game, 0), 20);
+    assert_eq!(revealed(&game, 1), 0);
+    assert_eq!(options(&game), (sorted(vec![water, fire, lightning]), true));
+    pick(&mut game, fire);
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    pick(&mut game, water);
+    game.step(&mine(Slot::Active)).unwrap();
+    done(&mut game);
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].deck.len(), 23);
+    assert_eq!(shuffles(&game), 1);
+    assert_eq!(on_bench(&game, 0), vec![fire]);
+
+    // Tornadus WHT 78 Hurricane (index 1) with [water, fire, Mist Energy]: Basic Energy only.
+    let mut s = duel(print("WHT", "78"), &[]);
+    s.players[0].active.as_mut().unwrap().energy = vec![water, fire, mist()];
+    let mut game = go(s, 1);
+    assert_eq!(hits(&game, 1)[0].1, 100);
+    assert_eq!(game.legal_actions().len(), 2);
+    assert_eq!(options(&game), (sorted(vec![fire, water]), false));
+    pick(&mut game, fire);
+    assert_eq!(game.legal_actions(), vec![mine(Slot::Bench(0))]);
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert_eq!(on_bench(&game, 0), vec![fire]);
+    assert_eq!(on_active(&game), vec![water, mist()]);
+
+    // Frosmoth ASC 53 Cold Cyclone: a Water Energy to a Benched Pokémon.
+    let mut s = duel(print("ASC", "53"), &[]);
+    s.players[0].active.as_mut().unwrap().energy = vec![water, water, fire];
+    let mut game = go(s, 0);
+    assert_eq!(options(&game), (vec![water], false));
+    pick(&mut game, water);
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert_eq!(on_bench(&game, 0), vec![water]);
+    assert_eq!(on_active(&game), vec![water, fire]);
+}
+
+#[test]
+fn attach_any_prompts_and_hand_attaches_reveal_late() {
+    let (water, fire, psychic) = (energy(Water), energy(Fire), energy(Psychic));
+    // This shape (Articuno JTG 32, up to 2): a card per attachment, no Pokémon step.
+    let mut s = duel(print("JTG", "32"), &[Water]);
+    s.players[0].deck = vec![water, water];
+    let mut game = go(s, 0);
+    let p = effect_prompt(&game.state).unwrap();
+    assert_eq!((p.count, p.max), (0, 2));
+    pick(&mut game, water);
+    let p = effect_prompt(&game.state).unwrap();
+    assert_eq!((p.count, p.max), (1, 2));
+    // The slot-asking shape (Altaria SSP 134, 2 at most): a card, then its Pokémon.
+    let mut s = duel(print("SSP", "134"), &[Water]);
+    s.players[0].deck = vec![fire, water];
+    let mut game = go(s, 0);
+    let p = effect_prompt(&game.state).unwrap();
+    assert_eq!((p.count, p.max), (0, 4));
+    pick(&mut game, fire);
+    let p = effect_prompt(&game.state).unwrap();
+    assert_eq!((p.count, p.max), (1, 4));
+    game.step(&mine(Slot::Active)).unwrap();
+    let p = effect_prompt(&game.state).unwrap();
+    assert_eq!((p.count, p.max), (2, 4));
+
+    // A hand attach (Mesprit SSP 204) shows the opponent nothing until the Attach event.
+    let mut s = duel(print("SSP", "204"), &[Psychic]);
+    s.players[0].hand = vec![psychic; 2];
+    let mut game = go(s, 0);
+    let attach = EventKind::Attach as i32 + 1;
+    let rows = |g: &Game| {
+        g.observe(1)
+            .events
+            .iter()
+            .filter(|r| r[0] == attach)
+            .count()
+    };
+    assert!(game.observe(1).choices.iter().all(|&t| t == 0));
+    pick(&mut game, psychic);
+    assert!(game.observe(1).choices.iter().all(|&t| t == 0));
+    assert_eq!(rows(&game), 0);
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert_eq!(rows(&game), 1);
+
+    // Pikachu ex 30C 150 with no Basic Energy in hand: no decision.
+    let mut s = duel(print("30C", "150"), &[Lightning]);
+    s.players[0].hand = vec![ultra_ball()];
+    let game = go(s, 0);
+    assert!(effect_prompt(&game.state).is_none());
+    assert!(in_main(&game));
+}

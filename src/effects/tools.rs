@@ -1,0 +1,118 @@
+//! Pokémon Tool rules of the effect table. Keys are copied verbatim from data/cards.json.
+
+use super::{Filter, Op, Passive, Table, Target, Trigger, Who, ability, add, passive_rule};
+use crate::cards::EnergyType;
+
+pub(super) fn add_all(m: &mut Table) {
+    // Hero's Cape (the hook is `passive::max_hp`)
+    add(
+        m,
+        "heros_cape_adds_hp",
+        "The Pokémon this card is attached to gets +100 HP.",
+        passive_rule(Passive::ExtraHp(100), vec![]),
+    );
+    // Air Balloon (the hook is `passive::retreat_cost`)
+    add(
+        m,
+        "air_balloon_lowers_the_retreat_cost_by_two",
+        "The Retreat Cost of the Pokémon this card is attached to is ColorlessColorless less.",
+        passive_rule(Passive::RetreatLess(2), vec![]),
+    );
+    // Lucky Helmet
+    add(
+        m,
+        "lucky_helmet_draws_two_when_the_active_is_hit",
+        "If the Pokémon this card is attached to is in the Active Spot and is damaged by an attack from your opponent's Pokémon (even if this Pokémon is Knocked Out), draw 2 cards.",
+        ability(Trigger::OnDamagedActive, vec![Op::Draw(Who::Me, 2)]),
+    );
+    // Handheld Fan
+    add(
+        m,
+        "handheld_fan_moves_an_energy_of_the_attacker",
+        "If the Pokémon this card is attached to is in the Active Spot and is damaged by an attack from your opponent's Pokémon (even if this Pokémon is Knocked Out), move an Energy from the Attacking Pokémon to 1 of your opponent's Benched Pokémon.",
+        ability(
+            Trigger::OnDamagedActive,
+            vec![Op::MoveEnergy {
+                from: Target::Attacker,
+                to: Target::OppBench,
+                filter: Filter::Energy,
+            }],
+        ),
+    );
+    // Prize hooks: `knockout::prizes_for` reads these.
+    // Lillie's Pearl
+    add(
+        m,
+        "prize_hooks_change_the_prizes_taken",
+        "If the Lillie's Pokémon this card is attached to is Knocked Out by damage from an attack from your opponent's Pokémon, that player takes 1 fewer Prize card.",
+        passive_rule(Passive::FewerPrizesNamed("Lillie's "), vec![]),
+    );
+    // Binding Mochi (the hook is `damage::deal_attack_damage`)
+    add(
+        m,
+        "binding_mochi_adds_forty_while_poisoned",
+        "Attacks used by the Poisoned Pokémon this card is attached to do 40 more damage to your opponent's Active Pokémon (before applying Weakness and Resistance).",
+        passive_rule(Passive::PoisonedDealsMore(40), vec![]),
+    );
+    // Survival Brace
+    add(
+        m,
+        "full_hp_pokemon_survive_with_ten_hp",
+        "If the Pokémon this card is attached to has full HP and would be Knocked Out by damage from an attack from your opponent's Pokémon, it is not Knocked Out, and its remaining HP becomes 10. Then, discard this card.",
+        passive_rule(Passive::SurvivesAtFullHp, vec![]),
+    );
+    // Colbur, Haban, Occa, Babiri, Payapa and Passho Berry
+    for (text, t) in [
+        (
+            "If the Pokémon this card is attached to is damaged by an attack from your opponent's Darkness Pokémon, it takes 60 less damage (after applying Weakness and Resistance), and discard this card.",
+            EnergyType::Darkness,
+        ),
+        (
+            "If the Pokémon this card is attached to is damaged by an attack from your opponent's Dragon Pokémon, it takes 60 less damage (after applying Weakness and Resistance), and discard this card.",
+            EnergyType::Dragon,
+        ),
+        (
+            "If the Pokémon this card is attached to is damaged by an attack from your opponent's Fire Pokémon, it takes 60 less damage (after applying Weakness and Resistance), and discard this card.",
+            EnergyType::Fire,
+        ),
+        (
+            "If the Pokémon this card is attached to is damaged by an attack from your opponent's Metal Pokémon, it takes 60 less damage (after applying Weakness and Resistance), and discard this card.",
+            EnergyType::Metal,
+        ),
+        (
+            "If the Pokémon this card is attached to is damaged by an attack from your opponent's Psychic Pokémon, it takes 60 less damage (after applying Weakness and Resistance), and discard this card.",
+            EnergyType::Psychic,
+        ),
+        (
+            "If the Pokémon this card is attached to is damaged by an attack from your opponent's Water Pokémon, it takes 60 less damage (after applying Weakness and Resistance), and discard this card.",
+            EnergyType::Water,
+        ),
+    ] {
+        add(
+            m,
+            "berries_take_sixty_less_from_their_type_then_go",
+            text,
+            passive_rule(Passive::TakesLessFromType(t, 60), vec![]),
+        );
+    }
+    add(
+        m,
+        "immunity_sources",
+        "The Ancient Pokémon this card is attached to gets +60 HP, recovers from all Special Conditions, and can't be affected by any Special Conditions.",
+        passive_rule(Passive::SubtypeHpNoConditions("Ancient", 60), vec![]),
+    );
+    // Rescue Board
+    add(
+        m,
+        "retreat_cost_sources_add_up",
+        "The Retreat Cost of the Pokémon this card is attached to is Colorless less. If that Pokémon's remaining HP is 30 or less, it has no Retreat Cost.",
+        passive_rule(Passive::RetreatLessFreeAtHp(1, 30), vec![]),
+    );
+    // Gravity Gemstone
+    add(
+        m,
+        "retreat_cost_sources_add_up",
+        "As long as the Pokémon this card is attached to is in the Active Spot, the Retreat Cost of both Active Pokémon is Colorless more.",
+        passive_rule(Passive::ActivesRetreatMore(1), vec![]),
+    );
+}

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="darkreader-lock">
+<title>pkm-engine replay</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="page-replay">
+<main class="table-wrap">
+  <div id="drop" class="drop">
+    <b>Open a replay</b>
+    <span>Drop a replay <code>.json</code> here or use “Open replay”. Served over http,
+      <code>?file=../replays/game.json</code> opens one directly.</span>
+  </div>
+  <div id="board" class="table" aria-label="Card table" hidden></div>
+  <div id="message" class="message" role="alert" hidden></div>
+</main>
+<aside class="rail" aria-label="Replay steps">
+  <header class="rail-head">
+    <span class="wordmark">pkm-engine <span>replay</span></span>
+    <label class="btn small" for="file" tabindex="0" role="button" id="file-btn"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5h4l1.5 1.5h5.5v6.5h-11z"/></svg>Open replay</label>
+    <input id="file" type="file" tabindex="-1" accept=".json,application/json" class="visually-hidden">
+  </header>
+  <p id="meta" class="meta"></p>
+  <h2 id="log-title">Log</h2>
+  <ol id="log" class="log groups" aria-labelledby="log-title"></ol>
+</aside>
+<footer id="controls" class="controls" hidden>
+  <div class="group">
+    <button id="first" class="btn icon-only" type="button" title="First step (Home)" aria-label="First step"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 3.5v9M12 3.5 6.5 8l5.5 4.5z"/></svg></button>
+    <button id="prev" class="btn icon-only" type="button" title="Previous step (Left arrow)" aria-label="Previous step"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M11 3.5 5.5 8l5.5 4.5z"/></svg></button>
+    <button id="play" class="btn" type="button" title="Play / pause (Space)"></button>
+    <button id="next" class="btn icon-only" type="button" title="Next step (Right arrow)" aria-label="Next step"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.5 10.5 8 5 12.5z"/></svg></button>
+    <button id="last" class="btn icon-only" type="button" title="Last step (End)" aria-label="Last step"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M12 3.5v9M4 3.5 9.5 8 4 12.5z"/></svg></button>
+  </div>
+  <label class="opt">Speed
+    <select id="speed">
+      <option value="0.5">0.5×</option><option value="1" selected>1×</option>
+      <option value="2">2×</option><option value="4">4×</option>
+    </select>
+  </label>
+  <input id="slider" type="range" min="0" max="0" value="0" aria-label="Step">
+  <span id="stepno" class="stepno"></span>
+  <label class="opt">View as
+    <select id="perspective"><option value="0">Player 1</option><option value="1">Player 2</option></select>
+  </label>
+  <label class="opt"><input type="checkbox" id="hide-hand"> Hide opponent's hand</label>
+</footer>
+<div id="status" class="visually-hidden" role="status" aria-live="polite"></div>
+<script type="module" src="replay.js"></script>
+</body>
+</html>

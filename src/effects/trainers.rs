@@ -1,0 +1,735 @@
+//! Trainer (Item and Supporter) rules of the effect table. Keys are copied verbatim from data/cards.json.
+
+use super::{
+    Cond, Count, Dest, Filter, Op, Passive, Table, Target, Who, Zone, add, passive_rule, play,
+    search,
+};
+use crate::cards::EnergyType;
+use crate::cards::EnergyType::Grass;
+use crate::state::Special;
+
+/// "Has Team Rocket in its name": every current card uses the "Team Rocket's " prefix.
+const TR: &str = "Team Rocket's ";
+const TR_SUPPORTER: Filter = Filter::AllOf(&[Filter::Supporter, Filter::NamePrefix(TR)]);
+
+pub(super) fn add_all(m: &mut Table) {
+    // Ultra Ball
+    add(
+        m,
+        "ultra_ball_discards_two_then_searches",
+        "You can use this card only if you discard 2 other cards from your hand. Search your deck for a Pokémon, reveal it, and put it into your hand. Then, shuffle your deck.",
+        play(vec![
+            Op::Require(Cond::OtherCardsInHand(2)),
+            Op::DiscardFromHand {
+                count: 2,
+                filter: Filter::Any,
+            },
+            search(Zone::Deck, Filter::Pokemon, 1, Dest::Hand),
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Poké Pad
+    add(
+        m,
+        "search_with_no_candidates_finishes",
+        "Search your deck for a Pokémon that doesn't have a Rule Box, reveal it, and put it into your hand. Then, shuffle your deck. (Pokémon ex, Pokémon V, etc. have Rule Boxes.)",
+        play(vec![
+            search(Zone::Deck, Filter::PokemonNoRuleBox, 1, Dest::Hand),
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Buddy-Buddy Poffin
+    add(
+        m,
+        "poffin_respects_bench_space",
+        "Search your deck for up to 2 Basic Pokémon with 70 HP or less and put them onto your Bench. Then, shuffle your deck.",
+        play(vec![
+            Op::Require(Cond::MyBenchSpace),
+            search(Zone::Deck, Filter::BasicPokemonMaxHp(70), 2, Dest::Bench),
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Night Stretcher
+    add(
+        m,
+        "night_stretcher_requires_target",
+        "Put a Pokémon or a Basic Energy card from your discard pile into your hand.",
+        play(vec![
+            Op::Require(Cond::InZone(Zone::Discard, Filter::PokemonOrBasicEnergy)),
+            search(Zone::Discard, Filter::PokemonOrBasicEnergy, 1, Dest::Hand),
+        ]),
+    );
+    // Lana's Aid
+    add(
+        m,
+        "lanas_aid_takes_up_to_three_without_rule_box_or_basic_energy",
+        "Put up to 3 in any combination of Pokémon that don't have a Rule Box and Basic Energy cards from your discard pile into your hand. (Pokémon ex, Pokémon V, etc. have Rule Boxes.)",
+        play(vec![
+            Op::Require(Cond::InZone(
+                Zone::Discard,
+                Filter::PokemonNoRuleBoxOrBasicEnergy,
+            )),
+            search(
+                Zone::Discard,
+                Filter::PokemonNoRuleBoxOrBasicEnergy,
+                3,
+                Dest::Hand,
+            ),
+        ]),
+    );
+    // Lillie's Determination
+    add(
+        m,
+        "lillies_draws_eight_with_six_prizes",
+        "Shuffle your hand into your deck. Then, draw 6 cards. If you have exactly 6 Prize cards remaining, draw 8 cards instead.",
+        play(vec![
+            Op::ShuffleHandIntoDeck(Who::Me),
+            Op::DrawPrizeBonus {
+                count: 6,
+                prizes: 6,
+                bonus: 8,
+            },
+        ]),
+    );
+    // Judge
+    add(
+        m,
+        "judge_both_draw_four",
+        "Each player shuffles their hand into their deck and draws 4 cards.",
+        play(vec![
+            Op::ShuffleHandIntoDeck(Who::Both),
+            Op::Draw(Who::Both, 4),
+        ]),
+    );
+    // Dawn
+    add(
+        m,
+        "dawn_takes_one_of_each_stage",
+        "Search your deck for a Basic Pokémon, a Stage 1 Pokémon, and a Stage 2 Pokémon, reveal them, and put them into your hand. Then, shuffle your deck.",
+        play(vec![
+            Op::SearchEach(&[Filter::BasicPokemon, Filter::Stage1, Filter::Stage2]),
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Unfair Stamp
+    add(
+        m,
+        "unfair_stamp_needs_ko_last_turn",
+        "You can use this card only if any of your Pokémon were Knocked Out during your opponent's last turn. Each player shuffles their hand into their deck. Then, you draw 5 cards, and your opponent draws 2 cards.",
+        play(vec![
+            Op::Require(Cond::KoDuringOppLastTurn),
+            Op::ShuffleHandIntoDeck(Who::Both),
+            Op::Draw(Who::Me, 5),
+            Op::Draw(Who::Opp, 2),
+        ]),
+    );
+    // Glass Trumpet
+    add(
+        m,
+        "glass_trumpet_attaches_to_up_to_two_benched_colorless",
+        "You can use this card only if you have any Tera Pokémon in play. Choose up to 2 of your Benched Colorless Pokémon and attach a Basic Energy card from your discard pile to each of them.",
+        play(vec![
+            Op::Require(Cond::MyTeraInPlay),
+            Op::Require(Cond::InZone(Zone::Discard, Filter::BasicEnergy)),
+            Op::Require(Cond::HasTarget(Target::MyBenchOfType(
+                EnergyType::Colorless,
+            ))),
+            Op::AttachToEach {
+                targets: 2,
+                filter: Filter::BasicEnergy,
+                target: Target::MyBenchOfType(EnergyType::Colorless),
+            },
+        ]),
+    );
+    // Ciphermaniac's Codebreaking
+    add(
+        m,
+        "ciphermaniac_puts_two_chosen_cards_on_top",
+        "Search your deck for 2 cards, shuffle your deck, then put those cards on top of it in any order.",
+        play(vec![
+            Op::Search {
+                zone: Zone::Deck,
+                filter: Filter::Any,
+                max: 2,
+                dest: Dest::Held,
+                distinct_types: false,
+                up_to: false,
+            },
+            Op::ShuffleDeck,
+            Op::HeldToDeckTop,
+        ]),
+    );
+    // Wondrous Patch
+    add(
+        m,
+        "wondrous_patch_attaches_psychic_energy_to_a_benched_psychic_pokemon",
+        "Attach a Basic Psychic Energy card from your discard pile to 1 of your Benched Psychic Pokémon.",
+        play(vec![
+            Op::Require(Cond::InZone(
+                Zone::Discard,
+                Filter::BasicEnergyOfType(EnergyType::Psychic),
+            )),
+            Op::Require(Cond::HasTarget(Target::MyBenchOfType(EnergyType::Psychic))),
+            Op::AttachFromDiscard {
+                max: 1,
+                min: 1,
+                filter: Filter::BasicEnergyOfType(EnergyType::Psychic),
+                target: Target::MyBenchOfType(EnergyType::Psychic),
+            },
+        ]),
+    );
+    // Secret Box: Tool and Item are separate searches; a second Tool cannot fill the Item slot.
+    add(
+        m,
+        "secret_box_takes_one_card_of_each_kind",
+        "You can use this card only if you discard 3 other cards from your hand. Search your deck for an Item card, a Pokémon Tool card, a Supporter card, and a Stadium card, reveal them, and put them into your hand. Then, shuffle your deck.",
+        play(vec![
+            Op::Require(Cond::OtherCardsInHand(3)),
+            Op::DiscardFromHand {
+                count: 3,
+                filter: Filter::Any,
+            },
+            Op::SearchEach(&[
+                Filter::Tool,
+                Filter::Item,
+                Filter::Supporter,
+                Filter::Stadium,
+            ]),
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Boss's Orders
+    add(
+        m,
+        "boss_orders_gusts_chosen_bench",
+        "Switch in 1 of your opponent's Benched Pokémon to the Active Spot.",
+        play(vec![Op::Require(Cond::OppHasBench), Op::Gust]),
+    );
+    // Switch
+    add(
+        m,
+        "switch_swaps_and_clears_conditions",
+        "Switch your Active Pokémon with 1 of your Benched Pokémon.",
+        play(vec![
+            Op::Require(Cond::MyHasBench),
+            Op::SwitchMine(Target::MyBench),
+        ]),
+    );
+    // Crushing Hammer
+    add(
+        m,
+        "crushing_hammer_heads_and_tails",
+        "Flip a coin. If heads, discard an Energy from 1 of your opponent's Pokémon.",
+        play(vec![
+            Op::FlipOrStop,
+            Op::DiscardEnergyFrom(Target::OppAny, Filter::Energy),
+        ]),
+    );
+    // Crispin
+    add(
+        m,
+        "crispin_one_to_hand_one_attached",
+        "Search your deck for up to 2 Basic Energy cards of different types, reveal them, and put 1 of them into your hand. Attach the other to 1 of your Pokémon. Then, shuffle your deck.",
+        play(vec![
+            Op::Search {
+                zone: Zone::Deck,
+                filter: Filter::BasicEnergy,
+                max: 2,
+                dest: Dest::Held,
+                distinct_types: true,
+                up_to: true,
+            },
+            Op::HeldOneToHand,
+            Op::HeldAttachTo(Target::MyAny),
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Rosa's Encouragement
+    add(
+        m,
+        "rosa_needs_more_prizes",
+        "You can use this card only if you have more Prize cards remaining than your opponent. Attach up to 2 Basic Energy cards from your discard pile to 1 of your Stage 2 Pokémon.",
+        play(vec![
+            Op::Require(Cond::MorePrizesThanOpp),
+            Op::Require(Cond::MyStage2InPlay),
+            Op::AttachFromDiscard {
+                max: 2,
+                min: 0,
+                filter: Filter::BasicEnergy,
+                target: Target::MyStage2,
+            },
+        ]),
+    );
+    // Tool Scrapper
+    add(
+        m,
+        "discard_up_to_two_tools",
+        "Choose up to 2 Pokémon Tools attached to Pokémon (yours or your opponent's) and discard them.",
+        play(vec![
+            Op::Require(Cond::ToolInPlay),
+            Op::DiscardTools {
+                max: 2,
+                target: Target::Any,
+            },
+        ]),
+    );
+    // Enhanced Hammer
+    add(
+        m,
+        "enhanced_hammer_and_megaton_blower",
+        "Discard a Special Energy from 1 of your opponent's Pokémon.",
+        play(vec![
+            Op::Require(Cond::OppPokemonHasEnergyOf(Filter::SpecialEnergy)),
+            Op::DiscardEnergyFrom(Target::OppAny, Filter::SpecialEnergy),
+        ]),
+    );
+    // Megaton Blower
+    add(
+        m,
+        "enhanced_hammer_and_megaton_blower",
+        "Discard all Pokémon Tools and Special Energy from all of your opponent's Pokémon, and discard a Stadium in play.",
+        play(vec![
+            Op::Require(Cond::OppToolSpecialOrStadium),
+            Op::DiscardAttached {
+                target: Target::OppAny,
+                filter: Filter::ToolOrSpecialEnergy,
+            },
+            Op::DiscardStadium,
+        ]),
+    );
+    // Eri
+    add(
+        m,
+        "eri_discards_up_to_two_items",
+        "Your opponent reveals their hand, and you discard up to 2 Item cards you find there.",
+        play(vec![
+            Op::RevealHand(Who::Opp),
+            Op::FromOppHand {
+                max: 2,
+                min: 0,
+                filter: Filter::Item,
+                dest: Dest::Discard,
+            },
+        ]),
+    );
+    // Xerosic's Machinations
+    add(
+        m,
+        "xerosic_discards_down_to_three",
+        "Your opponent discards cards from their hand until they have 3 cards in their hand.",
+        play(vec![Op::OppDiscardsDownTo(3)]),
+    );
+    // Energy Swatter
+    add(
+        m,
+        "energy_swatter_puts_an_energy_under_their_deck",
+        "Your opponent reveals their hand, and you choose an Energy card you find there and put it on the bottom of their deck.",
+        play(vec![
+            Op::RevealHand(Who::Opp),
+            Op::FromOppHand {
+                max: 1,
+                min: 1,
+                filter: Filter::Energy,
+                dest: Dest::DeckBottom,
+            },
+        ]),
+    );
+    // Emma
+    add(
+        m,
+        "emma_draws_per_pokemon_in_their_hand",
+        "Your opponent reveals their hand, and you draw a card for each Pokémon you find there.",
+        play(vec![
+            Op::RevealHand(Who::Opp),
+            Op::DrawPer(Count::InZone(Who::Opp, Zone::Hand, Filter::Pokemon)),
+        ]),
+    );
+    // Hand Trimmer
+    add(
+        m,
+        "hand_trimmer_both_discard_to_five",
+        "Each player discards cards from their hand until they have 5 cards in their hand. Your opponent discards first. (If a player has 5 or fewer cards in their hand, they do not discard.)",
+        play(vec![Op::OppDiscardsDownTo(5), Op::DiscardDownTo(5)]),
+    );
+    // Special Red Card
+    add(
+        m,
+        "special_red_card_sends_the_opponents_hand_under_their_deck",
+        "You can use this card only if your opponent has 3 or fewer Prize cards remaining. Your opponent shuffles their hand and puts it on the bottom of their deck. If they put any cards on the bottom of their deck in this way, they draw 3 cards.",
+        play(vec![
+            Op::Require(Cond::OppPrizesAtMost(3)),
+            Op::HandToDeckBottom(Who::Opp),
+            Op::Draw(Who::Opp, 3),
+        ]),
+    );
+    // N's PP Up
+    add(
+        m,
+        "ns_pp_up_attaches_to_a_benched_ns_pokemon",
+        "Attach a Basic Energy card from your discard pile to 1 of your Benched N's Pokémon.",
+        play(vec![
+            Op::Require(Cond::InZone(Zone::Discard, Filter::BasicEnergy)),
+            Op::Require(Cond::HasTarget(Target::MyBenchNamed("N's "))),
+            Op::AttachFromDiscard {
+                max: 1,
+                min: 1,
+                filter: Filter::BasicEnergy,
+                target: Target::MyBenchNamed("N's "),
+            },
+        ]),
+    );
+    // Blowtorch
+    add(
+        m,
+        "blowtorch_discards_a_tool_a_special_energy_or_the_stadium",
+        "You can use this card only if you discard a Basic Fire Energy card from your hand. Discard a Pokémon Tool or Special Energy card from 1 of your opponent's Pokémon, or discard a Stadium in play.",
+        play(vec![
+            Op::Require(Cond::InZone(
+                Zone::Hand,
+                Filter::BasicEnergyOfType(EnergyType::Fire),
+            )),
+            Op::Require(Cond::OppToolSpecialOrStadium),
+            Op::DiscardFromHand {
+                count: 1,
+                filter: Filter::BasicEnergyOfType(EnergyType::Fire),
+            },
+            Op::DiscardToolSpecialOrStadium,
+        ]),
+    );
+    // Transformation Tome
+    add(
+        m,
+        "transformation_tome_swaps_a_basic_from_the_discard",
+        "You must play 2 Transformation Tome cards at once. (This effect works one time for 2 cards.) Choose a Basic Pokémon in your discard pile and switch it with 1 of your Basic Pokémon in play. Any attached cards, damage counters, Special Conditions, turns in play, and any other effects remain on the new Pokémon.",
+        play(vec![
+            Op::Require(Cond::CopiesInHand(2)),
+            Op::Require(Cond::InZone(Zone::Discard, Filter::BasicPokemon)),
+            Op::Require(Cond::HasTarget(Target::MyBasic)),
+            Op::DiscardOtherCopy,
+            Op::SwapWithDiscard,
+        ]),
+    );
+    // Precious Trolley
+    add(
+        m,
+        "trolley_recycler_sacred_ash_and_enriching_energy",
+        "Search your deck for any number of Basic Pokémon and put them onto your Bench. Then, shuffle your deck.",
+        play(vec![
+            Op::Require(Cond::MyBenchSpace),
+            search(Zone::Deck, Filter::BasicPokemon, 8, Dest::Bench),
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Energy Recycler
+    add(
+        m,
+        "trolley_recycler_sacred_ash_and_enriching_energy",
+        "Shuffle up to 5 Basic Energy cards from your discard pile into your deck.",
+        play(vec![
+            Op::Require(Cond::InZone(Zone::Discard, Filter::BasicEnergy)),
+            search(Zone::Discard, Filter::BasicEnergy, 5, Dest::Held),
+            Op::HeldIntoDeck,
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Sacred Ash
+    add(
+        m,
+        "trolley_recycler_sacred_ash_and_enriching_energy",
+        "Shuffle up to 5 Pokémon from your discard pile into your deck.",
+        play(vec![
+            Op::Require(Cond::InZone(Zone::Discard, Filter::Pokemon)),
+            search(Zone::Discard, Filter::Pokemon, 5, Dest::Held),
+            Op::HeldIntoDeck,
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Cyrano
+    add(
+        m,
+        "cyrano_finds_up_to_three_pokemon_ex",
+        "Search your deck for up to 3 Pokémon ex, reveal them, and put them into your hand. Then, shuffle your deck.",
+        play(vec![
+            search(Zone::Deck, Filter::PokemonEx, 3, Dest::Hand),
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Energy Switch
+    add(
+        m,
+        "energy_switch_moves_a_basic_energy",
+        "Move a Basic Energy from 1 of your Pokémon to another of your Pokémon.",
+        play(vec![
+            Op::Require(Cond::MyHasBench),
+            Op::Require(Cond::MyPokemonHasEnergy(Filter::BasicEnergy)),
+            Op::MoveEnergy {
+                from: Target::MyAny,
+                to: Target::MyAny,
+                filter: Filter::BasicEnergy,
+            },
+        ]),
+    );
+    // Black Belt's Training (the hook is `damage::deal_attack_damage`)
+    add(
+        m,
+        "black_belts_training_adds_forty_to_an_active_ex_this_turn",
+        "During this turn, attacks used by your Pokémon do 40 more damage to your opponent's Active Pokémon ex (before applying Weakness and Resistance).",
+        play(vec![Op::ExAttackBonus(40)]),
+    );
+    // Kieran
+    add(
+        m,
+        "kieran_chooses_switch_or_ex_bonus",
+        "Choose 1: • Switch your Active Pokémon with 1 of your Benched Pokémon. • During this turn, attacks used by your Pokémon do 30 more damage to your opponent's Active Pokémon ex and Active Pokémon V (before applying Weakness and Resistance).",
+        play(vec![
+            Op::ChooseMode(2),
+            Op::SwitchMine(Target::MyBench),
+            Op::ExAttackBonus(30),
+        ]),
+    );
+    // Brock's Scouting
+    add(
+        m,
+        "brocks_scouting_two_basics_or_one_evolution",
+        "Search your deck for up to 2 Basic Pokémon or 1 Evolution Pokémon, reveal them, and put them into your hand. Then, shuffle your deck.",
+        play(vec![
+            Op::ChooseMode(2),
+            search(Zone::Deck, Filter::BasicPokemon, 2, Dest::Hand),
+            search(Zone::Deck, Filter::Evolution, 1, Dest::Hand),
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Team Rocket's Petrel
+    add(
+        m,
+        "petrel_and_hilda_search",
+        "Search your deck for a Trainer card, reveal it, and put it into your hand. Then, shuffle your deck.",
+        play(vec![
+            search(Zone::Deck, Filter::Trainer, 1, Dest::Hand),
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Hilda
+    add(
+        m,
+        "petrel_and_hilda_search",
+        "Search your deck for an Evolution Pokémon and an Energy card, reveal them, and put them into your hand. Then, shuffle your deck.",
+        play(vec![
+            Op::SearchEach(&[Filter::Evolution, Filter::Energy]),
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Pokégear 3.0
+    add(
+        m,
+        "pokegear_finds_a_supporter_in_the_top_seven",
+        "Look at the top 7 cards of your deck. You may reveal a Supporter card you find there and put it into your hand. Shuffle the other cards back into your deck.",
+        play(vec![
+            Op::Require(Cond::DeckNotEmpty),
+            Op::LookTop(7),
+            Op::HeldSearch {
+                filter: Filter::Supporter,
+                max: 1,
+                dest: Dest::Hand,
+            },
+            Op::HeldIntoDeck,
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Jumbo Ice Cream
+    add(
+        m,
+        "active_heal_items",
+        "Heal 80 damage from your Active Pokémon that has 3 or more Energy attached.",
+        play(vec![
+            Op::Require(Cond::ActiveEnergyAtLeast(3)),
+            Op::Heal {
+                amount: 80,
+                target: Target::MyActive,
+            },
+        ]),
+    );
+    // Tasty Rice Ball
+    add(
+        m,
+        "active_heal_items",
+        "Heal 30 damage from your Active Pokémon. For each Tasty Rice Ball card (not including this card) in your discard pile, heal 30 more damage.",
+        play(vec![Op::HealPer {
+            amount: 30,
+            per: 30,
+            count: Count::OtherCopiesInDiscard,
+        }]),
+    );
+    // Antique Cover, Root, Plume, Jaw, Armor, Skull, Sail Fossil
+    add(
+        m,
+        "fossil_plays_to_the_bench_as_a_basic",
+        "Play this card as if it were a 60-HP Basic Colorless Pokémon. This card can't be affected by any Special Conditions and can't retreat. At any time during your turn, you may discard this card from play.",
+        passive_rule(Passive::PlayAsBasic(60), vec![]),
+    );
+    // Rare Candy
+    add(
+        m,
+        "rare_candy_skips_the_stage_1",
+        "Choose 1 of your Basic Pokémon in play. If you have a Stage 2 card in your hand that evolves from that Pokémon, put that card onto the Basic Pokémon to evolve it, skipping the Stage 1. You can't use this card during your first turn or on a Basic Pokémon that was put into play this turn.",
+        play(vec![Op::Require(Cond::RareCandyTarget), Op::RareCandy]),
+    );
+    add(
+        m,
+        "grass_searches_take_grass_pokemon_energy_and_stadiums",
+        "Look at the top 7 cards of your deck. You may reveal up to 2 in any combination of Grass Pokémon and Basic Grass Energy cards you find there and put them into your hand. Shuffle the other cards back into your deck.",
+        play(vec![
+            Op::Require(Cond::DeckNotEmpty),
+            Op::LookTop(7),
+            Op::HeldSearch {
+                filter: Filter::AnyOf(&[
+                    Filter::PokemonOfType(Grass),
+                    Filter::BasicEnergyOfType(Grass),
+                ]),
+                max: 2,
+                dest: Dest::Hand,
+            },
+            Op::HeldIntoDeck,
+            Op::ShuffleDeck,
+        ]),
+    );
+    add(
+        m,
+        "dangerous_laser_burns_and_confuses",
+        "Your opponent's Active Pokémon is now Burned and Confused.",
+        play(vec![
+            Op::Inflict(Special::Burned, Target::OppActive),
+            Op::Inflict(Special::Confused, Target::OppActive),
+        ]),
+    );
+    // Gwynn PBL 78
+    add(
+        m,
+        "gwynn_discards_pokemon_without_a_rule_box_to_draw",
+        "Discard up to 2 Pokémon that don't have a Rule Box from your hand, and draw 3 cards for each card you discarded in this way. (Pokémon ex, Pokémon V, etc. have Rule Boxes.)",
+        play(vec![
+            Op::Require(Cond::InZone(Zone::Hand, Filter::PokemonNoRuleBox)),
+            Op::DiscardUpTo {
+                max: 2,
+                min: 1,
+                filter: Filter::PokemonNoRuleBox,
+            },
+            Op::DrawTimes(3),
+        ]),
+    );
+    // Explorer's Guidance TEF 147: the two cards go to the hand privately, the rest is discarded
+    add(
+        m,
+        "explorers_guidance_keeps_two_and_discards_the_rest",
+        "Look at the top 6 cards of your deck and put 2 of them into your hand. Discard the other cards.",
+        play(vec![
+            Op::Require(Cond::DeckNotEmpty),
+            Op::LookTop(6),
+            Op::HeldOneToHand,
+            Op::HeldOneToHand,
+            Op::HeldToDiscard,
+        ]),
+    );
+    // Honchkrow deck: Trainers
+    add(
+        m,
+        "ariana_draws_to_five_or_eight",
+        "Draw cards until you have 5 cards in your hand. If all of your Pokémon in play are Team Rocket's Pokémon, draw cards until you have 8 cards in your hand instead.",
+        play(vec![
+            Op::DrawUntil {
+                hand: 5,
+                may: false,
+            },
+            Op::StopUnless(Cond::AllInPlay(Filter::NamePrefix(TR))),
+            Op::DrawUntil {
+                hand: 8,
+                may: false,
+            },
+        ]),
+    );
+    add(
+        m,
+        "archer_needs_a_team_rockets_knock_out",
+        "You can use this card only if any of your Team Rocket's Pokémon were Knocked Out during your opponent's last turn. Each player shuffles their hand into their deck. Then, you draw 5 cards, and your opponent draws 3 cards.",
+        play(vec![
+            Op::Require(Cond::KoNamedLastTurn(TR)),
+            Op::ShuffleHandIntoDeck(Who::Both),
+            Op::Draw(Who::Me, 5),
+            Op::Draw(Who::Opp, 3),
+        ]),
+    );
+    add(
+        m,
+        "giovanni_switches_rockets_then_gusts",
+        "Switch your Active Team Rocket's Pokémon with 1 of your Benched Team Rocket's Pokémon. If you do, switch in 1 of your opponent's Benched Pokémon to the Active Spot.",
+        play(vec![
+            Op::Require(Cond::ActiveIs(Filter::NamePrefix(TR))),
+            Op::Require(Cond::HasTarget(Target::MyBenchNamed(TR))),
+            Op::SwitchMine(Target::MyBenchNamed(TR)),
+            Op::Gust,
+        ]),
+    );
+    add(
+        m,
+        "proton_may_be_played_on_the_first_turn",
+        "If you go first, you may use this card during your first turn. Search your deck for up to 3 Basic Team Rocket's Pokémon, reveal them, and put them into your hand. Then, shuffle your deck.",
+        play(vec![
+            Op::FirstTurnSupporter,
+            search(
+                Zone::Deck,
+                Filter::AllOf(&[Filter::BasicPokemon, Filter::NamePrefix(TR)]),
+                3,
+                Dest::Hand,
+            ),
+            Op::ShuffleDeck,
+        ]),
+    );
+    add(
+        m,
+        "rocket_and_supporter_searches",
+        "Search your deck for a Supporter card that has \"Team Rocket\" in its name, reveal it, and put it into your hand. Then, shuffle your deck.",
+        play(vec![
+            search(Zone::Deck, TR_SUPPORTER, 1, Dest::Hand),
+            Op::ShuffleDeck,
+        ]),
+    );
+    add(
+        m,
+        "rocket_and_supporter_searches",
+        "Search your deck for up to 3 in any combination of Supporter and Stadium cards, reveal them, and put them into your hand. Then, shuffle your deck.",
+        play(vec![
+            search(
+                Zone::Deck,
+                Filter::AnyOf(&[Filter::Supporter, Filter::Stadium]),
+                3,
+                Dest::Hand,
+            ),
+            Op::ShuffleDeck,
+        ]),
+    );
+    add(
+        m,
+        "rocket_and_supporter_searches",
+        "Look at the top 4 cards of your deck. You may reveal any number of Supporter cards you find there and put them into your hand. Shuffle the other cards back into your deck.",
+        play(vec![
+            Op::Require(Cond::DeckNotEmpty),
+            Op::LookTop(4),
+            Op::HeldSearch {
+                filter: Filter::Supporter,
+                max: 4,
+                dest: Dest::Hand,
+            },
+            Op::HeldIntoDeck,
+            Op::ShuffleDeck,
+        ]),
+    );
+    add(
+        m,
+        "rocket_and_supporter_searches",
+        "Put up to 2 Supporter cards from your discard pile into your hand.",
+        play(vec![
+            Op::Require(Cond::InZone(Zone::Discard, Filter::Supporter)),
+            search(Zone::Discard, Filter::Supporter, 2, Dest::Hand),
+        ]),
+    );
+}

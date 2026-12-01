@@ -1,0 +1,93 @@
+//! Ability templates: damage reactions and "when you play this Pokémon to evolve" offers.
+
+use super::small;
+use crate::effects::{Cond, Filter, Op, Target, Trigger, Who};
+use crate::state::Special::{Burned, Confused, Poisoned};
+
+/// The test of the "takes N less" Ability template (`tests/rules/shields.rs`).
+pub(super) const TAKES_LESS: &str = "takes_less_abilities_reduce_after_weakness";
+
+/// The start of every damage-reaction Ability text (the Ability is on the Active Spot; it works
+/// even when it is Knocked Out).
+pub(super) const REACTION: &str = "If this Pokémon is in the Active Spot and is damaged by an attack from your opponent's Pokémon (even if this Pokémon is Knocked Out), ";
+
+/// The rest of a reaction text: what happens to the Attacking Pokémon.
+pub(super) fn reaction_template(rest: &str, p: &[u16]) -> Option<(&'static str, Trigger, Vec<Op>)> {
+    let counters = |n: &u16| {
+        let n = small(n)?;
+        Some(vec![Op::CountersOn {
+            n,
+            per: None,
+            target: Target::Attacker,
+        }])
+    };
+    let ops = match (rest, p) {
+        ("the Attacking Pokémon is now Poisoned.", []) => {
+            vec![Op::Inflict(Poisoned, Target::Attacker)]
+        }
+        ("the Attacking Pokémon is now Burned.", []) => {
+            vec![Op::Inflict(Burned, Target::Attacker)]
+        }
+        ("put # damage counters on the Attacking Pokémon.", [n])
+        | ("place # damage counters on the Attacking Pokémon.", [n]) => counters(n)?,
+        ("discard an Energy from the Attacking Pokémon.", []) => {
+            vec![Op::DiscardEnergyFrom(Target::Attacker, Filter::Energy)]
+        }
+        _ => return None,
+    };
+    Some((REACTION_TEST, Trigger::OnDamagedActive, ops))
+}
+
+const REACTION_TEST: &str = "damage_reaction_abilities_hit_the_attacker";
+
+/// The two starts of an Ability text that triggers when its Pokémon is played from the hand to
+/// evolve, as keys: the "1 of your Pokémon" is the key's first parameter.
+pub(super) const EVOLVE_ONCE: &str = "Once during your turn, when you play this Pokémon from your hand to evolve # of your Pokémon, you may use this Ability. ";
+pub(super) const EVOLVE_WHEN: &str = "When you play this Pokémon from your hand to evolve # of your Pokémon during your turn, you may ";
+
+/// The rest of an evolve-from-hand Ability text: what the Ability does when its owner says Yes.
+pub(super) fn evolve_template(rest: &str, p: &[u16]) -> Option<(&'static str, Trigger, Vec<Op>)> {
+    let (test, ops) = match (rest, p) {
+        ("Draw # cards.", [n]) => (
+            "psychic_draw_offers_when_evolving_from_hand",
+            vec![Op::Draw(Who::Me, small(n)?)],
+        ),
+        ("Switch in # of your opponent's Benched Pokémon to the Active Spot.", [1])
+        | ("switch in # of your opponent's Benched Pokémon to the Active Spot.", [1]) => {
+            (EVOLVE_TEST, vec![Op::Require(Cond::OppHasBench), Op::Gust])
+        }
+        ("Make your opponent's Active Pokémon Confused.", []) => {
+            (EVOLVE_TEST, vec![Op::Inflict(Confused, Target::OppActive)])
+        }
+        ("Flip a coin. If heads, discard an Energy from your opponent's Active Pokémon.", []) => (
+            EVOLVE_TEST,
+            vec![
+                Op::FlipOrStop,
+                Op::DiscardEnergyFrom(Target::OppActive, Filter::Energy),
+            ],
+        ),
+        ("Heal all damage from # of your Pokémon.", [1]) => {
+            let heal = Op::Heal {
+                amount: u16::MAX,
+                target: Target::MyAny,
+            };
+            (
+                EVOLVE_TEST,
+                vec![Op::Require(Cond::MyPokemonHasDamage), heal],
+            )
+        }
+        ("put # damage counters on # of your opponent's Pokémon.", [n, 1]) => {
+            let counters = Op::CountersOn {
+                n: small(n)?,
+                per: None,
+                target: Target::OppAny,
+            };
+            (EVOLVE_TEST, vec![counters])
+        }
+        _ => return None,
+    };
+    let trigger = Trigger::OnEvolveFromHand { name_limit: None };
+    Some((test, trigger, ops))
+}
+
+const EVOLVE_TEST: &str = "evolution_ability_templates";

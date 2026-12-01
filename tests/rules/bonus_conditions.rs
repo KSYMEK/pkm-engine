@@ -1,0 +1,397 @@
+//! Bonuses and "does nothing" conditions on the opponent's Active Pokémon (attack templates).
+
+use crate::common::*;
+use pkm_engine::actions::Action;
+use pkm_engine::cards::EnergyType::{Darkness, Fighting, Fire, Grass, Lightning, Psychic, Water};
+use pkm_engine::cards::{CardId, EnergyType, all_cards};
+use pkm_engine::game::Game;
+use pkm_engine::state::{EventKind, InPlay, Rotation, State};
+use pkm_engine::testing::energy;
+use pkm_engine::testing::{logged, print};
+
+/// The attacker (with `types` attached) against `defender`.
+fn vs(card: CardId, types: &[EnergyType], defender: InPlay) -> State {
+    setup(with_energy(card, types), defender)
+}
+
+/// The attacker against Mega Kangaskhan ex.
+fn duel(card: CardId, types: &[EnergyType]) -> State {
+    vs(card, types, with_energy(kangaskhan(), &[]))
+}
+
+fn attack(s: &State, index: u8) -> Game {
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(index)).unwrap();
+    game
+}
+
+/// Damage player 1's Active took from attack `index` (`None`: no Damage event on player 1).
+fn hit(s: &State, index: u8) -> Option<i16> {
+    let game = attack(s, index);
+    hits(&game, 1).first().map(|d| d.1)
+}
+
+fn mon(card: CardId) -> InPlay {
+    InPlay::new(card, 0)
+}
+
+fn dragapult_ex() -> InPlay {
+    mon(dragapult())
+}
+
+fn swanna() -> InPlay {
+    mon(print("TWM", "140"))
+}
+
+#[test]
+fn bonus_against_ex_evolution_stage_and_type() {
+    // Koraidon SCR 90 Resolute Fang (50+70 vs ex).
+    let koraidon = print("SCR", "90");
+    assert_eq!(
+        hit(&vs(koraidon, &[Fighting; 2], dragapult_ex()), 0),
+        Some(120)
+    );
+    assert_eq!(
+        hit(&vs(koraidon, &[Fighting; 2], mon(charmander())), 0),
+        Some(50)
+    );
+    // Chien-Pao POR 54 Rising Blade (80+80).
+    let chien_pao = print("POR", "54");
+    let cost = [Darkness, Darkness, Water];
+    assert_eq!(hit(&vs(chien_pao, &cost, dragapult_ex()), 1), Some(160));
+    // Iron Hands TEF 61 Superalloy Hands ("ex or V").
+    let hands = print("TEF", "61");
+    let cost = [Lightning, Lightning, Water];
+    assert_eq!(hit(&vs(hands, &cost, dragapult_ex()), 1), Some(160));
+    assert_eq!(hit(&vs(hands, &cost, mon(charmander())), 1), Some(80));
+    // Toxicroak SFA 24 Clean Hit (90+90 Evolution).
+    let toxicroak = print("SFA", "24");
+    let cost = [Fighting, Water, Water];
+    assert_eq!(hit(&vs(toxicroak, &cost, dragapult_ex()), 1), Some(180));
+    assert_eq!(hit(&vs(toxicroak, &cost, mon(charmander())), 1), Some(90));
+    // Tauros DRI 152 Clean Hit (50+50).
+    let tauros = print("DRI", "152");
+    assert_eq!(hit(&vs(tauros, &[Water; 2], dragapult_ex()), 1), Some(100));
+    // Paldean Tauros SSP 18 Spirited Tackle (90+90 Stage 1).
+    let paldean = print("SSP", "18");
+    let cost = [Fire, Water, Water];
+    assert_eq!(hit(&vs(paldean, &cost, swanna()), 1), Some(180));
+    assert_eq!(hit(&vs(paldean, &cost, dragapult_ex()), 1), Some(90));
+    // Regirock ex ASC 107 Giant Rock (140+140 Stage 2); Swanna resists Fighting.
+    let rock = print("ASC", "107");
+    let cost = [Fighting, Water, Water, Water];
+    assert_eq!(hit(&vs(rock, &cost, dragapult_ex()), 1), Some(280));
+    assert_eq!(hit(&vs(rock, &cost, swanna()), 1), Some(110));
+    // Arcanine DRI 28 Punishing Fang (100+100 Darkness).
+    let arcanine = print("DRI", "28");
+    let cost = [Fire, Water, Water];
+    let chien = mon(print("POR", "54"));
+    assert_eq!(hit(&vs(arcanine, &cost, chien), 1), Some(200));
+    assert_eq!(hit(&vs(arcanine, &cost, mon(charmander())), 1), Some(100));
+    // Bronzor PBL 63 (Metal) against Bronzor PBL 63; TEF 170 (Psychic) against Latias ex.
+    let metal = print("PBL", "63");
+    let one = [EnergyType::Metal];
+    assert_eq!(hit(&vs(metal, &one, mon(metal)), 0), Some(40));
+    let psychic = print("TEF", "170");
+    assert_eq!(hit(&vs(psychic, &[Psychic], mon(latias())), 0), Some(40));
+    assert_eq!(
+        hit(&vs(psychic, &[Psychic], mon(charmander())), 0),
+        Some(10)
+    );
+    // Hearthflame Mask Ogerpon ex TWM 212 Dynamic Blaze: the bonus, then all Energy is discarded.
+    let ogerpon = print("TWM", "212");
+    let fire = [Fire; 3];
+    let game = attack(&vs(ogerpon, &fire, dragapult_ex()), 1);
+    assert_eq!(hits(&game, 1).first().map(|d| d.1), Some(280));
+    assert_eq!(logged(&game, EventKind::Discard).len(), 3);
+    assert!(
+        game.state.players[0]
+            .active
+            .as_ref()
+            .unwrap()
+            .energy
+            .is_empty()
+    );
+    let game = attack(&duel(ogerpon, &fire), 1);
+    assert_eq!(hits(&game, 1).first().map(|d| d.1), Some(140));
+    let kept = game.state.players[0].active.as_ref().unwrap().energy.len();
+    assert_eq!(kept, 3);
+    // The pool has no Pokémon V, so "ex or V" means ex.
+    for c in all_cards().iter().filter(|c| c.legal) {
+        assert!(!c.has_subtype("V"), "{}", c.name);
+    }
+}
+
+#[test]
+fn bonus_against_a_damaged_or_affected_active() {
+    // Miraidon ex TEF 122 Repulsion Bolt (60+100): damage counters on their Active.
+    let miraidon = print("TEF", "122");
+    let mut s = duel(miraidon, &[Lightning, Psychic]);
+    assert_eq!(hit(&s, 0), Some(60));
+    s.players[1].active.as_mut().unwrap().damage = 10;
+    assert_eq!(hit(&s, 0), Some(160));
+    // Granbull PFL 38 Finishing Blow (90+90).
+    let mut s = duel(print("PFL", "38"), &[Psychic, Psychic, Water]);
+    s.players[1].active.as_mut().unwrap().damage = 10;
+    assert_eq!(hit(&s, 1), Some(180));
+    // Glimmora TWM 109 Venoshock (30+100) and Qwilfish CRI 52 Venoshock (30+50): Poisoned.
+    let mut s = vs(print("TWM", "109"), &[Fighting], mon(charmander()));
+    assert_eq!(hit(&s, 1), Some(30));
+    s.players[1].active.as_mut().unwrap().poisoned = true;
+    assert_eq!(hit(&s, 1), Some(130));
+    let mut s = vs(print("CRI", "52"), &[Darkness], mon(charmander()));
+    s.players[1].active.as_mut().unwrap().poisoned = true;
+    assert_eq!(hit(&s, 0), Some(80));
+    // Slugma TEF 28 (10+40) and Mega Camerupt ex MEG 156 (80+160): Burned.
+    let mut s = duel(print("TEF", "28"), &[Fire]);
+    s.players[1].active.as_mut().unwrap().burned = true;
+    assert_eq!(hit(&s, 0), Some(50));
+    let mut s = duel(print("MEG", "156"), &[Fire]);
+    assert_eq!(hit(&s, 0), Some(80));
+    s.players[1].active.as_mut().unwrap().burned = true;
+    assert_eq!(hit(&s, 0), Some(240));
+    // Tapu Lele SSP 92 Mental Crush (90+90): Confused, not Asleep.
+    let cost = [Psychic, Water, Water];
+    let mut s = duel(print("SSP", "92"), &cost);
+    s.players[1].active.as_mut().unwrap().rotation = Some(Rotation::Confused);
+    assert_eq!(hit(&s, 1), Some(180));
+    s.players[1].active.as_mut().unwrap().rotation = Some(Rotation::Asleep);
+    assert_eq!(hit(&s, 1), Some(90));
+    // Walking Wake ex PRE 178 (120+120) and Amoonguss BLK 96 (30+120): any Special Condition.
+    let mut s = duel(print("PRE", "178"), &[Grass, Water, Water]);
+    s.players[1].active.as_mut().unwrap().rotation = Some(Rotation::Asleep);
+    assert_eq!(hit(&s, 0), Some(240));
+    let mut s = duel(print("BLK", "96"), &[Grass]);
+    assert_eq!(hit(&s, 0), Some(30));
+    s.players[1].active.as_mut().unwrap().poisoned = true;
+    assert_eq!(hit(&s, 0), Some(150));
+}
+
+#[test]
+fn attacks_that_do_nothing_unless_the_active_qualifies() {
+    // Centiskorch TEF 37 Charring Breath (180): needs Burned; the attack is still used.
+    let mut s = duel(print("TEF", "37"), &[Fire, Fire]);
+    assert_eq!(hit(&s, 1), None);
+    assert_eq!(attack(&s, 1).state.current, 1);
+    s.players[1].active.as_mut().unwrap().burned = true;
+    assert_eq!(hit(&s, 1), Some(180));
+    // Malamar PBL 52 Brain Crush (130): needs Confused.
+    let mut s = duel(print("PBL", "52"), &[Darkness]);
+    assert_eq!(hit(&s, 1), None);
+    s.players[1].active.as_mut().unwrap().rotation = Some(Rotation::Confused);
+    assert_eq!(hit(&s, 1), Some(130));
+    // Sawk WHT 130 Rising Chop (90): only against ex, and Weakness doesn't apply.
+    let sawk = print("WHT", "130");
+    assert_eq!(hit(&duel(sawk, &[Fighting]), 1), Some(90));
+    assert_eq!(hit(&vs(sawk, &[Fighting], mon(charmander())), 1), None);
+    // Basculin WHT 108 Bared Fangs (50): needs damage counters.
+    let mut s = duel(print("WHT", "108"), &[EnergyType::Water]);
+    assert_eq!(hit(&s, 1), None);
+    s.players[1].active.as_mut().unwrap().damage = 10;
+    assert_eq!(hit(&s, 1), Some(50));
+}
+
+#[test]
+fn bonus_from_energy_compared_with_their_active() {
+    let kanga = |n: usize| with_energy(kangaskhan(), &vec![Water; n]);
+    // Flamigo ex SSP 160 Precise Beak (30+100): the same Energy count.
+    let flamigo = print("SSP", "160");
+    assert_eq!(hit(&vs(flamigo, &[Water; 2], kanga(2)), 0), Some(130));
+    assert_eq!(hit(&vs(flamigo, &[Water; 2], kanga(1)), 0), Some(30));
+    // Medicham DRI 100 (50+120) with 1 Energy.
+    let medicham = print("DRI", "100");
+    let one = with_energy(charmander(), &[Fire]);
+    assert_eq!(hit(&vs(medicham, &[Fighting], one), 0), Some(170));
+    let none = mon(charmander());
+    assert_eq!(hit(&vs(medicham, &[Fighting], none), 0), Some(50));
+    // Swalot SCR 92 Devouring Mouth (10+160) with 2 Energy: more than theirs.
+    let swalot = print("SCR", "92");
+    assert_eq!(hit(&vs(swalot, &[Darkness; 2], kanga(1)), 0), Some(170));
+    assert_eq!(hit(&vs(swalot, &[Darkness; 2], kanga(2)), 0), Some(10));
+}
+
+/// `s` with `mons` on `player`'s Bench.
+fn benched(mut s: State, player: usize, mons: Vec<InPlay>) -> State {
+    s.players[player].bench = mons;
+    s
+}
+
+/// `s` with `n` cards in `player`'s hand.
+fn hand(mut s: State, player: usize, n: usize) -> State {
+    s.players[player].hand = vec![water(); n];
+    s
+}
+
+fn prizes(mut s: State, player: usize, n: usize) -> State {
+    s.players[player].prizes = vec![water(); n];
+    s
+}
+
+#[test]
+fn bonus_from_my_board_and_hand() {
+    // Absol SFA 30 Darkfall (20+50): Darkness Energy in play 3 (Active 1 + Bench 2); 2 → 20.
+    let absol = print("SFA", "30");
+    let on_bench = |n: usize| vec![with_energy(charmander(), &vec![Darkness; n])];
+    let s = vs(absol, &[Darkness], mon(kangaskhan()));
+    assert_eq!(hit(&benched(s.clone(), 0, on_bench(2)), 0), Some(70));
+    assert_eq!(hit(&benched(s, 0, on_bench(1)), 0), Some(20));
+    // Raikou MEG 48 Electro Fall (30+90): 4 Lightning in play.
+    let s = duel(print("MEG", "48"), &[Lightning; 2]);
+    let bench = vec![with_energy(charmander(), &[Lightning; 2])];
+    assert_eq!(hit(&benched(s.clone(), 0, bench), 0), Some(120));
+    assert_eq!(hit(&s, 0), Some(30));
+    // Abomasnow DRI 60 Frozen Wood (index 1, 120+120): 2 or more Grass on it.
+    let wood = print("DRI", "60");
+    let five = [Water, Water, Water, Grass, Grass];
+    assert_eq!(hit(&duel(wood, &five), 1), Some(240));
+    assert_eq!(hit(&duel(wood, &five[..4]), 1), Some(120));
+    // Reshiram 30C 14 Laser Flame (index 1): any Lightning; Zekrom 30C 56 ("attaches"): any Fire.
+    let reshiram = print("30C", "14");
+    assert_eq!(hit(&duel(reshiram, &[Fire, Fire, Lightning]), 1), Some(160));
+    assert_eq!(hit(&duel(reshiram, &[Fire, Fire, Fire]), 1), Some(80));
+    let zekrom = print("30C", "56");
+    let cost = [Lightning, Lightning, Fire];
+    assert_eq!(hit(&duel(zekrom, &cost), 1), Some(160));
+    // Stoutland WHT 76 Special Fang (index 1): a Special Energy attached.
+    let mist = print("TEF", "161");
+    let stoutland = print("WHT", "76");
+    let cost = [Water; 4];
+    assert_eq!(hit(&duel(stoutland, &cost), 1), Some(100));
+    let mut m = with_energy(stoutland, &cost[..3]);
+    m.energy.push(mist);
+    assert_eq!(hit(&setup(m, with_energy(kangaskhan(), &[])), 1), Some(200));
+    // Mega Sharpedo ex PFL 61 (index 1) and Mega Gallade ex CRI 48: damage counters on this Pokémon.
+    let sharpedo = print("PFL", "61");
+    let mut s = duel(sharpedo, &[Darkness; 3]);
+    assert_eq!(hit(&s, 1), Some(120));
+    s.players[0].active.as_mut().unwrap().damage = 10;
+    assert_eq!(hit(&s, 1), Some(270));
+    let gallade = print("CRI", "48");
+    let mut s = vs(gallade, &[Fighting], dragapult_ex());
+    assert_eq!(hit(&s, 0), Some(200));
+    s.players[0].active.as_mut().unwrap().damage = 10;
+    assert_eq!(hit(&s, 0), Some(50));
+    // Chandelure WHT 18 (50+100): 10 Basic Fire Energy in my discard pile; 9 → 50.
+    let mut s = duel(print("WHT", "18"), &[Fire, Fire]);
+    s.players[0].discard = vec![energy(Fire); 10];
+    assert_eq!(hit(&s, 0), Some(150));
+    s.players[0].discard.pop();
+    assert_eq!(hit(&s, 0), Some(50));
+    // Rabsca SSP 14 Counterturn (index 1): deck 3 → 240; deck 4 → 40.
+    let mut s = duel(print("SSP", "14"), &[Grass, Psychic]);
+    s.players[0].deck = vec![water(); 3];
+    assert_eq!(hit(&s, 1), Some(240));
+    s.players[0].deck.push(water());
+    assert_eq!(hit(&s, 1), Some(40));
+    // Slowbro PBL 30 All Out: empty hand → 210; 1 card → 50.
+    let s = duel(print("PBL", "30"), &[Psychic]);
+    assert_eq!(hit(&hand(s.clone(), 0, 0), 0), Some(210));
+    assert_eq!(hit(&hand(s, 0, 1), 0), Some(50));
+    // Great Tusk TEF 96 (index 1) vs Dragapult ex: a damaged Benched Pokémon of mine.
+    let s = vs(print("TEF", "96"), &[Fighting; 3], dragapult_ex());
+    let mut hurt = mon(charmander());
+    hurt.damage = 10;
+    assert_eq!(hit(&benched(s.clone(), 0, vec![hurt]), 1), Some(160));
+    assert_eq!(hit(&benched(s, 0, vec![mon(charmander())]), 1), Some(80));
+    // Dhelmise TEF 19 Steel Anchor (index 1): a Metal Pokémon on my Bench (Bronzor PBL 63).
+    let s = duel(print("TEF", "19"), &[Grass; 3]);
+    let bronzor = mon(print("PBL", "63"));
+    assert_eq!(hit(&benched(s.clone(), 0, vec![bronzor]), 1), Some(160));
+    assert_eq!(hit(&s, 1), Some(80));
+    // Electivire TEF 54 (40+120): their Benched Froakie (Water).
+    let s = duel(print("TEF", "54"), &[Lightning; 2]);
+    let froakie_bench = benched(s.clone(), 1, vec![mon(froakie())]);
+    assert_eq!(hit(&froakie_bench, 0), Some(160));
+    assert_eq!(hit(&s, 0), Some(40));
+    // Iron Crown SSP 132 (40+80): their Bench 3 → 120; 2 → 40.
+    let s = duel(print("SSP", "132"), &[EnergyType::Metal; 2]);
+    let three = vec![mon(froakie()); 3];
+    assert_eq!(hit(&benched(s.clone(), 1, three), 0), Some(120));
+    assert_eq!(hit(&benched(s, 1, vec![mon(froakie()); 2]), 0), Some(40));
+    // Gothitelle WHT 43 Synchro Shot: hands 3 and 3 → 180; 3 and 4 → 90.
+    let s = duel(print("WHT", "43"), &[Psychic, Psychic]);
+    let s = hand(hand(s, 0, 3), 1, 3);
+    assert_eq!(hit(&s, 0), Some(180));
+    assert_eq!(hit(&hand(s, 1, 4), 0), Some(90));
+}
+
+#[test]
+fn bonus_from_prize_counts() {
+    // Gouging Fire PR-SV 151 Blazing Charge (index 1, 100+70): their prizes 4 → 170; 5 → 100.
+    let s = duel(print("PR-SV", "151"), &[Fire, Fire, Fire]);
+    assert_eq!(hit(&prizes(s.clone(), 1, 4), 1), Some(170));
+    assert_eq!(hit(&prizes(s, 1, 5), 1), Some(100));
+    // Zacian PFL 45 Limit Break (50+90): their prizes 3 → 140.
+    let s = duel(print("PFL", "45"), &[Psychic; 2]);
+    assert_eq!(hit(&prizes(s.clone(), 1, 3), 0), Some(140));
+    assert_eq!(hit(&s, 0), Some(50));
+    // Palafin PBL 22 Knuckle Justice (80+200): their prizes 1 → 280; 2 → 80.
+    let s = duel(print("PBL", "22"), &[Water, Water]);
+    assert_eq!(hit(&prizes(s.clone(), 1, 1), 0), Some(280));
+    assert_eq!(hit(&prizes(s, 1, 2), 0), Some(80));
+    // Steelix MEG 93 Welcoming Tail (40+200): my prizes 6 → 240; 5 → 40.
+    let s = duel(print("MEG", "93"), &[EnergyType::Metal, EnergyType::Metal]);
+    assert_eq!(hit(&s, 0), Some(240));
+    assert_eq!(hit(&prizes(s, 0, 5), 0), Some(40));
+    // Hawlucha TWM 107 Prize Count (50+90) vs Dragapult ex: mine 6, theirs 5 → 140; 6 and 6 → 50.
+    let s = vs(print("TWM", "107"), &[Fighting; 2], dragapult_ex());
+    assert_eq!(hit(&prizes(s.clone(), 1, 5), 0), Some(140));
+    assert_eq!(hit(&s, 0), Some(50));
+}
+
+#[test]
+fn attacks_that_do_nothing_without_their_condition() {
+    // Fan Rotom SCR 118 Assault Landing 70: no Stadium → no Damage event; a Stadium → 70.
+    let mut s = duel(print("SCR", "118"), &[Water]);
+    assert_eq!(hit(&s, 0), None);
+    assert_eq!(attack(&s, 0).state.current, 1);
+    s.stadium = Some((print("PR-SV", "45"), 1));
+    assert_eq!(hit(&s, 0), Some(70));
+    // Alolan Dugtrio SSP 123 Trio-Cheehoo 120: hand 3 → 120; hand 2 → none.
+    let s = duel(print("SSP", "123"), &[Fighting]);
+    assert_eq!(hit(&hand(s.clone(), 0, 3), 0), Some(120));
+    assert_eq!(hit(&hand(s, 0, 2), 0), None);
+    // Medicham ASC 104 Seventh Kick vs Dragapult ex: hand 7 → 150; hand 8 → none.
+    let s = vs(print("ASC", "104"), &[Fighting], dragapult_ex());
+    assert_eq!(hit(&hand(s.clone(), 0, 7), 0), Some(150));
+    assert_eq!(hit(&hand(s, 0, 8), 0), None);
+    // Iron Boulder SCR 71 Adjusted Horn: hands 2 and 2 → 170; 2 and 3 → none.
+    let s = duel(print("SCR", "71"), &[Psychic, Psychic]);
+    let s = hand(hand(s, 0, 2), 1, 2);
+    assert_eq!(hit(&s, 0), Some(170));
+    assert_eq!(hit(&hand(s, 1, 3), 0), None);
+    // Victini WHT 172 V-Force: Bench 5 → 120; Bench 4 → none.
+    let s = duel(print("WHT", "172"), &[Fire; 2]);
+    let five = vec![mon(froakie()); 5];
+    assert_eq!(hit(&benched(s.clone(), 0, five), 0), Some(120));
+    assert_eq!(hit(&benched(s, 0, vec![mon(froakie()); 4]), 0), None);
+    // Solrock MEG 75 Cosmic Beam (Fighting) vs Kangaskhan ex: Lunatone MEG 74 on my Bench → 70
+    // (no Weakness); none → none.
+    let s = duel(print("MEG", "75"), &[Fighting]);
+    let lunatone = mon(print("MEG", "74"));
+    assert_eq!(hit(&benched(s.clone(), 0, vec![lunatone]), 0), Some(70));
+    assert_eq!(hit(&s, 0), None);
+    // Mesprit SSP 79 Guardian Burst (index 1): Uxie SSP 78 and Azelf SSP 80 → 160; only Uxie → none.
+    let s = duel(print("SSP", "79"), &[Psychic, Psychic]);
+    let (uxie, azelf) = (mon(print("SSP", "78")), mon(print("SSP", "80")));
+    assert_eq!(
+        hit(&benched(s.clone(), 0, vec![uxie.clone(), azelf]), 1),
+        Some(160)
+    );
+    assert_eq!(hit(&benched(s, 0, vec![uxie]), 1), None);
+    // Hop's Cramorant JTG 138 Fickle Spitting: their prizes 3 or 4 → 120.
+    let s = duel(print("JTG", "138"), &[Water]);
+    for (left, expected) in [(3, Some(120)), (4, Some(120)), (2, None), (5, None)] {
+        assert_eq!(hit(&prizes(s.clone(), 1, left), 0), expected, "{left}");
+    }
+    // Exactly one legal card name starts with each of these prefixes.
+    for prefix in ["Lunatone", "Uxie", "Azelf"] {
+        let mut names: Vec<&str> = all_cards()
+            .iter()
+            .filter(|c| c.legal && c.name.starts_with(prefix))
+            .map(|c| c.name.as_str())
+            .collect();
+        names.dedup();
+        assert_eq!(names.len(), 1, "{prefix}");
+    }
+}

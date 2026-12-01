@@ -1,0 +1,346 @@
+//! What a program asks the board: conditions (`holds`) and counts (`count`, `counted`).
+
+use std::iter::once;
+
+use super::{
+    PRIZE_COUNT, candy_slots, energy, fits, has_energy, passive, players, removable_cards,
+    target_slots, zone,
+};
+use crate::cards::{Stage, card};
+use crate::effects::{Cond, Count, Filter, Target};
+use crate::state::{InPlay, PlayerState, Rotation, Slot, Source, Special, State};
+
+fn in_play(p: &PlayerState) -> Vec<&InPlay> {
+    p.active.iter().chain(&p.bench).collect()
+}
+
+/// The Pokémon whose attack or Ability started the effect; none for a Trainer.
+fn this_pokemon(state: &State, owner: usize, source: Source) -> Option<&InPlay> {
+    let me = &state.players[owner];
+    match source {
+        Source::Trainer(_) | Source::Retaliate(..) => None,
+        Source::Attack { .. } => me.active.as_ref(),
+        Source::Ability { slot, .. } => me.slot(slot),
+    }
+}
+
+pub(super) fn holds(state: &State, owner: usize, source: &Source, cond: Cond) -> bool {
+    let (me, opp) = (&state.players[owner], &state.players[1 - owner]);
+    match cond {
+        Cond::AllInPlay(f) => in_play(me).iter().all(|m| fits(f, m.top_card())),
+        Cond::KoNamedLastTurn(prefix) => state.ko_cards_last[owner]
+            .iter()
+            .any(|&c| card(c).name.starts_with(prefix)),
+        Cond::ActiveIs(f) => me.active.as_ref().is_some_and(|m| fits(f, m.top_card())),
+        Cond::CountAtLeast(c, n) => count(state, owner, source, c) >= n as u16,
+        // Checked while the played card is still in hand, so "other" is one fewer.
+        Cond::OtherCardsInHand(n) => me.hand.len() > n as usize,
+        Cond::InZone(z, f) => zone(state, owner, z).iter().any(|&c| fits(f, c)),
+        Cond::OppHasBench => !opp.bench.is_empty(),
+        Cond::MyHasBench => !me.bench.is_empty(),
+        Cond::MyBenchSpace => me.bench.len() < passive::bench_limit(state, owner),
+        Cond::MyTeraInPlay => passive::tera_in_play(state, owner),
+        Cond::InPlay(f) => in_play(me).iter().any(|m| fits(f, m.top_card())),
+        Cond::StadiumInPlay => state.stadium.is_some(),
+        Cond::MorePrizesThanOpp => me.prizes.len() > opp.prizes.len(),
+        Cond::MyStage2InPlay => in_play(me)
+            .iter()
+            .any(|m| m.top().stage() == Some(Stage::Stage2)),
+        Cond::KoDuringOppLastTurn => state.ko_last_turn[owner],
+        Cond::KoByAttackLastTurn => state.ko_by_attack_last[owner],
+        Cond::OppPrizesAtMost(n) => opp.prizes.len() <= n as usize,
+        Cond::CopiesInHand(n) => match source {
+            Source::Trainer(c) => {
+                let copies = me.hand.iter().filter(|&&h| card(h).name == card(*c).name);
+                copies.count() >= n as usize
+            }
+            _ => false,
+        },
+        Cond::OppToolSpecialOrStadium => {
+            state.stadium.is_some() || in_play(opp).iter().any(|m| !removable_cards(m).is_empty())
+        }
+        Cond::OppHandAtMost(n) => opp.hand.len() <= n as usize,
+        Cond::ActiveEnergyAtLeast(n) => me
+            .active
+            .as_ref()
+            .is_some_and(|a| energy::count(state, owner, a, Filter::Energy) >= n as u16),
+        Cond::SupporterPlayed(name) => {
+            // The turn flags are the current player's.
+            let played = state.flags.supporter;
+            state.current == owner && played.is_some_and(|c| card(c).name.contains(name))
+        }
+        Cond::ExtraEnergy(n) => match (source, this_pokemon(state, owner, *source)) {
+            (Source::Attack { card, index }, Some(mon)) => {
+                let cost = passive::attack_cost(state, owner, *card, *index).len();
+                energy::count(state, owner, mon, Filter::Energy) as usize >= cost + n as usize
+            }
+            _ => false,
+        },
+        Cond::ThisHasTool => this_pokemon(state, owner, *source).is_some_and(|m| m.tool.is_some()),
+        Cond::OppActiveHasTool => opp.active.as_ref().is_some_and(|m| m.tool.is_some()),
+        Cond::MyStadiumInPlay => state.stadium.is_some_and(|(_, p)| p == owner),
+        Cond::ToolInPlay => in_play(me)
+            .iter()
+            .chain(&in_play(opp))
+            .any(|m| m.tool.is_some()),
+        Cond::OppPokemonHasEnergyOf(f) => in_play(opp)
+            .iter()
+            .any(|m| has_energy(state, 1 - owner, m, f)),
+        Cond::ThisHasEnergyCard(f) => this_pokemon(state, owner, *source)
+            .is_some_and(|m| m.energy.iter().any(|&e| fits(f, e))),
+        Cond::ThisHasEnergy(t) => this_pokemon(state, owner, *source)
+            .is_some_and(|m| energy::count(state, owner, m, Filter::EnergyOfType(t)) > 0),
+        Cond::OppActiveIsEx => opp
+            .active
+            .as_ref()
+            .is_some_and(|m| m.top().has_subtype("ex")),
+        Cond::OppPokemonHasEnergy => in_play(opp).iter().any(|m| !m.energy.is_empty()),
+        Cond::MyPokemonHasDamage => in_play(me).iter().any(|m| m.damage > 0),
+        Cond::DeckNotEmpty => !me.deck.is_empty(),
+        Cond::HasTarget(t) => !target_slots(state, owner, t, |_| true).is_empty(),
+        Cond::MyPokemonHasEnergy(f) => in_play(me).iter().any(|m| has_energy(state, owner, m, f)),
+        Cond::ThisIsActive => match source {
+            Source::Trainer(_) | Source::Retaliate(..) => false,
+            Source::Attack { .. } => true,
+            Source::Ability { slot, .. } => *slot == Slot::Active,
+        },
+        // "Your first turn": turn 1 for the first player, turn 2 for the second.
+        Cond::RareCandyTarget => {
+            state.turn > 2
+                && me
+                    .hand
+                    .iter()
+                    .any(|&c| !candy_slots(state, owner, c).is_empty())
+        }
+        Cond::MayYes => state.effects.last().is_some_and(|f| f.may),
+        Cond::CountAtMost(c, n) => count(state, owner, source, c) <= n as u16,
+        Cond::OppActiveFits(f) => opp.active.as_ref().is_some_and(|m| match f {
+            Filter::PokemonOfType(t) => passive::types(m).contains(&t),
+            Filter::BasicPokemon => passive::plays_as_basic(m),
+            _ => fits(f, m.top_card()),
+        }),
+        Cond::OppActiveAffected(Some(s)) => opp.active.as_ref().is_some_and(|m| has_special(m, s)),
+        Cond::OppActiveAffected(None) => opp.active.as_ref().is_some_and(|m| {
+            let five = [
+                Special::Poisoned,
+                Special::Burned,
+                Special::Asleep,
+                Special::Confused,
+                Special::Paralyzed,
+            ];
+            five.iter().any(|&s| has_special(m, s))
+        }),
+        Cond::SameEnergyAsOppActive => {
+            let (mine, theirs) = energies(state, owner, source);
+            mine == theirs
+        }
+        Cond::MoreEnergyThanOppActive => {
+            let (mine, theirs) = energies(state, owner, source);
+            mine > theirs
+        }
+        Cond::SameHandSize => state.players[owner].hand.len() == opp.hand.len(),
+    }
+}
+
+/// The Pokémon `target` names, each with its owner, for counting (never a choice).
+pub(super) fn counted(
+    state: &State,
+    owner: usize,
+    source: Source,
+    target: Target,
+) -> Vec<(usize, &InPlay)> {
+    let (me, opp) = (&state.players[owner], &state.players[1 - owner]);
+    let them = 1 - owner;
+    match target {
+        Target::This => {
+            let mon = this_pokemon(state, owner, source);
+            mon.into_iter().map(|m| (owner, m)).collect()
+        }
+        Target::OppActive => opp.active.iter().map(|m| (them, m)).collect(),
+        Target::OppAny => in_play(opp).into_iter().map(|m| (them, m)).collect(),
+        Target::MyAny => in_play(me).into_iter().map(|m| (owner, m)).collect(),
+        Target::BothActive => {
+            let mine = me.active.iter().map(|m| (owner, m));
+            mine.chain(opp.active.iter().map(|m| (them, m))).collect()
+        }
+        // Benches and both sides.
+        Target::MyBench => me.bench.iter().map(|m| (owner, m)).collect(),
+        Target::OppBench => opp.bench.iter().map(|m| (them, m)).collect(),
+        Target::Any => {
+            let mine = in_play(me).into_iter().map(|m| (owner, m));
+            mine.chain(in_play(opp).into_iter().map(|m| (them, m)))
+                .collect()
+        }
+        Target::MyBenchOfType(t) => {
+            let of_type = me.bench.iter().filter(|m| passive::types(m).contains(&t));
+            of_type.map(|m| (owner, m)).collect()
+        }
+        other => panic!("{other:?} is not counted"),
+    }
+}
+
+/// What `c` counts right now, for the effect's owner.
+pub(super) fn count(state: &State, owner: usize, source: &Source, c: Count) -> u16 {
+    let opp = &state.players[1 - owner];
+    let n = match c {
+        Count::Benched(who) => players(who, owner)
+            .map(|p| state.players[p].bench.len())
+            .sum(),
+        Count::InPlay(who) => players(who, owner)
+            .map(|p| in_play(&state.players[p]).len())
+            .sum(),
+        Count::DamageCounters(t) => counted(state, owner, *source, t)
+            .iter()
+            .map(|(_, m)| m.damage as usize / 10)
+            .sum(),
+        // Units, each Pokémon with its own owner's (Wild Growth is the owner's).
+        Count::Energy(t, filter) => counted(state, owner, *source, t)
+            .iter()
+            .map(|&(p, m)| energy::count(state, p, m, filter) as usize)
+            .sum(),
+        Count::PrizesTaken(who) => players(who, owner)
+            .map(|p| PRIZE_COUNT.saturating_sub(state.players[p].prizes.len()))
+            .sum(),
+        Count::OppExInPlay => in_play(opp)
+            .iter()
+            .filter(|m| m.top().has_subtype("ex"))
+            .count(),
+        Count::Hand(who) => players(who, owner)
+            .map(|p| state.players[p].hand.len())
+            .sum(),
+        Count::Tools(who) => players(who, owner)
+            .map(|p| {
+                let tools = in_play(&state.players[p]);
+                tools.iter().filter(|m| m.tool.is_some()).count()
+            })
+            .sum(),
+        // The played Trainer is already in the discard pile.
+        Count::OtherCopiesInDiscard => match source {
+            Source::Trainer(c) => {
+                let copies = state.players[owner].discard.iter();
+                copies.filter(|&&d| card(d).name == card(*c).name).count() - 1
+            }
+            _ => 0,
+        },
+        Count::InZone(who, z, filter) => players(who, owner)
+            .map(|p| {
+                zone(state, p, z)
+                    .iter()
+                    .filter(|&&c| fits(filter, c))
+                    .count()
+            })
+            .sum(),
+        Count::Damaged(_)
+        | Count::Pokemon(..)
+        | Count::PrizesLeft(_)
+        | Count::OppRetreatCost
+        | Count::OppActiveConditions
+        | Count::WithThisAttack
+        | Count::HasEnergy(..) => count_more(state, owner, source, c) as usize,
+    };
+    n as u16
+}
+
+/// Does `mon` have the Special Condition `s`?
+fn has_special(mon: &InPlay, s: Special) -> bool {
+    match s {
+        Special::Poisoned => mon.poisoned,
+        Special::Burned => mon.burned,
+        Special::Asleep => mon.rotation == Some(Rotation::Asleep),
+        Special::Confused => mon.rotation == Some(Rotation::Confused),
+        Special::Paralyzed => matches!(mon.rotation, Some(Rotation::Paralyzed { .. })),
+    }
+}
+
+/// The Energy cards attached to this Pokémon and to the opponent's Active, in that order.
+fn energies(state: &State, owner: usize, source: &Source) -> (u16, u16) {
+    let mine = count(
+        state,
+        owner,
+        source,
+        Count::Energy(Target::This, Filter::Energy),
+    );
+    let theirs = count(
+        state,
+        owner,
+        source,
+        Count::Energy(Target::OppActive, Filter::Energy),
+    );
+    (mine, theirs)
+}
+
+/// Pokémon of the target that print an Ability and have it working (`abilities_on`).
+fn with_ability(state: &State, owner: usize, target: Target) -> u16 {
+    let sides = match target {
+        Target::OppAny => vec![1 - owner],
+        Target::MyAny => vec![owner],
+        other => panic!("{other:?} is not counted for Pokémon with an Ability"),
+    };
+    let mut n = 0;
+    for p in sides {
+        let bench = state.players[p].bench.len() as u8;
+        let slots = once(Slot::Active).chain((0..bench).map(Slot::Bench));
+        for slot in slots {
+            let Some(m) = state.players[p].slot(slot) else {
+                continue;
+            };
+            if fits(Filter::PokemonWithAbility, m.top_card())
+                && passive::abilities_on(state, p, slot)
+            {
+                n += 1;
+            }
+        }
+    }
+    n
+}
+
+/// The counts `count` hands over (the rest are its own).
+fn count_more(state: &State, owner: usize, source: &Source, c: Count) -> u16 {
+    match c {
+        Count::Damaged(t) => {
+            let mons = counted(state, owner, *source, t);
+            mons.iter().filter(|(_, m)| m.damage > 0).count() as u16
+        }
+        Count::Pokemon(t, f) => {
+            if f == Filter::PokemonWithAbility {
+                return with_ability(state, owner, t);
+            }
+            let mons = counted(state, owner, *source, t);
+            let passes = |&&(_, m): &&(usize, &InPlay)| match f {
+                Filter::PokemonOfType(ty) => passive::types(m).contains(&ty),
+                Filter::BasicPokemon => passive::plays_as_basic(m),
+                Filter::Evolution | Filter::Stage1 | Filter::Stage2 | Filter::NamePrefix(_) => {
+                    fits(f, m.top_card())
+                }
+                other => panic!("{other:?} is not counted for Pokémon"),
+            };
+            mons.iter().filter(passes).count() as u16
+        }
+        Count::PrizesLeft(who) => players(who, owner)
+            .map(|p| state.players[p].prizes.len() as u16)
+            .sum(),
+        Count::OppRetreatCost => passive::retreat_cost(state, 1 - owner, Slot::Active) as u16,
+        Count::OppActiveConditions => {
+            let opp = &state.players[1 - owner];
+            opp.active.as_ref().map_or(0, |m| {
+                m.poisoned as u16 + m.burned as u16 + m.rotation.is_some() as u16
+            })
+        }
+        Count::WithThisAttack => {
+            let Source::Attack { card: c, index } = *source else {
+                panic!("only an attack names its own attack")
+            };
+            let name = &card(c).attacks[index as usize].name;
+            let mons = counted(state, owner, *source, Target::MyAny);
+            let has =
+                |&&(_, m): &&(usize, &InPlay)| m.top().attacks.iter().any(|a| a.name == *name);
+            mons.iter().filter(has).count() as u16
+        }
+        Count::HasEnergy(t, f) => {
+            let mons = counted(state, owner, *source, t);
+            let has = |&&(p, m): &&(usize, &InPlay)| energy::count(state, p, m, f) > 0;
+            mons.iter().filter(has).count() as u16
+        }
+        other => panic!("{other:?} is counted by `count` itself"),
+    }
+}

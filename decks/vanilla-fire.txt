@@ -1,0 +1,9 @@
+Pokémon: 24
+4 Charmander ASC 20
+4 Charmeleon PFL 12
+4 Tepig WHT 11
+4 Pignite WHT 12
+4 Torchic JTG 22
+4 Combusken JTG 23
+Energy: 36
+36 Basic Fire Energy SVE 2

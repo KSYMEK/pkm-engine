@@ -1,0 +1,433 @@
+//! Evolution: one path for the Evolve action, Rare Candy and evolving from the deck, and the
+//! Abilities that trigger when a Pokémon is played from the hand to evolve.
+
+use crate::common::*;
+use pkm_engine::actions::Action;
+use pkm_engine::cards::CardId;
+use pkm_engine::cards::EnergyType::Water;
+use pkm_engine::effects::PromptKind;
+use pkm_engine::game::Game;
+use pkm_engine::observe::effect_prompt;
+use pkm_engine::state::{EventKind, InPlay, Rotation, Slot, State};
+use pkm_engine::testing::{coin_seed, in_main, logged, options, print};
+
+fn abra() -> CardId {
+    print("MEG", "54")
+}
+fn kadabra() -> CardId {
+    print("MEG", "55")
+}
+fn alakazam() -> CardId {
+    print("MEG", "56")
+}
+fn rare_candy() -> CardId {
+    print("SVI", "191")
+}
+fn pyroduct() -> CardId {
+    print("DLR", "94")
+}
+fn dwebble() -> CardId {
+    print("DRI", "11")
+}
+fn crustle() -> CardId {
+    print("DRI", "12")
+}
+fn duosion() -> CardId {
+    print("BLK", "38")
+}
+fn reuniclus() -> CardId {
+    print("BLK", "39")
+}
+fn vivillon() -> CardId {
+    print("SSP", "7")
+}
+fn dunsparce() -> CardId {
+    print("JTG", "120")
+}
+fn dudunsparce() -> CardId {
+    print("TEF", "129")
+}
+
+/// Turn 3, player 0 to act. My Active is `mine`, put into play on turn 1; theirs is a
+/// Charmander. Both decks hold 10 Water, both have 6 Prize cards.
+fn board(mine: CardId) -> State {
+    let mut s = setup(InPlay::new(mine, 1), InPlay::new(charmander(), 0));
+    s.players[0].active.as_mut().unwrap().cards = stack(mine);
+    s
+}
+
+/// The evolution stack `top` sits on in these tests (a Basic is a stack of itself).
+fn stack(top: CardId) -> Vec<CardId> {
+    if top == kadabra() {
+        vec![abra(), kadabra()]
+    } else {
+        vec![top]
+    }
+}
+
+fn evolve(card: CardId, target: Slot) -> Action {
+    Action::Evolve { card, target }
+}
+
+fn can_play(game: &Game, c: CardId) -> bool {
+    game.legal_actions().contains(&Action::PlayTrainer(c))
+}
+
+fn top(game: &Game, player: usize, slot: Slot) -> CardId {
+    game.state.players[player].slot(slot).unwrap().top_card()
+}
+
+#[test]
+fn psychic_draw_offers_when_evolving_from_hand() {
+    let mut s = board(abra());
+    s.players[0].hand = vec![kadabra()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&evolve(kadabra(), Slot::Active)).unwrap();
+    assert_eq!(game.legal_actions(), vec![Action::Yes, Action::Done]);
+    game.step(&Action::Yes).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(logged(&game, EventKind::Draw), vec![(0, None, 2)]);
+    assert_eq!(
+        logged(&game, EventKind::Ability),
+        vec![(0, Some(kadabra()), 0)]
+    );
+    assert_eq!(game.state.players[0].hand.len(), 2);
+
+    // Alakazam on a Kadabra draws 3; Done draws nothing.
+    let mut s = board(kadabra());
+    s.players[0].hand = vec![alakazam()];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&evolve(alakazam(), Slot::Active)).unwrap();
+    game.step(&Action::Yes).unwrap();
+    assert_eq!(logged(&game, EventKind::Draw), vec![(0, None, 3)]);
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&evolve(alakazam(), Slot::Active)).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert!(in_main(&game));
+    assert!(logged(&game, EventKind::Draw).is_empty());
+    assert!(logged(&game, EventKind::Ability).is_empty());
+    assert_eq!(top(&game, 0, Slot::Active), alakazam());
+
+    // Legendary Pyroduct: Stage 1 and Stage 2 Pokémon have no Abilities, so nothing is offered.
+    s.stadium = Some((pyroduct(), 1));
+    let mut game = Game::from_state(s, 1);
+    game.step(&evolve(alakazam(), Slot::Active)).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(top(&game, 0, Slot::Active), alakazam());
+}
+
+#[test]
+fn rare_candy_skips_the_stage_1() {
+    let mut s = board(abra());
+    s.players[0].hand = vec![rare_candy(), alakazam()];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::PlayTrainer(rare_candy())).unwrap();
+    assert_eq!(game.legal_actions(), vec![Action::ChooseCard(alakazam())]);
+    let prompt = effect_prompt(&game.state).unwrap();
+    assert_eq!(
+        (prompt.kind, prompt.count, prompt.max),
+        (PromptKind::AttachFromHand, 0, 2)
+    );
+    game.step(&Action::ChooseCard(alakazam())).unwrap();
+    assert_eq!(game.legal_actions(), vec![mine(Slot::Active)]);
+    game.step(&mine(Slot::Active)).unwrap();
+    let active = game.state.players[0].active.as_ref().unwrap();
+    assert_eq!(active.cards, vec![abra(), alakazam()]);
+    assert_eq!(active.turn_played, 3);
+    assert_eq!(
+        logged(&game, EventKind::Evolve),
+        vec![(0, Some(alakazam()), 0)]
+    );
+    assert_eq!(game.state.players[0].discard, vec![rare_candy()]);
+    // The Stage 2 was played from the hand: Psychic Draw is offered.
+    assert_eq!(game.legal_actions(), vec![Action::Yes, Action::Done]);
+    game.step(&Action::Yes).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(logged(&game, EventKind::Draw), vec![(0, None, 3)]);
+
+    // A Benched Basic is a target too; an evolved Pokémon is not.
+    let mut bench = s.clone();
+    bench.players[0].active = Some(InPlay::new(kadabra(), 1));
+    bench.players[0].active.as_mut().unwrap().cards = stack(kadabra());
+    bench.players[0].bench = vec![InPlay::new(abra(), 1)];
+    let mut game = Game::from_state(bench.clone(), 1);
+    game.step(&Action::PlayTrainer(rare_candy())).unwrap();
+    game.step(&Action::ChooseCard(alakazam())).unwrap();
+    assert_eq!(game.legal_actions(), vec![mine(Slot::Bench(0))]);
+    bench.players[0].bench.clear();
+    assert!(!can_play(&Game::from_state(bench, 1), rare_candy()));
+
+    // Not on a Basic put into play this turn.
+    let mut fresh = s.clone();
+    fresh.players[0].active.as_mut().unwrap().turn_played = 3;
+    assert!(!can_play(&Game::from_state(fresh, 1), rare_candy()));
+    // Not during the player's first turn: turn 2 for the second player.
+    let mut first = s.clone();
+    first.turn = 2;
+    first.first_player = 1;
+    first.players[0].active.as_mut().unwrap().turn_played = 0;
+    assert!(!can_play(&Game::from_state(first, 1), rare_candy()));
+    // No Stage 2 that evolves from a Basic in play: a Stage 1, another line's Stage 2.
+    for other in [kadabra(), dragapult()] {
+        let mut none = s.clone();
+        none.players[0].hand = vec![rare_candy(), other];
+        assert!(!can_play(&Game::from_state(none, 1), rare_candy()));
+    }
+}
+
+/// Player 0 attacks with `attacker` (Water attached); `deck` is player 0's deck.
+fn attacking(attacker: CardId, bench: Vec<InPlay>, deck: Vec<CardId>) -> Game {
+    let mut s = setup(
+        with_energy(attacker, &[Water]),
+        InPlay::new(charmander(), 0),
+    );
+    s.players[0].bench = bench;
+    s.players[0].deck = deck;
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game
+}
+
+#[test]
+fn ascension_evolves_from_the_deck() {
+    let mut game = attacking(dwebble(), vec![], vec![crustle(), water()]);
+    assert_eq!(options(&game), (vec![crustle()], true));
+    // Only the searcher sees the deck.
+    assert!(game.observe(0).deck_cards.iter().any(|&t| t != 0));
+    assert!(game.observe(1).deck_cards.iter().all(|&t| t == 0));
+    game.step(&Action::ChooseCard(crustle())).unwrap();
+    // The attack ended the turn: no Ability offer, the deck was shuffled once.
+    assert!(in_main(&game));
+    assert_eq!(game.state.current, 1);
+    let active = game.state.players[0].active.as_ref().unwrap();
+    assert_eq!(active.cards, vec![dwebble(), crustle()]);
+    assert_eq!(
+        logged(&game, EventKind::Evolve),
+        vec![(0, Some(crustle()), 0)]
+    );
+    assert_eq!(logged(&game, EventKind::Shuffle), vec![(0, None, 0)]);
+    assert_eq!(game.state.players[0].deck, vec![water()]);
+
+    // Nothing evolves from it: the decision still opens, with only Done.
+    let mut game = attacking(dwebble(), vec![], vec![water(), water()]);
+    assert_eq!(game.legal_actions(), vec![Action::Done]);
+    game.step(&Action::Done).unwrap();
+    assert_eq!(game.state.current, 1);
+    assert_eq!(logged(&game, EventKind::Shuffle), vec![(0, None, 0)]);
+}
+
+#[test]
+fn cellular_evolution_picks_card_then_pokemon() {
+    // The Abra was put into play this turn: an effect that evolves ignores that.
+    let bench = vec![InPlay::new(abra(), 3)];
+    let deck = vec![kadabra(), reuniclus(), water()];
+    let mut game = attacking(duosion(), bench, deck);
+    assert_eq!(options(&game), (sorted(vec![kadabra(), reuniclus()]), true));
+    game.step(&Action::ChooseCard(kadabra())).unwrap();
+    // The card waits in the effect (one zone) while its Pokémon is chosen.
+    assert_eq!(game.state.players[0].deck.len(), 2);
+    assert_eq!(game.legal_actions(), vec![mine(Slot::Bench(0))]);
+    let prompt = effect_prompt(&game.state).unwrap();
+    assert_eq!(
+        (prompt.kind, prompt.count, prompt.max),
+        (PromptKind::Search, 1, 2)
+    );
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert_eq!(game.state.current, 1);
+    assert_eq!(
+        game.state.players[0].bench[0].cards,
+        vec![abra(), kadabra()]
+    );
+    assert!(logged(&game, EventKind::Ability).is_empty());
+
+    // Reuniclus evolves from the attacker itself.
+    let deck = vec![kadabra(), reuniclus(), water()];
+    let mut game = attacking(duosion(), vec![InPlay::new(abra(), 0)], deck);
+    game.step(&Action::ChooseCard(reuniclus())).unwrap();
+    assert_eq!(game.legal_actions(), vec![mine(Slot::Active)]);
+}
+
+#[test]
+fn evo_powder_evolves_each_benched_pokemon() {
+    let bench = vec![InPlay::new(abra(), 0), InPlay::new(dunsparce(), 0)];
+    let deck = vec![kadabra(), dudunsparce(), water()];
+    let mut game = attacking(vivillon(), bench.clone(), deck.clone());
+    // One search per Benched Pokémon, in Bench order.
+    assert_eq!(options(&game), (vec![kadabra()], true));
+    let prompt = effect_prompt(&game.state).unwrap();
+    assert_eq!(
+        (prompt.kind, prompt.count, prompt.max),
+        (PromptKind::Search, 0, 2)
+    );
+    game.step(&Action::ChooseCard(kadabra())).unwrap();
+    assert_eq!(options(&game), (vec![dudunsparce()], true));
+    assert_eq!(effect_prompt(&game.state).unwrap().count, 1);
+    game.step(&Action::ChooseCard(dudunsparce())).unwrap();
+    assert_eq!(game.state.current, 1);
+    let bench_tops: Vec<CardId> = game.state.players[0]
+        .bench
+        .iter()
+        .map(|m| m.top_card())
+        .collect();
+    assert_eq!(bench_tops, vec![kadabra(), dudunsparce()]);
+    assert_eq!(logged(&game, EventKind::Shuffle), vec![(0, None, 0)]);
+    assert!(logged(&game, EventKind::Ability).is_empty());
+
+    // Done skips a Pokémon; the next one is still asked.
+    let mut game = attacking(vivillon(), bench, deck);
+    game.step(&Action::Done).unwrap();
+    assert_eq!(options(&game), (vec![dudunsparce()], true));
+    game.step(&Action::ChooseCard(dudunsparce())).unwrap();
+    assert_eq!(game.state.players[0].bench[0].cards, vec![abra()]);
+    assert_eq!(top(&game, 0, Slot::Bench(1)), dudunsparce());
+}
+
+/// My `basic` (put into play on turn 1) Active evolves into `stage1` from the hand; their Bench
+/// holds a Froakie.
+fn evolving(basic: CardId, stage1: CardId) -> Game {
+    let mut s = board(basic);
+    s.players[0].hand = vec![stage1];
+    s.players[1].bench = vec![InPlay::new(froakie(), 0)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&evolve(stage1, Slot::Active)).unwrap();
+    game
+}
+
+#[test]
+fn evolution_ability_templates() {
+    // Hariyama: Heave-Ho Catcher gusts.
+    let (makuhita, hariyama) = (print("MEG", "72"), print("MEG", "73"));
+    let mut game = evolving(makuhita, hariyama);
+    game.step(&Action::Yes).unwrap();
+    assert_eq!(game.legal_actions(), vec![theirs(Slot::Bench(0))]);
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    assert_eq!(top(&game, 1, Slot::Active), froakie());
+    // No Benched Pokémon to switch in: nothing is offered.
+    let mut s = board(makuhita);
+    s.players[0].hand = vec![hariyama];
+    let mut game = Game::from_state(s, 1);
+    game.step(&evolve(hariyama, Slot::Active)).unwrap();
+    assert!(in_main(&game));
+
+    // Hop's Dubwool: Defiant Horn ("When you play ..., you may switch in") gusts too.
+    let (wooloo, dubwool) = (print("JTG", "135"), print("JTG", "136"));
+    let mut game = evolving(wooloo, dubwool);
+    game.step(&Action::Yes).unwrap();
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    assert_eq!(top(&game, 1, Slot::Active), froakie());
+
+    // Brambleghast: Prison Panic confuses their Active.
+    let (bramblin, brambleghast) = (print("PFL", "46"), print("PFL", "47"));
+    let mut game = evolving(bramblin, brambleghast);
+    game.step(&Action::Yes).unwrap();
+    let theirs_active = game.state.players[1].active.as_ref().unwrap();
+    assert_eq!(theirs_active.rotation, Some(Rotation::Confused));
+
+    // Tinkatuff: Haphazard Hammer discards an Energy of their Active on heads.
+    let (tinkatink, tinkatuff) = (print("MEG", "96"), print("MEG", "97"));
+    let mut s = board(tinkatink);
+    s.players[0].hand = vec![tinkatuff];
+    s.players[1].active.as_mut().unwrap().energy = vec![water()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&evolve(tinkatuff, Slot::Active)).unwrap();
+    for heads in [true, false] {
+        let seed = coin_seed(&game.state, &Action::Yes, heads);
+        let mut flip = Game::from_state(game.state.clone(), seed);
+        flip.step(&Action::Yes).unwrap();
+        if heads {
+            assert_eq!(flip.legal_actions(), vec![Action::ChooseCard(water())]);
+            flip.step(&Action::ChooseCard(water())).unwrap();
+        }
+        assert!(in_main(&flip));
+        let left = &flip.state.players[1].active.as_ref().unwrap().energy;
+        assert_eq!(left.is_empty(), heads);
+    }
+
+    // Primarina: Enriching Melody heals all damage from a chosen damaged Pokémon.
+    let (brionne, primarina) = (print("PBL", "19"), print("PBL", "20"));
+    let mut s = board(brionne);
+    s.players[0].hand = vec![primarina];
+    let mut hurt = InPlay::new(froakie(), 0);
+    hurt.damage = 50;
+    s.players[0].bench = vec![InPlay::new(froakie(), 0), hurt];
+    let healthy = s.clone();
+    let mut game = Game::from_state(s, 1);
+    game.step(&evolve(primarina, Slot::Active)).unwrap();
+    game.step(&Action::Yes).unwrap();
+    assert_eq!(game.legal_actions(), vec![mine(Slot::Bench(1))]);
+    game.step(&mine(Slot::Bench(1))).unwrap();
+    assert_eq!(game.state.players[0].bench[1].damage, 0);
+    assert_eq!(
+        logged(&game, EventKind::Heal),
+        vec![(0, Some(froakie()), 50)]
+    );
+    // Nothing to heal: nothing is offered.
+    let mut healthy = healthy;
+    healthy.players[0].bench[1].damage = 0;
+    let mut game = Game::from_state(healthy, 1);
+    game.step(&evolve(primarina, Slot::Active)).unwrap();
+    assert!(in_main(&game));
+
+    // Team Rocket's Golbat: Sneaky Bite puts 2 damage counters on any of their Pokémon.
+    let (zubat, golbat) = (print("DRI", "120"), print("DRI", "121"));
+    let mut game = evolving(zubat, golbat);
+    game.step(&Action::Yes).unwrap();
+    assert_eq!(
+        game.legal_actions(),
+        vec![theirs(Slot::Active), theirs(Slot::Bench(0))]
+    );
+    let prompt = effect_prompt(&game.state).unwrap();
+    assert_eq!(prompt.kind, PromptKind::PlaceCounters);
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(
+        logged(&game, EventKind::Counters),
+        vec![(1, Some(froakie()), 20)]
+    );
+    assert_eq!(game.state.players[1].bench[0].damage, 20);
+}
+
+/// Gravity Mountain: Stage 2 Pokémon have 30 less HP, so a damaged Alakazam (140) can be Knocked
+/// Out by the very evolution. The state is built with the damage already on the Pokémon.
+#[test]
+fn an_evolution_knocked_out_by_gravity_mountain_gets_no_ability_offer() {
+    let gravity = print("SSP", "177");
+    let alakazam_ko = |mut s: State, damage: u16| {
+        s.stadium = Some((gravity, 1));
+        s.players[0].bench = vec![InPlay::new(charmander(), 0)];
+        s.players[0].active.as_mut().unwrap().damage = damage;
+        s
+    };
+    let offered = |game: &Game| game.legal_actions().contains(&Action::Yes);
+
+    // The Evolve action: 100 damage leaves Alakazam 10 HP (offer), 110 knocks it out (no offer).
+    let mut s = board(kadabra());
+    s.players[0].hand = vec![alakazam()];
+    let mut game = Game::from_state(alakazam_ko(s.clone(), 100), 1);
+    game.step(&evolve(alakazam(), Slot::Active)).unwrap();
+    assert!(offered(&game));
+    let mut game = Game::from_state(alakazam_ko(s, 110), 1);
+    game.step(&evolve(alakazam(), Slot::Active)).unwrap();
+    assert!(!offered(&game));
+    assert!(logged(&game, EventKind::Ability).is_empty());
+    assert_eq!(
+        logged(&game, EventKind::KnockOut),
+        vec![(0, Some(alakazam()), 0)]
+    );
+
+    // Rare Candy: the same.
+    let mut s = board(abra());
+    s.players[0].hand = vec![rare_candy(), alakazam()];
+    let candy = |mut game: Game| {
+        game.step(&Action::PlayTrainer(rare_candy())).unwrap();
+        game.step(&Action::ChooseCard(alakazam())).unwrap();
+        game.step(&mine(Slot::Active)).unwrap();
+        game
+    };
+    let game = candy(Game::from_state(alakazam_ko(s.clone(), 100), 1));
+    assert!(offered(&game));
+    let game = candy(Game::from_state(alakazam_ko(s, 110), 1));
+    assert!(!offered(&game));
+    assert!(logged(&game, EventKind::Ability).is_empty());
+    assert_eq!(logged(&game, EventKind::KnockOut).len(), 1);
+}

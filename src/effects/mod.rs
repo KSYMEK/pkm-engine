@@ -1,0 +1,1569 @@
+//! Card effect programs. Data only: each normalized effect text from
+//! `data/cards.json` maps to a list of operations that `rules/effect/` runs in order.
+
+use std::collections::{BTreeMap, HashMap};
+use std::sync::LazyLock;
+
+use crate::cards::{CardId, EnergyType, all_cards};
+use crate::state::Special;
+use crate::templates::{ability_template, template, template_key};
+
+mod abilities;
+mod attacks;
+mod energy;
+mod stadiums;
+mod tools;
+mod trainers;
+
+/// Whose cards an operation touches, relative to the effect's owner.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Who {
+    Me,
+    Opp,
+    Both,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Zone {
+    Deck,
+    Discard,
+    Hand,
+}
+
+/// Which cards a search or a condition accepts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Filter {
+    /// A Pokémon card that prints an Ability with this name (Hide 'n' Sneak in the discard pile).
+    AbilityNamed(&'static str),
+    /// Fits if any of the filters fits (Bug Catching Set, Traverse Time).
+    AnyOf(&'static [Filter]),
+    /// Fits if all of the filters fit.
+    AllOf(&'static [Filter]),
+    Pokemon,
+    BasicPokemon,
+    BasicPokemonMaxHp(u16),
+    BasicPokemonOfType(EnergyType),
+    PokemonNoRuleBox,
+    Stage1,
+    Stage2,
+    /// A Stage 1 or Stage 2 Pokémon.
+    Evolution,
+    BasicEnergy,
+    PokemonOrBasicEnergy,
+    /// A Pokémon without a Rule Box (`PokemonNoRuleBox`) or a Basic Energy card (Lana's Aid).
+    PokemonNoRuleBoxOrBasicEnergy,
+    Supporter,
+    Trainer,
+    Any,
+    /// An Item card only: since April 2023 a Pokémon Tool is its own Trainer type, not an Item.
+    Item,
+    Tool,
+    Stadium,
+    BasicEnergyOfType(EnergyType),
+    /// Any Energy card, Basic or Special.
+    Energy,
+    SpecialEnergy,
+    PokemonEx,
+    /// An Energy card (Basic or Special) that provides this type.
+    EnergyOfType(EnergyType),
+    /// A Stage 1 or Stage 2 Pokémon of this type.
+    EvolutionOfType(EnergyType),
+    /// An Energy card that provides either type.
+    EnergyOfEither(EnergyType, EnergyType),
+    /// A Mega Evolution Pokémon ex of this type.
+    MegaExOfType(EnergyType),
+    BasicPokemonEx,
+    /// A Pokémon that prints an Ability (whether it works is the caller's check).
+    PokemonWithAbility,
+    PokemonOfType(EnergyType),
+    /// A card whose name starts with this prefix ("Steven's ").
+    NamePrefix(&'static str),
+    /// A Pokémon Tool card or a Special Energy card.
+    ToolOrSpecialEnergy,
+}
+
+/// Which Pokémon in play an operation may pick, relative to the effect's owner.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Target {
+    /// The effect's own Pokémon (an attack's: the owner's Active; an Ability's: its slot).
+    /// Never a choice.
+    This,
+    OppActive,
+    OppAny,
+    OppBench,
+    /// The opponent's Benched Pokémon ex.
+    OppBenchEx,
+    MyAny,
+    MyBench,
+    MyStage2,
+    /// The owner's Benched Pokémon of this type.
+    MyBenchOfType(EnergyType),
+    /// Both Active Pokémon. Only `Count` uses it, never a choice.
+    BothActive,
+    /// The owner's Active Pokémon.
+    MyActive,
+    /// The owner's Benched Pokémon whose name starts with this prefix ("Ethan's ").
+    MyBenchNamed(&'static str),
+    /// The owner's Benched Pokémon of this type, except the ones with exactly this name.
+    MyBenchOfTypeExcept(EnergyType, &'static str),
+    /// The owner's Basic Pokémon in play (Active or Bench): a stack of one Basic card.
+    MyBasic,
+    /// The opponent's Pokémon that attacked this turn, wherever it is now (`attacked_turn`;
+    /// `effect::attacker_slot`). For damage reactions. Never a choice.
+    Attacker,
+    /// Both players' Pokémon, mine first. Only `DiscardTools` and counts use it.
+    Any,
+    // The opponent's damaged Pokémon.
+    /// The opponent's Pokémon with damage on them.
+    OppAnyDamaged,
+    /// The opponent's Benched Pokémon with damage on them.
+    OppBenchDamaged,
+}
+
+/// What a turn marker on a Pokémon does during the turn it applies (`state::Marker`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum MarkerKind {
+    /// It can't attack.
+    CantAttack,
+    /// It can't use the attack with this name.
+    CantUseAttack(&'static str),
+    /// It can't retreat (Switch and Gust still move it).
+    CantRetreat,
+    /// It takes this much less attack damage, after Weakness and Resistance.
+    TakesLess(u16),
+    /// Its attacks do this much less damage to the Active, before Weakness and Resistance.
+    DealsLess(u16),
+    /// No attack damage reaches it (only from attackers passing the filter, when there is one).
+    PreventDamage(Option<Filter>),
+    /// The opponent's attack effects don't reach it (`damage::shielded`); damage is no effect.
+    PreventEffects,
+    /// When it tries to attack, its owner flips a coin; on tails the attack doesn't happen.
+    AttackFlip,
+    // Next-turn markers (`damage::deal_attack_damage`, `passive::damage_taken`).
+    /// Its attacks do this much more damage to the Active, before Weakness and Resistance.
+    DealsMore(u16),
+    /// Like `DealsMore`, only for its attack with this name.
+    AttackDealsMore(&'static str, u16),
+    /// It takes this much more attack damage, after Weakness and Resistance (step 4, first).
+    TakesMore(u16),
+    /// When an attack damages it, this many damage counters go on the Attacking Pokémon.
+    Retaliate(u8),
+    /// Attack damage of at most this much, after every modifier (the last check of step 4), is
+    /// prevented.
+    PreventDamageUpTo(u16),
+}
+
+/// When a marker applies: "during your opponent's next turn" (turn + 1) or "during your next
+/// turn" (turn + 2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum When {
+    OppNext,
+    MyNext,
+}
+
+/// What an attack's damage is not affected by (`Op::Ignore`); "effects on your opponent's Active
+/// Pokémon" are the whole defender's side, `passive::damage_taken` (markers, Abilities, Tool,
+/// Stadium).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Ignore {
+    Resistance,
+    WeaknessResistance,
+    DefenderEffects,
+    All,
+}
+
+/// Something an attack counts, to multiply or add damage (`Op::Times`, `Op::BonusPer`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Count {
+    /// Benched Pokémon of `Who`.
+    Benched(Who),
+    /// Pokémon in play (Active and Bench) of `Who`.
+    InPlay(Who),
+    /// Damage counters (damage / 10) on the Pokémon of `Target`.
+    DamageCounters(Target),
+    /// Units of Energy attached to the Pokémon of `Target` (`energy::count`): an Energy card
+    /// passing the filter adds the units it provides there (Meganium's Wild Growth makes a Basic
+    /// Grass Energy 2). `EnergyOfType(t)` counts a unit that can pay `t`, also when it pays every
+    /// type (Prism Energy on a Basic Pokémon).
+    Energy(Target, Filter),
+    /// Prize cards `Who` has taken.
+    PrizesTaken(Who),
+    /// Pokémon ex the opponent has in play.
+    OppExInPlay,
+    /// Cards in `Who`'s hand.
+    Hand(Who),
+    /// Cards passing the filter in a zone of `Who`.
+    InZone(Who, Zone, Filter),
+    /// Pokémon Tools attached to the Pokémon of `Who` (counted even under Jamming Tower).
+    Tools(Who),
+    /// Cards named like the played Trainer in the owner's discard pile, not counting the played one.
+    OtherCopiesInDiscard,
+    // Counts of Pokémon and Prize cards (`rules/effect/conditions.rs`).
+    /// Pokémon of the target with damage on them.
+    Damaged(Target),
+    /// Pokémon of the target passing the filter (a type filter reads `passive::types`).
+    Pokemon(Target, Filter),
+    /// Prize cards `Who` still has.
+    PrizesLeft(Who),
+    // Damage counts (`rules/effect/conditions.rs`).
+    /// The opponent's Active Pokémon's Retreat Cost (`passive::retreat_cost`).
+    OppRetreatCost,
+    /// Special Conditions on the opponent's Active Pokémon (0-3: Poisoned, Burned, and one of
+    /// Asleep, Confused, Paralyzed).
+    OppActiveConditions,
+    /// The owner's Pokémon in play with an attack named like the frame's attack.
+    WithThisAttack,
+    /// Pokémon of the target with at least one attached Energy card passing the filter.
+    HasEnergy(Target, Filter),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cond {
+    /// Every Pokémon of the owner in play passes the filter.
+    AllInPlay(Filter),
+    /// A Pokémon of the owner whose name starts with the prefix was Knocked Out during the
+    /// opponent's last turn (`State::ko_cards_last`).
+    KoNamedLastTurn(&'static str),
+    /// The owner's Active Pokémon passes the filter.
+    ActiveIs(Filter),
+    /// The effect's Pokémon has an attached card passing the filter (Team Rocket's Energy).
+    ThisHasEnergyCard(Filter),
+    /// The count is at least `n`.
+    CountAtLeast(Count, u8),
+    /// The owner has at least this many cards in hand besides the played card.
+    OtherCardsInHand(u8),
+    InZone(Zone, Filter),
+    OppHasBench,
+    MyHasBench,
+    MyBenchSpace,
+    MorePrizesThanOpp,
+    MyStage2InPlay,
+    /// One of the owner's Pokémon was Knocked Out during the opponent's last turn.
+    KoDuringOppLastTurn,
+    /// The effect's Pokémon has a unit of Energy that can pay this type (`energy::count`).
+    ThisHasEnergy(EnergyType),
+    OppActiveIsEx,
+    OppPokemonHasEnergy,
+    MyPokemonHasDamage,
+    DeckNotEmpty,
+    /// The Ability's Pokémon is in the Active Spot (an attack's Pokémon always is).
+    ThisIsActive,
+    /// The target has at least one Pokémon to pick.
+    HasTarget(Target),
+    /// One of the owner's Pokémon has an attached Energy card passing the filter.
+    MyPokemonHasEnergy(Filter),
+    /// The owner has a Tera Pokémon in play (Active or Benched).
+    MyTeraInPlay,
+    /// One of the owner's Pokémon in play passes the filter.
+    InPlay(Filter),
+    /// A Stadium is in play (either player's).
+    StadiumInPlay,
+    /// One of the owner's Pokémon was Knocked Out by damage from an attack during the opponent's
+    /// last turn (`State::ko_by_attack_last`).
+    KoByAttackLastTurn,
+    /// The opponent has at most this many Prize cards left.
+    OppPrizesAtMost(u8),
+    /// The owner's hand has at least this many cards named like the played Trainer, itself included.
+    CopiesInHand(u8),
+    /// A Pokémon of the opponent has a Pokémon Tool or Special Energy attached, or a Stadium is in play.
+    OppToolSpecialOrStadium,
+    /// The opponent has at most this many cards in hand.
+    OppHandAtMost(u8),
+    /// The Pokémon whose attack runs has a Pokémon Tool attached.
+    ThisHasTool,
+    /// The opponent's Active Pokémon has a Pokémon Tool attached.
+    OppActiveHasTool,
+    /// The Stadium in play is the owner's.
+    MyStadiumInPlay,
+    /// Some Pokémon (either player's) has a Pokémon Tool attached.
+    ToolInPlay,
+    /// A Pokémon of the opponent has an attached card passing the filter.
+    OppPokemonHasEnergyOf(Filter),
+    /// Rare Candy can be used: not the owner's first turn, and a Stage 2 in the hand evolves from
+    /// one of their Basic Pokémon in play put into play before this turn (`effect::candy_slots`).
+    RareCandyTarget,
+    /// The owner's Active Pokémon has at least this many units of Energy attached (`energy::count`).
+    ActiveEnergyAtLeast(u8),
+    /// The Supporter the current player played from the hand this turn has this text in its name.
+    SupporterPlayed(&'static str),
+    /// The attacker has at least this many units of Energy more than its attack costs (the
+    /// frame's attack, `passive::attack_cost`). Energy counts in units, like `Count::Energy`.
+    ExtraEnergy(u8),
+    // Conditions on counts and on the opponent's Active Pokémon (`rules/effect/conditions.rs`).
+    /// `count(..) <= n`.
+    CountAtMost(Count, u8),
+    /// The opponent's Active Pokémon passes the filter (a type filter reads `passive::types`).
+    OppActiveFits(Filter),
+    /// The opponent's Active Pokémon has this Special Condition (`None`: any of the five).
+    OppActiveAffected(Option<Special>),
+    /// This Pokémon and the opponent's Active have the same amount of Energy attached.
+    SameEnergyAsOppActive,
+    /// This Pokémon has more Energy attached than the opponent's Active.
+    MoreEnergyThanOppActive,
+    /// Both players' hands hold the same number of cards.
+    SameHandSize,
+    // "You may ..." attacks.
+    /// The player answered Yes to this frame's `MayFor`.
+    MayYes,
+}
+
+/// Where found cards go. `Held` keeps them in the effect frame for a later operation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dest {
+    Hand,
+    Bench,
+    Held,
+    /// Attached to the Pokémon whose Ability runs (`HeldSearch` only).
+    AttachThis,
+    /// The opponent's discard pile (`FromOppHand` only).
+    Discard,
+    /// Under the opponent's deck (`FromOppHand` only).
+    DeckBottom,
+}
+
+/// One step of an effect program.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Op {
+    /// Leading op: the Supporter may be played on the first player's first turn. Runs as nothing.
+    FirstTurnSupporter,
+    /// Choice (`LockOppAttack`): one attack of the opponent's Active, `Attack(i)`; it can't use it
+    /// during their next turn. No decision when their Active is shielded from attack effects
+    /// (Torment).
+    LockOppAttack,
+    /// `n` damage counters on each Pokémon of `target` (`OppAny`) that `counters_blocked` allows,
+    /// one Counters event each (Matcha Spin).
+    CountersEach {
+        n: u8,
+        target: Target,
+    },
+    /// Choice (`DiscardFromHand`): up to `max` hand cards passing the filter, `Done` once `min` are
+    /// discarded. When it ends, the frame's `times` is the number discarded (Gwynn, Rocket
+    /// Feathers).
+    DiscardUpTo {
+        max: u8,
+        min: u8,
+        filter: Filter,
+    },
+    /// The owner draws `n` cards for each card the frame's `times` counts (none when it is unset).
+    DrawTimes(u8),
+    /// The held cards go to the owner's discard pile, a public Discard each (Explorer's Guidance).
+    HeldToDiscard,
+    /// Heals this much from the Pokémon `AttachFromHand` attached to (`EffectFrame::attached`);
+    /// nothing when it attached nothing (Ripening Charge).
+    HealAttached(u16),
+    /// Play condition. Only leading `Require`s are allowed; they are checked before the effect starts.
+    Require(Cond),
+    /// The owner discards exactly this many cards passing the filter from hand, one choice at a
+    /// time (Ultra Ball, Trade).
+    DiscardFromHand {
+        count: u8,
+        filter: Filter,
+    },
+    /// Up to `max` matching cards, one choice at a time. `distinct_types`: no two with the same
+    /// energy type. `up_to`: a deck search may stop early (`Done`); a discard search never may.
+    Search {
+        zone: Zone,
+        filter: Filter,
+        max: u8,
+        dest: Dest,
+        distinct_types: bool,
+        up_to: bool,
+    },
+    /// The top `n` cards of the owner's deck go to the frame's `held`; the owner alone sees them
+    /// (a private Reveal each).
+    LookTop(u8),
+    /// Choice: up to `max` held cards passing the filter go to `dest` (`Hand`, `AttachThis`); `Done`
+    /// ends early. A public Reveal when the text says "reveal".
+    HeldSearch {
+        filter: Filter,
+        max: u8,
+        dest: Dest,
+    },
+    /// The held cards are shuffled and go under the deck.
+    HeldToDeckBottom,
+    /// The held cards go back into the deck (a `ShuffleDeck` follows).
+    HeldIntoDeck,
+    /// Up to one deck card per filter, into the hand.
+    SearchEach(&'static [Filter]),
+    HeldOneToHand,
+    HeldAttachTo(Target),
+    /// Choice: a held card passing the filter (it stays held, remembered in `discarded`), then
+    /// the Pokémon of `target` it is attached to; repeat, `Done` between pairs (Metal Maker).
+    HeldAttachAny {
+        filter: Filter,
+        target: Target,
+    },
+    /// The rest of the program runs only if the condition holds.
+    StopUnless(Cond),
+    /// Attach up to `max` cards from the discard pile to one Pokémon; `Done` once `min` are attached.
+    AttachFromDiscard {
+        max: u8,
+        min: u8,
+        filter: Filter,
+        target: Target,
+    },
+    /// Attach up to `max` cards from the hand to one Pokémon; `Done` once `min` are attached. With
+    /// `Target::This` there is no Pokémon to choose. Not the turn's Energy attachment.
+    AttachFromHand {
+        max: u8,
+        min: u8,
+        filter: Filter,
+        target: Target,
+    },
+    /// Up to `targets` different Pokémon of `target`, each with one card from the discard pile
+    /// passing `filter`: a Pokémon, then its card; `Done` once one is attached.
+    AttachToEach {
+        targets: u8,
+        filter: Filter,
+        target: Target,
+    },
+    /// Choice: the owner discards Benched Pokémon (with everything on them) until the Bench fits
+    /// `bench_limit`. Not a Knock Out.
+    DiscardBenchToLimit,
+    /// The Stadium in play goes to its owner's discard pile; its owner then fits their Bench to
+    /// the new limit.
+    DiscardStadium,
+    ShuffleDeck,
+    ShuffleHandIntoDeck(Who),
+    Draw(Who, u8),
+    /// The owner draws `count` cards, or `bonus` with exactly `prizes` Prize cards left.
+    DrawPrizeBonus {
+        count: u8,
+        prizes: u8,
+        bonus: u8,
+    },
+    Gust,
+    /// Choice: switch the owner's Active with one of `target` (no `Done`).
+    SwitchMine(Target),
+    /// Choice: switch the owner's Active with a Benched Pokémon, or `Done`.
+    MaySwitchMine,
+    /// Choice answered by the opponent: their new Active, from their own Bench.
+    OppChoosesNewActive,
+    /// A marker on `target` (`This`, or `OppActive`: the Defending Pokémon) for the turn `when`
+    /// names. Goes through `marker::place`.
+    Mark {
+        target: Target,
+        kind: MarkerKind,
+        when: When,
+    },
+    /// This Pokémon can't use the frame's attack (by name) during the owner's next turn.
+    LockThisAttack,
+    /// Bonus op: the frame's attack damage is not affected by this (`EffectFrame.ignore`).
+    Ignore(Ignore),
+    /// The owner's attacks this turn do `n` more damage to the opponent's Active Pokémon ex.
+    ExAttackBonus(u16),
+    /// Flip a coin; tails stops the rest of the program.
+    FlipOrStop,
+    /// Flip a coin; heads stops the rest of the program ("If tails, ...").
+    FlipOrStopOnHeads,
+    /// Choice: an Energy card passing the filter from one of `target` (the opponent's Active
+    /// needs no Pokémon choice).
+    DiscardEnergyFrom(Target, Filter),
+    LookTopTakeOne(u8),
+    /// The printed damage of the frame's attack plus the frame's bonus, to the opponent's Active.
+    /// Every attack program has exactly one, after its pre-damage ops (bonus ops, `FlipOrStop`,
+    /// `Gust`).
+    AttackDamage,
+    /// Bonus op: `n` more attack damage when the condition holds.
+    BonusDamage(u16, Cond),
+    /// Bonus op: flip until tails, `n` more attack damage per heads.
+    FlipUntilTailsBonus(u16),
+    /// Bonus op: the printed damage counts once per `count`.
+    Times(Count),
+    /// Bonus op: `n` more attack damage per `count`.
+    BonusPer(u16, Count),
+    /// Bonus op, a choice: the owner discards any amount of Energy passing the filter from their
+    /// Pokémon, one at a time (a Pokémon, then a card; `Done` ends); the printed damage counts
+    /// once per card discarded.
+    MayDiscardEnergyFromMine(Filter),
+    /// Bonus op: `n` more attack damage.
+    AddDamage(u16),
+    /// Bonus op: flip `coins` coins (all of them), `per` more attack damage per heads.
+    FlipCoins {
+        coins: u8,
+        per: u16,
+    },
+    /// Bonus op: flip `n` coins (all of them); the printed damage counts once per heads.
+    FlipCoinsTimes(u8),
+    /// Bonus op: flip until tails; the printed damage counts once per heads.
+    FlipUntilTailsTimes,
+    /// `amount` damage to each Pokémon of `target`: `This` and `MyBench` hurt the owner's own
+    /// side (no Weakness, Resistance or modifiers); `OppBench` and `OppAny` hit the opponent's
+    /// (the Active takes Weakness and Resistance, a Benched Pokémon neither).
+    DamageEach {
+        amount: u16,
+        target: Target,
+    },
+    /// `amount` damage to each of `targets` different Pokémon the player picks (all of them when
+    /// fewer are available; no `Done`). No Weakness or Resistance for the Benched.
+    DamageTo {
+        amount: u16,
+        targets: u8,
+        target: Target,
+    },
+    /// Discard every Energy from the owner's Active Pokémon.
+    DiscardAllEnergyThis,
+    /// Bonus op: may discard `count` Energy providing `energy` from this Pokémon (the first ones
+    /// attached) for `bonus` more attack damage. Choice Yes / Done.
+    MayDiscardEnergyForBonus {
+        energy: EnergyType,
+        count: u8,
+        bonus: u16,
+    },
+    PlaceCounters(u8, Target),
+    MoveCounters {
+        max: u8,
+        from: Target,
+        to: Target,
+    },
+    Inflict(Special, Target),
+    /// `n` (times `per`) damage counters at once on the opponent's Active or the Attacker (no
+    /// choice), or on one chosen Pokémon of `OppAny` / `OppBench` (a choice): one `Counters` event.
+    CountersOn {
+        n: u8,
+        per: Option<Count>,
+        target: Target,
+    },
+    LockItemsNextTurn,
+    ReturnThisToHand,
+    /// This Pokémon and every card attached to it go into the owner's deck, then the deck is
+    /// shuffled (a Shuffle event). An empty Active Spot is filled after the effect.
+    ShuffleThisIntoDeck,
+    /// Choice Yes / Done: `ShuffleThisIntoDeck`.
+    MayShuffleThisIntoDeck,
+    /// The owner's top deck card goes to the discard pile (public); the frame remembers it.
+    DiscardDeckTop,
+    /// Choice `Attack(i)`: use attack `i` of the discarded card as this attack, without paying
+    /// its cost. Nothing to choose unless that card is a Pokémon without a Rule Box.
+    CopyAttack,
+    /// Choice: a card from the owner's hand goes on top of their deck; the owner alone sees it.
+    HandToDeckTop,
+    /// The held cards go on top of the deck in pick order (the last picked is the top); the
+    /// owner alone sees each.
+    HeldToDeckTop,
+    /// The owner draws until they hold `hand` cards; with `may`, a choice Yes / Done first.
+    /// Nothing happens with `hand` cards in hand already.
+    DrawUntil {
+        hand: u8,
+        may: bool,
+    },
+    /// The owner's whole hand goes to the discard pile.
+    DiscardHand,
+    /// The opponent's top `n` deck cards go to their discard pile.
+    MillOpp(u8),
+    /// Heal `amount` damage (never below 0). `This` is no choice; `MyAny` asks which damaged
+    /// Pokémon (`PromptKind::Heal`). Special Conditions stay.
+    Heal {
+        amount: u16,
+        target: Target,
+    },
+    /// Heal `amount` damage from every Pokémon of `target` (`MyAny`).
+    HealEach {
+        amount: u16,
+        target: Target,
+    },
+    /// Heal this Pokémon by the damage the attack just dealt to the opponent's Active.
+    HealDealt,
+    /// Choice: discard `count` Energy passing the filter from this Pokémon, one at a time
+    /// (fewer when it has fewer). Goes through `discard_attacker_energy`.
+    DiscardEnergyThis {
+        count: u8,
+        filter: Filter,
+    },
+    /// Choice: an Energy attached to this Pokémon goes to the owner's hand (public).
+    EnergyToHand,
+    /// Choice: an Energy passing the filter moves from a Pokémon of `from` (no choice for
+    /// `This`) to a different Pokémon of `to`. The Energy waits in the frame's `held`.
+    MoveEnergy {
+        from: Target,
+        to: Target,
+        filter: Filter,
+    },
+    /// Choice Yes / Done: shuffle the first `n` Energy attached to this Pokémon into the deck.
+    /// Done, or fewer than `n` attached, stops the rest of the attack.
+    MayShuffleEnergyThis(u8),
+    /// Choice `AttackWith { bench, index }`: use an attack of one of the owner's Benched Pokémon
+    /// named with this prefix as this attack, without paying its cost. Attacks that copy a Benched
+    /// attack themselves and attacks locked on the attacker are not offered.
+    CopyBenchAttack(&'static str),
+    /// The hand of `Who` is shuffled and goes under the deck; an empty hand stops the program.
+    HandToDeckBottom(Who),
+    /// Another card named like the played Trainer goes from the hand to the discard pile
+    /// (a `PlayTrainer` event).
+    DiscardOtherCopy,
+    /// Choice: a Basic Pokémon in the owner's discard pile, then one of the owner's Basic Pokémon
+    /// in play (`Target::MyBasic`); the discarded card takes its place and keeps everything on it.
+    SwapWithDiscard,
+    /// Choice: a Pokémon of the opponent with a Tool or Special Energy, then that card; or the
+    /// Stadium in play (`ChooseCard`). The card goes to its owner's discard pile.
+    DiscardToolSpecialOrStadium,
+    /// Every card of the hand of `Who` (`Opp`) is revealed: a public Reveal each, ascending by id.
+    RevealHand(Who),
+    /// `n` random cards of the opponent's hand go to their discard pile (public Discard each).
+    DiscardRandom(u8),
+    /// Random cards of the opponent's hand are discarded until they hold `n`.
+    DiscardRandomDownTo(u8),
+    /// `n` random cards of the opponent's hand are revealed and shuffled into their deck.
+    RandomToDeck(u8),
+    /// Choice answered by the OPPONENT: `n` cards of their own hand go to their discard pile
+    /// (fewer when the hand is smaller).
+    OppDiscards(u8),
+    /// Choice answered by the opponent: they discard from their own hand until they hold `n`.
+    OppDiscardsDownTo(u8),
+    /// Choice: the owner discards from their own hand until they hold `n`.
+    DiscardDownTo(u8),
+    /// Choice: up to `max` cards passing the filter from the opponent's hand (revealed by an
+    /// earlier `RevealHand`) go to `dest` (`Discard`, `DeckBottom`); `Done` once `min` are taken.
+    FromOppHand {
+        max: u8,
+        min: u8,
+        filter: Filter,
+        dest: Dest,
+    },
+    /// The owner draws a card per `count`.
+    DrawPer(Count),
+    /// Every attached card passing the filter (a Tool, a Special Energy) goes from each Pokémon of
+    /// `target` (`OppActive`, `OppAny`) to its owner's discard pile. No choice. The Pokémon this
+    /// frame's effects can't reach (`blocked`) keep theirs. A Tool goes through `discard_tool`.
+    DiscardAttached {
+        target: Target,
+        filter: Filter,
+    },
+    /// Choice: up to `max` Pokémon Tools of the Pokémon of `target` (`OppAny`, `Any`), one Pokémon
+    /// a pick, are discarded; `Done` any time. Ends when no Tool is left to pick.
+    DiscardTools {
+        max: u8,
+        target: Target,
+    },
+    /// Choice: `Yes` discards the Stadium in play (its owner fits their Bench), or `Done`. No
+    /// Stadium: nothing is asked.
+    MayDiscardStadium,
+    /// Choice, a deck search: a card that evolves from `This` / one of `MyAny` (then, held, the
+    /// Pokémon it evolves) is put onto that Pokémon to evolve it (`turn::evolve`, not from the
+    /// hand). `Done` always, so the decision tells nothing about the hidden deck.
+    EvolveFromDeck(Target),
+    /// Choice: like `EvolveFromDeck`, one search per Benched Pokémon, in Bench order (`count` is
+    /// the Bench index); `Done` skips one.
+    EvolveEachFromDeck,
+    /// Choice: a Stage 2 card in the hand (it waits in `held`), then one of the owner's Basic
+    /// Pokémon it evolves from, skipping the Stage 1 (`Cond::RareCandyTarget`). The Stage 2 is
+    /// played from the hand, so its `OnEvolveFromHand` Abilities are offered.
+    RareCandy,
+    /// Choice: "Choose 1:". The next `n` ops are the modes, one op each; the owner answers
+    /// `ChooseNumber(i)` and only mode `i` runs. Only a mode that can do something is offered (a
+    /// choice op with options now, or an op without a choice); none left: no mode runs.
+    ChooseMode(u8),
+    /// Heal the owner's Active `amount` damage, plus `per` for each `count`.
+    HealPer {
+        amount: u16,
+        per: u16,
+        count: Count,
+    },
+    /// The turn ends when the frame finishes (Pokémon Checkup comes next).
+    EndTurn,
+    // Damage counts.
+    /// Bonus op: the damage is the printed damage minus `n` per `count`, never below 0. It sets
+    /// `times` to 0 and adds the difference to the bonus, so `AttackDamage` deals exactly that.
+    LessPer(u16, Count),
+    /// Bonus op: one coin per `count`; the printed damage counts once per heads.
+    FlipPerTimes(Count),
+    /// Every Energy card of this Pokémon passing the filter is discarded (`discard_attacker_energy`).
+    /// `times`: a bonus op, the printed damage counts once per card discarded.
+    DiscardAllThis {
+        filter: Filter,
+        times: bool,
+    },
+    /// Every card passing the filter in the owner's discard pile goes into the deck; the deck is
+    /// shuffled when at least one moved.
+    DiscardIntoDeck(Filter),
+    // Energy acceleration (`rules/effect/attach.rs`).
+    /// Choice: a card passing the filter from the owner's `zone` (Deck, Discard, Hand; it stays
+    /// there, remembered in `discarded`), then a Pokémon of `target` (none for `This`) it is
+    /// attached to; repeat up to `max`. `Done`: Deck always (the hidden deck), Discard and Hand once
+    /// `min` are attached. No Pokémon in the target: nothing is asked.
+    AttachAny {
+        zone: Zone,
+        max: u8,
+        min: u8,
+        filter: Filter,
+        target: Target,
+    },
+    // Damage counters (`rules/effect/counters.rs`).
+    /// On the opponent's Active, or each of their Benched Pokémon (no choice): counters until its
+    /// remaining HP (max HP minus damage) is `hp`; none when it is already at most `hp`.
+    CountersUntilHp {
+        hp: u16,
+        target: Target,
+    },
+    // Snipes paid with Energy.
+    /// Like `DamageTo` with 1 target, for `amount` times `per` (counted at the choice); 0 asks nothing.
+    DamageToPer {
+        amount: u16,
+        per: Count,
+        target: Target,
+    },
+    /// Every Energy card attached to this Pokémon goes to the owner's `Deck` (then a shuffle) or
+    /// `Hand`. No choice. `Discard` is never built (the discard ops do that).
+    EnergyThisTo(Zone),
+    // Next-turn markers.
+    /// This Pokémon's attack (the frame's, by name) does `n` more during the owner's next turn:
+    /// an `AttackDealsMore` marker on it. No choice.
+    BoostThisAttack(u16),
+    // "You may ..." attacks (`rules/effect/mod.rs`, `rules/effect/attach.rs`).
+    /// Choice Yes / Done, always asked. Yes: `bonus` more damage and the frame remembers it
+    /// (`Cond::MayYes`); the next `ops` ops run. Done: those `ops` ops are skipped.
+    MayFor {
+        bonus: u16,
+        ops: u8,
+    },
+    /// Choice: `n` Energy cards of the opponent's Active go to their hand (public), one at a
+    /// time (fewer when fewer are attached). Nothing when their Active is protected.
+    OppEnergyToHand(u8),
+    // Knock Out by effect and the win attack (`rules/effect/board.rs`, `rules/effect/mod.rs`).
+    /// No choice: `This` or the opponent's Active gets damage equal to its max HP (skipped when an
+    /// effect shield protects it). Not damage from an attack; the Knock Out resolves after the frame.
+    KnockOut(Target),
+    /// No choice: the owner wins the game now; frames and decisions are cleared.
+    WinGame,
+    /// Queued by `damage::react`: puts the counters of the `Retaliate` markers of this
+    /// Pokémon on the Attacking Pokémon, even if this one is Knocked Out.
+    Retaliate,
+}
+
+/// What an effect decision asks for (`decision[2]` = kind + 1, see docs/interface.md). The order
+/// is part of the contract: append new kinds at the end.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PromptKind {
+    /// Yes or Done: any optional effect, e.g. an Ability that triggered (Meowth ex benched from
+    /// the hand) or an attack's optional extra cost (Metallic Hammer).
+    UseAbility,
+    DiscardFromHand,
+    Search,
+    SearchEach,
+    Gust,
+    SwitchMine,
+    HeldToHand,
+    HeldAttach,
+    DiscardEnergy,
+    LookTop,
+    MoveCounters,
+    AttachFromDiscard,
+    PlaceCounters,
+    DamageTo,
+    /// One of the attacks of the discarded card (Seek Inspiration), answered with `Attack(i)`.
+    ChooseAttack,
+    /// A hand card to put on top of the deck (Academy at Night).
+    HandToDeckTop,
+    /// Which damaged Pokémon to heal.
+    Heal,
+    /// Move an Energy: from which Pokémon, which Energy, to which Pokémon.
+    MoveEnergy,
+    /// Which Benched Pokémon to discard when the Bench is over its limit.
+    DiscardBench,
+    /// Which card from the hand to attach (and to which Pokémon).
+    AttachFromHand,
+    /// A Basic Pokémon in the discard pile, then the Pokémon of the owner it replaces.
+    SwapPokemon,
+    /// Which mode of a "Choose 1:" card (Kieran, Brock's Scouting), answered with
+    /// `ChooseNumber(i)`: `count` 0, `max` 1.
+    ChooseMode,
+    /// The owner picks cards of the opponent's revealed hand (Eri, Energy Swatter, "discard a
+    /// card you find there"): `ChooseCard`, and `Done` while fewer than the minimum are taken
+    /// is not offered. `count` = cards taken, `max` = the most.
+    ChooseFromOppHand,
+    /// The OPPONENT picks cards of their own hand to discard (Xerosic's Machinations, Hand
+    /// Trimmer, "Your opponent discards N cards"): `ChooseCard` from their own hand, and only they
+    /// see the candidates. `count` = discarded so far, `max` = how many are asked for.
+    OppDiscardsFromHand,
+    /// The attacker picks one attack of the opponent's Active (the top card's) that it can't use
+    /// during their next turn (Torment): `Attack(i)`, `count` 0, `max` 1. Public; there is no
+    /// decision when the Active is shielded from attack effects.
+    LockOppAttack,
+}
+
+/// The open effect decision: its kind, how many choices this step already took, the most it
+/// takes, and the card whose effect runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EffectPrompt {
+    pub kind: PromptKind,
+    pub count: u8,
+    pub max: u8,
+    pub source: CardId,
+}
+
+/// The kind of decision `op` asks for; `None` for an op that runs without a choice.
+/// The one list of choice ops: `rules/effect/mod.rs` pauses on these (`run`) and lists their
+/// options (`options`); a choice arrives in `apply`.
+pub fn choice_kind(op: Op) -> Option<PromptKind> {
+    let kind = match op {
+        Op::LockOppAttack => PromptKind::LockOppAttack,
+        Op::DiscardUpTo { .. } => PromptKind::DiscardFromHand,
+        Op::DiscardFromHand { .. } => PromptKind::DiscardFromHand,
+        Op::Search { .. } => PromptKind::Search,
+        Op::SearchEach(_) => PromptKind::SearchEach,
+        Op::HeldOneToHand => PromptKind::HeldToHand,
+        Op::HeldAttachTo(_) | Op::HeldAttachAny { .. } => PromptKind::HeldAttach,
+        Op::AttachFromDiscard { .. } | Op::AttachToEach { .. } => PromptKind::AttachFromDiscard,
+        Op::AttachFromHand { .. } => PromptKind::AttachFromHand,
+        Op::HeldSearch { .. } => PromptKind::LookTop,
+        Op::DiscardBenchToLimit => PromptKind::DiscardBench,
+        Op::Gust => PromptKind::Gust,
+        Op::SwitchMine(_) | Op::MaySwitchMine | Op::OppChoosesNewActive => PromptKind::SwitchMine,
+        Op::DiscardEnergyFrom(..) => PromptKind::DiscardEnergy,
+        Op::LookTopTakeOne(_) => PromptKind::LookTop,
+        Op::DamageTo { .. } | Op::DamageToPer { .. } => PromptKind::DamageTo,
+        Op::MayDiscardEnergyFromMine(_) => PromptKind::DiscardEnergy,
+        Op::MayDiscardEnergyForBonus { .. } | Op::DrawUntil { may: true, .. } => {
+            PromptKind::UseAbility
+        }
+        Op::PlaceCounters(..) => PromptKind::PlaceCounters,
+        Op::MoveCounters { .. } => PromptKind::MoveCounters,
+        Op::CopyAttack => PromptKind::ChooseAttack,
+        Op::HandToDeckTop => PromptKind::HandToDeckTop,
+        Op::Heal {
+            target: Target::MyAny,
+            ..
+        } => PromptKind::Heal,
+        Op::DiscardEnergyThis { .. } | Op::EnergyToHand => PromptKind::DiscardEnergy,
+        Op::MoveEnergy { .. } => PromptKind::MoveEnergy,
+        Op::MayShuffleEnergyThis(_) | Op::MayShuffleThisIntoDeck => PromptKind::UseAbility,
+        Op::CopyBenchAttack(_) => PromptKind::ChooseAttack,
+        Op::SwapWithDiscard => PromptKind::SwapPokemon,
+        Op::DiscardToolSpecialOrStadium | Op::DiscardTools { .. } => PromptKind::DiscardEnergy,
+        Op::MayDiscardStadium => PromptKind::UseAbility,
+        Op::OppDiscards(_) | Op::OppDiscardsDownTo(_) => PromptKind::OppDiscardsFromHand,
+        Op::DiscardDownTo(_) => PromptKind::DiscardFromHand,
+        Op::FromOppHand { .. } => PromptKind::ChooseFromOppHand,
+        Op::EvolveFromDeck(_) | Op::EvolveEachFromDeck => PromptKind::Search,
+        Op::RareCandy => PromptKind::AttachFromHand,
+        Op::ChooseMode(_) => PromptKind::ChooseMode,
+        // "You may ...".
+        Op::MayFor { .. } => PromptKind::UseAbility,
+        Op::OppEnergyToHand(_) => PromptKind::DiscardEnergy,
+        // On one chosen Pokémon; on the opponent's Active or the Attacker there is no choice.
+        Op::CountersOn {
+            target: Target::OppAny | Target::OppBench,
+            ..
+        } => PromptKind::PlaceCounters,
+        // Energy acceleration, by the zone the card comes from.
+        Op::AttachAny {
+            zone: Zone::Deck, ..
+        } => PromptKind::Search,
+        Op::AttachAny {
+            zone: Zone::Discard,
+            ..
+        } => PromptKind::AttachFromDiscard,
+        Op::AttachAny {
+            zone: Zone::Hand, ..
+        } => PromptKind::AttachFromHand,
+        Op::Require(_)
+        | Op::FirstTurnSupporter
+        | Op::ShuffleDeck
+        | Op::ShuffleHandIntoDeck(_)
+        | Op::Draw(..)
+        | Op::DrawPrizeBonus { .. }
+        | Op::FlipOrStop
+        | Op::FlipOrStopOnHeads
+        | Op::AttackDamage
+        | Op::BonusDamage(..)
+        | Op::FlipUntilTailsBonus(_)
+        | Op::Times(_)
+        | Op::BonusPer(..)
+        | Op::DiscardAllEnergyThis
+        | Op::Inflict(..)
+        | Op::CountersOn { .. }
+        | Op::LockItemsNextTurn
+        | Op::Mark { .. }
+        | Op::LockThisAttack
+        | Op::Ignore(_)
+        | Op::ExAttackBonus(_)
+        | Op::ReturnThisToHand
+        | Op::ShuffleThisIntoDeck
+        | Op::StopUnless(_)
+        | Op::DiscardDeckTop
+        | Op::HeldToDeckTop
+        | Op::LookTop(_)
+        | Op::HeldToDeckBottom
+        | Op::HeldIntoDeck
+        | Op::DiscardStadium
+        | Op::DiscardAttached { .. }
+        | Op::AddDamage(_)
+        | Op::FlipCoins { .. }
+        | Op::FlipCoinsTimes(_)
+        | Op::FlipUntilTailsTimes
+        | Op::DamageEach { .. }
+        | Op::DrawUntil { may: false, .. }
+        | Op::DiscardHand
+        | Op::MillOpp(_)
+        | Op::Heal { .. }
+        | Op::HealEach { .. }
+        | Op::HealDealt
+        | Op::HealAttached(_)
+        | Op::HandToDeckBottom(_)
+        | Op::RevealHand(_)
+        | Op::DiscardRandom(_)
+        | Op::DiscardRandomDownTo(_)
+        | Op::RandomToDeck(_)
+        | Op::DrawPer(_)
+        | Op::HealPer { .. }
+        | Op::EndTurn
+        | Op::DiscardOtherCopy
+        // Damage counts.
+        | Op::LessPer(..)
+        | Op::FlipPerTimes(_)
+        | Op::DiscardAllThis { .. }
+        | Op::DiscardIntoDeck(_)
+        // Damage counters.
+        | Op::CountersEach { .. }
+        | Op::CountersUntilHp { .. }
+        // Snipes paid with Energy.
+        | Op::EnergyThisTo(_)
+        // Next-turn markers.
+        | Op::BoostThisAttack(_)
+        // Knock Out by effect.
+        | Op::KnockOut(_)
+        | Op::Retaliate
+        | Op::WinGame
+        | Op::DrawTimes(_)
+        | Op::HeldToDiscard => return None,
+    };
+    Some(kind)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Trigger {
+    Play,
+    Attack,
+    Activated {
+        once_per_turn: bool,
+        name_limit: Option<&'static str>,
+    },
+    OnBenchFromHand {
+        name_limit: Option<&'static str>,
+    },
+    /// The Ability puts its own card from the hand onto the Bench (Talonflame ex); it is used
+    /// with `PlayBasic(card)`.
+    FromHand {
+        name_limit: Option<&'static str>,
+    },
+    /// Offered (`Yes` / `Done`) after its card is played from the hand to evolve a Pokémon: the
+    /// Evolve action or Rare Candy, not an effect that evolves from the deck (`turn::evolve`).
+    OnEvolveFromHand {
+        name_limit: Option<&'static str>,
+    },
+    /// Special Energy attached from the hand to a Pokémon of this type (`None`: any Pokémon).
+    OnAttach(Option<EnergyType>),
+    /// Always on; named rule hooks read it.
+    Passive(Passive),
+    /// Tool: the holder is Active and takes attack damage from the opponent.
+    OnDamagedActive,
+    /// Stadium: playing it runs nothing; `UseStadium` runs the program (once per player per turn).
+    StadiumAction,
+}
+
+/// Rules of a card that need no program steps, only a hook in the engine.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Passive {
+    /// Ability: the owner's Pokémon passing the filter are shielded from the effects of the
+    /// opponent's attacks (Repelling Veil; `damage::shielded`).
+    TeamPreventEffects(Filter),
+    /// Stadium: each player's Pokémon of the type can evolve into a Pokémon of the type the turn
+    /// they were put into play, except in their owner's first turn (Forest of Vitality;
+    /// `passive::may_evolve_now`).
+    EvolveSameTurn(EnergyType),
+    /// Ability: this Pokémon can't get the Special Condition (Hoothoot's Insomnia;
+    /// `passive::immune_to`).
+    ImmuneTo(Special),
+    /// Tool: an Ancient Pokémon holder gets +n HP and no Special Conditions (Ancient Booster Energy
+    /// Capsule; `passive::max_hp`, `passive::condition_immune`). The text is the subtype.
+    SubtypeHpNoConditions(&'static str, u16),
+    /// Ability, only while Active: the opponent's Poisoned Pokémon gets n more damage in Pokémon
+    /// Checkup (Pecharunt; `passive::checkup_extra`).
+    OppPoisonedMore(u16),
+    /// Ability, from anywhere in play, per holder: the opponent's Burned Pokémon gets n more damage
+    /// in Pokémon Checkup (Magmortar; `passive::checkup_extra`).
+    OppBurnedMore(u16),
+    /// Stadium: every Poisoned Pokémon that does not have the type gets n more damage in Pokémon
+    /// Checkup, both players (Perilous Jungle; `passive::checkup_extra`).
+    PoisonedNonTypeMore(EnergyType, u16),
+    /// Ability: if this Pokémon is still Asleep after the Checkup coin, it heals all damage
+    /// (Snorlax; `checkup::pokemon_checkup`).
+    HealAllIfAsleep,
+    /// Ability: under Festival Grounds this Pokémon may attack twice in a turn (Festival Lead;
+    /// `attack::attack_again`).
+    AttackTwice,
+    /// Special Energy: a holder of the type has no Retreat Cost (Magnetic Metal Energy;
+    /// `passive::retreat_cost`).
+    NoRetreatForType(EnergyType),
+    /// Ability: the owner's Pokémon with a unit of the type attached have no Retreat Cost
+    /// (Archaludon; `passive::retreat_cost`).
+    TeamNoRetreatWithEnergy(EnergyType),
+    /// Tool: the holder's Retreat Cost is `n` less; with `hp` or less HP left it has none (Rescue
+    /// Board; `passive::retreat_cost`).
+    RetreatLessFreeAtHp(u8, u16),
+    /// Tool: while its holder is Active, the Retreat Cost of both Active Pokémon is `n` more
+    /// (Gravity Gemstone).
+    ActivesRetreatMore(u8),
+    /// Stadium: a Pokémon passing the filter (both players') has a Retreat Cost `n` less
+    /// (Paradise Resort).
+    StadiumRetreatLess(Filter, u8),
+    /// Ability: while Benched, the owner's Active has a Retreat Cost `n` less, per Pokémon
+    /// (Toedscruel, Zoroark).
+    BenchedActiveRetreatLess(u8),
+    /// Ability: with no Energy card attached this Pokémon has no Retreat Cost (Agile, Melt Away).
+    NoRetreatWithoutEnergy,
+    /// Ability: while the opponent has a Pokémon ex in play this Pokémon has no Retreat Cost
+    /// (Wimpod).
+    NoRetreatVsEx,
+    /// Ability: the opponent's Active passing the filter has a Retreat Cost `n` more, per holder
+    /// (Ariados Big Net, Mega Chandelure ex).
+    OppActiveRetreatMore(Filter, u8),
+    /// Special Energy: every type, 1 unit; the Knocked Out holder (by attack damage) gives 1 fewer
+    /// Prize card, once per game per player (Legacy Energy; `energy::card_units`,
+    /// `knockout::legacy_pick`).
+    LegacyEnergy,
+    /// Special Energy: effects of the opponent's attacks don't reach a holder of the type
+    /// (Rocky Fighting Energy; `damage::shielded`).
+    PreventEffectsForType(EnergyType),
+    /// Special Energy: a holder of the type can't have Special Conditions (Bubbly Water Energy;
+    /// `passive::condition_immune`).
+    NoConditionsForType(EnergyType),
+    /// Special Energy: goes to the hand after an attack of its Fire holder discarded it (Nitro Fire
+    /// Energy; `effect::discard_attacker_energy`, `reattach_energy`).
+    ToHandAfterAttack(EnergyType),
+    /// Special Energy: a Benched holder of the type takes no attack damage (Shadowy Darkness
+    /// Energy; `passive::damage_taken`).
+    BenchNoDamageForType(EnergyType),
+    /// Special Energy: a holder of the type deals `n` more damage to the Active, per card (Voltaic
+    /// Lightning Energy; `damage::deal_attack_damage`).
+    DealsMoreForType(EnergyType, u16),
+    /// Special Energy: attaches from the hand only to a Pokémon whose name starts with the text;
+    /// attached to any other Pokémon it is discarded (Team Rocket's Energy; `energy::can_attach`
+    /// and `energy::sweep`).
+    OnlyOnNamed(&'static str),
+    /// Special Energy: 3 Colorless units on an Evolution, 1 otherwise; discarded at the end of
+    /// its owner's turn (Ignition Energy; `energy::card_units`, `energy::end_of_turn`).
+    IgnitionEnergy,
+    /// Special Energy: attached from the hand to a Benched Pokémon, that Pokémon switches with the
+    /// Active (Jet Energy; `turn::apply`).
+    SwitchOnBenchAttach,
+    /// `EveryTypeOn(filter, n)`, Special Energy: on a Pokémon passing the filter (`BasicPokemon`:
+    /// plays as a Basic; `Stage2`: a Stage 2 on top) it provides every type, `n` units at a time;
+    /// elsewhere what the card provides (Prism Energy, Neo Upper Energy; `energy::card_units`).
+    EveryTypeOn(Filter, u8),
+    /// Special Energy: every type, 1 unit; Colorless while its Pokémon has another Special Energy
+    /// attached (Luminous Energy; `energy::card_units`).
+    EveryTypeAlone,
+    /// Ability: each Basic Energy of the type attached to the owner's Pokémon provides 2 units;
+    /// it doesn't stack (Meganium Wild Growth; `energy::card_units`).
+    DoubleBasicEnergy(EnergyType),
+    /// Boomerang Energy: goes back to its Pokémon after an attack effect discarded it.
+    ReturnAfterAttack,
+    /// Latias ex Skyliner: the owner's Basic Pokémon in play have no Retreat Cost.
+    NoRetreatForBasics,
+    /// Lillie's Clefairy ex Fairy Zone: the opponent's Dragon Pokémon are weak to Psychic (x2).
+    OppDragonWeakToPsychic,
+    /// Kyurem Plasma Bane: this Pokémon's attack `attack` costs Colorless while the opponent's
+    /// discard pile has a card with `name` in its name.
+    ColorlessAttackIfOppDiscardHas {
+        attack: &'static str,
+        name: &'static str,
+    },
+    /// Mew ex Memory Helix: the Active may use the attacks of the owner's Benched Pokémon.
+    UseBenchAttacks,
+    /// Iron Thorns ex Initialization: while Active, Pokémon ex (not Future) have no Abilities.
+    RuleBoxNoAbilities,
+    /// Legendary Pyroduct (Stadium): Stage 1 and Stage 2 Pokémon have no Abilities.
+    EvolutionsNoAbilities,
+    /// Team Rocket's Watchtower (Stadium): Colorless Pokémon in play (`passive::types`, so also
+    /// Antique fossils) have no Abilities.
+    ColorlessNoAbilities,
+    /// Hero's Cape (Tool): the holder gets +HP.
+    ExtraHp(u16),
+    /// Gravity Mountain (Stadium): Stage 2 Pokémon get -HP.
+    Stage2HpMinus(u16),
+    /// N's Castle (Stadium): Pokémon whose name starts with the prefix have no Retreat Cost.
+    NamedNoRetreat(&'static str),
+    /// Bloodmoon Ursaluna ex Seasoned Skill: `attack` costs Colorless less per Prize card the
+    /// opponent has taken.
+    ColorlessLessPerOppPrize { attack: &'static str },
+    /// Binding Mochi (Tool): while the holder is Poisoned, its attacks do `n` more damage to the
+    /// opponent's Active Pokémon (the hook is `damage::deal_attack_damage`).
+    PoisonedDealsMore(u16),
+    /// Area Zero Underdepths (Stadium): a player with a Tera Pokémon in play can have 8 Benched
+    /// Pokémon (the hook is `passive::bench_limit`).
+    TeraBenchEight,
+    /// This Pokémon takes `n` less attack damage, after Weakness and Resistance (Ability).
+    TakesLess(u16),
+    /// No attack damage reaches this Pokémon from an attacker passing the filter (Ability).
+    PreventDamageFrom(Filter),
+    /// Shaymin Flower Curtain: the owner's Benched Pokémon without a Rule Box take no attack
+    /// damage.
+    BenchNoRuleBoxSafe,
+    /// While this Pokémon is Active, attacks of the opponent's Active do `n` less damage to the
+    /// Active, before Weakness and Resistance (`passive::opp_deals_less`, step 2).
+    OppActiveDealsLess(u16),
+    /// Full HP and Knocked Out by attack damage: it keeps 10 HP instead (Sturdy, or Survival
+    /// Brace, which is then discarded; `passive::survives`).
+    SurvivesAtFullHp,
+    /// Berry (Tool): `n` less attack damage from an attacker of the type, after Weakness and
+    /// Resistance, then the Berry is discarded.
+    TakesLessFromType(EnergyType, u16),
+    /// Stadium: Pokémon passing the filter (both players') take `n` less attack damage.
+    StadiumTakesLess(Filter, u16),
+    /// Neutralization Zone (Stadium): Pokémon without a Rule Box take no attack damage from
+    /// Pokémon ex.
+    NoRuleBoxSafeFromEx,
+    /// Ability or Special Energy: effects of the opponent's attacks don't reach this Pokémon
+    /// (`damage::shielded`; damage is not an effect).
+    PreventEffects,
+    /// Ability: also the effects of the opponent's Abilities.
+    PreventEffectsAndAbilities,
+    /// While Benched: no damage and no effects from the opponent's attacks.
+    BenchSafe,
+    /// The owner's Benched Pokémon take no damage and no effects from the opponent's attacks.
+    TeamBenchSafe,
+    /// Battle Cage (Stadium): no damage counters on Benched Pokémon from the opponent's attacks
+    /// and Abilities (`passive::bench_counters_blocked`).
+    BenchNoCounters,
+    /// Tool: the holder, named with the prefix, Knocked Out by attack damage gives 1 fewer
+    /// Prize card (`knockout::prizes_for`).
+    FewerPrizesNamed(&'static str),
+    /// Ability: the owner's Pokémon of the type Knocked Out by damage from an ex give 1 fewer
+    /// Prize card, once however many Pokémon have it.
+    FewerPrizesTypeVsEx(EnergyType),
+    /// Ability: this Pokémon Knocked Out by damage from an ex gives no Prize cards.
+    NoPrizesVsEx,
+    /// Ability: this Pokémon gives 1 fewer Prize card while the owner has a Pokémon with exactly
+    /// this name in play.
+    FewerPrizesWithInPlay(&'static str),
+    /// Stadium: Pokémon of the type (both players') Knocked Out by attack damage give 1 fewer.
+    FewerPrizesForType(EnergyType),
+    /// Ability of the attacker: its attack Knocking Out a Basic Pokémon takes 1 more Prize card.
+    MorePrizesVsBasic,
+    /// Jamming Tower (Stadium): Tools have no effect (`passive::tools_work`). They stay attached.
+    ToolsOff,
+    /// Air Balloon (Tool): the holder's Retreat Cost is `n` less.
+    RetreatLess(u8),
+    /// Growing Grass Energy: the holder gets +HP when it has this type (`passive::max_hp`).
+    TypeExtraHp(EnergyType, u16),
+    /// Genesect Ability: with a Tool attached, the opponent can't play ACE SPEC cards from their
+    /// hand (`passive::ace_spec_locked`).
+    OppNoAceSpec,
+    /// Festival Grounds (Stadium): a Pokémon with any Energy attached can't have Special
+    /// Conditions and recovers from them (`passive::condition_immune`).
+    EnergizedNoConditions,
+    /// Antique fossil (Item rule): played to the Bench as a Basic Pokémon with this HP and no
+    /// type, can't retreat, immune to Special Conditions, may be discarded from play
+    /// (`passive::fossil_hp`; the actions are `PlayBasic` and `UseAbility { slot, index: 1 }`).
+    PlayAsBasic(u16),
+    /// Ability: while this Pokémon is Active, all of the owner's Pokémon take `n` less attack
+    /// damage, after Weakness and Resistance (`passive::damage_taken`).
+    ActiveTeamTakesLess(u16),
+    /// Ability: while this Pokémon is Benched, attacks do no damage to it.
+    BenchNoDamage,
+    /// Flutter Mane Midnight Fluttering: while this Pokémon is Active, the opponent's Active has no
+    /// Abilities, except holders of this passive (`passive::abilities_on`).
+    OppActiveNoAbilities,
+}
+
+#[derive(Debug)]
+pub struct Effect {
+    pub trigger: Trigger,
+    pub ops: Vec<Op>,
+    /// The Energy a Special Energy provides; empty for every other text.
+    pub provides: &'static [EnergyType],
+    /// The test in `tests/rules/` that checks this program.
+    pub test: &'static str,
+}
+
+fn play(ops: Vec<Op>) -> Effect {
+    Effect {
+        trigger: Trigger::Play,
+        ops,
+        provides: &[],
+        test: "",
+    }
+}
+
+fn stadium_action(ops: Vec<Op>) -> Effect {
+    Effect {
+        trigger: Trigger::StadiumAction,
+        ops,
+        provides: &[],
+        test: "",
+    }
+}
+
+/// A Tool or Stadium text that only needs a hook in the engine (`rules/passive.rs`).
+fn passive_rule(p: Passive, ops: Vec<Op>) -> Effect {
+    ability(Trigger::Passive(p), ops)
+}
+
+fn attack(ops: Vec<Op>) -> Effect {
+    Effect {
+        trigger: Trigger::Attack,
+        ops,
+        provides: &[],
+        test: "",
+    }
+}
+
+fn ability(trigger: Trigger, ops: Vec<Op>) -> Effect {
+    Effect {
+        trigger,
+        ops,
+        provides: &[],
+        test: "",
+    }
+}
+
+/// "Once during your turn", with no name limit.
+const ACT: Trigger = Trigger::Activated {
+    once_per_turn: true,
+    name_limit: None,
+};
+
+fn special_energy(provides: &'static [EnergyType], trigger: Trigger, ops: Vec<Op>) -> Effect {
+    Effect {
+        trigger,
+        ops,
+        provides,
+        test: "",
+    }
+}
+
+/// A search that may stop early ("up to", "a card": the deck is hidden, so it may fail).
+pub(crate) fn search(zone: Zone, filter: Filter, max: u8, dest: Dest) -> Op {
+    Op::Search {
+        zone,
+        filter,
+        max,
+        dest,
+        distinct_types: false,
+        up_to: true,
+    }
+}
+
+/// Key: (exact normalized text, is it an attack text). The same text may mean one thing on a
+/// Trainer and another as an attack (Boss's Orders vs Pull).
+type Table = HashMap<(&'static str, bool), Effect>;
+
+/// Adds the program of `text`, naming the test that checks it.
+fn add(m: &mut Table, test: &'static str, text: &'static str, mut e: Effect) {
+    e.test = test;
+    let old = m.insert((text, e.trigger == Trigger::Attack), e);
+    assert!(old.is_none(), "two programs for one text: {text}");
+}
+
+// Keys are copied verbatim from data/cards.json, then attack texts of legal cards that fit a
+// template (`templates/`) are added. Built once; lookup only, never iterated by the rules.
+static EFFECTS: LazyLock<Table> = LazyLock::new(|| {
+    let mut m = HashMap::new();
+    trainers::add_all(&mut m);
+    stadiums::add_all(&mut m);
+    tools::add_all(&mut m);
+    energy::add_all(&mut m);
+    abilities::add_all(&mut m);
+    attacks::add_all(&mut m);
+    add_templates(&mut m);
+    m
+});
+
+/// A text's template key and parameters, by text.
+type Keys = BTreeMap<&'static str, (String, Vec<u16>)>;
+
+/// Records the key of `text`; a text whose printings compute different keys goes to `diverging`.
+fn note_key(keys: &mut Keys, diverging: &mut Vec<&'static str>, text: &'static str, own: &str) {
+    let found = template_key(text, own);
+    match keys.get(text) {
+        Some(old) if *old != found => diverging.push(text),
+        Some(_) => {}
+        None => {
+            keys.insert(text, found);
+        }
+    }
+}
+
+/// Template phase: once per attack and Ability text, while the table is built (never per
+/// lookup). Cards printing the same text must compute the same key (the own attack or Ability
+/// name makes keys differ); when they do not, no card gets a program. Returns those texts (a
+/// test asserts none).
+fn add_templates(m: &mut Table) -> Vec<&'static str> {
+    let (mut attacks, mut abilities) = (Keys::new(), Keys::new());
+    let (mut diverging, mut diverging_abilities) = (Vec::new(), Vec::new());
+    for c in all_cards().iter().filter(|c| c.legal) {
+        for a in &c.attacks {
+            let text = a.text.as_str();
+            if !text.is_empty() && !m.contains_key(&(text, true)) {
+                note_key(&mut attacks, &mut diverging, text, &a.name);
+            }
+        }
+        // Any supertype: Antique fossils (Trainers) print Abilities too.
+        for a in &c.abilities {
+            let text = a.text.as_str();
+            if !m.contains_key(&(text, false)) {
+                note_key(&mut abilities, &mut diverging_abilities, text, &a.name);
+            }
+        }
+    }
+    for (text, (key, params)) in attacks {
+        if diverging.contains(&text) {
+            continue;
+        }
+        if let Some((test, ops)) = template(&key, &params) {
+            add(m, test, text, attack(ops));
+        }
+    }
+    for (text, (key, params)) in abilities {
+        if diverging_abilities.contains(&text) {
+            continue;
+        }
+        if let Some((test, trigger, ops)) = ability_template(&key, &params) {
+            add(m, test, text, ability(trigger, ops));
+        }
+    }
+    diverging.extend(diverging_abilities);
+    diverging
+}
+
+/// The program of an exact, normalized rule or Ability text. Card texts live as long as the
+/// program (`all_cards`), hence `'static`: the table keys borrow them.
+pub fn effect(text: &'static str) -> Option<&'static Effect> {
+    EFFECTS.get(&(text, false))
+}
+
+/// The program of an exact, normalized attack text.
+pub fn attack_effect(text: &'static str) -> Option<&'static Effect> {
+    EFFECTS.get(&(text, true))
+}
+
+/// The program of the first rule text of every card that has one, built once (indexed by `CardId`).
+static RULE_EFFECTS: LazyLock<Vec<Option<&'static Effect>>> = LazyLock::new(|| {
+    all_cards()
+        .iter()
+        .map(|c| c.rules.iter().find_map(|r| effect(r)))
+        .collect()
+});
+
+/// The program of the card's rule text (Trainer and Special Energy cards): the one definition
+/// of "the card's program".
+pub fn rule_effect(id: CardId) -> Option<&'static Effect> {
+    RULE_EFFECTS[id as usize]
+}
+
+/// The programs of a card's attacks and Abilities, by index.
+struct CardEffects {
+    attacks: Vec<Option<&'static Effect>>,
+    abilities: Vec<Option<&'static Effect>>,
+}
+
+/// Built once (indexed by `CardId`), so the rules find a program without hashing its text.
+static CARD_EFFECTS: LazyLock<Vec<CardEffects>> = LazyLock::new(|| {
+    all_cards()
+        .iter()
+        .map(|c| CardEffects {
+            attacks: c.attacks.iter().map(|a| attack_effect(&a.text)).collect(),
+            abilities: c.abilities.iter().map(|a| effect(&a.text)).collect(),
+        })
+        .collect()
+});
+
+/// `attack_effect` of the text of attack `index` of card `id`.
+pub fn attack_effect_at(id: CardId, index: u8) -> Option<&'static Effect> {
+    *CARD_EFFECTS[id as usize].attacks.get(index as usize)?
+}
+
+/// `effect` of the text of Ability `index` of card `id`.
+pub fn ability_effect(id: CardId, index: u8) -> Option<&'static Effect> {
+    *CARD_EFFECTS[id as usize].abilities.get(index as usize)?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cards::all_cards;
+    use std::fs;
+    use std::path::Path;
+
+    #[test]
+    fn every_key_is_a_card_text_and_requires_lead() {
+        for ((text, is_attack), e) in EFFECTS.iter() {
+            let found = all_cards().iter().any(|c| {
+                if *is_attack {
+                    c.attacks.iter().any(|a| a.text == *text)
+                } else {
+                    c.rules.iter().any(|r| r == text) || c.abilities.iter().any(|a| a.text == *text)
+                }
+            });
+            assert!(found, "not a card text: {text}");
+            let late_require = e
+                .ops
+                .iter()
+                .skip_while(|op| matches!(op, Op::Require(_)))
+                .any(|op| matches!(op, Op::Require(_)));
+            assert!(!late_require, "Require after other operations: {text}");
+        }
+    }
+
+    #[test]
+    fn attack_and_rule_texts_have_separate_programs() {
+        let gust = "Switch in 1 of your opponent's Benched Pokémon to the Active Spot.";
+        assert_eq!(
+            effect(gust).unwrap().ops,
+            vec![Op::Require(Cond::OppHasBench), Op::Gust]
+        );
+        assert_eq!(
+            attack_effect(gust).unwrap().ops,
+            vec![Op::AttackDamage, Op::Gust]
+        );
+    }
+
+    #[test]
+    fn ability_templates_build_passive_programs() {
+        for n in [30, 20] {
+            let text = format!(
+                "This Pokémon takes {n} less damage from attacks (after applying Weakness and Resistance)."
+            );
+            let found = all_cards()
+                .iter()
+                .flat_map(|c| &c.abilities)
+                .find(|a| a.text == text)
+                .expect("a card prints it");
+            assert_eq!(
+                effect(&found.text).unwrap().trigger,
+                Trigger::Passive(Passive::TakesLess(n))
+            );
+        }
+    }
+
+    /// Every card printing a templated text computes the same key, so none is dropped.
+    #[test]
+    fn template_keys_agree_across_printings() {
+        assert_eq!(add_templates(&mut Table::new()), Vec::<&str>::new());
+    }
+
+    /// Every program (an exact entry or a template arm that matched a card) names the test in
+    /// `tests/rules/` that checks it.
+    #[test]
+    fn every_program_names_an_existing_test() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/rules");
+        // Names of `fn`s that follow a `#[test]` (other attributes and comments may sit between).
+        let mut tests = Vec::new();
+        for entry in fs::read_dir(dir).unwrap() {
+            let mut is_test = false;
+            for line in fs::read_to_string(entry.unwrap().path()).unwrap().lines() {
+                let line = line.trim();
+                if line == "#[test]" {
+                    is_test = true;
+                } else if let Some(rest) = line.strip_prefix("fn ").filter(|_| is_test) {
+                    tests.push(rest.split('(').next().unwrap().to_string());
+                    is_test = false;
+                } else if !(line.is_empty() || line.starts_with("#[") || line.starts_with("//")) {
+                    is_test = false;
+                }
+            }
+        }
+        for (key, e) in EFFECTS.iter() {
+            assert!(
+                tests.iter().any(|t| t == e.test),
+                "{key:?} names a missing test {}",
+                e.test
+            );
+        }
+    }
+
+    /// Nested and queued frames start at op 0 without skipping `Require`s, so these programs
+    /// (attacks and Lucky Helmet) must not contain one.
+    #[test]
+    fn attack_and_damage_reaction_programs_have_no_require() {
+        for ((text, _), e) in EFFECTS.iter() {
+            if matches!(e.trigger, Trigger::Attack | Trigger::OnDamagedActive) {
+                let any = e.ops.iter().any(|op| matches!(op, Op::Require(_)));
+                assert!(!any, "Require in an attack or reaction program: {text}");
+            }
+        }
+    }
+
+    fn is_bonus(op: &Op) -> bool {
+        matches!(
+            op,
+            Op::BonusDamage(..)
+                | Op::FlipUntilTailsBonus(_)
+                | Op::Times(_)
+                | Op::BonusPer(..)
+                | Op::MayDiscardEnergyFromMine(_)
+                | Op::DiscardUpTo { .. }
+                | Op::MayDiscardEnergyForBonus { .. }
+                | Op::AddDamage(_)
+                | Op::FlipCoins { .. }
+                | Op::FlipCoinsTimes(_)
+                | Op::FlipUntilTailsTimes
+                | Op::Ignore(_)
+                // Damage counts.
+                | Op::LessPer(..)
+                | Op::FlipPerTimes(_)
+                | Op::DiscardAllThis { times: true, .. }
+                // "You may ...".
+                | Op::MayFor { bonus: 1.., .. }
+        )
+    }
+
+    /// What may run before the damage: bonus ops, a coin that may stop the attack, a Gust (the
+    /// damage hits the new Active).
+    fn is_pre_damage(op: &Op) -> bool {
+        is_bonus(op)
+            || matches!(
+                op,
+                Op::FlipOrStop
+                    | Op::Gust
+                    | Op::RevealHand(_)
+                    | Op::DiscardAttached { .. }
+                    | Op::MayDiscardStadium
+                    | Op::StopUnless(_)
+            )
+    }
+
+    /// A choice from the opponent's hand shows only what was revealed: every program with
+    /// `FromOppHand` has a `RevealHand(Opp)` before it, or the decider's choices would leak the hand.
+    #[test]
+    fn opponents_hand_is_revealed_before_it_is_picked_from() {
+        for ((text, _), e) in EFFECTS.iter() {
+            if let Some(at) = e
+                .ops
+                .iter()
+                .position(|op| matches!(op, Op::FromOppHand { .. }))
+            {
+                let revealed = e.ops[..at].contains(&Op::RevealHand(Who::Opp));
+                assert!(revealed, "{text}");
+            }
+        }
+    }
+
+    /// Pre-damage ops, exactly one `AttackDamage`, then the rest (no bonus after the damage).
+    #[test]
+    fn attack_programs_deal_damage_once() {
+        for ((text, _), e) in EFFECTS.iter() {
+            if e.trigger != Trigger::Attack {
+                continue;
+            }
+            // `MayFor { ops: k }` before the damage also covers its `k` next ops.
+            let mut pre = 0;
+            while pre < e.ops.len() && is_pre_damage(&e.ops[pre]) {
+                pre += match e.ops[pre] {
+                    Op::MayFor { ops, .. } => 1 + ops as usize,
+                    _ => 1,
+                };
+            }
+            let rest = &e.ops[pre..];
+            assert_eq!(rest.first(), Some(&Op::AttackDamage), "{text}");
+            let late = rest[1..]
+                .iter()
+                .any(|op| is_bonus(op) || *op == Op::AttackDamage);
+            assert!(
+                !late,
+                "bonus or second AttackDamage after the damage: {text}"
+            );
+        }
+    }
+}

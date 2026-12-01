@@ -1,0 +1,423 @@
+//! Board ops: switching Pokémon, Special Conditions, markers, Pokémon leaving play, Tools and the Stadium.
+
+use std::mem;
+
+use rand_chacha::ChaCha8Rng;
+
+use super::{
+    EffectFrame, attack_name, attacker_slot, bench, blocked, choose, discard_tool, distinct, fits,
+    frame, marker, next_op, passive, public_event, push_event, reachable, removable_cards,
+    shuffle_deck, side_player, slot_actions, swap_active, take, target_slots, this_slot,
+};
+use crate::actions::{Action, Side};
+use crate::cards::card;
+use crate::effects::{Filter, MarkerKind, Op, Target, When, Zone};
+use crate::state::{EventKind, Rotation, Slot, Source, Special, State};
+
+/// Options of a board choice op right now.
+pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
+    let me = &state.players[f.owner];
+    match op {
+        // The opponent's Active attacks, unless the attack's effects can't reach it.
+        Op::LockOppAttack if f.count == 0 && !blocked(state, f, 1 - f.owner, Slot::Active) => {
+            let top = state.players[1 - f.owner].active.as_ref().map(|m| m.top());
+            let count = top.map_or(0, |d| d.attacks.len() as u8);
+            (0..count).map(Action::Attack).collect()
+        }
+        Op::LockOppAttack => Vec::new(),
+        // A gust moves both Pokémon, so it is an effect on the Active too: an Active protected
+        // from effects of attacks stops it, and a protected Benched Pokémon
+        // can't be chosen.
+        Op::Gust if f.count == 0 => {
+            if blocked(state, f, 1 - f.owner, Slot::Active) {
+                return Vec::new();
+            }
+            let slots = target_slots(state, f.owner, Target::OppBench, |_| true);
+            slot_actions(reachable(state, f, slots))
+        }
+        Op::SwitchMine(t) if f.count == 0 => {
+            slot_actions(target_slots(state, f.owner, t, |_| true))
+        }
+        Op::MaySwitchMine if f.count == 0 => {
+            let mut out = slot_actions(target_slots(state, f.owner, Target::MyBench, |_| true));
+            if !out.is_empty() {
+                out.push(Action::Done);
+            }
+            out
+        }
+        // After a knockout the opponent promotes anyway, so nothing is asked.
+        Op::OppChoosesNewActive if f.count == 0 => {
+            let opp = &state.players[1 - f.owner];
+            if opp
+                .active
+                .as_ref()
+                .is_some_and(|a| !passive::knocked_out(state, a))
+                && !blocked(state, f, 1 - f.owner, Slot::Active)
+            {
+                slot_actions(target_slots(state, 1 - f.owner, Target::MyBench, |_| true))
+            } else {
+                Vec::new()
+            }
+        }
+        // The Basic Pokémon in the discard pile first, then the Pokémon it replaces.
+        Op::SwapWithDiscard => match f.discarded {
+            None => choose(
+                distinct(&me.discard, |c| fits(Filter::BasicPokemon, c)),
+                false,
+            ),
+            Some(_) => slot_actions(target_slots(state, f.owner, Target::MyBasic, |_| true)),
+        },
+        // A Pokémon with a Tool or Special Energy, then one of those cards; or the Stadium.
+        Op::DiscardToolSpecialOrStadium => match f.target {
+            None => {
+                let slots = target_slots(state, f.owner, Target::OppAny, |m| {
+                    !removable_cards(m).is_empty()
+                });
+                let mut out = slot_actions(reachable(state, f, slots));
+                if let Some((stadium, _)) = state.stadium {
+                    out.push(Action::ChooseCard(stadium));
+                }
+                out
+            }
+            Some((p, s)) => match state.players[p].slot(s) {
+                Some(mon) => choose(distinct(&removable_cards(mon), |_| true), false),
+                None => Vec::new(),
+            },
+        },
+        // A Pokémon with a Tool, a pick at a time; `Done` any time, none left ends the op.
+        Op::DiscardTools { max, target } if f.count < max => {
+            // `Any` is both sides, mine first.
+            let sides: &[Target] = match target {
+                Target::Any => &[Target::MyAny, Target::OppAny],
+                _ => &[target],
+            };
+            let mut slots = Vec::new();
+            for &side in sides {
+                slots.extend(target_slots(state, f.owner, side, |m| m.tool.is_some()));
+            }
+            let mut out = slot_actions(reachable(state, f, slots));
+            if !out.is_empty() {
+                out.push(Action::Done);
+            }
+            out
+        }
+        Op::DiscardTools { .. } => Vec::new(),
+        Op::MayDiscardStadium if state.stadium.is_some() => vec![Action::Yes, Action::Done],
+        Op::MayShuffleThisIntoDeck if f.count == 0 => vec![Action::Yes, Action::Done],
+        Op::DiscardBenchToLimit if bench::over_limit(state, f.owner) => {
+            let slots = (0..me.bench.len()).map(|i| (Side::Mine, Slot::Bench(i as u8)));
+            slot_actions(slots.collect())
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// The Stadium in play goes to its owner's discard pile (a Discard event). Returns its owner.
+fn take_stadium(state: &mut State) -> Option<usize> {
+    let (c, owner) = state.stadium.take()?;
+    state.players[owner].discard.push(c);
+    push_event(state, public_event(EventKind::Discard, owner, Some(c), 0));
+    Some(owner)
+}
+
+/// Swaps Bench `i` of `player` into the Active Spot and logs the new Active.
+fn switch_in(state: &mut State, player: usize, i: u8) {
+    swap_active(state, player, i);
+    let top = state.players[player].active.as_ref().expect("swapped in");
+    let event = public_event(EventKind::Switch, player, Some(top.top_card()), 0);
+    push_event(state, event);
+}
+
+/// This Pokémon (the attacker, or the one with the Ability) and every card attached to it go into
+/// the owner's deck, which is shuffled. An empty Active Spot is filled when the effect is over.
+fn shuffle_this_into_deck(state: &mut State, rng: &mut ChaCha8Rng, owner: usize) {
+    let slot = this_slot(state.effects.last().expect("an effect is running"));
+    let me = &mut state.players[owner];
+    let mon = match slot {
+        Slot::Active => me.active.take(),
+        Slot::Bench(i) => Some(me.bench.remove(i as usize)),
+    };
+    let mon = mon.expect("this Pokémon is in play");
+    me.deck.extend(mon.cards);
+    me.deck.extend(mon.energy);
+    me.deck.extend(mon.tool);
+    shuffle_deck(state, rng, owner);
+}
+
+/// The one path for a Special Condition. Asleep, Confused and Paralyzed replace each other;
+/// Poisoned and Burned are independent and a second one changes nothing. A Condition event (who
+/// = the Pokémon's owner) only when the Pokémon did not have that condition yet.
+fn inflict(state: &mut State, player: usize, slot: Slot, s: Special) {
+    // Only the Active Spot has Special Conditions (a Benched Attacking Pokémon: nothing).
+    if slot != Slot::Active || passive::immune_to(state, player, slot, s) {
+        return;
+    }
+    let turn = state.turn;
+    let Some(mon) = state.players[player].slot_mut(slot) else {
+        return;
+    };
+    let had = match s {
+        Special::Poisoned => mon.poisoned,
+        Special::Burned => mon.burned,
+        Special::Asleep => mon.rotation == Some(Rotation::Asleep),
+        Special::Confused => mon.rotation == Some(Rotation::Confused),
+        Special::Paralyzed => matches!(mon.rotation, Some(Rotation::Paralyzed { .. })),
+    };
+    match s {
+        Special::Poisoned => mon.poisoned = true,
+        Special::Burned => mon.burned = true,
+        Special::Asleep => mon.rotation = Some(Rotation::Asleep),
+        Special::Confused => mon.rotation = Some(Rotation::Confused),
+        Special::Paralyzed => mon.rotation = Some(Rotation::Paralyzed { since_turn: turn }),
+    }
+    if !had {
+        let event = public_event(EventKind::Condition, player, Some(mon.top_card()), s as i16);
+        push_event(state, event);
+    }
+}
+
+/// The turn `when` names, seen from the current turn.
+fn marker_turn(state: &State, when: When) -> u16 {
+    match when {
+        When::OppNext => state.turn + 1,
+        When::MyNext => state.turn + 2,
+    }
+}
+
+/// A board op that needs no choice.
+pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
+    match op {
+        Op::Mark { target, kind, when } => {
+            let (player, slot) = match target {
+                Target::This => (owner, this_slot(frame(state))),
+                Target::OppActive => (1 - owner, Slot::Active),
+                other => panic!("{other:?} gets no marker"),
+            };
+            let f = state.effects.last().expect("an effect is running");
+            if !blocked(state, f, player, slot) {
+                let turn = marker_turn(state, when);
+                marker::place(state, player, slot, kind, turn);
+            }
+        }
+        Op::LockThisAttack => {
+            let f = frame(state);
+            let Source::Attack { card: c, index } = f.source else {
+                panic!("only an attack locks itself")
+            };
+            let name = card(c).attacks[index as usize].name.as_str();
+            let (slot, turn) = (this_slot(f), marker_turn(state, When::MyNext));
+            marker::place(state, owner, slot, MarkerKind::CantUseAttack(name), turn);
+        }
+        Op::Inflict(special, target) => {
+            let (player, slot) = match target {
+                Target::OppActive => (1 - owner, Slot::Active),
+                Target::This => (owner, this_slot(frame(state))),
+                Target::MyActive => (owner, Slot::Active),
+                Target::Attacker => match attacker_slot(state, owner) {
+                    Some(found) => found,
+                    None => return,
+                },
+                _ => panic!("only the Active Pokémon is afflicted"),
+            };
+            let f = state.effects.last().expect("an effect is running");
+            if !blocked(state, f, player, slot) {
+                inflict(state, player, slot, special);
+            }
+        }
+        Op::LockItemsNextTurn => {
+            let (opp, turn) = (1 - owner, state.turn + 1);
+            state.item_lock_turn[opp] = turn;
+            let event = public_event(EventKind::ItemLock, opp, None, turn as i16);
+            push_event(state, event);
+        }
+        Op::ShuffleThisIntoDeck => shuffle_this_into_deck(state, rng, owner),
+        Op::ReturnThisToHand => {
+            let me = &mut state.players[owner];
+            let mon = me.active.take().expect("the attacker is Active");
+            let mut cards = mon.cards;
+            cards.extend(mon.energy);
+            cards.extend(mon.tool);
+            for c in cards {
+                state.players[owner].hand.push(c);
+                push_event(state, public_event(EventKind::ToHand, owner, Some(c), 0));
+            }
+        }
+        Op::DiscardStadium => {
+            take_stadium(state);
+        }
+        Op::KnockOut(target) => {
+            let (player, slot) = match target {
+                Target::This => (owner, this_slot(frame(state))),
+                Target::OppActive => (1 - owner, Slot::Active),
+                other => panic!("{other:?} is not Knocked Out by an effect"),
+            };
+            let f = state.effects.last().expect("an effect is running");
+            let Some(mon) = state.players[player].slot(slot) else {
+                return;
+            };
+            if blocked(state, f, player, slot) {
+                return;
+            }
+            let hp = passive::max_hp(state, mon);
+            state.players[player]
+                .slot_mut(slot)
+                .expect("in play")
+                .damage = hp;
+        }
+        // Like `LockThisAttack`: the frame's attack, by name, on this Pokémon.
+        Op::BoostThisAttack(n) => {
+            let name = attack_name(state).expect("only an attack boosts itself");
+            let (slot, turn) = (this_slot(frame(state)), marker_turn(state, When::MyNext));
+            let kind = MarkerKind::AttackDealsMore(name, n);
+            marker::place(state, owner, slot, kind, turn);
+        }
+        other => panic!("{other:?} is not interpreted yet"),
+    }
+}
+
+/// An answer to a board choice op.
+pub(super) fn apply(
+    state: &mut State,
+    rng: &mut ChaCha8Rng,
+    owner: usize,
+    op: Op,
+    action: &Action,
+) {
+    match (op, action) {
+        (
+            Op::Gust,
+            Action::ChooseSlot {
+                slot: Slot::Bench(i),
+                ..
+            },
+        ) => {
+            switch_in(state, 1 - owner, *i);
+            frame(state).count += 1;
+        }
+        (
+            Op::OppChoosesNewActive,
+            Action::ChooseSlot {
+                slot: Slot::Bench(i),
+                ..
+            },
+        ) => {
+            switch_in(state, 1 - owner, *i);
+            frame(state).count += 1;
+        }
+        (
+            Op::SwitchMine(_) | Op::MaySwitchMine,
+            Action::ChooseSlot {
+                slot: Slot::Bench(i),
+                ..
+            },
+        ) => {
+            switch_in(state, owner, *i);
+            // The attacker left the Active Spot: what it discarded stays discarded.
+            // ponytail: no card both discards Energy and switches itself yet; a copying
+            // attack that does would need the attacker's identity recorded per card.
+            state.reattach.clear();
+            frame(state).count += 1;
+        }
+        (
+            Op::DiscardBenchToLimit,
+            Action::ChooseSlot {
+                slot: Slot::Bench(i),
+                ..
+            },
+        ) => {
+            bench::discard_from_bench(state, owner, *i as usize);
+            frame(state).count += 1;
+        }
+        (Op::LockOppAttack, Action::Attack(i)) => {
+            let opp = 1 - owner;
+            let top = state.players[opp].active.as_ref().expect("an Active").top();
+            let name = top.attacks[*i as usize].name.as_str();
+            let turn = marker_turn(state, When::OppNext);
+            marker::place(
+                state,
+                opp,
+                Slot::Active,
+                MarkerKind::CantUseAttack(name),
+                turn,
+            );
+            next_op(state);
+        }
+        (Op::SwapWithDiscard, Action::ChooseCard(c)) => frame(state).discarded = Some(*c),
+        (Op::SwapWithDiscard, Action::ChooseSlot { slot, .. }) => {
+            // The card leaves the discard pile first; everything else on the Pokémon stays.
+            let new = frame(state).discarded.expect("a Pokémon was chosen");
+            take(state, owner, Zone::Discard, new);
+            let mon = state.players[owner].slot_mut(*slot).expect("in play");
+            let old = mem::replace(&mut mon.cards, vec![new])[0];
+            state.players[owner].discard.push(old);
+            push_event(state, public_event(EventKind::Discard, owner, Some(old), 0));
+            next_op(state);
+        }
+        (Op::DiscardTools { .. }, Action::ChooseSlot { side, slot }) => {
+            discard_tool(state, side_player(*side, owner), *slot);
+            frame(state).count += 1;
+        }
+        (Op::MayShuffleThisIntoDeck, Action::Yes) => {
+            shuffle_this_into_deck(state, rng, owner);
+            next_op(state);
+        }
+        (Op::MayDiscardStadium, Action::Yes) => {
+            // The Stadium's owner may have to fit their Bench to the new limit (after this op).
+            let stadium_owner = take_stadium(state);
+            next_op(state);
+            if let Some(p) = stadium_owner {
+                bench::enforce_bench_limits(state, p);
+            }
+        }
+        (Op::DiscardToolSpecialOrStadium, Action::ChooseSlot { side, slot }) => {
+            frame(state).target = Some((side_player(*side, owner), *slot));
+        }
+        (Op::DiscardToolSpecialOrStadium, Action::ChooseCard(c)) => {
+            match frame(state).target {
+                None => {
+                    // The Stadium: its owner may have to fit their Bench to the new limit.
+                    let (_, stadium_owner) = state.stadium.take().expect("a Stadium is in play");
+                    state.players[stadium_owner].discard.push(*c);
+                    let event = public_event(EventKind::Discard, stadium_owner, Some(*c), 0);
+                    push_event(state, event);
+                    next_op(state);
+                    bench::enforce_bench_limits(state, stadium_owner);
+                }
+                Some((p, s)) => {
+                    // A lower HP (Hero's Cape) knocks out at the end of the effect (`finish`).
+                    let mon = state.players[p].slot_mut(s).expect("in play");
+                    if mon.tool == Some(*c) {
+                        discard_tool(state, p, s);
+                    } else {
+                        let pos = mon.energy.iter().position(|x| x == c);
+                        mon.energy.remove(pos.expect("energy is attached"));
+                        state.players[p].discard.push(*c);
+                        push_event(state, public_event(EventKind::Discard, p, Some(*c), 0));
+                    }
+                    next_op(state);
+                }
+            }
+        }
+        (_, Action::Done) => next_op(state),
+        (_, other) => unreachable!("{other:?} is not an option of {op:?}"),
+    }
+}
+
+/// Choices this step took so far, and the most it takes, for a board op.
+pub(super) fn prompt(state: &State, f: &EffectFrame, op: Op) -> (u8, u8) {
+    let chosen = |t: Option<(usize, Slot)>| t.is_some() as u8;
+    match op {
+        Op::DiscardTools { max, .. } => (f.count, max),
+        Op::DiscardToolSpecialOrStadium => (chosen(f.target), 2),
+        Op::SwapWithDiscard => (f.discarded.is_some() as u8, 2),
+        // Pokémon discarded so far; the Bench still above the limit follows.
+        Op::DiscardBenchToLimit => {
+            let over = state.players[f.owner]
+                .bench
+                .len()
+                .saturating_sub(passive::bench_limit(state, f.owner));
+            (f.count, f.count + over as u8)
+        }
+        _ => (0, 1),
+    }
+}

@@ -1,0 +1,640 @@
+//! Damage shields of the defender: Abilities, Tools and Stadiums (step 4 of the damage path),
+//! "do N less" of the defending Active (step 2) and surviving at full HP (step 6).
+
+use crate::common::*;
+use pkm_engine::actions::Action;
+use pkm_engine::cards::CardId;
+use pkm_engine::cards::EnergyType::{Darkness, Fire, Metal, Psychic, Water};
+use pkm_engine::effects::MarkerKind;
+use pkm_engine::game::Game;
+use pkm_engine::state::{EventKind, InPlay, Marker, Rotation, Slot, State};
+use pkm_engine::testing::{coin_seed, energy, logged, print};
+
+fn turtwig() -> CardId {
+    print("TEF", "10")
+}
+
+fn cetitan() -> CardId {
+    print("SSP", "54")
+}
+
+fn pyroar() -> CardId {
+    print("MEG", "24")
+}
+
+/// Crustle DRI 12: Mysterious Rock Inn (no damage from Pokémon ex).
+fn rock_inn_crustle() -> CardId {
+    print("DRI", "12")
+}
+
+fn metagross() -> CardId {
+    print("CRI", "61")
+}
+
+fn haban() -> CardId {
+    print("PRE", "111")
+}
+
+fn full_metal_lab() -> CardId {
+    print("TEF", "148")
+}
+
+fn neutralization_zone() -> CardId {
+    print("SFA", "60")
+}
+
+/// Dragapult ex ready to use Jet Headbutt (70).
+fn jet() -> InPlay {
+    with_energy(dragapult(), &[Water])
+}
+
+/// Charmander ready to use Fire Claws (30).
+fn claws() -> InPlay {
+    with_energy(charmander(), &[Fire, Fire])
+}
+
+/// Latias ex ready to use Eon Blade (200).
+fn blade() -> InPlay {
+    with_energy(latias(), &[Psychic; 3])
+}
+
+/// Fezandipiti ex ready to use Cruel Arrow (100 to 1 chosen Pokémon).
+fn arrow() -> InPlay {
+    with_energy(fezandipiti(), &[Water; 3])
+}
+
+fn holding(card: CardId, tool: CardId) -> InPlay {
+    let mut mon = InPlay::new(card, 0);
+    mon.tool = Some(tool);
+    mon
+}
+
+/// Player 0's `attacker` uses attack `index` on player 1's Active `defender`, with `stadium`
+/// (card, owner) in play.
+fn attack(attacker: InPlay, index: u8, defender: InPlay, stadium: Option<(CardId, usize)>) -> Game {
+    let mut s = setup(attacker, defender);
+    s.stadium = stadium;
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(index)).unwrap();
+    game
+}
+
+/// Damage events against player 1 after player 0's `attacker` hit the Active `defender`.
+fn dealt(attacker: InPlay, index: u8, defender: InPlay) -> Vec<(Option<CardId>, i16)> {
+    hits(&attack(attacker, index, defender, None), 1)
+}
+
+/// Player 0's Cruel Arrow at their `target` (Active `defender`, Bench `bench`).
+fn arrow_at(defender: InPlay, bench: Vec<InPlay>, target: Slot) -> Game {
+    let mut s = setup(arrow(), defender);
+    s.players[1].bench = bench;
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&theirs(target)).unwrap();
+    game
+}
+
+/// Player 1's Damage and Discard events, in order, as (kind, card).
+fn damage_then_discard(game: &Game) -> Vec<(EventKind, Option<CardId>)> {
+    game.state
+        .events
+        .iter()
+        .filter(|e| e.player == 1 && matches!(e.kind, EventKind::Damage | EventKind::Discard))
+        .map(|e| (e.kind, e.card))
+        .collect()
+}
+
+fn their_tool(game: &Game) -> Option<CardId> {
+    game.state.players[1].active.as_ref().unwrap().tool
+}
+
+#[test]
+fn takes_less_abilities_reduce_after_weakness() {
+    // Turtwig TEF 10 Solid Shell (20 less), Cetitan SSP 54 Solid Body (30 less).
+    let turtwig_mon = InPlay::new(turtwig(), 0);
+    assert_eq!(
+        dealt(jet(), 0, turtwig_mon.clone()),
+        vec![(Some(turtwig()), 50)]
+    );
+    assert_eq!(
+        dealt(jet(), 0, InPlay::new(cetitan(), 0)),
+        vec![(Some(cetitan()), 40)]
+    );
+    // Turtwig is weak to Fire: (30 × 2) − 20.
+    assert_eq!(dealt(claws(), 0, turtwig_mon), vec![(Some(turtwig()), 40)]);
+}
+
+#[test]
+fn opponent_active_deals_less_before_weakness() {
+    // Their Active Pyroar MEG 24 (30 less, weak to Water): Rain Splash (20 − 30 → 0) × 2.
+    let pyroar_mon = InPlay::new(pyroar(), 0);
+    let splash = with_energy(froakie(), &[Water, Water]);
+    assert!(dealt(splash, 0, pyroar_mon.clone()).is_empty());
+    assert_eq!(
+        dealt(jet(), 0, pyroar_mon.clone()),
+        vec![(Some(pyroar()), 40)]
+    );
+    // Pikachu 30C 28 Lonely Gaze (20 less).
+    let pikachu = print("30C", "28");
+    assert_eq!(
+        dealt(jet(), 0, InPlay::new(pikachu, 0)),
+        vec![(Some(pikachu), 50)]
+    );
+    // Cruel Arrow: 100 − 30 into Pyroar itself, the full 100 into their Benched Charmander.
+    let bench = vec![InPlay::new(charmander(), 0)];
+    let game = arrow_at(pyroar_mon.clone(), bench.clone(), Slot::Active);
+    assert_eq!(hits(&game, 1), vec![(Some(pyroar()), 70)]);
+    let game = arrow_at(pyroar_mon, bench, Slot::Bench(0));
+    assert_eq!(hits(&game, 1), vec![(Some(charmander()), 100)]);
+}
+
+#[test]
+fn crustle_and_friends_prevent_damage_by_attacker_kind() {
+    // Crustle DRI 12 (and Sylveon PRE 40, the same text): nothing from a Pokémon ex.
+    let crustle = InPlay::new(rock_inn_crustle(), 0);
+    assert!(dealt(jet(), 0, crustle.clone()).is_empty());
+    assert_eq!(
+        dealt(claws(), 0, crustle.clone()),
+        vec![(Some(rock_inn_crustle()), 60)]
+    );
+    let game = arrow_at(InPlay::new(charmander(), 0), vec![crustle], Slot::Bench(0));
+    assert!(hits(&game, 1).is_empty());
+    let sylveon = print("PRE", "40");
+    assert!(dealt(jet(), 0, InPlay::new(sylveon, 0)).is_empty());
+    assert_eq!(
+        dealt(claws(), 0, InPlay::new(sylveon, 0)),
+        vec![(Some(sylveon), 30)]
+    );
+
+    // Farigiraf ex TEF 108: nothing from a Basic Pokémon ex; a Stage 2 ex still hits.
+    let farigiraf = print("TEF", "108");
+    assert!(dealt(blade(), 0, InPlay::new(farigiraf, 0)).is_empty());
+    assert_eq!(
+        dealt(jet(), 0, InPlay::new(farigiraf, 0)),
+        vec![(Some(farigiraf), 70)]
+    );
+
+    // Cornerstone Mask Ogerpon ex TWM 112: nothing from a Pokémon with an Ability (Skyliner).
+    let ogerpon = print("TWM", "112");
+    assert!(dealt(blade(), 0, InPlay::new(ogerpon, 0)).is_empty());
+    assert_eq!(
+        dealt(claws(), 0, InPlay::new(ogerpon, 0)),
+        vec![(Some(ogerpon), 30)]
+    );
+}
+
+#[test]
+fn flower_curtain_protects_benched_pokemon_without_a_rule_box() {
+    // Their Bench [Shaymin DRI 10, Charmander, Latias ex], their Active Froakie.
+    let shaymin = print("DRI", "10");
+    let bench = vec![
+        InPlay::new(shaymin, 0),
+        InPlay::new(charmander(), 0),
+        InPlay::new(latias(), 0),
+    ];
+    let froakie_mon = InPlay::new(froakie(), 0);
+    for b in [0, 1] {
+        let game = arrow_at(froakie_mon.clone(), bench.clone(), Slot::Bench(b));
+        assert!(hits(&game, 1).is_empty());
+    }
+    let game = arrow_at(froakie_mon, bench, Slot::Bench(2));
+    assert_eq!(hits(&game, 1), vec![(Some(latias()), 100)]);
+
+    // Shaymin Active still protects the Benched Charmander, but not itself.
+    let shaymin_mon = InPlay::new(shaymin, 0);
+    let bench = vec![InPlay::new(charmander(), 0)];
+    let game = arrow_at(shaymin_mon.clone(), bench.clone(), Slot::Bench(0));
+    assert!(hits(&game, 1).is_empty());
+    let game = arrow_at(shaymin_mon, bench, Slot::Active);
+    assert_eq!(hits(&game, 1), vec![(Some(shaymin), 100)]);
+}
+
+#[test]
+fn full_hp_pokemon_survive_with_ten_hp() {
+    // Crustle BLK 52 Sturdy (150 HP): Eon Blade 200 leaves it at 10 HP.
+    let crustle = print("BLK", "52");
+    let game = attack(blade(), 0, InPlay::new(crustle, 0), None);
+    assert_eq!(hits(&game, 1), vec![(Some(crustle), 140)]);
+    assert!(logged(&game, EventKind::KnockOut).is_empty());
+    // Pikachu ex SSP 57 Resolute Heart (the same text, 200 HP).
+    let pikachu = print("SSP", "57");
+    let game = attack(blade(), 0, InPlay::new(pikachu, 0), None);
+    assert_eq!(hits(&game, 1), vec![(Some(pikachu), 190)]);
+    assert!(logged(&game, EventKind::KnockOut).is_empty());
+    // Without full HP it is Knocked Out.
+    let mut hurt = InPlay::new(crustle, 0);
+    hurt.damage = 10;
+    let game = attack(blade(), 0, hurt, None);
+    assert_eq!(hits(&game, 1), vec![(Some(crustle), 200)]);
+    assert_eq!(logged(&game, EventKind::KnockOut).len(), 1);
+
+    // Survival Brace TWM 164 on Charmander (80 HP): 70 damage, then the Brace is discarded.
+    let brace = print("TWM", "164");
+    let game = attack(blade(), 0, holding(charmander(), brace), None);
+    assert_eq!(hits(&game, 1), vec![(Some(charmander()), 70)]);
+    assert!(logged(&game, EventKind::KnockOut).is_empty());
+    assert_eq!(
+        damage_then_discard(&game),
+        vec![
+            (EventKind::Damage, Some(charmander())),
+            (EventKind::Discard, Some(brace))
+        ]
+    );
+    assert_eq!(logged(&game, EventKind::Discard), vec![(1, Some(brace), 0)]);
+    assert_eq!(their_tool(&game), None);
+    assert!(game.state.players[1].discard.contains(&brace));
+}
+
+#[test]
+fn berries_take_sixty_less_from_their_type_then_go() {
+    // Haban Berry PRE 111 (Dragon) on Charmander: Jet Headbutt 70 − 60, then discarded.
+    let game = attack(jet(), 0, holding(charmander(), haban()), None);
+    assert_eq!(hits(&game, 1), vec![(Some(charmander()), 10)]);
+    assert_eq!(
+        damage_then_discard(&game),
+        vec![
+            (EventKind::Damage, Some(charmander())),
+            (EventKind::Discard, Some(haban()))
+        ]
+    );
+    assert_eq!(their_tool(&game), None);
+    assert!(game.state.players[1].discard.contains(&haban()));
+
+    // Colbur Berry SSP 168 (Darkness) does nothing against a Dragon and stays.
+    let colbur = print("SSP", "168");
+    let game = attack(jet(), 0, holding(charmander(), colbur), None);
+    assert_eq!(hits(&game, 1), vec![(Some(charmander()), 70)]);
+    assert_eq!(their_tool(&game), Some(colbur));
+    assert!(logged(&game, EventKind::Discard).is_empty());
+
+    // Passho Berry SSP 184 (Water): Froakie's Rain Splash 40 after Weakness − 60 → 0.
+    let passho = print("SSP", "184");
+    let splash = with_energy(froakie(), &[Water, Water]);
+    let game = attack(splash, 0, holding(charmander(), passho), None);
+    assert!(hits(&game, 1).is_empty());
+    assert_eq!(
+        logged(&game, EventKind::Discard),
+        vec![(1, Some(passho), 0)]
+    );
+    assert_eq!(their_tool(&game), None);
+}
+
+#[test]
+fn stadiums_lower_damage_by_type_or_name() {
+    // Full Metal Lab (mine or theirs): Metal Pokémon take 30 less.
+    let lab = Some((full_metal_lab(), 1));
+    let game = attack(jet(), 0, InPlay::new(metagross(), 0), lab);
+    assert_eq!(hits(&game, 1), vec![(Some(metagross()), 40)]);
+    let game = attack(jet(), 0, InPlay::new(charmander(), 0), lab);
+    assert_eq!(hits(&game, 1), vec![(Some(charmander()), 70)]);
+
+    // Granite Cave DRI 166: Steven's Pokémon take 30 less.
+    let cave = Some((print("DRI", "166"), 0));
+    let stevens = print("DRI", "143");
+    let game = attack(jet(), 0, InPlay::new(stevens, 0), cave);
+    assert_eq!(hits(&game, 1), vec![(Some(stevens), 40)]);
+    let beldum = print("TEF", "113");
+    let game = attack(jet(), 0, InPlay::new(beldum, 0), cave);
+    assert_eq!(hits(&game, 1), vec![(Some(beldum), 70)]);
+}
+
+#[test]
+fn neutralization_zone_stops_ex_damage_to_pokemon_without_a_rule_box() {
+    let zone = Some((neutralization_zone(), 0));
+    let game = attack(jet(), 0, InPlay::new(charmander(), 0), zone);
+    assert!(hits(&game, 1).is_empty());
+    let game = attack(claws(), 0, InPlay::new(charmander(), 0), zone);
+    assert_eq!(hits(&game, 1), vec![(Some(charmander()), 30)]);
+    let game = attack(jet(), 0, InPlay::new(kangaskhan(), 0), zone);
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 70)]);
+}
+
+#[test]
+fn ignore_defender_effects_skips_every_defender_source() {
+    // Dudunsparce ex JTG 121 Destructive Drill (150) isn't affected by any effects on the Active.
+    let drill = || with_energy(print("JTG", "121"), &[Water; 3]);
+    // Abilities: prevention (Crustle DRI 12) and less damage (Cetitan).
+    for card in [rock_inn_crustle(), cetitan()] {
+        let game = attack(drill(), 1, InPlay::new(card, 0), None);
+        assert_eq!(hits(&game, 1), vec![(Some(card), 150)]);
+    }
+    // Stadiums: Full Metal Lab and Neutralization Zone.
+    for stadium in [full_metal_lab(), neutralization_zone()] {
+        let game = attack(drill(), 1, InPlay::new(metagross(), 0), Some((stadium, 1)));
+        assert_eq!(hits(&game, 1), vec![(Some(metagross()), 150)]);
+    }
+    // Tool: N's Zekrom ASC 155 Shred (70) vs Charmander with a Haban Berry; the Berry stays.
+    let shred = with_energy(print("ASC", "155"), &[Water; 3]);
+    let game = attack(shred, 0, holding(charmander(), haban()), None);
+    assert_eq!(hits(&game, 1), vec![(Some(charmander()), 70)]);
+    assert_eq!(their_tool(&game), Some(haban()));
+    // Markers: `damage_mods_ignore_resistance_weakness_or_defender_effects` (markers.rs).
+    // Special Energy: Mist Energy stops attack effects, not damage, so it has no case here.
+}
+
+fn mist_energy() -> CardId {
+    print("TEF", "161")
+}
+
+fn skeledirge() -> CardId {
+    print("SSP", "31")
+}
+
+fn shuppet() -> CardId {
+    print("PBL", "33")
+}
+
+fn poltchageist() -> CardId {
+    print("TWM", "20")
+}
+
+fn rabsca() -> CardId {
+    print("TEF", "24")
+}
+
+fn battle_cage() -> CardId {
+    print("PFL", "85")
+}
+
+fn munkidori() -> CardId {
+    print("TWM", "95")
+}
+
+/// Munkidori ready to use Mind Bend (60, the Defending Pokémon is now Confused).
+fn mind_bend() -> InPlay {
+    with_energy(munkidori(), &[Psychic, Psychic])
+}
+
+/// Dragapult ex ready to use Phantom Dive (200, then 6 counters on the opponent's Bench).
+fn dive() -> InPlay {
+    with_energy(dragapult(), &[Fire, Psychic])
+}
+
+fn conditions(game: &Game) -> usize {
+    logged(game, EventKind::Condition).len()
+}
+
+/// Player 0's Benched Munkidori uses Adrena-Brain with the counters of player 0's Active.
+fn adrena_brain(mut s: State) -> Game {
+    s.players[0].active.as_mut().unwrap().damage = 30;
+    s.players[0].bench = vec![with_energy(munkidori(), &[Darkness])];
+    let mut game = Game::from_state(s, 1);
+    let ability = Action::UseAbility {
+        slot: Slot::Bench(0),
+        index: 0,
+    };
+    game.step(&ability).unwrap();
+    game.step(&mine(Slot::Active)).unwrap();
+    game
+}
+
+#[test]
+fn mist_energy_stops_attack_effects_but_not_damage() {
+    let mut mist = with_energy(charmander(), &[Fire]);
+    mist.energy.push(mist_energy());
+    // Mind Bend: the 60 damage lands, Confusion does not.
+    let game = attack(mind_bend(), 0, mist.clone(), None);
+    assert_eq!(hits(&game, 1), vec![(Some(charmander()), 60)]);
+    assert_eq!(conditions(&game), 0);
+    assert_eq!(
+        game.state.players[1].active.as_ref().unwrap().rotation,
+        None
+    );
+    // Without the Mist Energy the same attack confuses.
+    let game = attack(mind_bend(), 0, with_energy(charmander(), &[Fire]), None);
+    assert_eq!(conditions(&game), 1);
+
+    // Crushing Hammer is a Trainer: heads discards the Mist Energy itself.
+    let hammer = print("POR", "71");
+    let mut s = setup(mist.clone(), InPlay::new(froakie(), 0));
+    s.turn = 4;
+    s.current = 1;
+    s.players[1].hand = vec![hammer];
+    let play = Action::PlayTrainer(hammer);
+    let mut game = Game::from_state(s.clone(), coin_seed(&s, &play, true));
+    game.step(&play).unwrap();
+    game.step(&theirs(Slot::Active)).unwrap();
+    game.step(&Action::ChooseCard(mist_energy())).unwrap();
+    let left = game.state.players[0]
+        .active
+        .as_ref()
+        .unwrap()
+        .energy
+        .clone();
+    assert_eq!(left, vec![energy(Fire)]);
+
+    // Existing effects stay: an already Confused Pokémon is still Confused after being hit.
+    let mut confused = mist;
+    confused.rotation = Some(Rotation::Confused);
+    let game = attack(mind_bend(), 0, confused, None);
+    let held = game.state.players[1].active.as_ref().unwrap().rotation;
+    assert_eq!(held, Some(Rotation::Confused));
+}
+
+#[test]
+fn ability_shields_stop_effects_of_attacks_or_abilities() {
+    // Adrena-Brain: Shuppet (attacks and Abilities) is not offered, Skeledirge (attacks only) is.
+    let with = |active: CardId, bench: CardId| {
+        let mut s = setup(InPlay::new(charmander(), 0), InPlay::new(active, 0));
+        s.players[1].bench = vec![InPlay::new(bench, 0)];
+        adrena_brain(s).legal_actions()
+    };
+    assert_eq!(with(skeledirge(), shuppet()), vec![theirs(Slot::Active)]);
+    assert_eq!(with(shuppet(), skeledirge()), vec![theirs(Slot::Bench(0))]);
+
+    // Mind Bend: no Confusion for either, the damage still lands.
+    for card in [skeledirge(), shuppet()] {
+        let game = attack(mind_bend(), 0, InPlay::new(card, 0), None);
+        assert_eq!(conditions(&game), 0);
+        assert_eq!(hits(&game, 1).len(), 1);
+    }
+}
+
+#[test]
+fn bench_shields_stop_damage_and_effects_on_the_bench() {
+    // Cruel Arrow into the Benched Poltchageist: still an option, no damage.
+    let bench = vec![InPlay::new(poltchageist(), 0), InPlay::new(charmander(), 0)];
+    let mut s = setup(arrow(), InPlay::new(froakie(), 0));
+    s.players[1].bench = bench.clone();
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert!(game.legal_actions().contains(&theirs(Slot::Bench(0))));
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    assert!(hits(&game, 1).is_empty());
+    let game = arrow_at(InPlay::new(froakie(), 0), bench.clone(), Slot::Bench(1));
+    assert_eq!(hits(&game, 1), vec![(Some(charmander()), 100)]);
+
+    // Phantom Dive: the Benched Poltchageist is not a target for counters.
+    let mut s = setup(dive(), InPlay::new(kangaskhan(), 0));
+    s.players[1].bench = bench;
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(game.legal_actions(), vec![theirs(Slot::Bench(1))]);
+
+    // Rabsca in play protects the whole Bench: only the Active takes the 200.
+    let mut s = setup(dive(), InPlay::new(kangaskhan(), 0));
+    s.players[1].bench = vec![InPlay::new(rabsca(), 0), InPlay::new(charmander(), 0)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(game.state.turn, 4);
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 200)]);
+    assert!(logged(&game, EventKind::Counters).is_empty());
+
+    // As the Active, Poltchageist has no such protection: Mind Bend confuses it.
+    let game = attack(mind_bend(), 0, InPlay::new(poltchageist(), 0), None);
+    assert_eq!(conditions(&game), 1);
+}
+
+#[test]
+fn battle_cage_stops_counters_on_benched_pokemon() {
+    let cage = Some((battle_cage(), 1));
+    let bench = vec![InPlay::new(charmander(), 0), InPlay::new(froakie(), 0)];
+    // Phantom Dive: 200 to the Active, then no decision at all.
+    let mut s = setup(dive(), InPlay::new(kangaskhan(), 0));
+    s.players[1].bench = bench.clone();
+    s.stadium = cage;
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(game.state.turn, 4);
+    assert!(logged(&game, EventKind::Counters).is_empty());
+
+    // Adrena-Brain: only their Active is offered.
+    let mut s = setup(InPlay::new(froakie(), 0), InPlay::new(kangaskhan(), 0));
+    s.players[1].bench = bench.clone();
+    s.stadium = cage;
+    assert_eq!(adrena_brain(s).legal_actions(), vec![theirs(Slot::Active)]);
+
+    // Damage is not counters: Cruel Arrow still deals 100 to a Benched Pokémon.
+    let mut s = setup(arrow(), InPlay::new(froakie(), 0));
+    s.players[1].bench = bench;
+    s.stadium = cage;
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(charmander()), 100)]);
+}
+
+#[test]
+fn damage_step_decisions_are_pinned() {
+    // A Berry stays when a prevention applies: Crustle DRI 12 takes nothing from a Pokémon ex.
+    let berry = haban();
+    let game = attack(jet(), 0, holding(rock_inn_crustle(), berry), None);
+    assert!(hits(&game, 1).is_empty());
+    assert_eq!(their_tool(&game), Some(berry));
+
+    // A Benched Tera Pokémon takes 0 and keeps its Berry.
+    let colbur = print("SSP", "168");
+    let mut s = setup(arrow(), InPlay::new(froakie(), 0));
+    s.players[1].bench = vec![holding(dragapult(), colbur)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    assert!(hits(&game, 1).is_empty());
+    assert_eq!(game.state.players[1].bench[0].tool, Some(colbur));
+
+    // Sturdy and Survival Brace on one Pokémon: the Ability saves it, the Brace stays.
+    let (crustle, brace) = (print("BLK", "52"), print("TWM", "164"));
+    let game = attack(blade(), 0, holding(crustle, brace), None);
+    assert_eq!(hits(&game, 1), vec![(Some(crustle), 140)]);
+    assert_eq!(their_tool(&game), Some(brace));
+    assert!(logged(&game, EventKind::Discard).is_empty());
+
+    // Under Ignore::DefenderEffects, Pyroar's "opponent's Active does less" (step 2) and Sturdy
+    // (step 6) still apply.
+    let drill = || with_energy(print("JTG", "121"), &[Water; 3]);
+    let game = attack(drill(), 1, InPlay::new(pyroar(), 0), None);
+    assert_eq!(hits(&game, 1), vec![(Some(pyroar()), 120)]);
+    let game = attack(drill(), 1, InPlay::new(crustle, 0), None);
+    assert_eq!(hits(&game, 1), vec![(Some(crustle), 140)]);
+    assert!(logged(&game, EventKind::KnockOut).is_empty());
+}
+
+fn pangoro() -> CardId {
+    print("SCR", "93")
+}
+
+fn marker(kind: MarkerKind) -> Marker {
+    Marker { kind, turn: 3 }
+}
+
+/// Mist Energy on a Pokémon.
+fn with_mist(mut mon: InPlay) -> InPlay {
+    mon.energy.push(mist_energy());
+    mon
+}
+
+#[test]
+fn gust_is_stopped_by_a_protected_active_and_skips_a_protected_bench_target() {
+    // The gust moves the Active too, so its protection stops the switch.
+    let pull = || with_energy(pangoro(), &[Darkness]);
+    let mut hidden = InPlay::new(froakie(), 0);
+    hidden.markers.push(marker(MarkerKind::PreventEffects));
+    for active in [with_mist(InPlay::new(froakie(), 0)), hidden] {
+        let mut s = setup(pull(), active);
+        s.players[1].bench = vec![InPlay::new(charmander(), 0)];
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Attack(0)).unwrap();
+        assert!(logged(&game, EventKind::Switch).is_empty());
+        assert_eq!(game.state.turn, 4);
+        let top = game.state.players[1].active.as_ref().unwrap().top_card();
+        assert_eq!(top, froakie());
+    }
+    // Without protection the gust works.
+    let mut s = setup(pull(), InPlay::new(froakie(), 0));
+    s.players[1].bench = vec![InPlay::new(charmander(), 0)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    let top = game.state.players[1].active.as_ref().unwrap().top_card();
+    assert_eq!(top, charmander());
+    // A Benched Poltchageist is not offered; neither is anyone with Rabsca in play.
+    let mut s = setup(pull(), InPlay::new(froakie(), 0));
+    s.players[1].bench = vec![InPlay::new(poltchageist(), 0), InPlay::new(charmander(), 0)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.legal_actions(), vec![theirs(Slot::Bench(1))]);
+    let mut s = setup(pull(), InPlay::new(froakie(), 0));
+    s.players[1].bench = vec![InPlay::new(rabsca(), 0), InPlay::new(charmander(), 0)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert!(logged(&game, EventKind::Switch).is_empty());
+    assert_eq!(game.state.turn, 4);
+}
+
+#[test]
+fn shields_stop_bounce_back_and_energy_discard_of_attacks() {
+    // Bounce Back (targets the Active) is stopped by Mist Energy; the damage still lands.
+    let mut hidden = InPlay::new(kangaskhan(), 0);
+    hidden.markers.push(marker(MarkerKind::PreventEffects));
+    let protected = [with_mist(InPlay::new(kangaskhan(), 0)), hidden.clone()];
+    for active in protected {
+        let mut s = setup(with_energy(metagross(), &[Metal]), active);
+        s.players[1].bench = vec![InPlay::new(charmander(), 0)];
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Attack(0)).unwrap();
+        assert_eq!(game.state.turn, 4);
+        assert!(logged(&game, EventKind::Switch).is_empty());
+    }
+    // Scream Tail ex Crunch (120, discard an Energy): the shielded Active keeps all of it.
+    let crunch = || with_energy(print("TWM", "94"), &[Psychic; 3]);
+    let mut shielded = with_mist(with_energy(kangaskhan(), &[Water]));
+    let game = attack(crunch(), 1, shielded.clone(), None);
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 120)]);
+    assert!(game.state.pending.is_empty() && game.state.effects.is_empty());
+    assert_eq!(
+        game.state.players[1].active.as_ref().unwrap().energy.len(),
+        2
+    );
+    shielded.energy.retain(|&e| e != mist_energy());
+    let game = attack(crunch(), 1, shielded, None);
+    assert!(!game.state.effects.is_empty());
+    // Hide's marker stops it the same way.
+    let mut hidden = with_energy(kangaskhan(), &[Water]);
+    hidden.markers.push(marker(MarkerKind::PreventEffects));
+    let game = attack(crunch(), 1, hidden, None);
+    assert!(game.state.effects.is_empty());
+    assert_eq!(
+        game.state.players[1].active.as_ref().unwrap().energy.len(),
+        1
+    );
+}

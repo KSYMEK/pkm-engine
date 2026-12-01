@@ -1,0 +1,261 @@
+//! Hand ops: drawing, discarding from the hand and moving cards between the hand and the deck.
+
+use std::mem;
+
+use rand::RngExt;
+use rand_chacha::ChaCha8Rng;
+
+use super::{
+    EffectFrame, choose, count, discard_card, distinct, draw_cards, fits, frame, next_op, players,
+    private_event, public_event, push_event, remove_from_hand, shuffle, shuffle_deck,
+};
+use crate::actions::Action;
+use crate::cards::{CardId, card};
+use crate::effects::{Dest, Op};
+use crate::state::{EventKind, Source, State};
+
+/// How many cards the owner draws to hold `hand` (0 when they hold that many already).
+fn missing_cards(state: &State, owner: usize, hand: u8) -> u8 {
+    (hand as usize).saturating_sub(state.players[owner].hand.len()) as u8
+}
+
+/// The cards of `player`'s hand, ascending by id (the order of the hand stays hidden).
+fn sorted_hand(state: &State, player: usize) -> Vec<CardId> {
+    let mut hand = state.players[player].hand.clone();
+    hand.sort();
+    hand
+}
+
+/// Takes a uniformly random card (by position) out of `player`'s hand, from the game RNG.
+fn random_from_hand(state: &mut State, rng: &mut ChaCha8Rng, player: usize) -> Option<CardId> {
+    let hand = &mut state.players[player].hand;
+    if hand.is_empty() {
+        return None;
+    }
+    Some(hand.remove(rng.random_range(0..hand.len())))
+}
+
+/// Options of a hand choice op right now.
+pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
+    let me = &state.players[f.owner];
+    match op {
+        Op::DiscardUpTo { max, min, filter } if f.count < max => {
+            choose(distinct(&me.hand, |c| fits(filter, c)), f.count >= min)
+        }
+        Op::DiscardFromHand { count, filter } if f.count < count => {
+            choose(distinct(&me.hand, |c| fits(filter, c)), false)
+        }
+        Op::HandToDeckTop if f.count == 0 => choose(distinct(&me.hand, |_| true), false),
+        // The opponent picks from their OWN hand; the decision is theirs (`chooser`).
+        Op::OppDiscards(n) if f.count < n => {
+            choose(distinct(&state.players[1 - f.owner].hand, |_| true), false)
+        }
+        Op::OppDiscardsDownTo(k) if state.players[1 - f.owner].hand.len() > k as usize => {
+            choose(distinct(&state.players[1 - f.owner].hand, |_| true), false)
+        }
+        Op::DiscardDownTo(k) if me.hand.len() > k as usize => {
+            choose(distinct(&me.hand, |_| true), false)
+        }
+        // The hand was revealed (public), so the candidates leak nothing.
+        Op::FromOppHand {
+            max, min, filter, ..
+        } if f.count < max => choose(
+            distinct(&state.players[1 - f.owner].hand, |c| fits(filter, c)),
+            f.count >= min,
+        ),
+        Op::DrawUntil { hand, may: true } if f.count == 0 => {
+            if missing_cards(state, f.owner, hand) > 0 {
+                vec![Action::Yes, Action::Done]
+            } else {
+                Vec::new()
+            }
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// A hand op that needs no choice.
+pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
+    match op {
+        Op::ShuffleHandIntoDeck(who) => {
+            for p in players(who, owner) {
+                let pl = &mut state.players[p];
+                pl.deck.append(&mut pl.hand);
+                shuffle_deck(state, rng, p);
+            }
+        }
+        Op::Draw(who, n) => {
+            for p in players(who, owner) {
+                draw_cards(state, p, n);
+            }
+        }
+        Op::DrawPer(c) => {
+            let source = frame(state).source;
+            let n = count(state, owner, &source, c);
+            draw_cards(state, owner, n.min(u8::MAX as u16) as u8);
+        }
+        Op::DrawTimes(n) => {
+            let times = frame(state).times.unwrap_or(0);
+            draw_cards(state, owner, (n as u16 * times).min(u8::MAX as u16) as u8);
+        }
+        Op::RevealHand(who) => {
+            for p in players(who, owner) {
+                for c in sorted_hand(state, p) {
+                    push_event(state, public_event(EventKind::Reveal, p, Some(c), 0));
+                }
+            }
+        }
+        Op::DiscardRandom(n) => {
+            for _ in 0..n {
+                let Some(c) = random_from_hand(state, rng, 1 - owner) else {
+                    break;
+                };
+                discard_card(state, 1 - owner, c);
+            }
+        }
+        Op::DiscardRandomDownTo(k) => {
+            while state.players[1 - owner].hand.len() > k as usize {
+                let c = random_from_hand(state, rng, 1 - owner).expect("the hand is not empty");
+                discard_card(state, 1 - owner, c);
+            }
+        }
+        Op::RandomToDeck(n) => {
+            let opp = 1 - owner;
+            let mut moved = false;
+            for _ in 0..n {
+                let Some(c) = random_from_hand(state, rng, opp) else {
+                    break;
+                };
+                push_event(state, public_event(EventKind::Reveal, opp, Some(c), 0));
+                state.players[opp].deck.push(c);
+                moved = true;
+            }
+            if moved {
+                shuffle_deck(state, rng, opp);
+            }
+        }
+        Op::DrawPrizeBonus {
+            count,
+            prizes,
+            bonus,
+        } => {
+            let exact = state.players[owner].prizes.len() == prizes as usize;
+            draw_cards(state, owner, if exact { bonus } else { count });
+        }
+        Op::DrawUntil { hand, .. } => {
+            let n = missing_cards(state, owner, hand);
+            if n > 0 {
+                draw_cards(state, owner, n);
+            }
+        }
+        Op::DiscardHand => {
+            for c in mem::take(&mut state.players[owner].hand) {
+                state.players[owner].discard.push(c);
+                push_event(state, public_event(EventKind::Discard, owner, Some(c), 0));
+            }
+        }
+        Op::HandToDeckBottom(who) => {
+            for p in players(who, owner) {
+                let mut hand = mem::take(&mut state.players[p].hand);
+                if hand.is_empty() {
+                    frame(state).stopped = true;
+                    continue;
+                }
+                shuffle(rng, &mut hand);
+                state.players[p].deck.splice(0..0, hand);
+                push_event(state, public_event(EventKind::Shuffle, p, None, 0));
+            }
+        }
+        Op::DiscardOtherCopy => {
+            let Source::Trainer(played) = frame(state).source else {
+                panic!("only a Trainer has copies");
+            };
+            let me = &mut state.players[owner];
+            let pos = me
+                .hand
+                .iter()
+                .position(|&h| card(h).name == card(played).name);
+            if let Some(pos) = pos {
+                let other = me.hand.remove(pos);
+                me.discard.push(other);
+                let event = public_event(EventKind::PlayTrainer, owner, Some(other), 0);
+                push_event(state, event);
+            }
+        }
+        other => panic!("{other:?} is not interpreted yet"),
+    }
+}
+
+/// An answer to a hand choice op.
+pub(super) fn apply(state: &mut State, owner: usize, op: Op, action: &Action) {
+    match (op, action) {
+        (Op::DiscardFromHand { .. } | Op::DiscardUpTo { .. }, Action::ChooseCard(c)) => {
+            remove_from_hand(state, owner, *c);
+            state.players[owner].discard.push(*c);
+            push_event(state, public_event(EventKind::Discard, owner, Some(*c), 0));
+            frame(state).count += 1;
+        }
+        (Op::OppDiscards(_) | Op::OppDiscardsDownTo(_), Action::ChooseCard(c)) => {
+            remove_from_hand(state, 1 - owner, *c);
+            discard_card(state, 1 - owner, *c);
+            frame(state).count += 1;
+        }
+        (Op::DiscardDownTo(_), Action::ChooseCard(c)) => {
+            remove_from_hand(state, owner, *c);
+            discard_card(state, owner, *c);
+            frame(state).count += 1;
+        }
+        (Op::FromOppHand { dest, .. }, Action::ChooseCard(c)) => {
+            let opp = 1 - owner;
+            remove_from_hand(state, opp, *c);
+            match dest {
+                Dest::Discard => discard_card(state, opp, *c),
+                // Public already (the hand was revealed): no event.
+                Dest::DeckBottom => state.players[opp].deck.insert(0, *c),
+                _ => unreachable!("FromOppHand discards or goes under the deck"),
+            }
+            frame(state).count += 1;
+        }
+        (Op::HandToDeckTop, Action::ChooseCard(c)) => {
+            remove_from_hand(state, owner, *c);
+            // The last card of the deck is its top.
+            state.players[owner].deck.push(*c);
+            push_event(state, private_event(owner, *c));
+            frame(state).count += 1;
+        }
+        (Op::DrawUntil { hand, .. }, Action::Yes) => {
+            let n = missing_cards(state, owner, hand);
+            draw_cards(state, owner, n);
+            next_op(state);
+        }
+        (Op::DiscardUpTo { .. }, Action::Done) => {
+            let f = frame(state);
+            f.times = Some(f.count as u16);
+            next_op(state);
+        }
+        (_, Action::Done) => next_op(state),
+        (_, other) => unreachable!("{other:?} is not an option of {op:?}"),
+    }
+}
+
+/// (Choices made, most choices) of a hand choice op.
+pub(super) fn prompt(state: &State, f: &EffectFrame, op: Op) -> (u8, u8) {
+    match op {
+        Op::DiscardFromHand { count: n, .. } | Op::DiscardUpTo { max: n, .. } => (f.count, n),
+        Op::OppDiscards(n) => (f.count, n),
+        Op::FromOppHand { max, .. } => (f.count, max),
+        // Cards discarded so far; the cards still above the target follow.
+        Op::OppDiscardsDownTo(k) => {
+            let over = state.players[1 - f.owner]
+                .hand
+                .len()
+                .saturating_sub(k as usize);
+            (f.count, f.count + over as u8)
+        }
+        Op::DiscardDownTo(k) => {
+            let over = state.players[f.owner].hand.len().saturating_sub(k as usize);
+            (f.count, f.count + over as u8)
+        }
+        _ => (0, 1),
+    }
+}

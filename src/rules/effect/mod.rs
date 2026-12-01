@@ -1,0 +1,1100 @@
+//! Effect interpreter. Runs the program of the top `EffectFrame` one op at a time.
+//! An op that needs a choice pushes `Decision::Effect` and pauses; its options are always
+//! recomputed from the frame and the op at `pc`, so the state holds no closures or candidate lists.
+//!
+//! This file has the frame machine, one dispatcher arm per family in `options`, `execute`, `apply`
+//! and `effect_prompt`, and the ops that steer the program (`Require`, `StopUnless`, `ChooseMode`,
+//! `MayFor`, `EndTurn`, `WinGame`). The ops live in one file per family:
+//! - `conditions.rs`: `holds`, `count` and `counted`, the questions a program asks the board.
+//! - `targets.rs`: the helpers that pick and filter target Pokémon.
+//! - `deck.rs`: searching and looking at the deck, putting cards on it, milling.
+//! - `hand.rs`: drawing, and discarding from either hand.
+//! - `attach.rs`: attaching, moving, discarding and returning Energy.
+//! - `attack_damage.rs`: attack damage, bonuses, coin flips, damage to chosen Pokémon, copying attacks.
+//! - `counters.rs`: putting and moving damage counters, healing.
+//! - `board.rs`: switching, Special Conditions, markers, leaving play, Tools and the Stadium.
+//! - `evolve.rs`: evolving from the deck and Rare Candy.
+
+use std::mem;
+
+use rand_chacha::ChaCha8Rng;
+
+use super::attack::end_attack;
+use super::checkup::flip_coin;
+use super::damage::{attack_name, deal_attack_damage, deal_own_damage, shielded};
+use super::energy;
+use super::knockout::resolve_knockouts;
+use super::marker::{self, now};
+use super::passive;
+use super::setup::{draw, remove_from_hand};
+use super::turn::{evolve, evolves_onto, put_on_bench, swap_active};
+use super::{PRIZE_COUNT, bench, shuffle};
+use crate::actions::{Action, Side};
+use crate::cards::{CardId, Stage, Supertype, basics_of, card, provides};
+use crate::effects::{
+    EffectPrompt, Filter, Op, Passive, PromptKind, Target, Trigger, Who, Zone, ability_effect,
+    attack_effect_at, choice_kind, effect, rule_effect,
+};
+use crate::state::{
+    Decision, EffectFrame, EventKind, GameResult, InPlay, Pending, Slot, Source, State, TurnStep,
+    private_event, public_event, push_event,
+};
+
+mod attach;
+mod attack_damage;
+mod board;
+mod conditions;
+mod counters;
+mod deck;
+mod evolve;
+mod hand;
+mod targets;
+
+use conditions::{count, counted, holds};
+use targets::{
+    blocked, counters_blocked, energy_owner, move_source, reachable, reachable_counters,
+    slot_actions, target_slots,
+};
+
+/// The card text whose program `source` runs.
+fn text(source: &Source) -> Option<&'static str> {
+    let t = match *source {
+        Source::Trainer(c) => {
+            let rules = &card(c).rules;
+            rules
+                .iter()
+                .find(|r| effect(r).is_some())
+                .or(rules.first())?
+        }
+        Source::Attack { card: c, index } => &card(c).attacks.get(index as usize)?.text,
+        Source::Ability { card: c, index, .. } => &card(c).abilities.get(index as usize)?.text,
+        Source::Retaliate(..) => return None,
+    };
+    Some(t.as_str())
+}
+
+/// The program of the queued `Retaliate` reaction.
+static RETALIATE: [Op; 1] = [Op::Retaliate];
+
+/// The program of an attack without text: just its printed damage.
+static VANILLA_ATTACK: [Op; 1] = [Op::AttackDamage];
+
+/// The program `source` runs; `None` if its text has no program. A table lookup: this runs for
+/// every op, so it never hashes the text.
+pub(crate) fn program(source: &Source) -> Option<&'static [Op]> {
+    if let Source::Retaliate(..) = source {
+        return Some(&RETALIATE);
+    }
+    match *source {
+        Source::Trainer(c) => rule_effect(c),
+        Source::Attack { card: c, index } => {
+            if card(c).attacks.get(index as usize)?.text.is_empty() {
+                return Some(&VANILLA_ATTACK);
+            }
+            attack_effect_at(c, index)
+        }
+        Source::Ability { card: c, index, .. } => ability_effect(c, index),
+        Source::Retaliate(..) => None,
+    }
+    .map(|e| e.ops.as_slice())
+}
+
+/// When the Ability `index` of `card` triggers; `None` if its text has no program.
+pub(crate) fn ability_trigger(card_id: CardId, index: u8) -> Option<Trigger> {
+    ability_effect(card_id, index).map(|e| e.trigger)
+}
+
+/// When the trainer card's text triggers; `None` if it has no program.
+pub(crate) fn trainer_trigger(c: CardId) -> Option<Trigger> {
+    rule_effect(c).map(|e| e.trigger)
+}
+
+fn ops(source: &Source) -> &'static [Op] {
+    program(source).expect("a started effect has a program")
+}
+
+/// Cards found by an effect whose text says "reveal" are shown to both players.
+fn reveals(source: &Source) -> bool {
+    text(source).is_some_and(|t| t.contains("reveal"))
+}
+
+fn frame(state: &mut State) -> &mut EffectFrame {
+    state.effects.last_mut().expect("an effect is running")
+}
+
+/// The op the top frame is at.
+fn current_op(state: &State) -> Op {
+    let f = state.effects.last().expect("an effect is running");
+    ops(&f.source)[f.pc as usize]
+}
+
+/// Players an op applies to, the owner first.
+fn players(who: Who, owner: usize) -> impl Iterator<Item = usize> {
+    let (both, n) = match who {
+        Who::Me => ([owner, owner], 1),
+        Who::Opp => ([1 - owner, owner], 1),
+        Who::Both => ([owner, 1 - owner], 2),
+    };
+    both.into_iter().take(n)
+}
+
+pub(super) fn fits(filter: Filter, c: CardId) -> bool {
+    let d = card(c);
+    let pokemon = d.supertype == Supertype::Pokemon;
+    match filter {
+        Filter::AbilityNamed(name) => pokemon && d.abilities.iter().any(|a| a.name == name),
+        Filter::AnyOf(list) => list.iter().any(|&f| fits(f, c)),
+        Filter::AllOf(list) => list.iter().all(|&f| fits(f, c)),
+        Filter::Pokemon => pokemon,
+        Filter::BasicPokemon => d.is_basic_pokemon(),
+        Filter::BasicPokemonMaxHp(hp) => d.is_basic_pokemon() && d.hp <= hp,
+        Filter::BasicPokemonOfType(t) => d.is_basic_pokemon() && d.types.contains(&t),
+        // In regulation H and later, only Pokémon ex have a Rule Box.
+        Filter::PokemonNoRuleBox => pokemon && !d.has_subtype("ex"),
+        Filter::Stage1 => d.stage() == Some(Stage::Stage1),
+        Filter::Stage2 => d.stage() == Some(Stage::Stage2),
+        Filter::Evolution => matches!(d.stage(), Some(Stage::Stage1 | Stage::Stage2)),
+        Filter::BasicEnergy => d.is_basic_energy(),
+        Filter::PokemonOrBasicEnergy => pokemon || d.is_basic_energy(),
+        Filter::PokemonNoRuleBoxOrBasicEnergy => {
+            fits(Filter::PokemonNoRuleBox, c) || d.is_basic_energy()
+        }
+        Filter::Supporter => d.has_subtype("Supporter"),
+        Filter::Trainer => d.supertype == Supertype::Trainer,
+        Filter::Any => true,
+        Filter::Item => d.has_subtype("Item"),
+        Filter::Tool => d.has_subtype("Pokémon Tool"),
+        Filter::Stadium => d.has_subtype("Stadium"),
+        Filter::BasicEnergyOfType(t) => d.is_basic_energy() && provides(c).contains(&t),
+        Filter::Energy => d.supertype == Supertype::Energy,
+        Filter::SpecialEnergy => d.supertype == Supertype::Energy && !d.is_basic_energy(),
+        Filter::PokemonEx => pokemon && d.has_subtype("ex"),
+        Filter::EnergyOfType(t) => d.supertype == Supertype::Energy && provides(c).contains(&t),
+        Filter::EvolutionOfType(t) => {
+            matches!(d.stage(), Some(Stage::Stage1 | Stage::Stage2)) && d.types.contains(&t)
+        }
+        Filter::MegaExOfType(t) => {
+            pokemon && d.has_subtype("MEGA") && d.has_subtype("ex") && d.types.contains(&t)
+        }
+        Filter::EnergyOfEither(a, b) => {
+            d.supertype == Supertype::Energy
+                && (provides(c).contains(&a) || provides(c).contains(&b))
+        }
+        Filter::BasicPokemonEx => d.is_basic_pokemon() && d.has_subtype("ex"),
+        Filter::PokemonWithAbility => pokemon && !d.abilities.is_empty(),
+        Filter::PokemonOfType(t) => pokemon && d.types.contains(&t),
+        Filter::NamePrefix(p) => d.name.starts_with(p),
+        Filter::ToolOrSpecialEnergy => {
+            d.has_subtype("Pokémon Tool")
+                || (d.supertype == Supertype::Energy && !d.is_basic_energy())
+        }
+    }
+}
+
+/// The one path for a Tool leaving play on its own: the Tool of the Pokémon at (`player`,
+/// `slot`) goes to its owner's discard pile, with a Discard event. No Tool: nothing happens.
+pub(crate) fn discard_tool(state: &mut State, player: usize, slot: Slot) {
+    let Some(t) = state.players[player]
+        .slot_mut(slot)
+        .and_then(|m| m.tool.take())
+    else {
+        return;
+    };
+    state.players[player].discard.push(t);
+    push_event(state, public_event(EventKind::Discard, player, Some(t), 0));
+}
+
+/// The Tool and the Special Energy cards attached to `mon` (Blowtorch can discard them).
+fn removable_cards(mon: &InPlay) -> Vec<CardId> {
+    let special = mon
+        .energy
+        .iter()
+        .filter(|&&e| fits(Filter::SpecialEnergy, e));
+    mon.tool.into_iter().chain(special.copied()).collect()
+}
+
+fn zone(state: &State, player: usize, z: Zone) -> &Vec<CardId> {
+    let p = &state.players[player];
+    match z {
+        Zone::Deck => &p.deck,
+        Zone::Discard => &p.discard,
+        Zone::Hand => &p.hand,
+    }
+}
+
+/// Removes one copy of `c` from the zone.
+fn take(state: &mut State, player: usize, z: Zone, c: CardId) {
+    let p = &mut state.players[player];
+    let cards = match z {
+        Zone::Deck => &mut p.deck,
+        Zone::Discard => &mut p.discard,
+        Zone::Hand => &mut p.hand,
+    };
+    let pos = cards
+        .iter()
+        .position(|&x| x == c)
+        .expect("card is in the zone");
+    cards.remove(pos);
+}
+
+/// Distinct cards that pass `keep`, ascending by id (so the deck order stays hidden).
+fn distinct(cards: &[CardId], keep: impl Fn(CardId) -> bool) -> Vec<CardId> {
+    let mut out: Vec<CardId> = cards.iter().copied().filter(|&c| keep(c)).collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// The owner's Basic Pokémon (a stack of one Basic card) put into play before this turn that the
+/// Stage 2 card `c` evolves from by skipping the Stage 1 (Rare Candy). None for any other card.
+fn candy_slots(state: &State, owner: usize, c: CardId) -> Vec<(Side, Slot)> {
+    let Some(basic) = basics_of(c) else {
+        return Vec::new();
+    };
+    target_slots(state, owner, Target::MyBasic, |m| {
+        m.turn_played < state.turn && m.top().name == basic
+    })
+}
+
+/// The player a `ChooseSlot` side refers to for the effect's owner.
+fn side_player(side: Side, owner: usize) -> usize {
+    match side {
+        Side::Mine => owner,
+        Side::Theirs => 1 - owner,
+    }
+}
+
+/// The player who answers the decision of `op`: the frame owner, except when the opponent chooses
+/// (`OppChoosesNewActive`, `OppDiscards`, `OppDiscardsDownTo`).
+fn chooser(op: Op, owner: usize) -> usize {
+    match op {
+        Op::OppChoosesNewActive | Op::OppDiscards(_) | Op::OppDiscardsDownTo(_) => 1 - owner,
+        _ => owner,
+    }
+}
+
+/// True when every leading `Require` holds.
+pub(crate) fn can_start(state: &State, owner: usize, source: &Source, ops: &[Op]) -> bool {
+    for op in ops {
+        match op {
+            Op::Require(cond) if !holds(state, owner, source, *cond) => return false,
+            Op::Require(_) | Op::FirstTurnSupporter => {}
+            _ => break,
+        }
+    }
+    true
+}
+
+/// `ChooseCard` per card, then `Done` if allowed; nothing at all when there are no cards.
+fn choose(cards: Vec<CardId>, done: bool) -> Vec<Action> {
+    if cards.is_empty() {
+        return Vec::new();
+    }
+    let mut out: Vec<Action> = cards.into_iter().map(Action::ChooseCard).collect();
+    if done {
+        out.push(Action::Done);
+    }
+    out
+}
+
+/// Like `choose` with `Done`, for a hidden zone: a search that may fail still opens its decision
+/// with only `Done` when nothing matches, so the open decision tells observers nothing about it.
+fn choose_or_done(cards: Vec<CardId>, hidden_cards: bool) -> Vec<Action> {
+    if cards.is_empty() && hidden_cards {
+        return vec![Action::Done];
+    }
+    choose(cards, true)
+}
+
+/// The top `n` cards of a deck (the deck's last card is its top).
+fn top_cards(deck: &[CardId], n: u8) -> &[CardId] {
+    &deck[deck.len().saturating_sub(n as usize)..]
+}
+
+/// The Attacking Pokémon from the point of view of `owner`'s effect: the opponent's Pokémon that
+/// attacked this turn (`attacked_turn`), wherever it is now. `None` when it left play.
+pub(crate) fn attacker_slot(state: &State, owner: usize) -> Option<(usize, Slot)> {
+    let opp = 1 - owner;
+    let p = &state.players[opp];
+    if p.active
+        .as_ref()
+        .is_some_and(|m| m.attacked_turn == state.turn)
+    {
+        return Some((opp, Slot::Active));
+    }
+    let i = p.bench.iter().position(|m| m.attacked_turn == state.turn)?;
+    Some((opp, Slot::Bench(i as u8)))
+}
+
+/// Does `mon`, a Pokémon of player `p`, have an attached Energy passing `filter`
+/// (`energy::attached_fits`: a type filter reads the units)?
+fn has_energy(state: &State, p: usize, mon: &InPlay, filter: Filter) -> bool {
+    let passes = |&e: &CardId| energy::attached_fits(state, p, mon, filter, e);
+    mon.energy.iter().any(passes)
+}
+
+/// An op that asks its owner to choose (the list is `choice_kind` in `effects/mod.rs`).
+fn is_choice(op: Op) -> bool {
+    choice_kind(op).is_some()
+}
+
+/// Options of a choice op right now; empty means the op is finished.
+fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
+    if !is_choice(op) {
+        return Vec::new();
+    }
+    match op {
+        Op::LockOppAttack
+        | Op::Gust
+        | Op::SwitchMine(_)
+        | Op::MaySwitchMine
+        | Op::OppChoosesNewActive
+        | Op::SwapWithDiscard
+        | Op::DiscardToolSpecialOrStadium
+        | Op::DiscardTools { .. }
+        | Op::MayDiscardStadium
+        | Op::MayShuffleThisIntoDeck
+        | Op::DiscardBenchToLimit => board::options(state, f, op),
+        Op::DiscardUpTo { .. }
+        | Op::DiscardFromHand { .. }
+        | Op::HandToDeckTop
+        | Op::OppDiscards(_)
+        | Op::OppDiscardsDownTo(_)
+        | Op::DiscardDownTo(_)
+        | Op::FromOppHand { .. }
+        | Op::DrawUntil { .. } => hand::options(state, f, op),
+        Op::HeldSearch { .. }
+        | Op::Search { .. }
+        | Op::SearchEach(_)
+        | Op::LookTopTakeOne(_)
+        | Op::HeldOneToHand => deck::options(state, f, op),
+        Op::AttachFromHand { .. }
+        | Op::MayDiscardEnergyFromMine(_)
+        | Op::DiscardEnergyThis { .. }
+        | Op::EnergyToHand
+        | Op::MayShuffleEnergyThis(_)
+        | Op::MoveEnergy { .. }
+        | Op::HeldAttachTo(_)
+        | Op::DiscardEnergyFrom(..)
+        | Op::HeldAttachAny { .. }
+        | Op::AttachFromDiscard { .. }
+        | Op::AttachToEach { .. }
+        | Op::AttachAny { .. }
+        | Op::OppEnergyToHand(_) => attach::options(state, f, op),
+        Op::PlaceCounters(..)
+        | Op::Heal { .. }
+        | Op::MoveCounters { .. }
+        | Op::CountersOn { .. } => counters::options(state, f, op),
+        Op::DamageTo { .. }
+        | Op::MayDiscardEnergyForBonus { .. }
+        | Op::CopyBenchAttack(_)
+        | Op::CopyAttack
+        | Op::DamageToPer { .. } => attack_damage::options(state, f, op),
+        Op::RareCandy | Op::EvolveFromDeck(_) | Op::EvolveEachFromDeck => {
+            evolve::options(state, f, op)
+        }
+        // The modes that can do something: an op without a choice always can, a choice op when
+        // it has options.
+        Op::ChooseMode(n) => (0..n)
+            .filter(|&i| {
+                let mode = ops(&f.source)[f.pc as usize + 1 + i as usize];
+                !is_choice(mode) || !options(state, f, mode).is_empty()
+            })
+            .map(Action::ChooseNumber)
+            .collect(),
+        // "You may ...".
+        Op::MayFor { .. } => vec![Action::Yes, Action::Done],
+        _ => Vec::new(),
+    }
+}
+
+/// Options of the open `Decision::Effect`.
+pub(crate) fn legal_actions(state: &State, _player: usize) -> Vec<Action> {
+    let f = state.effects.last().expect("an effect is running");
+    if f.offer {
+        return vec![Action::Yes, Action::Done];
+    }
+    options(state, f, current_op(state))
+}
+
+/// The player who may look through their whole deck right now: the owner of an effect decision
+/// that searches their own deck. `None` otherwise.
+pub fn deck_search_owner(state: &State) -> Option<usize> {
+    let p = state.pending.last()?;
+    if p.decision != Decision::Effect || state.is_over() {
+        return None;
+    }
+    let f = state.effects.last()?;
+    if f.offer {
+        return None;
+    }
+    match current_op(state) {
+        Op::Search {
+            zone: Zone::Deck, ..
+        }
+        | Op::SearchEach(_)
+        | Op::EvolveFromDeck(_)
+        | Op::EvolveEachFromDeck
+        | Op::AttachAny {
+            zone: Zone::Deck, ..
+        } => Some(f.owner),
+        _ => None,
+    }
+}
+
+/// What the open effect decision asks for; `None` when the next decision is not an effect's.
+pub fn effect_prompt(state: &State) -> Option<EffectPrompt> {
+    let p = state.pending.last()?;
+    if p.decision != Decision::Effect || state.is_over() {
+        return None;
+    }
+    let f = state.effects.last().expect("an effect is running");
+    let source = f.source.card();
+    if f.offer {
+        let kind = PromptKind::UseAbility;
+        return Some(EffectPrompt {
+            kind,
+            count: 0,
+            max: 1,
+            source,
+        });
+    }
+    let op = current_op(state);
+    let mut kind = choice_kind(op).expect("an effect decision is at a choice op");
+    if matches!(op, Op::MayShuffleEnergyThis(_)) && f.count > 0 {
+        kind = PromptKind::DiscardEnergy;
+    }
+    // Choices this step took so far, and the most it takes.
+    let (count, max) = match op {
+        Op::PlaceCounters(..) | Op::MoveCounters { .. } => counters::prompt(f, op),
+        Op::DiscardFromHand { .. }
+        | Op::DiscardUpTo { .. }
+        | Op::OppDiscards(_)
+        | Op::FromOppHand { .. }
+        | Op::OppDiscardsDownTo(_)
+        | Op::DiscardDownTo(_) => hand::prompt(state, f, op),
+        Op::DiscardTools { .. }
+        | Op::DiscardToolSpecialOrStadium
+        | Op::SwapWithDiscard
+        | Op::DiscardBenchToLimit => board::prompt(state, f, op),
+        Op::AttachFromHand { .. }
+        | Op::DiscardEnergyFrom(..)
+        | Op::AttachFromDiscard { .. }
+        | Op::AttachToEach { .. }
+        | Op::MayDiscardEnergyFromMine(_)
+        | Op::DiscardEnergyThis { .. }
+        | Op::MayShuffleEnergyThis(_)
+        | Op::MoveEnergy { .. }
+        | Op::AttachAny { .. }
+        | Op::OppEnergyToHand(_) => attach::prompt(f, op),
+        Op::Search { .. } | Op::SearchEach(_) => deck::prompt(f, op),
+        Op::DamageTo { .. } | Op::DamageToPer { .. } => attack_damage::prompt(f, op),
+        Op::RareCandy | Op::EvolveFromDeck(_) | Op::EvolveEachFromDeck => {
+            evolve::prompt(state, f, op)
+        }
+        _ => (0, 1),
+    };
+    Some(EffectPrompt {
+        kind,
+        count,
+        max,
+        source,
+    })
+}
+
+/// Logs damage counters (in HP) put on (`hp > 0`) or moved off a Pokémon of `player`.
+fn log_counters(state: &mut State, player: usize, slot: Slot, hp: i16) {
+    let top = state.players[player]
+        .slot(slot)
+        .expect("in play")
+        .top_card();
+    push_event(
+        state,
+        public_event(EventKind::Counters, player, Some(top), hp),
+    );
+}
+
+/// Puts `counters` damage counters on a Pokémon of `player` at once (one Counters event).
+pub(crate) fn put_counters(state: &mut State, player: usize, slot: Slot, counters: u16) {
+    state.players[player]
+        .slot_mut(slot)
+        .expect("in play")
+        .damage += counters * 10;
+    log_counters(state, player, slot, counters as i16 * 10);
+}
+
+fn next_op(state: &mut State) {
+    let f = frame(state);
+    f.pc += 1;
+    // The chosen "Choose 1:" mode is done: skip the other modes.
+    if f.mode_end != 0 {
+        f.pc = f.mode_end;
+        f.mode_end = 0;
+    }
+    f.count = 0;
+    f.target = None;
+    f.target2 = None;
+    f.chosen.clear();
+}
+
+/// A card already out of `player`'s hand goes to their discard pile (public Discard).
+fn discard_card(state: &mut State, player: usize, c: CardId) {
+    state.players[player].discard.push(c);
+    push_event(state, public_event(EventKind::Discard, player, Some(c), 0));
+}
+
+fn shuffle_deck(state: &mut State, rng: &mut ChaCha8Rng, player: usize) {
+    shuffle(rng, &mut state.players[player].deck);
+    push_event(state, public_event(EventKind::Shuffle, player, None, 0));
+}
+
+/// Draws up to `n`; an effect drawing from an empty deck does not lose the game.
+fn draw_cards(state: &mut State, player: usize, n: u8) {
+    let n = (n as usize).min(state.players[player].deck.len());
+    draw(state, player, n);
+    push_event(state, public_event(EventKind::Draw, player, None, n as i16));
+}
+
+/// The one path for an attack effect discarding the attacker's Energy (Discard event).
+fn discard_attacker_energy(state: &mut State, owner: usize, e: CardId) {
+    let mon = state.players[owner]
+        .active
+        .as_mut()
+        .expect("attacker exists");
+    let pos = mon
+        .energy
+        .iter()
+        .position(|&x| x == e)
+        .expect("energy is attached");
+    mon.energy.remove(pos);
+    state.players[owner].discard.push(e);
+    push_event(state, public_event(EventKind::Discard, owner, Some(e), 0));
+    // Boomerang Energy's passive (see passive.rs: it has no board-reading hook there).
+    let mon = state.players[owner]
+        .active
+        .as_ref()
+        .expect("attacker exists");
+    let goes_back = match rule_effect(e).map(|x| x.trigger) {
+        Some(Trigger::Passive(Passive::ReturnAfterAttack)) => true,
+        // Nitro Fire Energy: only when its Pokémon is of that type.
+        Some(Trigger::Passive(Passive::ToHandAfterAttack(t))) => passive::types(mon).contains(&t),
+        _ => false,
+    };
+    if goes_back {
+        state.reattach.push(e);
+    }
+}
+
+/// The one path for healing: removes up to `amount` damage (never below 0) and logs a Heal event
+/// when something was healed. Special Conditions stay. Returns the HP healed.
+pub(crate) fn heal(state: &mut State, player: usize, slot: Slot, amount: u16) -> u16 {
+    let Some(mon) = state.players[player].slot_mut(slot) else {
+        return 0;
+    };
+    let healed = amount.min(mon.damage);
+    mon.damage -= healed;
+    let card = mon.top_card();
+    if healed > 0 {
+        let event = public_event(EventKind::Heal, player, Some(card), healed as i16);
+        push_event(state, event);
+    }
+    healed
+}
+
+/// After the outermost attack: Energy its effects discarded that return go back, if still in the
+/// discard pile: Boomerang Energy to the attacker, Nitro Fire Energy to the hand.
+fn reattach_energy(state: &mut State, owner: usize) {
+    for e in mem::take(&mut state.reattach) {
+        let me = &mut state.players[owner];
+        let Some(pos) = me.discard.iter().position(|&x| x == e) else {
+            continue;
+        };
+        // Nitro Fire Energy goes to the hand, Boomerang Energy back to the attacker.
+        if matches!(
+            rule_effect(e).map(|x| x.trigger),
+            Some(Trigger::Passive(Passive::ToHandAfterAttack(_)))
+        ) {
+            me.discard.remove(pos);
+            me.hand.push(e);
+            push_event(state, public_event(EventKind::ToHand, owner, Some(e), 0));
+        } else if let Some(active) = me.active.as_mut() {
+            me.discard.remove(pos);
+            active.energy.push(e);
+            push_event(state, public_event(EventKind::Attach, owner, Some(e), 0));
+        }
+    }
+}
+
+/// Flips all `coins` coins (also after a tails); returns the number of heads.
+fn flip_coins(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, coins: u8) -> u16 {
+    let mut heads = 0;
+    for _ in 0..coins {
+        if flip_coin(state, rng, owner) {
+            heads += 1;
+        }
+    }
+    heads
+}
+
+/// The slot of the frame's own Pokémon (`Target::This`): an attack's Pokémon is the Active.
+fn this_slot(f: &EffectFrame) -> Slot {
+    match f.source {
+        Source::Ability { slot, .. } => slot,
+        _ => Slot::Active,
+    }
+}
+
+/// An op that needs no choice.
+fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
+    match op {
+        // `start` skips the leading ones, which `can_start` already checked.
+        Op::Require(_) | Op::FirstTurnSupporter => {
+            panic!("Require and FirstTurnSupporter are only allowed at the start of a program")
+        }
+        Op::ShuffleDeck
+        | Op::HeldToDiscard
+        | Op::MillOpp(_)
+        | Op::DiscardDeckTop
+        | Op::LookTop(_)
+        | Op::HeldToDeckBottom
+        | Op::HeldIntoDeck
+        | Op::HeldToDeckTop
+        | Op::DiscardIntoDeck(_) => deck::execute(state, rng, owner, op),
+        Op::ShuffleHandIntoDeck(_)
+        | Op::Draw(..)
+        | Op::DrawPer(_)
+        | Op::DrawTimes(_)
+        | Op::RevealHand(_)
+        | Op::DiscardRandom(_)
+        | Op::DiscardRandomDownTo(_)
+        | Op::RandomToDeck(_)
+        | Op::DrawPrizeBonus { .. }
+        | Op::DrawUntil { .. }
+        | Op::DiscardHand
+        | Op::HandToDeckBottom(_)
+        | Op::DiscardOtherCopy => hand::execute(state, rng, owner, op),
+        Op::CountersEach { .. }
+        | Op::Heal { .. }
+        | Op::HealEach { .. }
+        | Op::HealPer { .. }
+        | Op::HealAttached(_)
+        | Op::CountersUntilHp { .. }
+        | Op::HealDealt
+        | Op::CountersOn { .. } => counters::execute(state, owner, op),
+        Op::FlipOrStop
+        | Op::FlipOrStopOnHeads
+        | Op::AttackDamage
+        | Op::Ignore(_)
+        | Op::ExAttackBonus(_)
+        | Op::BonusDamage(..)
+        | Op::FlipUntilTailsBonus(_)
+        | Op::FlipCoins { .. }
+        | Op::FlipCoinsTimes(_)
+        | Op::FlipUntilTailsTimes
+        | Op::DamageEach { .. }
+        | Op::Times(_)
+        | Op::BonusPer(..)
+        | Op::AddDamage(_)
+        | Op::LessPer(..)
+        | Op::FlipPerTimes(_)
+        | Op::Retaliate => attack_damage::execute(state, rng, owner, op),
+        Op::Mark { .. }
+        | Op::LockThisAttack
+        | Op::Inflict(..)
+        | Op::LockItemsNextTurn
+        | Op::ShuffleThisIntoDeck
+        | Op::ReturnThisToHand
+        | Op::DiscardStadium
+        | Op::KnockOut(_)
+        | Op::BoostThisAttack(_) => board::execute(state, rng, owner, op),
+        Op::EndTurn => state.step = TurnStep::Checkup,
+        // `WinGame` clears the frames.
+        Op::WinGame => {
+            state.result = Some(GameResult::Win(owner));
+            state.effects.clear();
+            state.pending.clear();
+            state.queued.clear();
+        }
+        Op::DiscardAllEnergyThis
+        | Op::DiscardAttached { .. }
+        | Op::DiscardAllThis { .. }
+        | Op::EnergyThisTo(_) => attach::execute(state, rng, owner, op),
+        Op::StopUnless(cond) => {
+            let source = frame(state).source;
+            if !holds(state, owner, &source, cond) {
+                frame(state).stopped = true;
+            }
+        }
+        other => panic!("{other:?} is not interpreted yet"),
+    }
+}
+
+fn is_attack(f: &EffectFrame) -> bool {
+    matches!(f.source, Source::Attack { .. })
+}
+
+/// Pops the finished frame. The outermost attack frame ends the attack (`end_attack`);
+/// knockouts wait until no frame is left.
+fn finish(state: &mut State) {
+    let f = state.effects.pop().expect("an effect is running");
+    assert!(f.held.is_empty(), "an effect ended while holding cards");
+    if is_attack(&f) && !state.effects.iter().any(is_attack) {
+        reattach_energy(state, f.owner);
+        end_attack(state);
+    }
+    if state.effects.is_empty() {
+        if !state.queued.is_empty() {
+            // Triggered effects (Lucky Helmet) run after the attack, before knockouts.
+            let (owner, source) = state.queued.remove(0);
+            push_frame(state, owner, source);
+            return;
+        }
+        resolve_knockouts(state);
+    }
+}
+
+/// Runs the top frame until an op needs a decision or no frame is left.
+pub(crate) fn run(state: &mut State, rng: &mut ChaCha8Rng) {
+    while state.pending.is_empty() && !state.is_over() {
+        let Some(f) = state.effects.last() else {
+            return;
+        };
+        let (owner, pc, prog) = (f.owner, f.pc as usize, ops(&f.source));
+        if f.stopped || pc >= prog.len() {
+            finish(state);
+            continue;
+        }
+        let op = prog[pc];
+        if !is_choice(op) {
+            let stadium_owner = state.stadium.map(|(_, p)| p);
+            execute(state, rng, owner, op);
+            if state.effects.is_empty() {
+                // `WinGame` cleared the frames.
+                continue;
+            }
+            next_op(state);
+            // The Bench limit may have dropped (Area Zero Underdepths left play). The discard
+            // frames go on top, so the frame that discarded the Stadium has moved on first.
+            if let (Op::DiscardStadium, Some(p)) = (op, stadium_owner) {
+                bench::enforce_bench_limits(state, p);
+            }
+        } else if options(state, f, op).is_empty() {
+            if let Op::DiscardFromHand { count, .. } = op
+                && f.count < count
+            {
+                // "Discard a card. If you do, ...": too few cards to discard stops the rest.
+                frame(state).stopped = true;
+            } else if matches!(op, Op::MayDiscardEnergyFromMine(_) | Op::DiscardUpTo { .. }) {
+                // Nothing left to discard: the cards discarded so far are the count.
+                let f = frame(state);
+                f.times = Some(f.count as u16);
+            } else if let Op::ChooseMode(n) = op {
+                // No mode can do anything: none runs.
+                frame(state).pc += n;
+            } else if matches!(op, Op::MayShuffleEnergyThis(_)) {
+                // Too few Energy to pay: the rest of the attack does not happen.
+                frame(state).stopped = true;
+            }
+            next_op(state);
+        } else {
+            if let Op::LookTopTakeOne(n) = op {
+                // Private: only the owner sees the cards looked at.
+                for c in top_cards(&state.players[owner].deck, n).to_vec() {
+                    push_event(state, private_event(owner, c));
+                }
+            }
+            state.pending.push(Pending {
+                player: chooser(op, owner),
+                decision: Decision::Effect,
+            });
+        }
+    }
+}
+
+/// Pushes a new frame for `source` at its first op, without running it.
+pub(crate) fn push_frame(state: &mut State, owner: usize, source: Source) {
+    state.effects.push(EffectFrame {
+        owner,
+        source,
+        pc: 0,
+        held: Vec::new(),
+        held_owner: owner,
+        count: 0,
+        target: None,
+        target2: None,
+        stopped: false,
+        offer: false,
+        bonus: 0,
+        times: None,
+        chosen: Vec::new(),
+        discarded: None,
+        dealt: 0,
+        attached: None,
+        ignore: None,
+        mode_end: 0,
+        may: false,
+    });
+}
+
+/// The number of leading `Require`s (`can_start` checks them before the effect starts).
+fn requires(source: &Source) -> u8 {
+    ops(source)
+        .iter()
+        .take_while(|op| matches!(op, Op::Require(_) | Op::FirstTurnSupporter))
+        .count() as u8
+}
+
+/// Pushes a new frame for `source` and runs it, past the `Require`s `can_start` checked.
+pub(crate) fn start(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, source: Source) {
+    push_frame(state, owner, source);
+    frame(state).pc = requires(&source);
+    run(state, rng);
+}
+
+/// Records an Ability use: the turn it was used (the once-per-turn check reads it), its name
+/// limit and the log event.
+pub(crate) fn mark_used(state: &mut State, owner: usize, slot: Slot, c: CardId, index: u8) {
+    let turn = state.turn;
+    let mon = state.players[owner].slot_mut(slot).expect("in play");
+    mon.ability_used_turn[index as usize] = turn;
+    let limit = match ability_trigger(c, index) {
+        Some(
+            Trigger::Activated { name_limit, .. }
+            | Trigger::OnBenchFromHand { name_limit }
+            | Trigger::OnEvolveFromHand { name_limit }
+            | Trigger::FromHand { name_limit },
+        ) => name_limit,
+        _ => None,
+    };
+    if let Some(name) = limit {
+        state.flags.ability_names_used.push(name.to_string());
+    }
+    push_event(
+        state,
+        public_event(EventKind::Ability, owner, Some(c), index as i16),
+    );
+}
+
+/// Pushes a paused frame for an `OnBenchFromHand` / `OnEvolveFromHand` Ability; the owner answers
+/// `Yes` or `Done`.
+pub(crate) fn offer(state: &mut State, owner: usize, source: Source) {
+    push_frame(state, owner, source);
+    frame(state).offer = true;
+    state.pending.push(Pending {
+        player: owner,
+        decision: Decision::Effect,
+    });
+}
+
+/// Answer to `Decision::Effect` (already popped), then the program continues.
+pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
+    let f = state.effects.last().expect("an effect is running");
+    let (owner, source) = (f.owner, f.source);
+    if f.offer {
+        // `Done` declines; `Yes` uses the Ability (marks it used, then runs it).
+        if *action == Action::Yes {
+            // Like `start`: the leading `Require`s were checked when the offer was made.
+            let f = frame(state);
+            f.offer = false;
+            f.pc = requires(&source);
+            let Source::Ability { slot, card, index } = source else {
+                unreachable!("only Abilities are offered")
+            };
+            mark_used(state, owner, slot, card, index);
+            run(state, rng);
+        } else {
+            state.effects.pop();
+        }
+        return;
+    }
+    let op = current_op(state);
+    match (op, action) {
+        (
+            Op::DiscardFromHand { .. }
+            | Op::DiscardUpTo { .. }
+            | Op::OppDiscards(_)
+            | Op::OppDiscardsDownTo(_)
+            | Op::DiscardDownTo(_)
+            | Op::FromOppHand { .. }
+            | Op::HandToDeckTop
+            | Op::DrawUntil { .. },
+            _,
+        ) => hand::apply(state, owner, op, action),
+        (
+            Op::Search { .. }
+            | Op::SearchEach(_)
+            | Op::HeldSearch { .. }
+            | Op::HeldOneToHand
+            | Op::LookTopTakeOne(_),
+            _,
+        ) => deck::apply(state, owner, source, op, action),
+        (
+            Op::Gust
+            | Op::OppChoosesNewActive
+            | Op::SwitchMine(_)
+            | Op::MaySwitchMine
+            | Op::DiscardBenchToLimit
+            | Op::LockOppAttack
+            | Op::SwapWithDiscard
+            | Op::DiscardTools { .. }
+            | Op::MayShuffleThisIntoDeck
+            | Op::MayDiscardStadium
+            | Op::DiscardToolSpecialOrStadium,
+            _,
+        ) => board::apply(state, rng, owner, op, action),
+        (
+            Op::AttachFromHand { .. }
+            | Op::HeldAttachTo(_)
+            | Op::DiscardEnergyFrom(..)
+            | Op::AttachFromDiscard { .. }
+            | Op::AttachToEach { .. }
+            | Op::DiscardEnergyThis { .. }
+            | Op::EnergyToHand
+            | Op::MayShuffleEnergyThis(_)
+            | Op::MoveEnergy { .. }
+            | Op::HeldAttachAny { .. }
+            | Op::MayDiscardEnergyFromMine(_)
+            | Op::OppEnergyToHand(_)
+            | Op::AttachAny { .. },
+            _,
+        ) => attach::apply(state, rng, owner, op, action),
+        (
+            Op::Heal { .. }
+            | Op::MoveCounters { .. }
+            | Op::PlaceCounters(..)
+            | Op::CountersOn { .. },
+            _,
+        ) => counters::apply(state, owner, op, action),
+        (
+            Op::DamageTo { .. }
+            | Op::MayDiscardEnergyForBonus { .. }
+            | Op::CopyAttack
+            | Op::CopyBenchAttack(_)
+            | Op::DamageToPer { .. },
+            _,
+        ) => attack_damage::apply(state, owner, op, action),
+        (Op::MayFor { bonus, .. }, Action::Yes) => {
+            let f = frame(state);
+            f.bonus += bonus;
+            f.may = true;
+            next_op(state);
+        }
+        (Op::MayFor { ops, .. }, Action::Done) => {
+            frame(state).pc += ops;
+            next_op(state);
+        }
+        // Mode `i` runs, then `next_op` jumps past the last mode.
+        (Op::ChooseMode(n), Action::ChooseNumber(i)) => {
+            let f = frame(state);
+            f.mode_end = f.pc + 1 + n;
+            f.pc += 1 + i;
+        }
+        (Op::RareCandy | Op::EvolveFromDeck(_) | Op::EvolveEachFromDeck, _) => {
+            evolve::apply(state, owner, op, action)
+        }
+        (_, Action::Done) => next_op(state),
+        (_, other) => unreachable!("{other:?} is not an option of {op:?}"),
+    }
+    run(state, rng);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cards::EnergyType;
+    use crate::effects::Cond;
+    use crate::state::Slot;
+    use crate::testing::{blank_state, energy, print};
+    use rand::SeedableRng;
+
+    /// A condition, the effect source, and a change that makes the condition hold.
+    type Case = (Cond, Source, fn(&mut State));
+
+    fn mon(set: &str, number: &str) -> InPlay {
+        InPlay::new(print(set, number), 0)
+    }
+
+    /// Both players have only an active Charmander; player 0 owns the effect.
+    fn base() -> State {
+        let mut s = blank_state(3, 0);
+        for pl in &mut s.players {
+            pl.active = Some(mon("ASC", "20"));
+        }
+        s
+    }
+
+    fn active(s: &mut State, p: usize) -> &mut InPlay {
+        s.players[p].active.as_mut().unwrap()
+    }
+
+    #[test]
+    fn each_condition_turns_true_with_its_state() {
+        let trainer = Source::Trainer(print("MEG", "131"));
+        let attack = Source::Attack {
+            card: print("ASC", "20"),
+            index: 0,
+        };
+        let ability = Source::Ability {
+            slot: Slot::Bench(0),
+            card: print("ASC", "20"),
+            index: 0,
+        };
+        let dark = Cond::ThisHasEnergy(EnergyType::Darkness);
+        // No condition holds on `base()`.
+        let cases: Vec<Case> = vec![
+            (Cond::MyHasBench, trainer, |s| {
+                s.players[0].bench.push(mon("ASC", "20"))
+            }),
+            (Cond::OppHasBench, trainer, |s| {
+                s.players[1].bench.push(mon("ASC", "20"))
+            }),
+            (Cond::MorePrizesThanOpp, trainer, |s| {
+                s.players[0].prizes = vec![energy(EnergyType::Water); 2];
+                s.players[1].prizes = vec![energy(EnergyType::Water); 1];
+            }),
+            (Cond::MyStage2InPlay, trainer, |s| {
+                s.players[0].bench.push(mon("DRI", "42")) // Blaziken
+            }),
+            (Cond::OppActiveIsEx, trainer, |s| {
+                s.players[1].active = Some(mon("SCR", "82")) // Lucario ex
+            }),
+            (Cond::OppPokemonHasEnergy, trainer, |s| {
+                active(s, 1).energy.push(energy(EnergyType::Water))
+            }),
+            (Cond::MyPokemonHasDamage, trainer, |s| {
+                active(s, 0).damage = 10
+            }),
+            (Cond::DeckNotEmpty, ability, |s| {
+                s.players[0].deck.push(energy(EnergyType::Water))
+            }),
+            (dark, attack, |s| {
+                active(s, 0).energy.push(energy(EnergyType::Darkness))
+            }),
+            (dark, ability, |s| {
+                let mut m = mon("ASC", "20");
+                m.energy.push(energy(EnergyType::Darkness));
+                s.players[0].bench.push(m);
+            }),
+        ];
+        for (cond, source, make_true) in cases {
+            let mut s = base();
+            assert!(!holds(&s, 0, &source, cond), "{cond:?} holds too early");
+            make_true(&mut s);
+            assert!(holds(&s, 0, &source, cond), "{cond:?} does not hold");
+        }
+
+        // The wrong energy type, or a Trainer (no Pokémon of its own), never counts.
+        let mut s = base();
+        active(&mut s, 0).energy.push(energy(EnergyType::Fire));
+        assert!(!holds(&s, 0, &attack, dark));
+        active(&mut s, 0).energy.push(energy(EnergyType::Darkness));
+        assert!(!holds(&s, 0, &trainer, dark));
+    }
+
+    #[test]
+    #[should_panic(expected = "only allowed at the start")]
+    fn require_after_other_ops_panics() {
+        let mut rng = ChaCha8Rng::seed_from_u64(0);
+        execute(&mut base(), &mut rng, 0, Op::Require(Cond::MyHasBench));
+    }
+}

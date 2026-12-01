@@ -1,0 +1,30 @@
+[package]
+name = "pkm-engine"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+description = "Fast paper Pokémon TCG (Standard) rules engine for AI training"
+license = "MIT OR Apache-2.0"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "pkm-engine-cli"
+path = "src/main.rs"
+
+[features]
+python = ["dep:pyo3", "dep:numpy"]
+
+[dependencies]
+pyo3 = { version = "0.30", optional = true }
+numpy = { version = "0.30", optional = true }
+clap = { version = "4.6.10", features = ["derive"] }
+rand = "0.10.4"
+rand_chacha = "0.10.0"
+rayon = "1.12.0"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+
+[lints.clippy]
+absolute_paths = "warn"

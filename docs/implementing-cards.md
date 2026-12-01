@@ -1,0 +1,274 @@
+# Implementing card effects in pkm-engine
+
+A card plays only if every text on it has a program (a card without one never plays as "vanilla").
+Programs are data in `src/effects/` (one file per card kind); `src/rules/effect/` runs them (the
+family table is in the `//!` of `src/rules/effect/mod.rs`). Read the project rules in
+[CONTRIBUTING.md](../CONTRIBUTING.md) and the test layout in [TESTING.md](../TESTING.md) first.
+
+## 1. Find the missing text
+
+```bash
+cargo run -- status                      # all Standard: "12 cards | <text, 80 chars>", most useful first
+cargo run -- status decks/meta/X.txt     # one deck: OK, or the cards still missing
+```
+
+The last line is `implemented X / Y legal cards`. Start with the top rows (they unlock the most cards)
+or with the texts of the deck you want to support.
+
+## 2. Add the entry to the file of the card's kind in `src/effects/` (`trainers.rs`, `stadiums.rs`, `tools.rs`, `energy.rs`, `abilities.rs`, `attacks.rs`)
+
+- Keys of the `EFFECTS` map are `(EXACT normalized text from data/cards.json, is it an attack)`: the
+  same words may mean one thing on a Trainer and another as an attack. Copy the text from the data
+  (`grep -o '"text": "[^"]*"' data/cards.json | grep 'part of the text'`, or `cargo run -- status
+  --cards`), never retype it. Never edit `data/cards.json` by hand (use `scripts/fetch_cards.py`).
+- Add an entry inside the file's `add_all(m: &mut Table)` with `add(m, "<test>", text, program)`:
+  `<test>` names the test in `tests/rules/` that checks it (`every_program_names_an_existing_test`).
+- An attack text of a common shape gets its program from a template in `src/templates/` (the family file of the text's shape; `template_key` and the family chain are in `mod.rs`):
+  `template_key` turns numbers into `#`, "<Type> Energy" into "% Energy" and the attack's own name
+  into `@`; one `match` arm per key returns `(test, program)` and checks its parameters (an arm
+  that only knows "1" matches `[1]`). The table applies templates once, when it is built. Test a
+  new template with two cards whose numbers differ.
+- Pick the constructor: `play(vec![..])` for Items, Supporters and Stadiums, `attack(vec![..])` for
+  an attack text, `ability(Trigger::Activated {..} | Trigger::OnBenchFromHand {..}, vec![..])` for an
+  Ability. The trigger must fit where the text is printed, or `is_implemented` rejects the card.
+  Also supported: `ability(trigger, ops)` on a Pokémon Tool (e.g. Lucky Helmet with
+  `Trigger::OnDamagedActive`), `passive_rule(passive, ops)` for a Tool or Stadium that only needs an
+  engine hook, `special_energy(provides, trigger, ops)`, `stadium_action(..)` (a Stadium with a once-per-turn action, `UseStadium`), and
+  passive Abilities/Tools/Energy via `Trigger::Passive(..)` with the hook in `src/rules/passive.rs`.
+- An attack program is: pre-damage ops (bonus ops `BonusDamage`, `FlipUntilTailsBonus`,
+  `Times`, `BonusPer`, `MayDiscardEnergyFromMine`, `MayDiscardEnergyForBonus`, `AddDamage`; also `FlipOrStop`, `Gust`), then
+  exactly ONE `Op::AttackDamage`, then the rest (no bonus op). The test
+  `attack_programs_deal_damage_once` enforces it. Attack damage goes only through
+  `deal_attack_damage`, never straight to the HP.
+- A text where "your opponent chooses" decides who answers: the decider is `chooser()`, not always the
+  frame owner (Bounce Back). Sides in the observation are relative to the decider.
+- Leading `Op::Require(Cond::..)` are play conditions, checked before the effect starts. A `Require`
+  after another op is rejected by the test `every_key_is_a_card_text_and_requires_lead`.
+- Put a comment with the card name above the text, like the existing entries.
+
+Example (Boss's Orders):
+
+```rust
+// Boss's Orders
+add(
+    m,
+    "boss_orders_gusts_chosen_bench",
+    "Switch in 1 of your opponent's Benched Pokémon to the Active Spot.",
+    play(vec![Op::Require(Cond::OppHasBench), Op::Gust]),
+);
+```
+
+## 3. When a new `Op` is needed
+
+Compose existing ops first (`Search`, `Draw`, `DamageTo`, `PlaceCounters`, `Inflict`, ...). Add an
+`Op` (or `Cond`, `Filter`, `Target`) only when no combination expresses the text:
+
+1. Add the variant in `src/effects/mod.rs` (plain enum, `Copy`; no closures).
+2. Decide whether the op asks the player to choose: `choice_kind()` in `src/effects/mod.rs` is the ONE
+   list of choice ops (its `match` has no `_` arm, so the compiler makes you pick). A choice op maps
+   to a `PromptKind` (append a new kind at the END: its number is part of the observation contract,
+   `decision[2]`; add it to the const assert in `src/observe.rs` and the table in
+   `docs/interface.md`, and bump `ENCODING_VERSION`). `is_choice()` in `src/rules/effect/mod.rs` reads that list;
+   `run()` pauses on a choice op and runs every other op at once.
+3. An op without a choice: an arm in the family's `execute()` (`src/rules/effect/<family>.rs`, see the table in `src/rules/effect/mod.rs`'s `//!`) plus its variant in the `execute` dispatcher arm of that family.
+4. A choice op: an arm in the family's `options()` (the legal actions of the decision; empty = the op is done and
+   `run()` moves on), an arm in the family's `apply()` (what happens when the chosen action arrives; choices never
+   reach `execute()`), and its `count` / `max` in the family's `prompt()` if it is not a single choice. Each of these needs its variant in the family's dispatcher arm in `src/rules/effect/mod.rs`
+   (`options`, `apply`, `effect_prompt`); a family file has only the phases it needs.
+5. Log what the opponent can see with `push_event(state, public_event(EventKind::.., player, card,
+   value))`; a new `EventKind` goes at the END of the enum (const assert in `src/observe.rs`, table in
+   `docs/interface.md`, `ENCODING_VERSION` bump). Private information uses `private_to`.
+6. If the op moves cards around, every card must stay in exactly one zone. A card held by a frame
+   lives in `EffectFrame.held` and is counted by `State::cards_of`; the fuzz tests check this.
+7. A new `Cond` goes in `holds()` (`src/rules/effect/conditions.rs`). Randomness only via the game RNG; no `HashMap` iteration.
+
+## 4. Test at the `Game` level
+
+Put it in the file of its mechanic in `tests/rules/` (flat, no subdirectories):
+Trainers: `trainer_search.rs`, `trainer_hand.rs`, `trainer_board.rs`, `trainer_deck.rs`, `trainer_energy.rs`,
+`stadiums.rs`; Abilities: `abilities.rs`, `ability_deck.rs`, `ability_hand.rs`; attacks: `attack_effects.rs`,
+`attack_copy.rs`, `attack_targets.rs`; Energy: `energy.rs`, `special_energy.rs`. Pattern:
+
+```rust
+let mut s = trainer_base(3); // turn 3, player 0 to act
+s.players[0].hand = vec![ultra_ball(), fire, fire, charmander()];
+let mut game = Game::from_state(s, 1); // build the state, then play through the API
+game.step(&Action::PlayTrainer(ultra_ball())).unwrap();
+// the decision offers these
+assert_eq!(trainer_options(&game), (sorted(vec![fire, charmander()]), false));
+game.step(&Action::ChooseCard(fire)).unwrap();
+assert!(in_main(&game)); // no pending decision, no open effect
+```
+
+Test: the legal options, the result in the zones, the event log, that conditions block play
+(`!can_play(&game, c)`), and the no-op edge cases (empty deck, no target). Use `print(set, number)` from
+`pkm_engine::testing` for cards. Use `Game::from_state` and the public `Game` API, not internals.
+
+## 5. Test hidden information when the effect reveals or looks
+
+Candidates to choose from appear only in the DECIDING player's `choices`; private events reach only the
+owner's log. Every new kind of discovery (looking at the top of the deck, searching, a hand reveal)
+needs a test like `reveal_visibility` in `tests/rules/hidden_info.rs`: `game.observe(0)` vs
+`game.observe(1)` for `choices` and `events`. A text containing "reveal" makes the found card public.
+
+## 6. Quality commands (all must pass)
+
+```bash
+cargo fmt -- --check
+cargo clippy --all-targets -- -D warnings
+cargo clippy --all-targets --features python -- -D warnings   # PYO3_PYTHON=<absolute path to .venv python> if needed
+cargo test                                                    # includes the fuzz tests (random games of the vanilla and Dragapult decks)
+uv run --no-sync maturin develop --release && uv run --no-sync pytest python/tests -q
+```
+
+If a new card is part of a supported deck, add that deck to `tests/fuzz/decks.rs` and `check_bijection` in
+`tests/encode.rs`.
+
+## 7. The single paths and where a new source goes
+
+Every rule has ONE function; a new card only adds a source to it, never a second path:
+
+- Attack damage to the opponent: `damage::deal_attack_damage` (order: base + bonuses, Weakness and
+  Resistance, then the defender's markers and shields). To your own Pokémon: `damage::deal_own_damage`.
+- Healing: `effect::heal`. Special Conditions: `effect::inflict`. A turn marker: `marker::place`
+  (a new kind goes at the END of `MarkerKind`; add its column in `marker::column`).
+- Does an Ability work: `passive::abilities_on`. HP: `passive::max_hp` / `knocked_out` (a new HP
+  source such as Hero's Cape or Gravity Mountain goes into `max_hp`). Bench size: `passive::bench_limit`.
+- A new shield or damage modifier from a Tool, Stadium or Ability: a `Passive` variant in
+  `src/effects/mod.rs` plus its check in `src/rules/passive.rs`. Every defender-side modifier goes in
+  `passive::damage_taken` (step 4, skipped as a whole by `Ignore::DefenderEffects`); "do N less"
+  of the defending Active in `opp_deals_less` (step 2); full-HP survival in `survives` (step 6).
+  A Tool leaving play on its own: `effect::discard_tool`.
+- Texts of one shape: add a template arm in `src/templates/` first (the family file of the text's
+  shape, section 2; `ability_template` for Ability texts); `status --cards` prints
+  `card<TAB>kind<TAB>text` for every missing text, so you can see which shapes repeat.
+
+```bash
+cargo run -- status --cards | cut -f3 | sort | uniq -c | sort -rn | head   # most repeated missing texts
+```
+
+A new meta deck goes into `decks/meta/`, its `status` must be `OK`, and it gets mirror and
+vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
+`encoding_is_a_bijection_with_*_decks` tests in `tests/encode.rs`).
+`pkm_engine::testing::random_deck(seed)` builds a legal deck from every implemented card; the test
+`random_decks_keep_invariants` reports how many programs ran, so a new program shows up there.
+
+## 8. Damage, shields and markers (one path each)
+
+- **Defender step.** `damage::deal_attack_damage` calls `passive::damage_taken` exactly once, inside the
+  single `if` for `Ignore::DefenderEffects | All`. Markers, the defender's Ability ("takes N less"),
+  its Tool (Berries), a pinned Special Energy, team effects, the Stadium and Bench shields all live
+  there, so an attack that "isn't affected by any effects on your opponent's Active" skips every one.
+  A new defender-side source is an arm in `damage_taken`, plus one case in
+  `ignore_defender_effects_skips_every_defender_source`.
+- **Shields.** Does an attack effect or an Ability reach a Pokémon: `damage::shielded` (it asks
+  `effect::blocked`, e.g. Mist Energy). Damage counters put on the Bench by an effect:
+  `effect::counters_blocked` (Battle Cage). Never test these conditions inline in an op.
+- **Reactions.** Damage reactions (Spiky Energy, Shell Spikes-like Abilities) run from `damage::react`
+  after the damage step. "The Attacking Pokémon" is found by `effect::attacker_slot` through
+  `InPlay.attacked_turn`, so it still resolves after the attacker switched to the Bench. Use
+  `Target::Attacker` in the program. A reaction program has no `Require` (guard test).
+- **Markers.** `DealsMore`, `AttackDealsMore` (damage step 2, all "more" before `DealsLess`), `TakesMore`
+  (step 4, first, only when d > 0, skipped by `Ignore::DefenderEffects`), `PreventDamageUpTo` (Harden:
+  the threshold is compared to the damage after attacker effects + Weakness + Resistance, AFTER every
+  other defender-side increase and reduction: TakesMore/TakesLess markers, Abilities, Stadium, Tool
+  incl. Berries; it is the LAST check in `damage_taken`, and a prevented hit uses up no Berry).
+  Retaliate counters resolve after the attack (`damage::react` queues `Source::Retaliate`, like Rocky
+  Helmet), so a later heal of the attacker comes first. Columns 24 / 28 and `Marker` values 5 / 9
+  carry them.
+- **Knock Out prizes.** `knockout::prizes_for` is the one count (ex, Mega, Tera, extra-prize
+  Abilities). Prizes of all simultaneous KOs are counted before any Pokémon leaves play.
+- **`KnockOut` and `WinGame`.** Damage becomes max HP, the KO resolves after the frame; not "damage from an
+  attack" (no `hit_by_attack`, Sturdy, Survival Brace). A protected Active stays. `WinGame` clears the
+  frames and decisions.
+
+## 9. Energy (one path each)
+
+- **Energy in units.** Attached Energy is counted in units (`energy::card_units`): Basic Grass under Meganium's Wild
+  Growth is 2, Prism / Neo Upper / Luminous / Legacy can pay any type, Ignition is 3 Colorless on an
+  Evolution, Team Rocket's Energy is Psychic + Darkness twice. Costs, counts and retreat read
+  `energy::units`, `energy::count` and `energy::can_pay` and NEVER `mon.energy.len()` (that counts cards; keep
+  it only for "discard / move / shuffle N Energy", which stays card-based). Units depend on the board and are
+  recomputed on every decision; never cache them. Anything that changes units (`changes_units`) must be
+  covered by `units_follow_the_board`.
+- **Filters on attached Energy.** "a Grass Energy", "all Lightning Energy" on a Pokémon in play: always
+  `energy::attached_fits` (in `src/rules/effect/` through `has_energy`, `energy_of`, `slots_with_energy`), never
+  `fits(filter, e)` on `mon.energy`. A type filter reads the units' mask, so Prism on a Basic IS a Grass Energy.
+- **Attaching and sweeping.** Whether a card may be attached from the hand: `energy::can_attach`. Energy
+  that sits on the wrong Pokémon (Team Rocket's Energy moved by a fan) is discarded by `energy::sweep` at the
+  end of every `apply` and `advance`; Ignition goes in `energy::end_of_turn`, before Pokémon Checkup.
+- **Legacy Energy** is spent at the first Knock Out of its holder by damage from an attack, even when the cut
+  removes nothing (`State.legacy_used`, once per player per game; of several holders, the first in slot order).
+
+## 10. Attacks, Retreat and Pokémon Checkup (one path each)
+
+- **Ending an attack and attacking again.** Every attack ends in `attack::end_attack`; Festival Lead's second
+  attack is `attack::attack_again`, which offers a second Main decision only if an attack is legal
+  (never a Main decision with only `EndTurn`). `TurnFlags.attacks` is 0..=2; there is no Checkup between attacks.
+- **Retreat Cost.** One function, `passive::retreat_cost(state, player, slot)`: printed + "more" - "less", "has no
+  Retreat Cost" wins, Toedscruel/Zoroark/Ariados/Gravity Gemstone/Magnetic Metal Energy/Archaludon included. Attacks
+  that read a Retreat Cost call it too.
+- **Special Conditions from Abilities.** Can a Pokémon get a condition: `passive::immune_to`. Extra damage at
+  Pokémon Checkup (Pecharunt, Magmortar, Perilous Jungle, Snorlax's heal): `passive::checkup_extra`, one pass that
+  runs before the Poison/Burn loop. A Knock Out at Checkup is between turns: not "during your opponent's last turn".
+- **Torment.** `Op::LockOppAttack` asks the attacker (kind 25, answered with `Attack(i)`, public); the marker
+  `CantUseAttack` ends when that Pokémon leaves the Active Spot or evolves. A shield (Mist Energy) skips the question.
+
+## 11. Hands, Tools, evolving and modes (one path each)
+
+- **Hand effects.** The opponent's revealed hand is the public `Reveal`; the effect's owner picks with
+  `ChooseFromOppHand` (kind 23). "Your opponent discards" is `OppDiscardsFromHand` (kind 24): the
+  OPPONENT decides and only they see the `choices`. Test it with `observe(0)` vs `observe(1)`.
+- **Tools.** Whether a Tool works: `passive::tool_passive(state, mon)` (off under Jamming Tower; an
+  ACE Nullifier still blocks because the Tool is attached). A Tool leaving play: `effect::discard_tool`.
+  A Tool-hook test must also check it is off under Jamming Tower.
+- **Evolving.** Every evolution (Evolve action, Rare Candy, from the deck) goes through
+  `turn::evolve`; it clears conditions and markers and offers `OnEvolveFromHand` Abilities.
+- **"Choose 1".** `Op::ChooseMode` (kind 22, answered with `ChooseNumber(i)`): list the modes in the
+  op; a mode that would do nothing is not offered. The chosen mode is an ordinary program step.
+- **Fossils and Trainers with an Ability (rule 6).** An Antique fossil is a Trainer card that plays
+  as a Basic Pokémon (`passive::fossil_hp`, `passive::types` = Colorless in play, `PlayBasic`;
+  `UseAbility` index 1 discards it from play). `is_implemented` checks a Trainer's Ability too:
+  a fossil whose Ability has no program must not play (`fossil_abilities_must_have_programs`).
+  Types of a Pokémon in play come from `passive::types`, never `top().types`.
+- **Printed data quirks** are fixed in `scripts/fetch_cards.py`, never in `data/cards.json`.
+
+## 12. Templates, op families and counts
+
+- **Literal entries and templates.** A text with a literal entry in `src/effects/` is skipped by the
+  templates: the literal entry wins.
+- **Templates.** The arms live in the family files of `src/templates/`. `templates::template` tries the
+  families one after another (`deck_hand`, `coins`, ...); no key is in two families, and
+  `template_arms_are_reached` catches an arm that another arm hides.
+- **Ops.** Each op belongs to one family file in `src/rules/effect/` (`deck`, `hand`, `attach`, `attack_damage`,
+  `counters`, `board`, `evolve`); `mod.rs` has one dispatcher arm per family and phase. Conditions and counts are in
+  `conditions.rs`. Add a variant at the END of the enum.
+- **Counting.** `Cond::CountAtLeast` / `Cond::CountAtMost` with `Count::Pokemon`, `Count::Damaged`,
+  `Count::PrizesLeft` (and `Count::Energy`, never `mon.energy.len()`). "Basic Pokémon" uses the
+  plays-as-basic rule (fossils are Basic in play).
+- **Choices on existing kinds.** `AttachAny` (kinds 3 / 12 / 20: card, then Pokémon; deck always offers
+  `Done`; it is an effect attach, no `OnAttach`, no manual attach used), `MayFor` (kind 1, Yes / Done;
+  `Done` skips its next `ops`), `DamageToPer`, `OppEnergyToHand`, `DiscardUpTo`.
+
+## 13. Rules the engine follows (binding)
+
+- An every-type Energy counts ONCE for "each X Energy and each Y Energy".
+- An every-type Energy (Prism on a Basic, Luminous, Legacy, Neo Upper on a Stage 2) IS "a <Type> Energy" for a
+  typed discard or move from a Pokémon; how many go stays card-based.
+- Legacy Energy is spent at the first Knock Out of its holder by an attack, even worth 0 Prize cards.
+- Ignition Energy is discarded at the end of the turn, before Pokémon Checkup.
+- Festival Lead: if the first attack Knocks Out the Active, Prizes are taken and the OPPONENT promotes first, then the
+  second attack is offered; a Flutter Mane Knocked Out by the first attack re-enables the Ability.
+- Torment may lock any attack of the opponent's Active, even one it cannot pay for.
+- Pokémon Checkup is between turns. Magma Surge puts +3 counters together with the Burn counters, before the flip;
+  two Magmortars stack. Good Sleep heals before the Checkup KO check.
+- Gwynn needs at least 1 discard.
+- Harden is checked last, on the final damage. Retaliate counters land after the attack. Recoil ("also does N
+  damage to itself") comes AFTER the damage to the opponent; KOs resolve together.
+- "Search your deck for … and attach them to your Benched Pokémon in any way you like. Then, shuffle your deck."
+  with an empty Bench does nothing and does not shuffle (`StopUnless(HasTarget(MyBench))` first, like "to 1 of
+  your Benched Pokémon").
+- King's Order (Kingdra ex) puts any Water Pokémon, Evolutions too, onto the Bench (the text does not say Basic).
+- A gust from an attack is stopped by an effect shield on the Active; damage-only protection does not stop it.
+- For a rules doubt, check the rules compendium at https://compendium.pokegym.net/ first, then ask the
+  maintainers; never guess.

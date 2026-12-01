@@ -1,0 +1,913 @@
+//! Passive Abilities: always on. Which card has which passive is precomputed once (`PASSIVES`);
+//! the board is read again on every call. Boomerang Energy's passive is handled in
+//! `effect.rs` (`discard_attacker_energy`), not here.
+//!
+//! The one place that decides whether an Ability works is `abilities_on`; the one place that
+//! knows a Pokémon's HP is `max_hp`.
+
+use std::borrow::Cow;
+use std::sync::LazyLock;
+
+use super::effect::fits;
+use super::energy;
+use super::marker::now;
+use super::{MAX_BENCH, MAX_BENCH_SLOTS, PRIZE_COUNT, changes_units};
+use crate::cards::{CardId, EnergyType, Stage, all_cards, card};
+use crate::effects::{Filter, MarkerKind, Passive, Trigger, effect, rule_effect};
+use crate::state::{Absent, InPlay, Slot, Special, State};
+
+/// What the passive hooks ask about one card.
+struct CardPassives {
+    /// Passive triggers of its Abilities.
+    passives: Vec<Passive>,
+    /// Stage 1 or Stage 2: an Evolution Pokémon (Legendary Pyroduct).
+    evolution: bool,
+    /// A Pokémon ex that is not Future: Initialization turns its Abilities off.
+    ex_not_future: bool,
+    /// Has Initialization (`RuleBoxNoAbilities`, Iron Thorns ex).
+    suppressor: bool,
+    /// An Antique fossil: the HP it has as a Basic Pokémon in play.
+    fossil_hp: Option<u16>,
+    /// Has Midnight Fluttering (`OppActiveNoAbilities`).
+    flutter: bool,
+}
+
+/// Built once from the card data and the effect table (indexed by `CardId`), so the hooks do no
+/// string work. Only these per-card facts are precomputed; every hook still reads the board.
+static PASSIVES: LazyLock<Vec<CardPassives>> = LazyLock::new(|| {
+    all_cards()
+        .iter()
+        .map(|c| {
+            let passives: Vec<Passive> = c
+                .abilities
+                .iter()
+                .filter_map(|a| match effect(&a.text).map(|e| e.trigger) {
+                    Some(Trigger::Passive(p)) => Some(p),
+                    _ => None,
+                })
+                .collect();
+            CardPassives {
+                evolution: matches!(c.stage(), Some(Stage::Stage1 | Stage::Stage2)),
+                ex_not_future: c.has_subtype("ex") && !c.has_subtype("Future"),
+                suppressor: passives.contains(&Passive::RuleBoxNoAbilities),
+                flutter: passives.contains(&Passive::OppActiveNoAbilities),
+                fossil_hp: match rule_effect(c.id).map(|e| e.trigger) {
+                    Some(Trigger::Passive(Passive::PlayAsBasic(hp))) => Some(hp),
+                    _ => None,
+                },
+                passives,
+            }
+        })
+        .collect()
+});
+
+fn info(mon: &InPlay) -> &'static CardPassives {
+    &PASSIVES[mon.top_card() as usize]
+}
+
+/// The HP of an Antique fossil as a Basic Pokémon in play; `None` for every other card.
+pub(crate) fn fossil_hp(card: CardId) -> Option<u16> {
+    PASSIVES[card as usize].fossil_hp
+}
+
+/// Passive triggers of the Abilities printed on `card`.
+pub(crate) fn card_passives(card: CardId) -> &'static [Passive] {
+    &PASSIVES[card as usize].passives
+}
+
+/// Is `card` an Antique fossil? `false` at once when neither deck has one (`State::absent`).
+pub(crate) fn is_fossil(state: &State, card: CardId) -> bool {
+    !state.absent.fossils && fossil_hp(card).is_some()
+}
+
+/// What the cards of both decks lack (`Absent`), for `Game::new`.
+pub(crate) fn absent(cards: &[CardId]) -> Absent {
+    let none = |has: fn(CardId) -> bool| !cards.iter().any(|&c| has(c));
+    Absent {
+        fossils: none(|c| fossil_hp(c).is_some()),
+        ace_lock: none(|c| {
+            PASSIVES[c as usize]
+                .passives
+                .contains(&Passive::OppNoAceSpec)
+        }),
+        type_hp_energy: none(|c| {
+            matches!(
+                rule_effect(c).map(|e| e.trigger),
+                Some(Trigger::Passive(Passive::TypeExtraHp(..)))
+            )
+        }),
+        unit_changers: none(changes_units),
+        retreat_sources: none(has_retreat_source),
+        checkup_extras: none(has_checkup_extra),
+    }
+}
+
+/// The types of `mon`: an Antique fossil in play is a Colorless Pokémon (its card prints none).
+pub(crate) fn types(mon: &InPlay) -> &'static [EnergyType] {
+    if fossil_hp(mon.top_card()).is_some() {
+        &[EnergyType::Colorless]
+    } else {
+        &mon.top().types
+    }
+}
+
+/// `fits` for a Pokémon in play: a type filter reads its types in play (`types`), the rest the card.
+fn fits_mon(f: Filter, mon: &InPlay) -> bool {
+    match f {
+        Filter::AnyOf(list) => list.iter().any(|&g| fits_mon(g, mon)),
+        Filter::AllOf(list) => list.iter().all(|&g| fits_mon(g, mon)),
+        Filter::PokemonOfType(t) => types(mon).contains(&t),
+        _ => fits(f, mon.top_card()),
+    }
+}
+
+/// Does `mon` count as a Basic Pokémon in play (Rare Candy, "your Basic Pokémon")? A stack of
+/// one Basic Pokémon card or one fossil.
+pub(crate) fn plays_as_basic(mon: &InPlay) -> bool {
+    mon.cards.len() == 1 && (mon.top().is_basic_pokemon() || fossil_hp(mon.top_card()).is_some())
+}
+
+/// Passive triggers of the Abilities on the top card of `mon`.
+pub(crate) fn passives(mon: &InPlay) -> &'static [Passive] {
+    &info(mon).passives
+}
+
+/// May card `c` evolve `mon` now as far as "put into play this turn" goes: it was put into play
+/// (or evolved) in an earlier turn, or an `EvolveSameTurn(t)` Stadium is in play with `t` among
+/// the types of `mon` and of `c`. The first-turn limit is the caller's.
+pub(crate) fn may_evolve_now(state: &State, mon: &InPlay, c: CardId) -> bool {
+    if mon.turn_played < state.turn {
+        return true;
+    }
+    match stadium_passive(state) {
+        Some(Passive::EvolveSameTurn(t)) => types(mon).contains(&t) && card(c).types.contains(&t),
+        _ => false,
+    }
+}
+
+/// The passive of the Stadium in play, if its text is one.
+pub(crate) fn stadium_passive(state: &State) -> Option<Passive> {
+    match rule_effect(state.stadium?.0)?.trigger {
+        Trigger::Passive(p) => Some(p),
+        _ => None,
+    }
+}
+
+/// Do Pokémon Tools have their effects? Not under Jamming Tower (they stay attached). The one
+/// gate of every Tool hook: `tool_passive`, `damage::react`, and so the prize, HP, retreat and
+/// damage hooks that read a Tool.
+pub(crate) fn tools_work(state: &State) -> bool {
+    stadium_passive(state) != Some(Passive::ToolsOff)
+}
+
+/// The passive of the Tool on `mon`, if its text is one (Hero's Cape) and Tools work.
+pub(crate) fn tool_passive(state: &State, mon: &InPlay) -> Option<Passive> {
+    match rule_effect(mon.tool?)?.trigger {
+        Trigger::Passive(p) if tools_work(state) => Some(p),
+        _ => None,
+    }
+}
+
+/// Can `player` not play ACE SPEC cards from their hand? A working ACE Nullifier on a Pokémon of
+/// the opponent that has a Tool attached (the Tool needs no effect: Jamming Tower does not lift it).
+pub(crate) fn ace_spec_locked(state: &State, player: usize) -> bool {
+    if state.absent.ace_lock {
+        return false;
+    }
+    let opp = 1 - player;
+    let pl = &state.players[opp];
+    let active = pl.active.iter().map(|m| (Slot::Active, m));
+    let bench = pl.bench.iter().enumerate();
+    let bench = bench.map(|(i, m)| (Slot::Bench(i as u8), m));
+    active.chain(bench).any(|(slot, m)| {
+        m.tool.is_some()
+            && passives(m).contains(&Passive::OppNoAceSpec)
+            && abilities_on(state, opp, slot)
+    })
+}
+
+/// Can the Pokémon at (`player`, `slot`) not be affected by Special Conditions? Under Festival
+/// Grounds a Pokémon with any Energy attached. The one gate: `inflict` asks it, and
+/// `recover_immune` clears the Conditions of a Pokémon that became immune.
+pub fn condition_immune(state: &State, player: usize, slot: Slot) -> bool {
+    let Some(mon) = state.players[player].slot(slot) else {
+        return false;
+    };
+    fossil_hp(mon.top_card()).is_some()
+        || tool_blocks_conditions(state, mon)
+        || typed_passives(state, mon).any(|p| matches!(p, Passive::NoConditionsForType(_)))
+        || (stadium_passive(state) == Some(Passive::EnergizedNoConditions)
+            && !mon.energy.is_empty())
+}
+
+/// A working Tool that stops the holder's Special Conditions (Ancient Booster Energy Capsule on an
+/// Ancient Pokémon).
+fn tool_blocks_conditions(state: &State, mon: &InPlay) -> bool {
+    matches!(tool_passive(state, mon), Some(Passive::SubtypeHpNoConditions(sub, _)) if mon.top().has_subtype(sub))
+}
+
+/// Can the Pokémon at (`player`, `slot`) not get `s`? `condition_immune`, or an `ImmuneTo(s)`
+/// Ability that works. The one gate of `effect::inflict`.
+pub(crate) fn immune_to(state: &State, player: usize, slot: Slot, s: Special) -> bool {
+    condition_immune(state, player, slot) || has_passive(state, player, slot, Passive::ImmuneTo(s))
+}
+
+/// Does card `c` print a Pokémon Checkup extra, as an Ability or as a Stadium rule? The list
+/// behind `Absent::checkup_extras`.
+fn has_checkup_extra(c: CardId) -> bool {
+    let is_extra = |p: Passive| {
+        matches!(
+            p,
+            Passive::OppPoisonedMore(_)
+                | Passive::OppBurnedMore(_)
+                | Passive::PoisonedNonTypeMore(..)
+                | Passive::HealAllIfAsleep
+        )
+    };
+    let rule = match rule_effect(c).map(|e| e.trigger) {
+        Some(Trigger::Passive(p)) => is_extra(p),
+        _ => false,
+    };
+    rule || card_passives(c).iter().any(|&p| is_extra(p))
+}
+
+/// Extra damage (HP) Pokémon Checkup puts on `player`'s Active besides poison and burn, read
+/// before the burn coin: Pecharunt (its owner's Active, vs a Poisoned Active), Magmortar (any
+/// holder in play, per holder, vs a Burned Active) and Perilous Jungle (a Poisoned Active that is
+/// not of the type). 0 at once when neither deck has such a card.
+pub(crate) fn checkup_extra(state: &State, player: usize) -> u16 {
+    let Some(mon) = &state.players[player].active else {
+        return 0;
+    };
+    if state.absent.checkup_extras || !(mon.poisoned || mon.burned) {
+        return 0;
+    }
+    let mut extra = 0;
+    if let Some(Passive::PoisonedNonTypeMore(t, n)) = stadium_passive(state)
+        && mon.poisoned
+        && !types(mon).contains(&t)
+    {
+        extra += n;
+    }
+    let opp = 1 - player;
+    let pl = &state.players[opp];
+    let active = pl.active.iter().map(|m| (Slot::Active, m));
+    let bench = pl.bench.iter().enumerate();
+    let bench = bench.map(|(i, m)| (Slot::Bench(i as u8), m));
+    for (slot, holder) in active.chain(bench) {
+        if !abilities_on(state, opp, slot) {
+            continue;
+        }
+        for &p in passives(holder) {
+            match p {
+                Passive::OppPoisonedMore(n) if mon.poisoned && slot == Slot::Active => extra += n,
+                Passive::OppBurnedMore(n) if mon.burned => extra += n,
+                _ => {}
+            }
+        }
+    }
+    extra
+}
+
+/// The end of every step: a Pokémon that became immune (an Energy attached, the Stadium played)
+/// recovers from its Special Conditions. No event.
+pub(crate) fn recover_immune(state: &mut State) {
+    for player in 0..2 {
+        let ill = |m: &InPlay| m.poisoned || m.burned || m.rotation.is_some();
+        if state.players[player].active.as_ref().is_some_and(ill)
+            && condition_immune(state, player, Slot::Active)
+        {
+            let mon = state.players[player].active.as_mut().expect("is Active");
+            mon.poisoned = false;
+            mon.burned = false;
+            mon.rotation = None;
+        }
+    }
+}
+
+/// Does the Pokémon at (`owner`, `slot`) have its Abilities? Off for Evolution Pokémon under
+/// Legendary Pyroduct, and for Pokémon ex (not Future) while an Active Pokémon with a working
+/// Initialization is in play. The recursion ends: Iron Thorns ex is Future, Pyroduct a Stadium.
+pub(crate) fn abilities_on(state: &State, owner: usize, slot: Slot) -> bool {
+    let Some(mon) = state.players[owner].slot(slot) else {
+        return false;
+    };
+    let me = info(mon);
+    match stadium_passive(state) {
+        Some(Passive::EvolutionsNoAbilities) if me.evolution => return false,
+        // Team Rocket's Watchtower: a fossil in play is Colorless too (`types`).
+        Some(Passive::ColorlessNoAbilities) if types(mon).contains(&EnergyType::Colorless) => {
+            return false;
+        }
+        _ => {}
+    }
+    // Midnight Fluttering: an Active Pokémon without it has no Abilities while the opponent's
+    // Active has it working. The holder is not asked again, so the recursion ends.
+    if slot == Slot::Active
+        && !me.flutter
+        && let Some(theirs) = &state.players[1 - owner].active
+        && info(theirs).flutter
+        && abilities_on(state, 1 - owner, Slot::Active)
+    {
+        return false;
+    }
+    if me.ex_not_future {
+        for p in 0..2 {
+            if let Some(active) = &state.players[p].active
+                && info(active).suppressor
+                && abilities_on(state, p, Slot::Active)
+            {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// Does the Pokémon at (`owner`, `slot`) have the passive Ability `p` working?
+pub(crate) fn has_passive(state: &State, owner: usize, slot: Slot, p: Passive) -> bool {
+    let Some(mon) = state.players[owner].slot(slot) else {
+        return false;
+    };
+    passives(mon).contains(&p) && abilities_on(state, owner, slot)
+}
+
+/// Does any Pokémon of `player` in play have the passive working?
+pub(crate) fn any_in_play(state: &State, player: usize, p: Passive) -> bool {
+    let pl = &state.players[player];
+    let active = pl.active.is_some() && has_passive(state, player, Slot::Active, p);
+    active || (0..pl.bench.len()).any(|i| has_passive(state, player, Slot::Bench(i as u8), p))
+}
+
+/// Does `player` have a Tera Pokémon in play?
+pub(crate) fn tera_in_play(state: &State, player: usize) -> bool {
+    let p = &state.players[player];
+    p.active
+        .iter()
+        .chain(&p.bench)
+        .any(|m| m.top().has_subtype("Tera"))
+}
+
+/// How many Pokémon `player` may have on the Bench: 8 under Area Zero Underdepths with a Tera
+/// Pokémon in play, else 5. The one place that knows the limit.
+pub fn bench_limit(state: &State, player: usize) -> usize {
+    if stadium_passive(state) == Some(Passive::TeraBenchEight) && tera_in_play(state, player) {
+        MAX_BENCH_SLOTS
+    } else {
+        MAX_BENCH
+    }
+}
+
+/// Is `p` one of the Retreat Cost sources behind `Absent::retreat_sources`?
+fn is_retreat_source(p: Passive) -> bool {
+    matches!(
+        p,
+        Passive::NoRetreatForType(_)
+            | Passive::TeamNoRetreatWithEnergy(_)
+            | Passive::RetreatLessFreeAtHp(..)
+            | Passive::ActivesRetreatMore(_)
+            | Passive::StadiumRetreatLess(..)
+            | Passive::BenchedActiveRetreatLess(_)
+            | Passive::NoRetreatWithoutEnergy
+            | Passive::NoRetreatVsEx
+            | Passive::OppActiveRetreatMore(..)
+    )
+}
+
+/// Does card `c` print a Retreat Cost source of `is_retreat_source`, as an Ability or as a Tool,
+/// Stadium or Energy rule? The one list behind `Absent::retreat_sources`.
+fn has_retreat_source(c: CardId) -> bool {
+    let rule = match rule_effect(c).map(|e| e.trigger) {
+        Some(Trigger::Passive(p)) => is_retreat_source(p),
+        _ => false,
+    };
+    rule || card_passives(c).iter().any(|&p| is_retreat_source(p))
+}
+
+/// Retreat Cost of the Pokémon at (`player`, `slot`), the one place that knows every source:
+/// - 0 when any "has no Retreat Cost" holds (a Stadium like N's Castle, Skyliner, Magnetic Metal
+///   Energy, Archaludon, Agile, Wimpod, Rescue Board at 30 HP or less), and it wins over "more";
+/// - else the printed cost, plus "more" (Gravity Gemstone on either Active, the opponent's
+///   Ariados and Mega Chandelure ex, per working holder), minus "less" (Air Balloon, Rescue Board,
+///   Paradise Resort, a Benched Toedscruel or Zoroark per holder), never below 0.
+pub(crate) fn retreat_cost(state: &State, player: usize, slot: Slot) -> u8 {
+    let Some(mon) = state.players[player].slot(slot) else {
+        return 0;
+    };
+    if let Some(Passive::NamedNoRetreat(prefix)) = stadium_passive(state)
+        && mon.top().name.starts_with(prefix)
+    {
+        return 0;
+    }
+    if mon.top().is_basic_pokemon() && any_in_play(state, player, Passive::NoRetreatForBasics) {
+        return 0;
+    }
+    let tool = tool_passive(state, mon);
+    if state.absent.retreat_sources {
+        return match tool {
+            Some(Passive::RetreatLess(n)) => mon.top().retreat.saturating_sub(n),
+            _ => mon.top().retreat,
+        };
+    }
+    let is_active = slot == Slot::Active;
+    let opp = 1 - player;
+    // "Has no Retreat Cost".
+    for p in energy_passives(mon) {
+        if let Passive::NoRetreatForType(t) = p
+            && types(mon).contains(&t)
+        {
+            return 0;
+        }
+    }
+    if let Some(Passive::RetreatLessFreeAtHp(_, hp)) = tool
+        && max_hp(state, mon).saturating_sub(mon.damage) <= hp
+    {
+        return 0;
+    }
+    // Archaludon: any working holder of the owner, the Energy must pay the type (Legacy does).
+    for i in 0..=state.players[player].bench.len() {
+        let at = if i == 0 {
+            Slot::Active
+        } else {
+            Slot::Bench(i as u8 - 1)
+        };
+        let Some(holder) = state.players[player].slot(at) else {
+            continue;
+        };
+        for &p in passives(holder) {
+            if let Passive::TeamNoRetreatWithEnergy(t) = p
+                && abilities_on(state, player, at)
+                && energy::count(state, player, mon, Filter::EnergyOfType(t)) > 0
+            {
+                return 0;
+            }
+        }
+    }
+    if mon.energy.is_empty() && has_passive(state, player, slot, Passive::NoRetreatWithoutEnergy) {
+        return 0;
+    }
+    if has_passive(state, player, slot, Passive::NoRetreatVsEx) && has_ex_in_play(state, opp) {
+        return 0;
+    }
+    let mut more = 0u8;
+    let mut less = 0u8;
+    match tool {
+        Some(Passive::RetreatLess(n)) | Some(Passive::RetreatLessFreeAtHp(n, _)) => less += n,
+        _ => {}
+    }
+    if let Some(Passive::StadiumRetreatLess(f, n)) = stadium_passive(state)
+        && fits_mon(f, mon)
+    {
+        less += n;
+    }
+    if is_active {
+        // Gravity Gemstone: both Active Pokémon, per working holder in the Active Spot.
+        for p in 0..2 {
+            if let Some(active) = &state.players[p].active
+                && let Some(Passive::ActivesRetreatMore(n)) = tool_passive(state, active)
+            {
+                more += n;
+            }
+        }
+        for (i, holder) in state.players[player].bench.iter().enumerate() {
+            for &p in passives(holder) {
+                if let Passive::BenchedActiveRetreatLess(n) = p
+                    && abilities_on(state, player, Slot::Bench(i as u8))
+                {
+                    less += n;
+                }
+            }
+        }
+        for i in 0..=state.players[opp].bench.len() {
+            let at = if i == 0 {
+                Slot::Active
+            } else {
+                Slot::Bench(i as u8 - 1)
+            };
+            let Some(holder) = state.players[opp].slot(at) else {
+                continue;
+            };
+            for &p in passives(holder) {
+                if let Passive::OppActiveRetreatMore(f, n) = p
+                    && fits_mon(f, mon)
+                    && abilities_on(state, opp, at)
+                {
+                    more += n;
+                }
+            }
+        }
+    }
+    (mon.top().retreat + more).saturating_sub(less)
+}
+
+/// Does `player` have a Pokémon ex in play?
+fn has_ex_in_play(state: &State, player: usize) -> bool {
+    let pl = &state.players[player];
+    pl.active
+        .iter()
+        .chain(&pl.bench)
+        .any(|m| m.top().has_subtype("ex"))
+}
+
+/// Weakness of `mon` (a Pokémon of `owner`): Psychic for a Dragon under Fairy Zone.
+pub(crate) fn weakness(state: &State, owner: usize, mon: &InPlay) -> Option<EnergyType> {
+    if types(mon).contains(&EnergyType::Dragon)
+        && any_in_play(state, 1 - owner, Passive::OppDragonWeakToPsychic)
+    {
+        Some(EnergyType::Psychic)
+    } else {
+        mon.top().weakness
+    }
+}
+
+/// HP of `mon`: printed, plus a Tool like Hero's Cape or an Energy like Growing Grass, minus Gravity Mountain for a Stage 2.
+/// Read on every observation of every Pokémon: the `State::absent` kinds cost nothing.
+pub fn max_hp(state: &State, mon: &InPlay) -> u16 {
+    let mut hp = mon.printed_hp();
+    if !state.absent.fossils
+        && let Some(fossil) = fossil_hp(mon.top_card())
+    {
+        hp = fossil;
+    }
+    match tool_passive(state, mon) {
+        Some(Passive::ExtraHp(n)) => hp += n,
+        Some(Passive::SubtypeHpNoConditions(sub, n)) if mon.top().has_subtype(sub) => hp += n,
+        _ => {}
+    }
+    if !state.absent.type_hp_energy {
+        for p in energy_passives(mon) {
+            if let Passive::TypeExtraHp(t, n) = p
+                && types(mon).contains(&t)
+            {
+                hp += n;
+            }
+        }
+    }
+    if let Some(Passive::Stage2HpMinus(n)) = stadium_passive(state)
+        && mon.top().stage() == Some(Stage::Stage2)
+    {
+        hp = hp.saturating_sub(n);
+    }
+    hp
+}
+
+/// Its damage reached its HP. No Pokémon in play has 0 HP (fossils have 60, a Stage 2 under
+/// Gravity Mountain keeps some), so an undamaged one is never Knocked Out: no `max_hp` needed.
+pub fn knocked_out(state: &State, mon: &InPlay) -> bool {
+    debug_assert!(
+        max_hp(state, mon) > 0,
+        "a Pokémon in play has 0 HP: {mon:?}"
+    );
+    mon.damage > 0 && mon.damage >= max_hp(state, mon)
+}
+
+/// Does the attacking Pokémon (the Active of player `attacker`) pass `f`? "Pokémon that have an
+/// Ability" counts only while its Abilities work.
+fn attacker_fits(state: &State, attacker: usize, f: Filter) -> bool {
+    let Some(a) = &state.players[attacker].active else {
+        return false;
+    };
+    fits_mon(f, a)
+        && (f != Filter::PokemonWithAbility || abilities_on(state, attacker, Slot::Active))
+}
+
+/// The passives of the Special Energy cards attached to `mon` (Mist Energy).
+pub(crate) fn energy_passives(mon: &InPlay) -> impl Iterator<Item = Passive> {
+    mon.energy
+        .iter()
+        .filter_map(|&e| match rule_effect(e)?.trigger {
+            Trigger::Passive(p) => Some(p),
+            _ => None,
+        })
+}
+
+/// The typed passives of the Special Energy attached to `mon` whose type `mon` has (Rocky Fighting,
+/// Bubbly Water, Nitro Fire, Shadowy Darkness, Voltaic Lightning Energy). Nothing while neither
+/// deck has such an Energy (`Absent::unit_changers`).
+pub(crate) fn typed_passives(state: &State, mon: &InPlay) -> impl Iterator<Item = Passive> {
+    let cards: &[CardId] = if state.absent.unit_changers {
+        &[]
+    } else {
+        &mon.energy
+    };
+    let has = |t: &EnergyType| types(mon).contains(t);
+    cards
+        .iter()
+        .filter_map(|&e| match rule_effect(e)?.trigger {
+            Trigger::Passive(p) => Some(p),
+            _ => None,
+        })
+        .filter(move |p| match p {
+            Passive::PreventEffectsForType(t)
+            | Passive::NoConditionsForType(t)
+            | Passive::ToHandAfterAttack(t)
+            | Passive::BenchNoDamageForType(t)
+            | Passive::DealsMoreForType(t, _) => has(t),
+            _ => false,
+        })
+}
+
+/// Is the Benched Pokémon at (`player`, `slot`) safe from the opponent's attacks, by its own
+/// Ability (Poltchageist) or one of its owner's (Rabsca)?
+pub(crate) fn bench_safe(state: &State, player: usize, slot: Slot) -> bool {
+    matches!(slot, Slot::Bench(_))
+        && (has_passive(state, player, slot, Passive::BenchSafe)
+            || any_in_play(state, player, Passive::TeamBenchSafe))
+}
+
+/// Does a working Ability of one of `player`'s Pokémon shield the Pokémon at `slot` from attack
+/// effects (`TeamPreventEffects`, Repelling Veil)? Any of their Pokémon in play may be the source.
+pub(crate) fn team_prevents_effects(state: &State, player: usize, slot: Slot) -> bool {
+    let pl = &state.players[player];
+    let Some(target) = pl.slot(slot) else {
+        return false;
+    };
+    let shields = |m: &InPlay, s: Slot| {
+        passives(m)
+            .iter()
+            .any(|p| matches!(p, Passive::TeamPreventEffects(f) if fits_mon(*f, target)))
+            && abilities_on(state, player, s)
+    };
+    pl.active.as_ref().is_some_and(|m| shields(m, Slot::Active))
+        || pl
+            .bench
+            .iter()
+            .enumerate()
+            .any(|(i, m)| shields(m, Slot::Bench(i as u8)))
+}
+
+/// Battle Cage: can player `by`'s attack or Ability not put or move damage counters onto the
+/// Benched Pokémon of `player` at `slot`? Only counters on the other player's Pokémon.
+pub(crate) fn bench_counters_blocked(state: &State, by: usize, player: usize, slot: Slot) -> bool {
+    player != by
+        && matches!(slot, Slot::Bench(_))
+        && stadium_passive(state) == Some(Passive::BenchNoCounters)
+}
+
+/// Step 4 of `damage::deal_attack_damage`, the only place for defender-side modifiers of attack
+/// damage `d` from player `attacker` to the Pokémon at (`player`, `slot`): its "takes more"
+/// markers, its other markers, its Abilities, the Bench shields of its owner's Pokémon, the
+/// Stadium, its Tool (a Berry, only while damage is still dealt), and last its Harden marker (on
+/// the final damage).
+/// Reductions add up, any prevention gives 0 (then no Berry is used up). Returns the damage and
+/// whether the Tool was used up. Allocates nothing.
+pub(crate) fn damage_taken(
+    state: &State,
+    attacker: usize,
+    player: usize,
+    slot: Slot,
+    d: u16,
+) -> (u16, bool) {
+    let Some(target) = state.players[player].slot(slot) else {
+        return (d, false);
+    };
+    let defender = target.top_card();
+    let mut d = d;
+    // "Takes N more" adds first, before every reduction, and only to damage that is there.
+    if d > 0 {
+        for kind in now(target, state.turn) {
+            if let MarkerKind::TakesMore(n) = kind {
+                d += n;
+            }
+        }
+    }
+    for kind in now(target, state.turn) {
+        match kind {
+            MarkerKind::TakesLess(n) => d = d.saturating_sub(n),
+            MarkerKind::PreventDamage(None) => return (0, false),
+            MarkerKind::PreventDamage(Some(f)) if attacker_fits(state, attacker, f) => {
+                return (0, false);
+            }
+            _ => {}
+        }
+    }
+    let own = passives(target);
+    if !own.is_empty() && abilities_on(state, player, slot) {
+        for &p in own {
+            match p {
+                Passive::TakesLess(n) => d = d.saturating_sub(n),
+                Passive::PreventDamageFrom(f) if attacker_fits(state, attacker, f) => {
+                    return (0, false);
+                }
+                Passive::BenchNoDamage if matches!(slot, Slot::Bench(_)) => return (0, false),
+                _ => {}
+            }
+        }
+    }
+    let shadowy = |p| matches!(p, Passive::BenchNoDamageForType(_));
+    if matches!(slot, Slot::Bench(_)) && typed_passives(state, target).any(shadowy) {
+        return (0, false);
+    }
+    // Antique Armor Fossil: while Active, all of its owner's Pokémon take less.
+    if let Some(active) = &state.players[player].active
+        && abilities_on(state, player, Slot::Active)
+    {
+        for &p in passives(active) {
+            if let Passive::ActiveTeamTakesLess(n) = p {
+                d = d.saturating_sub(n);
+            }
+        }
+    }
+    if matches!(slot, Slot::Bench(_))
+        && (bench_safe(state, player, slot)
+            || (fits(Filter::PokemonNoRuleBox, defender)
+                && any_in_play(state, player, Passive::BenchNoRuleBoxSafe)))
+    {
+        return (0, false);
+    }
+    match stadium_passive(state) {
+        Some(Passive::StadiumTakesLess(f, n)) if fits_mon(f, target) => d = d.saturating_sub(n),
+        Some(Passive::NoRuleBoxSafeFromEx)
+            if fits(Filter::PokemonNoRuleBox, defender)
+                && attacker_fits(state, attacker, Filter::PokemonEx) =>
+        {
+            return (0, false);
+        }
+        _ => {}
+    }
+    let mut used = false;
+    if d > 0
+        && let Some(Passive::TakesLessFromType(t, n)) = tool_passive(state, target)
+        && attacker_fits(state, attacker, Filter::PokemonOfType(t))
+    {
+        d = d.saturating_sub(n);
+        used = true;
+    }
+    // Harden ("if that damage is N or less") compares the final damage, after every
+    // modifier. A prevention, so no Berry is used up.
+    for kind in now(target, state.turn) {
+        if let MarkerKind::PreventDamageUpTo(n) = kind
+            && d <= n
+        {
+            return (0, false);
+        }
+    }
+    (d, used)
+}
+
+/// Step 6: a Pokémon at full HP that attack damage `d` would Knock Out keeps 10 HP instead, by its
+/// Ability (Sturdy) or else its Tool (Survival Brace). Returns the damage and whether the Tool
+/// was used up.
+pub(crate) fn survives(state: &State, player: usize, slot: Slot, d: u16) -> (u16, bool) {
+    let Some(mon) = state.players[player].slot(slot) else {
+        return (d, false);
+    };
+    if mon.damage > 0 {
+        return (d, false);
+    }
+    let hp = max_hp(state, mon);
+    if d < hp {
+        return (d, false);
+    }
+    if has_passive(state, player, slot, Passive::SurvivesAtFullHp) {
+        (hp.saturating_sub(10), false)
+    } else if tool_passive(state, mon) == Some(Passive::SurvivesAtFullHp) {
+        (hp.saturating_sub(10), true)
+    } else {
+        (d, false)
+    }
+}
+
+/// Step 2: how much less the attacks of player `attacker`'s Active do to the opponent's Active,
+/// from the working `OppActiveDealsLess` Abilities of that defending Active (Pyroar).
+pub(crate) fn opp_deals_less(state: &State, attacker: usize) -> u16 {
+    let opp = 1 - attacker;
+    let Some(mon) = &state.players[opp].active else {
+        return 0;
+    };
+    let own = passives(mon);
+    if own.is_empty() || !abilities_on(state, opp, Slot::Active) {
+        return 0;
+    }
+    own.iter()
+        .map(|p| match p {
+            Passive::OppActiveDealsLess(n) => *n,
+            _ => 0,
+        })
+        .sum()
+}
+
+/// Cost of attack `index` of `text_card`, used by the Active Pokémon of `player`.
+pub(crate) fn attack_cost(
+    state: &State,
+    player: usize,
+    text_card: CardId,
+    index: u8,
+) -> Cow<'static, [EnergyType]> {
+    let attack = &card(text_card).attacks[index as usize];
+    let Some(attacker) = &state.players[player].active else {
+        return Cow::Borrowed(&attack.cost);
+    };
+    // Only the attacker's own top card counts ("this Pokémon").
+    if text_card != attacker.top_card()
+        || passives(attacker).is_empty()
+        || !abilities_on(state, player, Slot::Active)
+    {
+        return Cow::Borrowed(&attack.cost);
+    }
+    for &p in passives(attacker) {
+        match p {
+            Passive::ColorlessAttackIfOppDiscardHas {
+                attack: name,
+                name: part,
+            } if attack.name == name
+                && state.players[1 - player]
+                    .discard
+                    .iter()
+                    .any(|&c| card(c).name.contains(part)) =>
+            {
+                return Cow::Borrowed(&[EnergyType::Colorless]);
+            }
+            Passive::ColorlessLessPerOppPrize { attack: name } if attack.name == name => {
+                // Colorless leaves the cost, one per Prize card the opponent has taken.
+                let taken = PRIZE_COUNT.saturating_sub(state.players[1 - player].prizes.len());
+                let mut cost = attack.cost.clone();
+                for _ in 0..taken {
+                    if let Some(pos) = cost.iter().position(|&e| e == EnergyType::Colorless) {
+                        cost.remove(pos);
+                    }
+                }
+                return Cow::Owned(cost);
+            }
+            _ => {}
+        }
+    }
+    Cow::Borrowed(&attack.cost)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::print;
+
+    fn state_with(a: Option<CardId>, b: Option<CardId>) -> State {
+        let mut s = State::default();
+        let both = [a, b];
+        for (p, c) in both.iter().enumerate() {
+            s.players[p].active = c.map(|c| InPlay::new(c, 0));
+        }
+        s
+    }
+
+    /// Each card that changes Energy units clears `unit_changers` on its own.
+    #[test]
+    fn absent_sees_every_card_that_changes_units() {
+        // Prism, Neo Upper and Luminous Energy, Meganium (Wild Growth).
+        for (set, number) in [("BLK", "86"), ("TEF", "162"), ("TWM", "226"), ("MEG", "10")] {
+            let c = print(set, number);
+            assert!(changes_units(c), "{set} {number}");
+            assert!(!absent(&[c]).unit_changers, "{set} {number}");
+        }
+        // One unit per printed type: Basic Fire Energy, Mist Energy, Bayleef.
+        for (set, number) in [("SVE", "2"), ("TEF", "161"), ("MEG", "9")] {
+            assert!(
+                absent(&[print(set, number)]).unit_changers,
+                "{set} {number}"
+            );
+        }
+    }
+
+    /// Each card with a Retreat Cost source of `is_retreat_source` clears `retreat_sources` on its
+    /// own; Air Balloon, Skyliner and N's Castle are not among them (`retreat_cost` always checks
+    /// those).
+    #[test]
+    fn absent_sees_every_retreat_source() {
+        // Magnetic Metal, Archaludon, Rescue Board, Gravity Gemstone, Paradise Resort, Toedscruel,
+        // Zoroark, Agile Charmander, Wimpod, Ariados, Mega Chandelure ex.
+        for (set, number) in [
+            ("CRI", "85"),
+            ("SCR", "107"),
+            ("TEF", "159"),
+            ("SCR", "137"),
+            ("PR-SV", "45"),
+            ("JTG", "89"),
+            ("30C", "96"),
+            ("PFL", "11"),
+            ("DLR", "10"),
+            ("TWM", "5"),
+            ("PBL", "38"),
+        ] {
+            let c = print(set, number);
+            assert!(!absent(&[c]).retreat_sources, "{set} {number}");
+        }
+        for (set, number) in [("SVE", "2"), ("TEF", "161"), ("ASC", "20")] {
+            assert!(absent(&[print(set, number)]).retreat_sources);
+        }
+    }
+
+    #[test]
+    fn two_flutter_manes_both_keep_their_abilities() {
+        let mane = print("TEF", "78");
+        let s = state_with(Some(mane), Some(mane));
+        assert!(abilities_on(&s, 0, Slot::Active));
+        assert!(abilities_on(&s, 1, Slot::Active));
+    }
+
+    #[test]
+    fn one_flutter_mane_turns_off_the_other_active() {
+        let (mane, kangaskhan) = (print("TEF", "78"), print("MEG", "104"));
+        let s = state_with(Some(mane), Some(kangaskhan));
+        assert!(abilities_on(&s, 0, Slot::Active));
+        assert!(!abilities_on(&s, 1, Slot::Active));
+    }
+}

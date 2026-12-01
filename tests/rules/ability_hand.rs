@@ -1,0 +1,242 @@
+//! Abilities that use cards from the hand.
+
+use pkm_engine::actions::{Action, Side};
+use pkm_engine::cards::{CardId, EnergyType};
+use pkm_engine::game::Game;
+use pkm_engine::state::{EventKind, InPlay, Slot};
+use pkm_engine::testing::{energy, in_main, logged, options, print};
+
+use crate::common::{
+    ability_base, can_use, charmander, choose_slot, kangaskhan, mine_slot, sorted, use_ability,
+    water,
+};
+
+fn talonflame() -> CardId {
+    print("DLR", "88")
+}
+
+fn rayquaza() -> CardId {
+    print("DLR", "84")
+}
+
+fn ogerpon() -> CardId {
+    print("TWM", "25")
+}
+
+fn ho_oh() -> CardId {
+    print("DRI", "39")
+}
+
+fn zoroark() -> CardId {
+    print("JTG", "98")
+}
+
+fn iron_thorns() -> CardId {
+    print("TWM", "77")
+}
+
+fn fire() -> CardId {
+    energy(EnergyType::Fire)
+}
+
+fn lightning() -> CardId {
+    energy(EnergyType::Lightning)
+}
+
+fn grass() -> CardId {
+    energy(EnergyType::Grass)
+}
+
+#[test]
+fn excited_dive_benches_talonflame_from_the_hand() {
+    let mut s = ability_base();
+    s.players[0].active = Some(InPlay::new(kangaskhan(), 0));
+    s.players[0].hand = vec![talonflame()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayBasic(talonflame())).unwrap();
+    assert_eq!(
+        logged(&game, EventKind::Ability),
+        vec![(0, Some(talonflame()), 0)]
+    );
+    assert_eq!(
+        logged(&game, EventKind::Bench),
+        vec![(0, Some(talonflame()), 0)]
+    );
+    assert!(in_main(&game) && game.state.players[0].bench[0].turn_played == 3);
+    assert!(game.state.players[0].hand.is_empty());
+}
+
+#[test]
+fn excited_dive_needs_a_colorless_mega_ex_and_bench_space() {
+    let mut s = ability_base();
+    s.players[0].hand = vec![talonflame()];
+    let play = Action::PlayBasic(talonflame());
+    // Active Charmander: no Colorless Mega Evolution Pokémon ex in play.
+    assert!(
+        !Game::from_state(s.clone(), 1)
+            .legal_actions()
+            .contains(&play)
+    );
+    // One on the Bench counts.
+    s.players[0].bench.push(InPlay::new(rayquaza(), 0));
+    assert!(
+        Game::from_state(s.clone(), 1)
+            .legal_actions()
+            .contains(&play)
+    );
+    // A full Bench: no room.
+    s.players[0].active = Some(InPlay::new(kangaskhan(), 0));
+    s.players[0].bench = vec![InPlay::new(charmander(), 0); 5];
+    assert!(!Game::from_state(s, 1).legal_actions().contains(&play));
+}
+
+#[test]
+fn excited_dive_works_under_iron_thorns() {
+    let mut s = ability_base();
+    s.players[0].active = Some(InPlay::new(kangaskhan(), 0));
+    s.players[1].active = Some(InPlay::new(iron_thorns(), 0));
+    s.players[0].hand = vec![talonflame()];
+    let mut game = Game::from_state(s, 1);
+    assert!(
+        game.legal_actions()
+            .contains(&Action::PlayBasic(talonflame()))
+    );
+    game.step(&Action::PlayBasic(talonflame())).unwrap();
+    assert_eq!(game.state.players[0].bench.len(), 1);
+    assert!(in_main(&game));
+}
+
+#[test]
+fn teal_dance_attaches_grass_and_draws_without_using_the_attachment() {
+    let mut s = ability_base();
+    s.players[0].active = Some(InPlay::new(ogerpon(), 0));
+    s.players[0].hand = vec![grass(), water()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&use_ability(Slot::Active)).unwrap();
+    assert_eq!(options(&game), (vec![grass()], false));
+    game.step(&Action::ChooseCard(grass())).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.active.as_ref().unwrap().energy, vec![grass()]);
+    assert_eq!(me.hand.len(), 2); // the Water and the drawn card
+    assert_eq!(logged(&game, EventKind::Draw), vec![(0, None, 1)]);
+    assert!(!game.state.flags.energy_attached);
+    assert!(!can_use(&game, Slot::Active));
+}
+
+#[test]
+fn teal_dance_needs_a_grass_energy_in_the_hand() {
+    let mut s = ability_base();
+    s.players[0].active = Some(InPlay::new(ogerpon(), 0));
+    s.players[0].hand = vec![water(), fire()];
+    assert!(!can_use(&Game::from_state(s, 1), Slot::Active));
+}
+
+#[test]
+fn golden_flame_attaches_up_to_two_fire_to_a_benched_ethans_pokemon() {
+    let mut s = ability_base();
+    s.players[0].active = Some(InPlay::new(ho_oh(), 0));
+    s.players[0].bench = vec![InPlay::new(ho_oh(), 0), InPlay::new(charmander(), 0)];
+    s.players[0].hand = vec![fire(), fire(), water()];
+    let mut both = Game::from_state(s, 1);
+    let mut one = both.clone();
+
+    both.step(&use_ability(Slot::Active)).unwrap();
+    assert_eq!(both.legal_actions(), vec![mine_slot(Slot::Bench(0))]);
+    both.step(&mine_slot(Slot::Bench(0))).unwrap();
+    assert_eq!(options(&both), (vec![fire()], false));
+    both.step(&Action::ChooseCard(fire())).unwrap();
+    assert_eq!(options(&both), (vec![fire()], true));
+    both.step(&Action::ChooseCard(fire())).unwrap();
+    assert!(in_main(&both));
+    assert_eq!(both.state.players[0].bench[0].energy, vec![fire(), fire()]);
+    assert_eq!(both.state.players[0].hand, vec![water()]);
+    assert!(!both.state.flags.energy_attached);
+
+    one.step(&use_ability(Slot::Active)).unwrap();
+    one.step(&mine_slot(Slot::Bench(0))).unwrap();
+    one.step(&Action::ChooseCard(fire())).unwrap();
+    one.step(&Action::Done).unwrap();
+    assert!(in_main(&one));
+    assert_eq!(one.state.players[0].bench[0].energy, vec![fire()]);
+    assert_eq!(one.state.players[0].hand, vec![fire(), water()]);
+}
+
+#[test]
+fn golden_flame_needs_a_benched_ethans_pokemon_and_fire_in_hand() {
+    let mut s = ability_base();
+    s.players[0].active = Some(InPlay::new(ho_oh(), 0));
+    s.players[0].bench = vec![InPlay::new(charmander(), 0)];
+    s.players[0].hand = vec![fire()];
+    // Only the Active is an Ethan's Pokémon: no target.
+    assert!(!can_use(&Game::from_state(s.clone(), 1), Slot::Active));
+    s.players[0].bench.push(InPlay::new(ho_oh(), 0));
+    s.players[0].hand = vec![water()];
+    assert!(!can_use(&Game::from_state(s, 1), Slot::Active));
+}
+
+#[test]
+fn trade_discards_a_card_then_draws_two() {
+    let mut s = ability_base();
+    s.players[0].active = Some(InPlay::new(zoroark(), 0));
+    // "You must discard a card": an empty hand cannot use it.
+    assert!(!can_use(&Game::from_state(s.clone(), 1), Slot::Active));
+
+    s.players[0].hand = vec![water(), fire()];
+    let mut game = Game::from_state(s, 1);
+    assert!(can_use(&game, Slot::Active));
+    game.step(&use_ability(Slot::Active)).unwrap();
+    assert_eq!(options(&game), (sorted(vec![water(), fire()]), false));
+    game.step(&Action::ChooseCard(water())).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.discard, vec![water()]);
+    assert_eq!(me.hand.len(), 3);
+    assert_eq!(
+        logged(&game, EventKind::Discard),
+        vec![(0, Some(water()), 0)]
+    );
+    assert_eq!(logged(&game, EventKind::Draw), vec![(0, None, 2)]);
+    assert!(!can_use(&game, Slot::Active));
+}
+
+fn grumpig() -> CardId {
+    print("MEG", "63")
+}
+
+fn spoink() -> CardId {
+    print("MEG", "62")
+}
+
+#[test]
+fn energized_steps_attaches_basic_energy_when_evolving_from_the_hand() {
+    let mut s = ability_base();
+    s.players[0].bench.push(InPlay::new(spoink(), 0));
+    s.players[0].hand = vec![grumpig()];
+    // The top four: [lightning, charmander, water, fire]; the fire below is out of reach.
+    s.players[0].deck = vec![fire(), lightning(), charmander(), water(), fire()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Evolve {
+        card: grumpig(),
+        target: Slot::Bench(0),
+    })
+    .unwrap();
+    assert_eq!(game.legal_actions(), vec![Action::Yes, Action::Done]);
+    game.step(&Action::Yes).unwrap();
+    assert_eq!(
+        options(&game),
+        (sorted(vec![fire(), lightning(), water()]), true)
+    );
+    game.step(&Action::ChooseCard(lightning())).unwrap();
+    game.step(&choose_slot(Side::Mine, Slot::Active)).unwrap();
+    game.step(&Action::ChooseCard(fire())).unwrap();
+    game.step(&choose_slot(Side::Mine, Slot::Bench(0))).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.active.as_ref().unwrap().energy, vec![lightning()]);
+    assert_eq!(me.bench[0].energy, vec![fire()]);
+    // The rest is shuffled back into the deck.
+    assert_eq!(me.deck.len(), 3);
+    assert_eq!(logged(&game, EventKind::Shuffle), vec![(0, None, 0)]);
+}

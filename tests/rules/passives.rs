@@ -1,0 +1,297 @@
+//! Passive effects: Ability shut-offs, Tools and Stadiums that change HP, retreat cost or Knock Outs.
+
+use pkm_engine::actions::Action;
+use pkm_engine::cards::{CardId, EnergyType};
+use pkm_engine::game::Game;
+use pkm_engine::state::{EventKind, InPlay, Slot, State};
+use pkm_engine::testing::{blank_state, logged, print};
+use pkm_engine::{knocked_out, max_hp};
+
+use crate::common::{charmander, fezandipiti, hits, kangaskhan, setup, theirs, water, with_energy};
+
+/// Basic Future ex, retreat 4: Initialization.
+fn iron_thorns() -> CardId {
+    print("TWM", "77")
+}
+
+/// Basic ex, retreat 2: Skyliner.
+fn latias() -> CardId {
+    print("SSP", "76")
+}
+
+fn drakloak() -> CardId {
+    print("TWM", "129")
+}
+
+/// Meowth ex: Last-Ditch Catch.
+fn meowth() -> CardId {
+    print("POR", "62")
+}
+
+/// Stage 2, 170 HP.
+fn blaziken() -> CardId {
+    print("DRI", "42")
+}
+
+fn pyroduct() -> CardId {
+    print("DLR", "94")
+}
+
+fn gravity() -> CardId {
+    print("SSP", "177")
+}
+
+fn heros_cape() -> CardId {
+    print("TEF", "152")
+}
+
+fn castle() -> CardId {
+    print("JTG", "152")
+}
+
+/// N's Zekrom: Basic, retreat 2.
+fn zekrom() -> CardId {
+    print("ASC", "155")
+}
+
+fn ursaluna() -> CardId {
+    print("TWM", "141")
+}
+
+/// `current` acts on `turn`; both Actives are Charmander, decks hold Water, 6 Prize cards.
+fn board(turn: u16, current: usize) -> State {
+    let mut s = blank_state(turn, current);
+    for pl in &mut s.players {
+        pl.active = Some(InPlay::new(charmander(), 0));
+        pl.deck = vec![water(); 10];
+        pl.prizes = vec![water(); 6];
+    }
+    s
+}
+
+fn can_retreat(s: &State) -> bool {
+    let game = Game::from_state(s.clone(), 1);
+    game.legal_actions().contains(&Action::Retreat { to: 0 })
+}
+
+#[test]
+fn iron_thorns_turns_off_rule_box_abilities_on_both_sides() {
+    // Their Active Charmander (no Energy), their Bench [Latias ex]; my Active Iron Thorns ex.
+    let mut s = board(4, 1);
+    s.players[0].active = Some(InPlay::new(iron_thorns(), 0));
+    s.players[1].bench = vec![InPlay::new(latias(), 0)];
+    assert!(!can_retreat(&s)); // passive off: Skyliner
+    // Iron Thorns on my Bench instead: Skyliner works.
+    s.players[0].bench = vec![InPlay::new(iron_thorns(), 0)];
+    s.players[0].active = Some(InPlay::new(charmander(), 0));
+    assert!(can_retreat(&s));
+
+    // Own side: my Active Iron Thorns ex (retreat 4, no Energy), my Bench [Latias ex, Charmander].
+    let mut s = board(3, 0);
+    s.players[0].active = Some(InPlay::new(iron_thorns(), 0));
+    s.players[0].bench = vec![InPlay::new(latias(), 0), InPlay::new(charmander(), 0)];
+    let game = Game::from_state(s.clone(), 1);
+    assert!(
+        !game
+            .legal_actions()
+            .iter()
+            .any(|a| matches!(a, Action::Retreat { .. }))
+    );
+
+    // A triggered Ability is off too: Meowth ex benched from the hand makes no offer.
+    s.players[0].bench.clear();
+    s.players[0].hand = vec![meowth()];
+    s.players[0].deck = vec![print("MEG", "119"); 3];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::PlayBasic(meowth())).unwrap();
+    assert!(game.state.pending.is_empty() && game.state.effects.is_empty());
+    // Control: without Iron Thorns the offer appears.
+    s.players[0].active = Some(InPlay::new(charmander(), 0));
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayBasic(meowth())).unwrap();
+    assert!(game.legal_actions().contains(&Action::Yes));
+}
+
+#[test]
+fn future_pokemon_keep_their_abilities() {
+    // Both Actives are Iron Thorns ex (no Energy); player 1's Bench [Latias ex]: Skyliner is
+    // off, and neither Initialization turns the other off (both Future).
+    let mut s = board(4, 1);
+    s.players[0].active = Some(InPlay::new(iron_thorns(), 0));
+    s.players[1].active = Some(InPlay::new(iron_thorns(), 0));
+    s.players[1].bench = vec![InPlay::new(latias(), 0)];
+    assert!(!can_retreat(&s));
+    // Iron Thorns keeps Initialization: Latias stays off even with a Charmander Active.
+    s.players[1].active = Some(InPlay::new(charmander(), 0));
+    assert!(!can_retreat(&s));
+}
+
+fn watchtower() -> CardId {
+    print("DRI", "180")
+}
+
+/// Dubwool: Colorless Stage 1, Soft Wool (takes 30 less damage).
+fn dubwool() -> CardId {
+    print("SCR", "125")
+}
+
+/// Team Rocket's Watchtower: Colorless Pokémon in play, both players', have no Abilities
+/// (activated, triggered and passive); other types keep theirs; leaving play restores them.
+#[test]
+fn watchtower_turns_off_colorless_abilities() {
+    let errand = Action::UseAbility {
+        slot: Slot::Active,
+        index: 0,
+    };
+    let recon = Action::UseAbility {
+        slot: Slot::Bench(0),
+        index: 0,
+    };
+    let mut s = board(3, 0);
+    s.players[0].active = Some(InPlay::new(kangaskhan(), 0));
+    s.players[0].bench = vec![InPlay::new(drakloak(), 0)];
+    s.players[0].hand = vec![gravity()];
+    let legal = Game::from_state(s.clone(), 1).legal_actions();
+    assert!(legal.contains(&errand) && legal.contains(&recon));
+    // Activated: Colorless Mega Kangaskhan ex loses Run Errand, Dragon Drakloak keeps Recon.
+    s.stadium = Some((watchtower(), 1));
+    let mut game = Game::from_state(s, 1);
+    let legal = game.legal_actions();
+    assert!(!legal.contains(&errand) && legal.contains(&recon));
+    // Another Stadium replaces it: Run Errand is back.
+    game.step(&Action::PlayTrainer(gravity())).unwrap();
+    assert!(game.legal_actions().contains(&errand));
+
+    // Triggered: Meowth ex (Colorless) benched from the hand makes no offer.
+    let mut s = board(3, 0);
+    s.stadium = Some((watchtower(), 1));
+    s.players[0].hand = vec![meowth()];
+    s.players[0].deck = vec![print("MEG", "119"); 3];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayBasic(meowth())).unwrap();
+    assert!(game.state.pending.is_empty() && game.state.effects.is_empty());
+
+    // Passive, on the opponent's side: their Active Dubwool takes the full 100 of Cruel Arrow.
+    let hit = |stadium: Option<CardId>| {
+        let attacker = with_energy(fezandipiti(), &[EnergyType::Water; 3]);
+        let mut s = setup(attacker, InPlay::new(dubwool(), 0));
+        s.stadium = stadium.map(|c| (c, 0));
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Attack(0)).unwrap();
+        game.step(&theirs(Slot::Active)).unwrap();
+        hits(&game, 1)
+    };
+    assert_eq!(hit(None), vec![(Some(dubwool()), 70)]);
+    assert_eq!(hit(Some(watchtower())), vec![(Some(dubwool()), 100)]);
+}
+
+#[test]
+fn legendary_pyroduct_turns_off_evolution_abilities() {
+    let mut s = board(3, 0);
+    s.players[0].active = Some(InPlay::new(drakloak(), 0));
+    let game = Game::from_state(s.clone(), 1);
+    let recon = Action::UseAbility {
+        slot: Slot::Active,
+        index: 0,
+    };
+    assert!(game.legal_actions().contains(&recon));
+    s.stadium = Some((pyroduct(), 1));
+    let game = Game::from_state(s, 1);
+    assert!(!game.legal_actions().contains(&recon));
+
+    // A Basic (Meowth ex) keeps its Ability.
+    let mut s = board(3, 0);
+    s.stadium = Some((pyroduct(), 1));
+    s.players[0].hand = vec![meowth()];
+    s.players[0].deck = vec![print("MEG", "119"); 3];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayBasic(meowth())).unwrap();
+    assert!(game.legal_actions().contains(&Action::Yes));
+}
+
+#[test]
+fn heros_cape_adds_hp() {
+    let mut s = board(3, 0);
+    let mut mon = InPlay::new(charmander(), 0);
+    mon.tool = Some(heros_cape());
+    mon.damage = 150;
+    s.players[0].active = Some(mon);
+    let game = Game::from_state(s, 1);
+    let mon = game.state.players[0].active.as_ref().unwrap();
+    assert_eq!(max_hp(&game.state, mon), 180);
+    assert!(!knocked_out(&game.state, mon));
+}
+
+#[test]
+fn gravity_mountain_knocks_out_a_weakened_stage_2() {
+    let mut s = board(3, 0);
+    let mut hurt = InPlay::new(blaziken(), 0);
+    hurt.damage = 150;
+    s.players[1].bench = vec![hurt, InPlay::new(blaziken(), 0)];
+    s.players[0].hand = vec![gravity()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(gravity())).unwrap();
+    assert_eq!(
+        logged(&game, EventKind::KnockOut),
+        vec![(1, Some(blaziken()), 0)]
+    );
+    assert_eq!(game.state.players[0].prizes.len(), 5);
+    // The undamaged one lives with 140 HP.
+    let mon = &game.state.players[1].bench[0];
+    assert_eq!(max_hp(&game.state, mon), 140);
+    // A Basic is not weakened.
+    let basic = InPlay::new(charmander(), 0);
+    assert_eq!(max_hp(&game.state, &basic), 80);
+}
+
+#[test]
+fn ns_castle_frees_the_retreat_of_ns_pokemon() {
+    let mut s = board(3, 0);
+    s.players[0].active = Some(InPlay::new(zekrom(), 0));
+    s.players[0].bench = vec![InPlay::new(charmander(), 0)];
+    assert!(!can_retreat(&s));
+    s.stadium = Some((castle(), 1));
+    assert!(can_retreat(&s));
+    s.players[0].active = Some(InPlay::new(charmander(), 0));
+    s.players[0].bench = vec![InPlay::new(zekrom(), 0)];
+    assert!(!can_retreat(&s));
+}
+
+#[test]
+fn blood_moon_costs_one_colorless_less_per_prize_taken() {
+    let attack = |prizes: usize, thorns: bool| {
+        let mut s = board(3, 0);
+        s.players[0].active = Some(with_energy(ursaluna(), &[EnergyType::Water; 3]));
+        s.players[1].prizes.truncate(prizes);
+        if thorns {
+            s.players[1].active = Some(InPlay::new(iron_thorns(), 0));
+        }
+        Game::from_state(s, 1)
+            .legal_actions()
+            .contains(&Action::Attack(0))
+    };
+    assert!(!attack(6, false));
+    assert!(attack(4, false));
+    assert!(!attack(4, true));
+}
+
+#[test]
+fn evolving_into_a_weakened_stage_2_can_knock_it_out() {
+    let combusken = print("DRI", "41");
+    let mut s = board(3, 0);
+    let mut mon = InPlay::new(combusken, 0);
+    mon.damage = 150; // below Blaziken's 170, above 140
+    s.players[0].active = Some(InPlay::new(charmander(), 0));
+    s.players[0].bench = vec![mon];
+    s.players[0].hand = vec![blaziken()];
+    s.stadium = Some((gravity(), 1));
+    s.players[1].prizes = vec![water(); 6];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Evolve {
+        card: blaziken(),
+        target: Slot::Bench(0),
+    })
+    .unwrap();
+    assert!(game.state.players[0].bench.is_empty());
+    assert_eq!(game.state.players[1].prizes.len(), 5);
+}

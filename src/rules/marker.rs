@@ -1,0 +1,64 @@
+//! Turn markers: an attack's effect on one Pokémon during one turn ("during your opponent's next
+//! turn, ..."). A marker lives on its `InPlay`, so it follows that Pokémon. It ends after its
+//! turn (`expire`), or earlier when the Pokémon leaves the Active Spot or evolves
+//! (`InPlay::clear_conditions`).
+
+use crate::effects::MarkerKind;
+use crate::state::{EventKind, InPlay, Marker, Slot, State, public_event, push_event};
+
+/// The one path for a marker: on the Pokémon at (`player`, `slot`), applying during `turn`. Logs
+/// a Marker event (who = the Pokémon's owner, value = `column`).
+pub(crate) fn place(state: &mut State, player: usize, slot: Slot, kind: MarkerKind, turn: u16) {
+    let Some(mon) = state.players[player].slot_mut(slot) else {
+        return;
+    };
+    mon.markers.push(Marker { kind, turn });
+    let event = public_event(
+        EventKind::Marker,
+        player,
+        Some(mon.top_card()),
+        column(kind),
+    );
+    push_event(state, event);
+}
+
+/// The kinds of the markers on `mon` that apply during `turn` (an iterator: no allocation).
+pub(crate) fn now(mon: &InPlay, turn: u16) -> impl Iterator<Item = MarkerKind> {
+    mon.markers
+        .iter()
+        .filter(move |m| m.turn == turn)
+        .map(|m| m.kind)
+}
+
+/// Does a marker of `kind` on `mon` apply during `turn`?
+pub(crate) fn has(mon: &InPlay, turn: u16, kind: MarkerKind) -> bool {
+    now(mon, turn).any(|k| k == kind)
+}
+
+/// At the start of turn `state.turn`: drops the markers of earlier turns.
+pub(crate) fn expire(state: &mut State) {
+    let turn = state.turn;
+    for p in &mut state.players {
+        for mon in p.active.iter_mut().chain(p.bench.iter_mut()) {
+            mon.markers.retain(|m| m.turn >= turn);
+        }
+    }
+}
+
+/// The Marker event value: the marker's observation column minus 19 (docs/interface.md,
+/// "Turn markers").
+pub(crate) fn column(kind: MarkerKind) -> i16 {
+    match kind {
+        MarkerKind::CantAttack => 0,
+        MarkerKind::CantUseAttack(_) => 1,
+        MarkerKind::CantRetreat => 2,
+        MarkerKind::TakesLess(_) => 3,
+        MarkerKind::DealsLess(_) => 4,
+        MarkerKind::PreventDamage(_) => 6,
+        MarkerKind::PreventEffects => 7,
+        MarkerKind::AttackFlip => 8,
+        // Column 24 (deals more) and column 28 (other markers).
+        MarkerKind::DealsMore(_) | MarkerKind::AttackDealsMore(..) => 5,
+        MarkerKind::TakesMore(_) | MarkerKind::Retaliate(_) | MarkerKind::PreventDamageUpTo(_) => 9,
+    }
+}

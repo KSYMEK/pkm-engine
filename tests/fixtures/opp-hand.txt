@@ -1,0 +1,15 @@
+Pokémon: 20
+4 Charmander ASC 20
+4 Charmeleon PFL 12
+4 Torchic JTG 22
+4 Combusken JTG 23
+4 Hoothoot TEF 126
+Trainer: 24
+4 Eri TEF 146
+4 Xerosic's Machinations SFA 64
+4 Hand Trimmer TEF 150
+4 Energy Swatter POR 73
+4 Emma CRI 77
+4 Ultra Ball MEG 131
+Energy: 16
+16 Basic Fire Energy SVE 2

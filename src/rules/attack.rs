@@ -1,0 +1,146 @@
+//! Attacks: legality, damage calculation, applying an attack.
+
+use rand_chacha::ChaCha8Rng;
+
+use super::checkup::flip_coin;
+use super::damage::deal_own_damage;
+use super::effect;
+use super::energy;
+use super::knockout::resolve_knockouts;
+use super::marker::has;
+use super::passive;
+use crate::actions::Action;
+use crate::cards::{CardId, card};
+use crate::effects::{MarkerKind, Passive};
+use crate::state::{EventKind, Rotation, Slot, Source, State, TurnStep, public_event, push_event};
+
+/// Pushes `Attack(i)` of the current player's Active and, with Memory Helix, `AttackWith` for the
+/// attacks of its Benched Pokémon. One guard blocks both: the first turn, Asleep, Paralyzed and
+/// a `CantAttack` marker; a `CantUseAttack` marker removes the attacks of that name.
+pub(super) fn legal_actions(state: &State, out: &mut Vec<Action>) {
+    let cur = state.current;
+    let Some(active) = &state.players[cur].active else {
+        return;
+    };
+    if state.turn == 1
+        || has(active, state.turn, MarkerKind::CantAttack)
+        || active.rotation == Some(Rotation::Asleep)
+        || matches!(active.rotation, Some(Rotation::Paralyzed { .. }))
+    {
+        return;
+    }
+    // The Active's units, once per decision: every attack (also a Benched one) is paid by them.
+    let units = energy::units(state, cur, active);
+    let payable = |text_card: CardId, i: u8| {
+        let name = card(text_card).attacks[i as usize].name.as_str();
+        !has(active, state.turn, MarkerKind::CantUseAttack(name))
+            && energy::can_pay(&passive::attack_cost(state, cur, text_card, i), &units)
+    };
+    let top = active.top_card();
+    for i in 0..active.top().attacks.len() as u8 {
+        if payable(top, i) {
+            out.push(Action::Attack(i));
+        }
+    }
+    if passive::has_passive(state, cur, Slot::Active, Passive::UseBenchAttacks) {
+        for (b, mon) in state.players[cur].bench.iter().enumerate() {
+            for index in 0..mon.top().attacks.len() as u8 {
+                if payable(mon.top_card(), index) {
+                    let bench = b as u8;
+                    out.push(Action::AttackWith { bench, index });
+                }
+            }
+        }
+    }
+}
+
+/// `AttackWith`: the Active uses attack `index` of Bench `bench` (Mew's Energy covers its printed cost).
+pub(super) fn apply_with(state: &mut State, rng: &mut ChaCha8Rng, bench: u8, index: u8) {
+    let text_card = state.players[state.current].bench[bench as usize].top_card();
+    begin_attack(state, rng, text_card, index);
+}
+
+/// Attack event (card = text_card, value = index), an `AttackFlip` marker's coin, Confusion,
+/// then the Source::Attack frame. The frame deals the damage (`Op::AttackDamage`); when it
+/// finishes, the attack ends (`end_attack`). Only the outermost attack starts here; a copied one
+/// is a nested frame (`Op::CopyAttack`).
+pub(super) fn begin_attack(state: &mut State, rng: &mut ChaCha8Rng, text_card: CardId, index: u8) {
+    assert!(
+        state.effects.is_empty(),
+        "an attack starts from the Main phase"
+    );
+    let cur = state.current;
+    push_event(
+        state,
+        public_event(EventKind::Attack, cur, Some(text_card), index as i16),
+    );
+    let attacker = state.players[cur].active.as_ref().expect("attacker exists");
+    let coin = has(attacker, state.turn, MarkerKind::AttackFlip);
+    let confused = attacker.rotation == Some(Rotation::Confused);
+    // Tails ends the attack before `attacked_turn` is set, so Festival Lead gives no second.
+    if coin && !flip_coin(state, rng, cur) {
+        // Tails: the attack doesn't happen.
+        end_attack(state);
+        return;
+    }
+    if confused && !flip_coin(state, rng, cur) {
+        // Tails: the attacker hurts itself and the attack does nothing.
+        deal_own_damage(state, cur, Slot::Active, 30);
+        resolve_knockouts(state);
+        end_attack(state);
+        return;
+    }
+    let turn = state.turn;
+    if let Some(a) = state.players[cur].active.as_mut() {
+        a.attacked_turn = turn;
+    }
+    let source = Source::Attack {
+        card: text_card,
+        index,
+    };
+    assert!(
+        effect::program(&source).is_some(),
+        "attack text has no program"
+    );
+    effect::start(state, rng, cur, source);
+}
+
+/// The one end of an attack (`effect::finish` for the outermost attack, both tails branches of
+/// `begin_attack`): `attacks += 1`. After a first attack under Festival Grounds the step stays
+/// Main and `rules::advance` asks `attack_again` once the Knock Outs and promotions are done (a
+/// Knocked Out Flutter Mane switches Festival Lead back on); otherwise Checkup.
+pub(super) fn end_attack(state: &mut State) {
+    state.flags.attacks += 1;
+    state.step = if state.flags.attacks == 1 && festival_grounds(state) {
+        TurnStep::Main
+    } else {
+        TurnStep::Checkup
+    };
+}
+
+fn festival_grounds(state: &State) -> bool {
+    state
+        .stadium
+        .is_some_and(|(s, _)| card(s).name == "Festival Grounds")
+}
+
+/// Festival Lead: `flags.attacks == 1`, the Stadium in play is named "Festival Grounds", the
+/// current Active has `attacked_turn == turn` and a working `AttackTwice`, and at least one
+/// attack is legal (never a Main decision with only `EndTurn`).
+pub(super) fn attack_again(state: &State) -> bool {
+    let cur = state.current;
+    let attacker = state.players[cur]
+        .active
+        .as_ref()
+        .is_some_and(|a| a.attacked_turn == state.turn);
+    if state.flags.attacks != 1
+        || !festival_grounds(state)
+        || !attacker
+        || !passive::has_passive(state, cur, Slot::Active, Passive::AttackTwice)
+    {
+        return false;
+    }
+    let mut attacks = Vec::new();
+    legal_actions(state, &mut attacks);
+    !attacks.is_empty()
+}

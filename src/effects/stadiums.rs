@@ -1,0 +1,179 @@
+//! Stadium rules of the effect table. Keys are copied verbatim from data/cards.json.
+
+use super::{
+    Cond, Dest, Filter, Op, Passive, Table, Who, Zone, add, passive_rule, play, search,
+    stadium_action,
+};
+use crate::cards::EnergyType;
+use crate::cards::EnergyType::{Darkness, Grass};
+
+pub(super) fn add_all(m: &mut Table) {
+    // Area Zero Underdepths (the hook is `passive::bench_limit`; leaving play runs the program)
+    add(
+        m,
+        "area_zero_allows_eight_benched_with_a_tera",
+        "Each player who has any Tera Pokémon in play can have up to 8 Pokémon on their Bench. If a player no longer has any Tera Pokémon in play, that player discards Pokémon from their Bench until they have 5. When this card leaves play, both players discard Pokémon from their Bench until they have 5, and the player who played this card discards first.",
+        passive_rule(Passive::TeraBenchEight, vec![Op::DiscardBenchToLimit]),
+    );
+    // Risky Ruins: the benching trigger lives in `put_on_bench`; playing it does nothing.
+    add(
+        m,
+        "risky_ruins_damages_non_dark_basics_on_bench",
+        "Whenever any player puts a Basic non-Darkness Pokémon onto their Bench during their turn, place 2 damage counters on that Pokémon.",
+        play(vec![]),
+    );
+    // Academy at Night: nothing is played from the hand, so "OtherCardsInHand(0)" is "hand not empty".
+    add(
+        m,
+        "academy_at_night_puts_a_hand_card_on_top_once_per_turn",
+        "Once during each player's turn, that player may put a card from their hand on top of their deck.",
+        stadium_action(vec![
+            Op::Require(Cond::OtherCardsInHand(0)),
+            Op::HandToDeckTop,
+        ]),
+    );
+    // Legendary Pyroduct
+    add(
+        m,
+        "legendary_pyroduct_turns_off_evolution_abilities",
+        "Evolution Pokémon in play (both yours and your opponent's) have no Abilities.",
+        passive_rule(Passive::EvolutionsNoAbilities, vec![]),
+    );
+    // Team Rocket's Watchtower (the hook is `passive::abilities_on`)
+    add(
+        m,
+        "watchtower_turns_off_colorless_abilities",
+        "Colorless Pokémon in play (both yours and your opponent's) have no Abilities.",
+        passive_rule(Passive::ColorlessNoAbilities, vec![]),
+    );
+    // Jamming Tower (the hook is `passive::tools_work`)
+    add(
+        m,
+        "jamming_tower_turns_off_tools",
+        "Pokémon Tools attached to each Pokémon (both yours and your opponent's) have no effect.",
+        passive_rule(Passive::ToolsOff, vec![]),
+    );
+    // Gravity Mountain
+    add(
+        m,
+        "gravity_mountain_knocks_out_a_weakened_stage_2",
+        "Each Stage 2 Pokémon in play (both yours and your opponent's) gets -30 HP.",
+        passive_rule(Passive::Stage2HpMinus(30), vec![]),
+    );
+    // N's Castle (the hook is `passive::retreat_cost`)
+    add(
+        m,
+        "ns_castle_frees_the_retreat_of_ns_pokemon",
+        "N's Pokémon in play (both yours and your opponent's) have no Retreat Cost.",
+        passive_rule(Passive::NamedNoRetreat("N's "), vec![]),
+    );
+    // Legendary Summit
+    add(
+        m,
+        "prize_hooks_change_the_prizes_taken",
+        "Whenever a Colorless Pokémon (yours or your opponent's) is Knocked Out by damage from an attack from the opponent's Pokémon, that player takes 1 fewer Prize card.",
+        passive_rule(Passive::FewerPrizesForType(EnergyType::Colorless), vec![]),
+    );
+    // Festival Grounds (the hooks are `passive::condition_immune` and `recover_immune`)
+    add(
+        m,
+        "festival_grounds_energized_pokemon_ignore_conditions",
+        "Each Pokémon that has any Energy attached (both yours and your opponent's) recovers from all Special Conditions and can't be affected by any Special Conditions.",
+        passive_rule(Passive::EnergizedNoConditions, vec![]),
+    );
+    // Team Rocket's Factory
+    add(
+        m,
+        "team_rockets_factory_draws_after_a_team_rocket_supporter",
+        "Once during each player's turn, if they played a Supporter card that has \"Team Rocket\" in its name from their hand this turn, they may draw 2 cards.",
+        stadium_action(vec![
+            Op::Require(Cond::SupporterPlayed("Team Rocket")),
+            Op::Draw(Who::Me, 2),
+        ]),
+    );
+    // Lumiose City
+    add(
+        m,
+        "lumiose_city_benches_a_basic_and_ends_the_turn",
+        "Once during each player's turn, that player may search their deck for a Basic Pokémon and put it onto their Bench. Then, that player shuffles their deck. If a player searches their deck in this way, their turn ends.",
+        stadium_action(vec![
+            Op::Require(Cond::DeckNotEmpty),
+            Op::Require(Cond::MyBenchSpace),
+            search(Zone::Deck, Filter::BasicPokemon, 1, Dest::Bench),
+            Op::ShuffleDeck,
+            Op::EndTurn,
+        ]),
+    );
+    // Battle Cage
+    add(
+        m,
+        "battle_cage_stops_counters_on_benched_pokemon",
+        "Prevent all damage counters from being placed on Benched Pokémon (both yours and your opponent's) by effects of attacks and Abilities from the opponent's Pokémon. (Damage from attacks is still taken.)",
+        passive_rule(Passive::BenchNoCounters, vec![]),
+    );
+    // Full Metal Lab
+    add(
+        m,
+        "stadiums_lower_damage_by_type_or_name",
+        "Metal Pokémon (both yours and your opponent's) take 30 less damage from attacks from the opponent's Pokémon (after applying Weakness and Resistance).",
+        passive_rule(
+            Passive::StadiumTakesLess(Filter::PokemonOfType(EnergyType::Metal), 30),
+            vec![],
+        ),
+    );
+    // Granite Cave
+    add(
+        m,
+        "stadiums_lower_damage_by_type_or_name",
+        "Steven's Pokémon (both yours and your opponent's) take 30 less damage from attacks from the opponent's Pokémon (after applying Weakness and Resistance).",
+        passive_rule(
+            Passive::StadiumTakesLess(Filter::NamePrefix("Steven's "), 30),
+            vec![],
+        ),
+    );
+    // Neutralization Zone (its second sentence: no implemented effect returns a Stadium from the
+    // discard pile)
+    add(
+        m,
+        "neutralization_zone_stops_ex_damage_to_pokemon_without_a_rule_box",
+        "Prevent all damage done to Pokémon that don't have a Rule Box (both yours and your opponent's) by attacks from the opponent's Pokémon ex and Pokémon V. (Pokémon ex, Pokémon V, etc. have Rule Boxes.) This card can't be put into your hand or deck from the discard pile.",
+        passive_rule(Passive::NoRuleBoxSafeFromEx, vec![]),
+    );
+    // Hydrapple deck: Forest of Vitality (the hook is `passive::may_evolve_now`)
+    add(
+        m,
+        "forest_of_vitality_evolves_grass_the_turn_they_are_played",
+        "Each player's Grass Pokémon can evolve into Grass Pokémon during the turn they play those Pokémon, except during their first turn.",
+        passive_rule(Passive::EvolveSameTurn(Grass), vec![]),
+    );
+    add(
+        m,
+        "checkup_extras_add_after_poison_and_burn",
+        "During Pokémon Checkup, put 2 more damage counters on each Poisoned non-Darkness Pokémon (both yours and your opponent's).",
+        passive_rule(Passive::PoisonedNonTypeMore(Darkness, 20), vec![]),
+    );
+    // Paradise Resort
+    add(
+        m,
+        "retreat_cost_sources_add_up",
+        "The Retreat Cost of each Psyduck in play (both yours and your opponent's) is Colorless less.",
+        passive_rule(
+            Passive::StadiumRetreatLess(Filter::NamePrefix("Psyduck"), 1),
+            vec![],
+        ),
+    );
+    // Prism Tower CRI 80
+    add(
+        m,
+        "prism_tower_discards_two_to_draw_one",
+        "Once during each player's turn, that player may discard 2 cards from their hand in order to draw a card.",
+        stadium_action(vec![
+            Op::Require(Cond::OtherCardsInHand(1)),
+            Op::DiscardFromHand {
+                count: 2,
+                filter: Filter::Any,
+            },
+            Op::Draw(Who::Me, 1),
+        ]),
+    );
+}

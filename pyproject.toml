@@ -1,0 +1,18 @@
+[build-system]
+requires = ["maturin>=1.9.4,<2"]
+build-backend = "maturin"
+
+[project]
+name = "pkm-engine"
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.26"]
+dynamic = ["version"]
+
+[tool.maturin]
+features = ["python"]
+python-source = "python"
+module-name = "pkm_engine._core"
+editable-profile = "release"
+
+[tool.uv]
+cache-keys = [{ file = "pyproject.toml" }, { file = "Cargo.toml" }, { file = "src/**/*.rs" }, { file = "data/cards.json" }, { file = "python/pkm_engine/**/*.py" }]

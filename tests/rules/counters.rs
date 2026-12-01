@@ -1,0 +1,253 @@
+//! Damage-counter attacks (attack templates): one target, each Pokémon, until remaining HP.
+
+use crate::common::*;
+use pkm_engine::actions::Action;
+use pkm_engine::cards::CardId;
+use pkm_engine::cards::EnergyType::{self, Darkness, Fighting, Grass, Psychic, Water};
+use pkm_engine::game::Game;
+use pkm_engine::observe::effect_prompt;
+use pkm_engine::state::{EventKind, InPlay, Slot, State};
+use pkm_engine::testing::{energy, in_main, logged, print};
+
+fn battle_cage() -> CardId {
+    print("PFL", "85")
+}
+
+fn mist() -> CardId {
+    print("TEF", "161")
+}
+
+fn cape() -> CardId {
+    print("TEF", "152")
+}
+
+fn mon(card: CardId) -> InPlay {
+    InPlay::new(card, 0)
+}
+
+/// `attacker` (with `types` attached) against Mega Kangaskhan ex, their Bench `bench`.
+fn duel(attacker: CardId, types: &[EnergyType], bench: Vec<InPlay>) -> State {
+    let mut s = setup(with_energy(attacker, types), mon(kangaskhan()));
+    s.players[1].bench = bench;
+    s
+}
+
+fn go(s: State, index: u8) -> Game {
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(index)).unwrap();
+    game
+}
+
+fn counters(game: &Game) -> Vec<(u8, Option<CardId>, i16)> {
+    logged(game, EventKind::Counters)
+}
+
+fn damaged(card: CardId, damage: u16) -> InPlay {
+    let mut m = mon(card);
+    m.damage = damage;
+    m
+}
+
+#[test]
+fn counter_attacks_pick_one_target() {
+    // Bramblin PFL 46: any of their Pokémon.
+    let s = duel(print("PFL", "46"), &[Psychic], vec![mon(charmander())]);
+    let mut game = go(s, 0);
+    assert_eq!(
+        game.legal_actions(),
+        vec![theirs(Slot::Active), theirs(Slot::Bench(0))]
+    );
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    assert_eq!(counters(&game), vec![(1, Some(charmander()), 10)]);
+    assert_eq!(game.state.turn, 4);
+
+    // Gengar ex 30C 154 Chaotic Pain: 130, no Damage event.
+    let mut game = go(duel(print("30C", "154"), &[Darkness, Darkness], vec![]), 0);
+    assert_eq!(game.legal_actions(), vec![theirs(Slot::Active)]);
+    game.step(&theirs(Slot::Active)).unwrap();
+    assert_eq!(counters(&game), vec![(1, Some(kangaskhan()), 130)]);
+    assert!(logged(&game, EventKind::Damage).is_empty());
+
+    // Annihilape PBL 41 Ghostly Blow: an empty Bench takes only the 100 damage.
+    let mut s = setup(
+        with_energy(print("PBL", "41"), &[Psychic, Psychic]),
+        mon(dragapult()),
+    );
+    let game = go(s.clone(), 0);
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 100)]);
+    assert!(counters(&game).is_empty());
+    s.players[1].bench = vec![mon(charmander())];
+    let mut game = go(s, 0);
+    assert_eq!(game.legal_actions(), vec![theirs(Slot::Bench(0))]);
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    assert_eq!(counters(&game), vec![(1, Some(charmander()), 50)]);
+
+    // Spectrier ASC 98 Phantasmal Barrage (index 1): all Energy goes, then 12 counters.
+    let types = [Psychic, Psychic, Psychic];
+    let mut game = go(duel(print("ASC", "98"), &types, vec![]), 1);
+    assert_eq!(logged(&game, EventKind::Discard).len(), 3);
+    game.step(&theirs(Slot::Active)).unwrap();
+    assert_eq!(counters(&game), vec![(1, Some(kangaskhan()), 120)]);
+
+    // Mismagius ASC 86: only when their Active is affected by a Special Condition.
+    let mut s = duel(
+        print("ASC", "86"),
+        &[Psychic, Psychic],
+        vec![mon(charmander())],
+    );
+    let game = go(s.clone(), 0);
+    assert!(counters(&game).is_empty());
+    s.players[1].active.as_mut().unwrap().poisoned = true;
+    let mut game = go(s, 0);
+    assert_eq!(game.legal_actions(), vec![theirs(Slot::Bench(0))]);
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    assert_eq!(counters(&game), vec![(1, Some(charmander()), 60)]);
+
+    // Sinistcha ex TWM 210 Re-Brew: 2 counters per Basic Grass Energy in my discard pile.
+    let (grass, wet) = (energy(Grass), energy(Water));
+    let mut s = duel(print("TWM", "210"), &[Grass], vec![]);
+    s.players[0].discard = vec![grass, grass, grass, wet];
+    let mut game = go(s.clone(), 0);
+    game.step(&theirs(Slot::Active)).unwrap();
+    assert_eq!(counters(&game), vec![(1, Some(kangaskhan()), 60)]);
+    assert_eq!(game.state.players[0].deck.len(), 13);
+    assert_eq!(game.state.players[0].discard, vec![wet]);
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    s.players[0].discard = vec![wet];
+    let game = go(s, 0);
+    assert!(counters(&game).is_empty());
+    assert!(logged(&game, EventKind::Shuffle).is_empty());
+    // No effect prompt, and the turn went on to the opponent.
+    assert!(effect_prompt(&game.state).is_none());
+    assert!(in_main(&game));
+    assert_eq!(game.state.turn, 4);
+
+    // Battle Cage: Bramblin may only pick their Active.
+    let mut s = duel(print("PFL", "46"), &[Psychic], vec![mon(charmander())]);
+    s.stadium = Some((battle_cage(), 1));
+    let game = go(s, 0);
+    assert_eq!(game.legal_actions(), vec![theirs(Slot::Active)]);
+}
+
+#[test]
+fn counters_on_each_pokemon() {
+    let bench = || vec![mon(charmander()), mon(froakie())];
+    // Uxie SSP 78 Painful Memories: 20 on each of their three Pokémon.
+    let game = go(duel(print("SSP", "78"), &[Psychic], bench()), 0);
+    assert_eq!(
+        counters(&game),
+        vec![
+            (1, Some(kangaskhan()), 20),
+            (1, Some(charmander()), 20),
+            (1, Some(froakie()), 20)
+        ]
+    );
+    assert_eq!(game.state.turn, 4);
+    // Their Active under Mist Energy: only the Benched ones.
+    let mut s = duel(print("SSP", "78"), &[Psychic], bench());
+    s.players[1].active.as_mut().unwrap().energy = vec![mist()];
+    let game = go(s, 0);
+    assert_eq!(counters(&game).len(), 2);
+    assert_eq!(game.state.players[1].active.as_ref().unwrap().damage, 0);
+    // Battle Cage: only the Active.
+    let mut s = duel(print("SSP", "78"), &[Psychic], bench());
+    s.stadium = Some((battle_cage(), 1));
+    let game = go(s, 0);
+    assert_eq!(counters(&game), vec![(1, Some(kangaskhan()), 20)]);
+
+    // Yveltal SFA 35 Corrosive Winds: only the damaged ones.
+    let hurt = vec![mon(charmander()), damaged(froakie(), 30)];
+    let mut s = duel(print("SFA", "35"), &[Darkness], hurt);
+    s.players[1].active.as_mut().unwrap().damage = 10;
+    let game = go(s, 0);
+    assert_eq!(
+        counters(&game),
+        vec![(1, Some(kangaskhan()), 20), (1, Some(froakie()), 20)]
+    );
+    assert_eq!(game.state.players[1].bench[0].damage, 0);
+}
+
+#[test]
+fn counters_each_knocks_out_several_pokemon() {
+    // Uxie SSP 78 Painful Memories (20 on each): their Active and a Benched Pokémon have 10 HP left.
+    let mut s = duel(
+        print("SSP", "78"),
+        &[Psychic],
+        vec![mon(froakie()), mon(charmander())],
+    );
+    s.players[1].active = Some(damaged(froakie(), 50));
+    s.players[1].bench[1].damage = 70;
+    let before = (s.players[0].prizes.len(), s.players[1].bench.len());
+    let mut game = go(s, 0);
+    assert_eq!(logged(&game, EventKind::KnockOut).len(), 2);
+    assert_eq!(game.state.players[0].prizes.len(), before.0 - 2);
+    // Their Active is gone: they promote from the remaining Bench (a decision for player 1).
+    assert_eq!(game.state.players[1].bench.len(), before.1 - 1);
+    assert!(game.state.players[1].active.is_none());
+    assert_eq!(game.legal_actions(), vec![mine(Slot::Bench(0))]);
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert!(game.state.players[1].active.is_some());
+}
+
+#[test]
+fn counters_until_remaining_hp() {
+    let hurt = |s: &mut State| s.players[1].active.as_mut().unwrap().damage = 40;
+    // Scolipede TWM 117 Dastardly Jab: 300 HP, 40 damage -> 10 left.
+    let mut s = duel(print("TWM", "117"), &[Darkness, Darkness], vec![]);
+    hurt(&mut s);
+    let game = go(s, 0);
+    assert_eq!(counters(&game), vec![(1, Some(kangaskhan()), 250)]);
+    assert_eq!(game.state.players[1].active.as_ref().unwrap().damage, 290);
+    // Medicham ex SCR 161 Chi-Atsu and Hisuian Zoroark 30C 123 (index 1): 50 left.
+    let mut s = duel(print("SCR", "161"), &[Fighting, Fighting], vec![]);
+    hurt(&mut s);
+    assert_eq!(counters(&go(s, 0)), vec![(1, Some(kangaskhan()), 210)]);
+    let mut s = duel(print("30C", "123"), &[Water, Water, Water], vec![]);
+    hurt(&mut s);
+    assert_eq!(counters(&go(s, 1)), vec![(1, Some(kangaskhan()), 210)]);
+    // Already at 50 HP left or less: nothing.
+    let mut s = duel(print("SCR", "161"), &[Fighting, Fighting], vec![]);
+    s.players[1].active = Some(damaged(charmander(), 40));
+    assert!(counters(&go(s, 0)).is_empty());
+
+    // Palossand ex SSP 221 Barite Jail (index 1): each Benched Pokémon down to 100 HP left.
+    let types = [Water, Psychic, Fighting];
+    let bench = vec![mon(kangaskhan()), mon(charmander())];
+    let game = go(duel(print("SSP", "221"), &types, bench), 1);
+    assert_eq!(counters(&game), vec![(1, Some(kangaskhan()), 200)]);
+    assert_eq!(game.state.players[1].active.as_ref().unwrap().damage, 0);
+    // Hero's Cape: 400 max HP.
+    let mut holder = mon(kangaskhan());
+    holder.tool = Some(cape());
+    let bench = vec![holder, mon(charmander())];
+    let game = go(duel(print("SSP", "221"), &types, bench), 1);
+    assert_eq!(counters(&game), vec![(1, Some(kangaskhan()), 300)]);
+    // Battle Cage stops counters on the Bench.
+    let mut s = duel(print("SSP", "221"), &types, vec![mon(kangaskhan())]);
+    s.stadium = Some((battle_cage(), 1));
+    assert!(counters(&go(s, 1)).is_empty());
+}
+
+#[test]
+fn damage_to_a_damaged_benched_pokemon() {
+    // Meowscarada ex DLR 14 Magical Bullet: only a damaged Benched Pokémon is offered.
+    let bench = vec![damaged(charmander(), 10), mon(froakie())];
+    let mut game = go(duel(print("DLR", "14"), &[Grass, Grass], bench.clone()), 0);
+    assert_eq!(game.legal_actions(), vec![theirs(Slot::Bench(0))]);
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    assert_eq!(
+        hits(&game, 1),
+        vec![(Some(kangaskhan()), 120), (Some(charmander()), 120)]
+    );
+    // No damaged Benched Pokémon: just the Active's damage, no decision.
+    let plain = vec![mon(charmander()), mon(froakie())];
+    let game = go(duel(print("DLR", "14"), &[Grass, Grass], plain.clone()), 0);
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 120)]);
+    assert_eq!(game.state.turn, 4);
+    // Excadrill ex BLK 168 Piercing Drill: the same with 60.
+    let mut game = go(duel(print("BLK", "168"), &[Fighting, Fighting], bench), 0);
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    assert_eq!(hits(&game, 1)[1], (Some(charmander()), 60));
+    let game = go(duel(print("BLK", "168"), &[Fighting, Fighting], plain), 0);
+    assert_eq!(hits(&game, 1).len(), 1);
+}

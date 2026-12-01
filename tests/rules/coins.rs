@@ -1,0 +1,275 @@
+//! Coin flips, self-damage and Special Conditions from attacks (templates in `src/templates/`).
+
+use crate::common::*;
+use pkm_engine::actions::Action;
+use pkm_engine::cards::EnergyType::{Darkness, Fighting, Fire, Grass, Psychic, Water};
+use pkm_engine::cards::{CardId, EnergyType};
+use pkm_engine::game::Game;
+use pkm_engine::state::{Decision, EventKind, InPlay, Rotation, State};
+use pkm_engine::testing::{coin_seed, logged, print};
+
+/// The attacker (with `types` attached) in the Active Spot against Mega Kangaskhan ex.
+fn duel(card: CardId, types: &[EnergyType]) -> State {
+    setup(with_energy(card, types), with_energy(kangaskhan(), &[]))
+}
+
+/// Plays attack `attack` with `seed`; returns the game and the coin results (1 = heads).
+fn run(s: &State, attack: u8, seed: u64) -> (Game, Vec<i16>) {
+    let mut game = Game::from_state(s.clone(), seed);
+    game.step(&Action::Attack(attack)).unwrap();
+    let flips = logged(&game, EventKind::CoinFlip)
+        .into_iter()
+        .map(|f| f.2)
+        .collect();
+    (game, flips)
+}
+
+/// The damage the defender took (`None`: no Damage event).
+fn damage_to_kangaskhan(game: &Game) -> Option<i16> {
+    logged(game, EventKind::Damage)
+        .into_iter()
+        .find(|d| d.0 == 1)
+        .map(|d| d.2)
+}
+
+fn heads(flips: &[i16]) -> i16 {
+    flips.iter().filter(|&&f| f == 1).count() as i16
+}
+
+#[test]
+fn flip_coins_times_counts_every_coin() {
+    // Nuzleaf TEF 4 Comet Slap (30x, 3 coins) and Shroomish TEF 6 Double Headbutt (10x, 2 coins).
+    let nuzleaf = duel(print("TEF", "4"), &[Water, Water]);
+    let shroomish = duel(print("TEF", "6"), &[Water]);
+    for seed in 0..16 {
+        let (game, flips) = run(&nuzleaf, 1, seed);
+        assert_eq!(flips.len(), 3);
+        let h = heads(&flips);
+        assert_eq!(damage_to_kangaskhan(&game), (h > 0).then_some(30 * h));
+        let (game, flips) = run(&shroomish, 0, seed);
+        assert_eq!(flips.len(), 2);
+        let h = heads(&flips);
+        assert_eq!(damage_to_kangaskhan(&game), (h > 0).then_some(10 * h));
+    }
+}
+
+#[test]
+fn play_rough_adds_thirty_on_heads() {
+    // Azumarill TEF 65: Flip a coin. If heads, this attack does 30 more damage.
+    let s = duel(print("TEF", "65"), &[Psychic]);
+    let heads_seed = coin_seed(&s, &Action::Attack(0), true);
+    assert_eq!(damage_to_kangaskhan(&run(&s, 0, heads_seed).0), Some(60));
+    let tails_seed = coin_seed(&s, &Action::Attack(0), false);
+    assert_eq!(damage_to_kangaskhan(&run(&s, 0, tails_seed).0), Some(30));
+    // Applin TWM 17 Ram (10 + 20): another number, same template.
+    let s = duel(print("TWM", "17"), &[Grass]);
+    let heads_seed = coin_seed(&s, &Action::Attack(0), true);
+    assert_eq!(damage_to_kangaskhan(&run(&s, 0, heads_seed).0), Some(30));
+    let tails_seed = coin_seed(&s, &Action::Attack(0), false);
+    assert_eq!(damage_to_kangaskhan(&run(&s, 0, tails_seed).0), Some(10));
+}
+
+#[test]
+fn until_tails_bonus_counts_every_head() {
+    // Shiinotic SSP 9 (60 + 30) and Voltorb ex ASC 58 (100 + 100) vs Kangaskhan.
+    let shiinotic = duel(print("SSP", "9"), &[Grass, Water]);
+    let voltorb = duel(print("ASC", "58"), &[Water, Water, Water]);
+    let mut most = 0;
+    for seed in 0..32 {
+        let (game, flips) = run(&shiinotic, 0, seed);
+        assert_eq!(flips.len() as i16, heads(&flips) + 1);
+        assert_eq!(damage_to_kangaskhan(&game), Some(60 + 30 * heads(&flips)));
+        let (game, flips) = run(&voltorb, 0, seed);
+        assert_eq!(flips.len() as i16, heads(&flips) + 1);
+        assert_eq!(damage_to_kangaskhan(&game), Some(100 + 100 * heads(&flips)));
+        most = most.max(heads(&flips));
+    }
+    assert!(most > 0, "some seed flips heads");
+}
+
+#[test]
+fn ball_roll_counts_heads_until_tails() {
+    // Marill TEF 64: 10 x heads, one flip more than there are heads.
+    let s = duel(print("TEF", "64"), &[Water]);
+    let mut zero_heads = false;
+    for seed in 0..32 {
+        let (game, flips) = run(&s, 0, seed);
+        let h = heads(&flips);
+        assert_eq!(flips.len() as i16, h + 1);
+        assert_eq!(damage_to_kangaskhan(&game), (h > 0).then_some(10 * h));
+        zero_heads |= h == 0;
+    }
+    assert!(zero_heads, "some seed flips tails first");
+}
+
+#[test]
+fn scissor_swing_adds_thirty_per_heads() {
+    // Parasect JTG 5 Attack(1): 60 + 30 per heads, 2 flips (both flipped, even after tails).
+    let s = duel(print("JTG", "5"), &[Grass, Water]);
+    for seed in 0..16 {
+        let (game, flips) = run(&s, 1, seed);
+        assert_eq!(flips.len(), 2);
+        assert_eq!(damage_to_kangaskhan(&game), Some(60 + 30 * heads(&flips)));
+    }
+}
+
+#[test]
+fn self_damage_hits_the_attacker_without_weakness() {
+    // Rellor TEF 23 (50 HP, 40 damage already) vs kangaskhan(); my Bench [Charmander].
+    let rellor = print("TEF", "23");
+    let mut hurt = with_energy(rellor, &[Water]);
+    hurt.damage = 40;
+    let mut s = setup(hurt, with_energy(kangaskhan(), &[]));
+    s.players[0].bench = vec![InPlay::new(charmander(), 0)];
+    let mut game = Game::from_state(s, 0);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(
+        logged(&game, EventKind::Damage),
+        vec![(1, Some(kangaskhan()), 30), (0, Some(rellor), 10)]
+    );
+    assert_eq!(game.state.players[1].prizes.len(), 5); // Rellor knocked out once
+    assert_eq!(
+        game.state.pending.last().unwrap().decision,
+        Decision::PromoteActive
+    );
+
+    // Koraidon ex TEF 120 Kaiser Tackle: 280 to them, 60 to itself (no Weakness either way).
+    let koraidon = print("TEF", "120");
+    let s = duel(koraidon, &[Fire, Fighting, Fighting]);
+    let (game, _) = run(&s, 1, 0);
+    assert_eq!(
+        logged(&game, EventKind::Damage),
+        vec![(1, Some(kangaskhan()), 280), (0, Some(koraidon), 60)]
+    );
+    assert_eq!(game.state.players[0].active.as_ref().unwrap().damage, 60);
+}
+
+#[test]
+fn attack_conditions_hit_their_targets() {
+    let conditions = |card: CardId, types: &[EnergyType]| {
+        let (game, _) = run(&duel(card, types), 0, 0);
+        let events = logged(&game, EventKind::Condition);
+        (game, events)
+    };
+    // Haunter TEF 103: their Active is Poisoned.
+    let (game, events) = conditions(print("TEF", "103"), &[Darkness, Darkness]);
+    assert!(game.state.players[1].active.as_ref().unwrap().poisoned);
+    assert_eq!(events, vec![(1, Some(kangaskhan()), 0)]);
+    // Ninetales TWM 27: Burned, then Confused.
+    let (game, events) = conditions(print("TWM", "27"), &[Fire, Fire]);
+    let theirs = game.state.players[1].active.as_ref().unwrap();
+    assert!(theirs.burned);
+    assert_eq!(theirs.rotation, Some(Rotation::Confused));
+    assert_eq!(
+        events,
+        vec![(1, Some(kangaskhan()), 1), (1, Some(kangaskhan()), 3)]
+    );
+    // Vileplume PFL 3: Asleep and Poisoned.
+    let (game, _) = conditions(print("PFL", "3"), &[Grass]);
+    let theirs = game.state.players[1].active.as_ref().unwrap();
+    assert_eq!(theirs.rotation, Some(Rotation::Asleep));
+    assert!(theirs.poisoned);
+    // Conkeldurr TWM 105 Tantrum: MY Active is Confused.
+    let conkeldurr = print("TWM", "105");
+    let (game, events) = conditions(conkeldurr, &[Fighting]);
+    assert_eq!(events, vec![(0, Some(conkeldurr), 3)]);
+    assert_eq!(
+        game.state.players[0].active.as_ref().unwrap().rotation,
+        Some(Rotation::Confused)
+    );
+    assert_eq!(
+        game.state.players[1].active.as_ref().unwrap().rotation,
+        None
+    );
+    // Snorlax 30C 119 (130): Asleep, its own.
+    let snorlax = print("30C", "119");
+    let (game, events) = conditions(snorlax, &[Water; 3]);
+    assert_eq!(events, vec![(0, Some(snorlax), 2)]);
+    assert_eq!(
+        game.state.players[0].active.as_ref().unwrap().rotation,
+        Some(Rotation::Asleep)
+    );
+}
+
+#[test]
+fn fake_out_paralyzes_on_heads_only() {
+    // Litten TEF 32: Flip a coin. If heads, their Active is Paralyzed.
+    let mut s = duel(print("TEF", "32"), &[Fire]);
+    s.players[1].active = Some(with_energy(kangaskhan(), &[Water; 4]));
+    s.players[1].bench = vec![InPlay::new(charmander(), 0)];
+    let can_act = |game: &Game| {
+        game.legal_actions()
+            .iter()
+            .any(|a| matches!(a, Action::Attack(_) | Action::Retreat { .. }))
+    };
+
+    let heads_seed = coin_seed(&s, &Action::Attack(0), true);
+    let (game, _) = run(&s, 0, heads_seed);
+    assert_eq!(
+        logged(&game, EventKind::Condition),
+        vec![(1, Some(kangaskhan()), 4)]
+    );
+    assert_eq!(game.state.turn, 4);
+    assert!(
+        !can_act(&game),
+        "a Paralyzed Pokemon can't attack or retreat"
+    );
+
+    let tails_seed = coin_seed(&s, &Action::Attack(0), false);
+    let (game, _) = run(&s, 0, tails_seed);
+    assert!(logged(&game, EventKind::Condition).is_empty());
+    assert!(can_act(&game), "control: the same turn without Paralysis");
+
+    // Glimmora TWM 109: heads gives Paralyzed and Poisoned, tails nothing.
+    let s = duel(print("TWM", "109"), &[Water]);
+    let heads_seed = coin_seed(&s, &Action::Attack(0), true);
+    let (game, _) = run(&s, 0, heads_seed);
+    let theirs = game.state.players[1].active.as_ref().unwrap();
+    assert!(theirs.poisoned);
+    assert!(matches!(theirs.rotation, Some(Rotation::Paralyzed { .. })));
+    let tails_seed = coin_seed(&s, &Action::Attack(0), false);
+    let (game, _) = run(&s, 0, tails_seed);
+    assert!(logged(&game, EventKind::Condition).is_empty());
+}
+
+#[test]
+fn a_new_rotation_replaces_the_old_but_poison_stays() {
+    // Their Active is Poisoned and Confused; Snom TEF 45 Powder Snow puts it to sleep.
+    let mut s = duel(print("TEF", "45"), &[Water]);
+    let theirs = s.players[1].active.as_mut().unwrap();
+    theirs.poisoned = true;
+    theirs.rotation = Some(Rotation::Confused);
+    let (game, _) = run(&s, 0, 0);
+    let theirs = game.state.players[1].active.as_ref().unwrap();
+    assert_eq!(theirs.rotation, Some(Rotation::Asleep));
+    assert!(theirs.poisoned);
+}
+
+#[test]
+fn repeated_poison_logs_no_condition() {
+    // Haunter TEF 103 poisons an already Poisoned Active: nothing changes, nothing is logged.
+    let mut s = duel(print("TEF", "103"), &[Darkness, Darkness]);
+    s.players[1].active.as_mut().unwrap().poisoned = true;
+    let (game, _) = run(&s, 0, 0);
+    assert!(game.state.players[1].active.as_ref().unwrap().poisoned);
+    assert!(logged(&game, EventKind::Condition).is_empty());
+}
+
+#[test]
+fn confused_tails_logs_the_self_damage() {
+    // A Confused attacker on tails takes 30 through the self-damage path (a Damage event).
+    let mut s = duel(charmander(), &[Fire, Fire]);
+    s.players[0].active.as_mut().unwrap().rotation = Some(Rotation::Confused);
+    let mut tails = 0;
+    for seed in 0..16 {
+        let (game, _) = run(&s, 0, seed);
+        if game.state.players[0].active.as_ref().unwrap().damage == 30 {
+            assert_eq!(
+                logged(&game, EventKind::Damage),
+                vec![(0, Some(charmander()), 30)]
+            );
+            tails += 1;
+        }
+    }
+    assert!(tails > 0);
+}

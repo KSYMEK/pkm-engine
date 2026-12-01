@@ -1,0 +1,347 @@
+//! Stadium cards and the actions they give.
+
+use pkm_engine::actions::Action;
+use pkm_engine::cards::{CardId, EnergyType};
+use pkm_engine::deck::Deck;
+use pkm_engine::game::Game;
+use pkm_engine::state::{EventKind, InPlay, Rotation, Slot};
+use pkm_engine::testing::{energy, finish_setup, in_main, logged, print};
+use std::fs;
+
+use crate::common::{
+    can_play, charmander, froakie, play_trainer, sorted, trainer_base, trainer_options, water,
+};
+
+fn poffin() -> CardId {
+    print("TEF", "144")
+}
+
+fn judge() -> CardId {
+    print("SVI", "176")
+}
+
+fn risky_ruins() -> CardId {
+    print("MEG", "127")
+}
+
+/// Basic Darkness, 60 HP.
+fn ekans() -> CardId {
+    print("TEF", "100")
+}
+
+fn lively_stadium() -> CardId {
+    print("SSP", "180")
+}
+
+#[test]
+fn risky_ruins_damages_non_dark_basics_on_bench() {
+    let mut s = trainer_base(3);
+    s.stadium = Some((risky_ruins(), 1));
+    s.players[0].hand = vec![charmander(), ekans(), poffin()];
+    s.players[0].deck.push(froakie());
+    let mut game = Game::from_state(s, 1);
+
+    game.step(&Action::PlayBasic(charmander())).unwrap();
+    assert_eq!(game.state.players[0].bench[0].damage, 20);
+    game.step(&Action::PlayBasic(ekans())).unwrap();
+    assert_eq!(game.state.players[0].bench[1].damage, 0);
+
+    // Poffin benches through the same path.
+    game.step(&Action::PlayTrainer(poffin())).unwrap();
+    game.step(&Action::ChooseCard(froakie())).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].bench[2].damage, 20);
+}
+
+#[test]
+fn risky_ruins_does_nothing_without_the_stadium() {
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![charmander()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayBasic(charmander())).unwrap();
+    assert_eq!(game.state.players[0].bench[0].damage, 0);
+}
+
+#[test]
+fn risky_ruins_does_not_trigger_during_setup() {
+    let text = fs::read_to_string("decks/vanilla-fire.txt").unwrap();
+    let deck = Deck::parse(&text).unwrap();
+    let mut game = Game::new(&deck, &deck, 3).unwrap();
+    game.state.stadium = Some((risky_ruins(), 1));
+    finish_setup(&mut game);
+    for p in &game.state.players {
+        assert!(p.bench.iter().all(|m| m.damage == 0));
+    }
+}
+
+#[test]
+fn new_stadium_replaces_old() {
+    let mut s = trainer_base(3);
+    s.stadium = Some((lively_stadium(), 1));
+    s.players[0].hand = vec![risky_ruins()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(risky_ruins())).unwrap();
+    assert_eq!(game.state.stadium, Some((risky_ruins(), 0)));
+    assert_eq!(game.state.players[1].discard, vec![lively_stadium()]);
+
+    // The same name is not playable again, even from the other player's side.
+    let mut s = trainer_base(3);
+    s.stadium = Some((risky_ruins(), 1));
+    s.players[0].hand = vec![risky_ruins()];
+    assert!(!can_play(&Game::from_state(s, 1), risky_ruins()));
+}
+
+fn academy() -> CardId {
+    print("SFA", "54")
+}
+
+#[test]
+fn academy_at_night_puts_a_hand_card_on_top_once_per_turn() {
+    let mut s = trainer_base(3);
+    s.stadium = Some((academy(), 1));
+    s.players[0].hand = vec![charmander(), water()];
+    let mut game = Game::from_state(s, 1);
+    assert!(game.legal_actions().contains(&Action::UseStadium));
+    game.step(&Action::UseStadium).unwrap();
+    assert_eq!(
+        trainer_options(&game),
+        (sorted(vec![charmander(), water()]), false)
+    );
+    game.step(&Action::ChooseCard(charmander())).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].deck.last(), Some(&charmander()));
+    assert_eq!(game.state.players[0].hand, vec![water()]);
+    assert!(!game.legal_actions().contains(&Action::UseStadium));
+    assert_eq!(
+        logged(&game, EventKind::UseStadium),
+        vec![(0, Some(academy()), 0)]
+    );
+
+    // The other player may use it in their own turn.
+    game.step(&Action::EndTurn).unwrap();
+    assert_eq!(game.state.current, 1);
+    assert!(game.legal_actions().contains(&Action::UseStadium));
+}
+
+#[test]
+fn playing_academy_at_night_does_not_use_it() {
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![academy(), water()];
+    let mut game = Game::from_state(s, 1);
+    assert!(!game.legal_actions().contains(&Action::UseStadium));
+    assert!(can_play(&game, academy()));
+    game.step(&Action::PlayTrainer(academy())).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.stadium, Some((academy(), 0)));
+    assert_eq!(game.state.players[0].hand, vec![water()]);
+    // Usable in the turn it was played.
+    assert!(game.legal_actions().contains(&Action::UseStadium));
+}
+
+#[test]
+fn a_new_stadium_has_its_own_once_per_turn_action() {
+    // "Once during each player's turn" counts per Stadium, so after using the
+    // Stadium in play, a newly played Stadium's action is usable in the same turn.
+    let lumiose = print("POR", "77");
+    let mut s = trainer_base(3);
+    s.stadium = Some((academy(), 1));
+    s.players[0].hand = vec![water(), lumiose];
+    s.players[0].deck.push(charmander());
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::UseStadium).unwrap();
+    game.step(&Action::ChooseCard(water())).unwrap();
+    assert!(!game.legal_actions().contains(&Action::UseStadium));
+    game.step(&Action::PlayTrainer(lumiose)).unwrap();
+    assert!(game.legal_actions().contains(&Action::UseStadium));
+}
+
+#[test]
+fn academy_at_night_needs_a_card_in_hand() {
+    let mut s = trainer_base(3);
+    s.stadium = Some((academy(), 1));
+    let game = Game::from_state(s, 1);
+    assert!(!game.legal_actions().contains(&Action::UseStadium));
+
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![water()];
+    let game = Game::from_state(s, 1);
+    assert!(!game.legal_actions().contains(&Action::UseStadium));
+
+    // A replaced Stadium cannot be used any more.
+    let mut s = trainer_base(3);
+    s.stadium = Some((academy(), 1));
+    s.players[0].hand = vec![risky_ruins(), water()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(risky_ruins())).unwrap();
+    assert!(!game.legal_actions().contains(&Action::UseStadium));
+}
+
+fn fire() -> CardId {
+    energy(EnergyType::Fire)
+}
+
+fn petrel() -> CardId {
+    print("DRI", "176")
+}
+
+fn festival_grounds() -> CardId {
+    print("TWM", "149")
+}
+
+fn rocket_factory() -> CardId {
+    print("DRI", "173")
+}
+
+fn lumiose_city() -> CardId {
+    print("POR", "77")
+}
+
+fn munkidori() -> CardId {
+    print("TWM", "95")
+}
+
+#[test]
+fn festival_grounds_energized_pokemon_ignore_conditions() {
+    let confusing = |defender_energy: &[CardId]| {
+        let mut s = trainer_base(3);
+        let mut attacker = InPlay::new(munkidori(), 0);
+        attacker.energy = vec![energy(EnergyType::Psychic); 2];
+        let mut defender = InPlay::new(charmander(), 0);
+        defender.energy = defender_energy.to_vec();
+        s.players[0].active = Some(attacker);
+        s.players[1].active = Some(defender);
+        s.stadium = Some((festival_grounds(), 1));
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Attack(0)).unwrap();
+        game
+    };
+    // Mind Bend into an Energized Charmander: the damage lands, no Condition.
+    let game = confusing(&[fire()]);
+    let defender = game.state.players[1].active.as_ref().unwrap();
+    assert_eq!((defender.rotation, defender.damage), (None, 60));
+    assert!(logged(&game, EventKind::Condition).is_empty());
+    // Without Energy it is Confused as usual.
+    let game = confusing(&[]);
+    let defender = game.state.players[1].active.as_ref().unwrap();
+    assert!(defender.rotation.is_some());
+    assert_eq!(logged(&game, EventKind::Condition).len(), 1);
+
+    // A Confused Charmander gets an Energy: it recovers at the end of that step, no event.
+    let mut s = trainer_base(3);
+    let mut mon = InPlay::new(charmander(), 0);
+    mon.rotation = Some(Rotation::Confused);
+    mon.poisoned = true;
+    s.players[0].active = Some(mon);
+    s.players[0].hand = vec![fire()];
+    s.stadium = Some((festival_grounds(), 1));
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::AttachEnergy {
+        card: fire(),
+        target: Slot::Active,
+    })
+    .unwrap();
+    let mon = game.state.players[0].active.as_ref().unwrap();
+    assert_eq!(
+        (mon.rotation, mon.poisoned, mon.burned),
+        (None, false, false)
+    );
+    assert!(logged(&game, EventKind::Condition).is_empty());
+
+    // Playing the Stadium frees the Energized Pokémon of both players; the others keep theirs.
+    let mut s = trainer_base(3);
+    for pl in &mut s.players {
+        let mut mon = InPlay::new(charmander(), 0);
+        mon.rotation = Some(Rotation::Asleep);
+        mon.energy = vec![fire()];
+        pl.active = Some(mon);
+    }
+    s.players[1].active.as_mut().unwrap().energy.clear();
+    s.players[0].hand = vec![festival_grounds()];
+    let mut game = Game::from_state(s, 1);
+    play_trainer(&mut game, festival_grounds());
+    let (mine, theirs) = (&game.state.players[0], &game.state.players[1]);
+    assert_eq!(mine.active.as_ref().unwrap().rotation, None);
+    assert!(theirs.active.as_ref().unwrap().rotation.is_some());
+}
+
+#[test]
+fn team_rockets_factory_draws_after_a_team_rocket_supporter() {
+    let mut s = trainer_base(3);
+    s.stadium = Some((rocket_factory(), 1));
+    s.players[0].hand = vec![petrel(), judge(), charmander()];
+    let use_stadium = |game: &Game| game.legal_actions().contains(&Action::UseStadium);
+
+    // No Supporter yet this turn: nothing to use.
+    let game = Game::from_state(s.clone(), 1);
+    assert!(!use_stadium(&game));
+
+    // After Team Rocket's Petrel: draw 2, once.
+    let mut game = Game::from_state(s.clone(), 1);
+    play_trainer(&mut game, petrel());
+    game.step(&Action::Done).unwrap();
+    assert!(use_stadium(&game));
+    let hand = game.state.players[0].hand.len();
+    game.step(&Action::UseStadium).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].hand.len(), hand + 2);
+    assert_eq!(logged(&game, EventKind::Draw), vec![(0, None, 2)]);
+    assert!(!use_stadium(&game));
+
+    // After Judge (no "Team Rocket" in the name): no.
+    let mut game = Game::from_state(s, 1);
+    play_trainer(&mut game, judge());
+    assert!(!use_stadium(&game));
+}
+
+#[test]
+fn lumiose_city_benches_a_basic_and_ends_the_turn() {
+    let mut s = trainer_base(3);
+    s.stadium = Some((lumiose_city(), 1));
+    s.players[0].deck = vec![water(), froakie(), water(), charmander()];
+    let use_stadium = |game: &Game| game.legal_actions().contains(&Action::UseStadium);
+
+    let mut game = Game::from_state(s.clone(), 1);
+    assert!(use_stadium(&game));
+    game.step(&Action::UseStadium).unwrap();
+    assert_eq!(
+        trainer_options(&game),
+        (sorted(vec![froakie(), charmander()]), true)
+    );
+    game.step(&Action::ChooseCard(froakie())).unwrap();
+    // The search took its one card, the deck was shuffled and the turn is over.
+    assert_eq!((game.state.turn, game.state.current), (4, 1));
+    let me = &game.state.players[0];
+    assert_eq!(me.bench.len(), 1);
+    assert_eq!(me.bench[0].top_card(), froakie());
+    assert_eq!(me.deck.len(), 3);
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+
+    // Done finds nothing and the turn ends all the same.
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::UseStadium).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert_eq!((game.state.turn, game.state.current), (4, 1));
+    assert!(game.state.players[0].bench.is_empty());
+
+    // Either player may use it in their own turn: their deck, their Bench.
+    let mut other = s.clone();
+    other.turn = 4;
+    other.current = 1;
+    other.first_player = 0;
+    other.players[1].deck = vec![froakie()];
+    let mut game = Game::from_state(other, 1);
+    game.step(&Action::UseStadium).unwrap();
+    game.step(&Action::ChooseCard(froakie())).unwrap();
+    assert_eq!(game.state.players[1].bench.len(), 1);
+    assert_eq!(game.state.current, 0);
+
+    // A full Bench or an empty deck: not usable.
+    let mut full = s.clone();
+    full.players[0].bench = vec![InPlay::new(charmander(), 0); 5];
+    assert!(!use_stadium(&Game::from_state(full, 1)));
+    s.players[0].deck.clear();
+    assert!(!use_stadium(&Game::from_state(s, 1)));
+}
+
+// ---- Precious Trolley, Energy Recycler, Sacred Ash, Enriching Energy ----

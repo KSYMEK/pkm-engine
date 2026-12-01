@@ -1,0 +1,131 @@
+//! Choosing the Pokémon an effect aims at: the slots a target allows and the ones shields block.
+
+use super::{EffectFrame, attacker_slot, passive, shielded, side_player, this_slot};
+use crate::actions::{Action, Side};
+use crate::cards::Stage;
+use crate::effects::Target;
+use crate::state::{InPlay, Slot, Source, State};
+
+/// Pokémon `target` allows, as (side, slot) relative to the owner, that also pass `keep`.
+pub(super) fn target_slots(
+    state: &State,
+    owner: usize,
+    target: Target,
+    keep: impl Fn(&InPlay) -> bool,
+) -> Vec<(Side, Slot)> {
+    let (side, player, active, bench) = match target {
+        Target::This | Target::Any | Target::BothActive | Target::Attacker => {
+            panic!("{target:?} is never a choice")
+        }
+        Target::OppActive => (Side::Theirs, 1 - owner, true, false),
+        Target::OppAny => (Side::Theirs, 1 - owner, true, true),
+        Target::OppBench | Target::OppBenchEx => (Side::Theirs, 1 - owner, false, true),
+        // The damaged ones.
+        Target::OppAnyDamaged => (Side::Theirs, 1 - owner, true, true),
+        Target::OppBenchDamaged => (Side::Theirs, 1 - owner, false, true),
+        Target::MyAny | Target::MyStage2 | Target::MyBasic => (Side::Mine, owner, true, true),
+        Target::MyActive => (Side::Mine, owner, true, false),
+        Target::MyBench
+        | Target::MyBenchOfType(_)
+        | Target::MyBenchNamed(_)
+        | Target::MyBenchOfTypeExcept(..) => (Side::Mine, owner, false, true),
+    };
+    let p = &state.players[player];
+    let mut slots = Vec::new();
+    if active {
+        slots.push(Slot::Active);
+    }
+    if bench {
+        slots.extend((0..p.bench.len()).map(|i| Slot::Bench(i as u8)));
+    }
+    slots.retain(|&s| {
+        let mon = p.slot(s).expect("slot is in play");
+        keep(mon)
+            && (target != Target::MyStage2 || mon.top().stage() == Some(Stage::Stage2))
+            && (target != Target::OppBenchEx || mon.top().has_subtype("ex"))
+            && (!matches!(target, Target::OppAnyDamaged | Target::OppBenchDamaged)
+                || mon.damage > 0)
+            && (target != Target::MyBasic || passive::plays_as_basic(mon))
+            && match target {
+                Target::MyBenchOfType(t) => passive::types(mon).contains(&t),
+                Target::MyBenchNamed(prefix) => mon.top().name.starts_with(prefix),
+                Target::MyBenchOfTypeExcept(t, name) => {
+                    passive::types(mon).contains(&t) && mon.top().name != name
+                }
+                _ => true,
+            }
+    });
+    slots.into_iter().map(|s| (side, s)).collect()
+}
+
+pub(super) fn slot_actions(slots: Vec<(Side, Slot)>) -> Vec<Action> {
+    slots
+        .into_iter()
+        .map(|(side, slot)| Action::ChooseSlot { side, slot })
+        .collect()
+}
+
+/// Is (`player`, `slot`) out of reach of this frame's effects? An attack's effects and an
+/// Ability's effects on the opponent's Pokémon can be stopped (`damage::shielded`); Trainers
+/// never are.
+pub(super) fn blocked(state: &State, f: &EffectFrame, player: usize, slot: Slot) -> bool {
+    match f.source {
+        Source::Attack { .. } => shielded(state, f.owner, player, slot, false),
+        Source::Ability { .. } => shielded(state, f.owner, player, slot, true),
+        Source::Trainer(_) | Source::Retaliate(..) => false,
+    }
+}
+
+/// Like `blocked`, and Battle Cage: no counters on a Benched Pokémon from an attack or Ability.
+pub(super) fn counters_blocked(state: &State, f: &EffectFrame, player: usize, slot: Slot) -> bool {
+    blocked(state, f, player, slot)
+        || (!matches!(f.source, Source::Trainer(_))
+            && passive::bench_counters_blocked(state, f.owner, player, slot))
+}
+
+/// `slots` without the ones this frame's effects can't reach (`blocked`).
+pub(super) fn reachable(
+    state: &State,
+    f: &EffectFrame,
+    mut slots: Vec<(Side, Slot)>,
+) -> Vec<(Side, Slot)> {
+    slots.retain(|&(side, slot)| !blocked(state, f, side_player(side, f.owner), slot));
+    slots
+}
+
+/// `slots` without the ones that can't get counters from this frame (`counters_blocked`).
+pub(super) fn reachable_counters(
+    state: &State,
+    f: &EffectFrame,
+    mut slots: Vec<(Side, Slot)>,
+) -> Vec<(Side, Slot)> {
+    slots.retain(|&(side, slot)| !counters_blocked(state, f, side_player(side, f.owner), slot));
+    slots
+}
+
+/// The Pokémon whose Energy `DiscardEnergyFrom` takes: the chosen one, or the opponent's Active
+/// when that is the only one the target allows. `None` until a Pokémon is chosen.
+pub(super) fn energy_owner(
+    state: &State,
+    f: &EffectFrame,
+    target: Target,
+) -> Option<(usize, Slot)> {
+    match target {
+        Target::OppActive => Some((1 - f.owner, Slot::Active)),
+        Target::Attacker => attacker_slot(state, f.owner),
+        _ => f.target,
+    }
+}
+
+/// The Pokémon whose Energy `MoveEnergy` takes: this Pokémon, or the one chosen. `None` until
+/// a Pokémon is chosen.
+pub(super) fn move_source(state: &State, f: &EffectFrame, from: Target) -> Option<(usize, Slot)> {
+    match from {
+        Target::This => Some((f.owner, this_slot(f))),
+        Target::Attacker => attacker_slot(state, f.owner),
+        // The opponent's Active, unless an effect shield protects it.
+        Target::OppActive if blocked(state, f, 1 - f.owner, Slot::Active) => None,
+        Target::OppActive => Some((1 - f.owner, Slot::Active)),
+        _ => f.target,
+    }
+}

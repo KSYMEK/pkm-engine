@@ -1,0 +1,386 @@
+//! Attack programs of the effect table. Keys are copied verbatim from data/cards.json.
+
+use super::{
+    Cond, Count, Dest, Filter, MarkerKind, Op, Table, Target, When, Who, Zone, add, attack, search,
+};
+use crate::cards::EnergyType;
+use crate::cards::EnergyType::Grass;
+use crate::state::Special;
+
+/// "Has Team Rocket in its name": every current card uses the "Team Rocket's " prefix.
+const TR: &str = "Team Rocket's ";
+const TR_SUPPORTER: Filter = Filter::AllOf(&[Filter::Supporter, Filter::NamePrefix(TR)]);
+
+/// The Pokémon with the Hide 'n' Sneak Ability in the owner's discard pile.
+const HIDERS: Count = Count::InZone(
+    Who::Me,
+    Zone::Discard,
+    Filter::AbilityNamed("Hide 'n' Sneak"),
+);
+
+pub(super) fn add_all(m: &mut Table) {
+    // Dragapult ex: Phantom Dive
+    add(
+        m,
+        "phantom_dive_distributes_six_counters",
+        "Put 6 damage counters on your opponent's Benched Pokémon in any way you like.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::PlaceCounters(6, Target::OppBench),
+        ]),
+    );
+    // Munkidori: Mind Bend
+    add(
+        m,
+        "mind_bend_confuses",
+        "Your opponent's Active Pokémon is now Confused.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::Inflict(Special::Confused, Target::OppActive),
+        ]),
+    );
+    // Budew: Itchy Pollen
+    add(
+        m,
+        "itchy_pollen_locks_items_next_turn_only",
+        "During your opponent's next turn, they can't play any Item cards from their hand.",
+        attack(vec![Op::AttackDamage, Op::LockItemsNextTurn]),
+    );
+    // Fezandipiti ex: Cruel Arrow
+    add(
+        m,
+        "cruel_arrow_knocks_out_a_benched_ex_for_two_prizes",
+        "This attack does 100 damage to 1 of your opponent's Pokémon. (Don't apply Weakness and Resistance for Benched Pokémon.)",
+        attack(vec![
+            Op::AttackDamage,
+            Op::DamageTo {
+                amount: 100,
+                targets: 1,
+                target: Target::OppAny,
+            },
+        ]),
+    );
+    // Meowth ex: Tuck Tail
+    add(
+        m,
+        "tuck_tail_returns_cards_and_forces_promotion",
+        "Put this Pokémon and all attached cards into your hand.",
+        attack(vec![Op::AttackDamage, Op::ReturnThisToHand]),
+    );
+    // Moltres: Fighting Wings
+    add(
+        m,
+        "fighting_wings_bonus_only_vs_ex",
+        "If your opponent's Active Pokémon is a Pokémon ex, this attack does 90 more damage.",
+        attack(vec![
+            Op::BonusDamage(90, Cond::OppActiveIsEx),
+            Op::AttackDamage,
+        ]),
+    );
+    // Mega Kangaskhan ex: Rapid-Fire Combo
+    add(
+        m,
+        "rapid_fire_combo_adds_fifty_per_heads",
+        "Flip a coin until you get tails. This attack does 50 more damage for each heads.",
+        attack(vec![Op::FlipUntilTailsBonus(50), Op::AttackDamage]),
+    );
+    // Lillie's Clefairy ex: Full Moon Rondo
+    add(
+        m,
+        "full_moon_rondo_counts_both_benches",
+        "This attack does 20 more damage for each Benched Pokémon (both yours and your opponent's).",
+        attack(vec![
+            Op::BonusPer(20, Count::Benched(Who::Both)),
+            Op::AttackDamage,
+        ]),
+    );
+    // Latias ex: Eon Blade (also Blood Moon and every other "can't attack" of this text)
+    add(
+        m,
+        "eon_blade_blocks_the_next_turn_only",
+        "During your next turn, this Pokémon can't attack.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::Mark {
+                target: Target::This,
+                kind: MarkerKind::CantAttack,
+                when: When::MyNext,
+            },
+        ]),
+    );
+    // Mew ex: Teleportation Burst
+    add(
+        m,
+        "teleportation_burst_may_switch",
+        "You may switch this Pokémon with 1 of your Benched Pokémon.",
+        attack(vec![Op::AttackDamage, Op::MaySwitchMine]),
+    );
+    // Metagross: Bounce Back
+    add(
+        m,
+        "bounce_back_lets_the_opponent_choose",
+        "Switch out your opponent's Active Pokémon to the Bench. (Your opponent chooses the new Active Pokémon.)",
+        attack(vec![Op::AttackDamage, Op::OppChoosesNewActive]),
+    );
+    // Kyurem: Trifrost
+    add(
+        m,
+        "trifrost_hits_three_different_pokemon",
+        "Discard all Energy from this Pokémon. This attack does 110 damage to 3 of your opponent's Pokémon. (Don't apply Weakness and Resistance for Benched Pokémon.)",
+        attack(vec![
+            Op::AttackDamage,
+            Op::DiscardAllEnergyThis,
+            Op::DamageTo {
+                amount: 110,
+                targets: 3,
+                target: Target::OppAny,
+            },
+        ]),
+    );
+    // Zeraora: Thunder Raid
+    add(
+        m,
+        "thunder_raid_targets_only_benched_ex",
+        "Discard all Energy from this Pokémon, and this attack does 210 damage to 1 of your opponent's Benched Pokémon ex. (Don't apply Weakness and Resistance for Benched Pokémon.)",
+        attack(vec![
+            Op::AttackDamage,
+            Op::DiscardAllEnergyThis,
+            Op::DamageTo {
+                amount: 210,
+                targets: 1,
+                target: Target::OppBenchEx,
+            },
+        ]),
+    );
+    // Shaymin: Pinpoint Dive (no Pokémon V is legal in Standard: "ex or V" is ex)
+    add(
+        m,
+        "pinpoint_dive_hits_only_a_benched_ex",
+        "This attack does 60 damage to 1 of your opponent's Benched Pokémon ex or Benched Pokémon V. (Don't apply Weakness and Resistance for Benched Pokémon.)",
+        attack(vec![
+            Op::AttackDamage,
+            Op::DamageTo {
+                amount: 60,
+                targets: 1,
+                target: Target::OppBenchEx,
+            },
+        ]),
+    );
+    // Shaymin: Send Flowers (no Benched Grass Pokémon: no search)
+    add(
+        m,
+        "send_flowers_attaches_an_energy_to_a_benched_grass_pokemon",
+        "Search your deck for an Energy card and attach it to 1 of your Benched Grass Pokémon. Then, shuffle your deck.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::StopUnless(Cond::HasTarget(Target::MyBenchOfType(EnergyType::Grass))),
+            search(Zone::Deck, Filter::Energy, 1, Dest::Held),
+            Op::HeldAttachTo(Target::MyBenchOfType(EnergyType::Grass)),
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Metagross: Metallic Hammer
+    add(
+        m,
+        "metallic_hammer_may_discard_three_metal",
+        "You may discard 3 Metal Energy from this Pokémon and have this attack do 150 more damage.",
+        attack(vec![
+            Op::MayDiscardEnergyForBonus {
+                energy: EnergyType::Metal,
+                count: 3,
+                bonus: 150,
+            },
+            Op::AttackDamage,
+        ]),
+    );
+    // Slowpoke: Dangle Tail
+    add(
+        m,
+        "dangle_tail_takes_a_pokemon_from_the_discard",
+        "Put a Pokémon from your discard pile into your hand.",
+        attack(vec![
+            Op::AttackDamage,
+            search(Zone::Discard, Filter::Pokemon, 1, Dest::Hand),
+        ]),
+    );
+    // Slowking: Seek Inspiration
+    add(
+        m,
+        "seek_inspiration_copies_a_discarded_attack",
+        "Discard the top card of your deck, and if that card is a Pokémon that doesn't have a Rule Box, choose 1 of its attacks and use it as this attack. (Pokémon ex, Pokémon V, etc. have Rule Boxes.)",
+        attack(vec![Op::AttackDamage, Op::DiscardDeckTop, Op::CopyAttack]),
+    );
+    // N's Zoroark ex: Night Joker
+    add(
+        m,
+        "night_joker_uses_a_benched_ns_attack",
+        "Choose 1 of your Benched N's Pokémon's attacks and use it as this attack.",
+        attack(vec![Op::AttackDamage, Op::CopyBenchAttack("N's ")]),
+    );
+    // Koraidon ex: Orichalcum Fang (other numbers: a template in `src/templates/`)
+    add(
+        m,
+        "orichalcum_fang_after_a_ko_by_attack_damage",
+        "If any of your Pokémon were Knocked Out by damage from an attack during your opponent's last turn, this attack does 120 more damage.",
+        attack(vec![
+            Op::BonusDamage(120, Cond::KoByAttackLastTurn),
+            Op::AttackDamage,
+        ]),
+    );
+    // N's Darmanitan: Back Draft
+    add(
+        m,
+        "times_counts_set_the_damage",
+        "This attack does 30 damage for each Basic Energy card in your opponent's discard pile.",
+        attack(vec![
+            Op::Times(Count::InZone(Who::Opp, Zone::Discard, Filter::BasicEnergy)),
+            Op::AttackDamage,
+        ]),
+    );
+    // N's Darmanitan: Flamebody Cannon
+    add(
+        m,
+        "flamebody_cannon_discards_and_hits_the_bench",
+        "Discard all Energy from this Pokémon, and this attack also does 90 damage to 1 of your opponent's Benched Pokémon. (Don't apply Weakness and Resistance for Benched Pokémon.)",
+        attack(vec![
+            Op::AttackDamage,
+            Op::DiscardAllEnergyThis,
+            Op::DamageTo {
+                amount: 90,
+                targets: 1,
+                target: Target::OppBench,
+            },
+        ]),
+    );
+    // Mega Rayquaza ex: Storm Emerald
+    add(
+        m,
+        "times_counts_set_the_damage",
+        "This attack does 50 damage for each Fire Energy and each Lightning Energy attached to all of your Pokémon.",
+        attack(vec![
+            Op::Times(Count::Energy(
+                Target::MyAny,
+                Filter::EnergyOfEither(EnergyType::Fire, EnergyType::Lightning),
+            )),
+            Op::AttackDamage,
+        ]),
+    );
+    // Raging Bolt ex: Bellowing Thunder
+    add(
+        m,
+        "bellowing_thunder_discards_any_amount_of_basic_energy",
+        "You may discard any amount of Basic Energy from your Pokémon. This attack does 70 damage for each card you discarded in this way.",
+        attack(vec![
+            Op::MayDiscardEnergyFromMine(Filter::BasicEnergy),
+            Op::AttackDamage,
+        ]),
+    );
+    // Wellspring Mask Ogerpon ex: Torrential Pump
+    add(
+        m,
+        "torrential_pump_may_shuffle_three_for_bench_damage",
+        "You may shuffle 3 Energy attached to this Pokémon into your deck. If you do, this attack also does 120 damage to 1 of your opponent's Benched Pokémon. (Don't apply Weakness and Resistance for Benched Pokémon.)",
+        attack(vec![
+            Op::AttackDamage,
+            Op::MayShuffleEnergyThis(3),
+            Op::DamageTo {
+                amount: 120,
+                targets: 1,
+                target: Target::OppBench,
+            },
+        ]),
+    );
+    add(
+        m,
+        "grass_searches_take_grass_pokemon_energy_and_stadiums",
+        "Search your deck for up to 3 in any combination of Grass Pokémon and Stadium cards, reveal them, and put them into your hand. Then, shuffle your deck.",
+        attack(vec![
+            Op::AttackDamage,
+            search(
+                Zone::Deck,
+                Filter::AnyOf(&[Filter::PokemonOfType(Grass), Filter::Stadium]),
+                3,
+                Dest::Hand,
+            ),
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Dhelmise deck: Hide 'n' Sneak in my discard pile counts for Dhelmise PBL 39 and Sinistcha PBL 6
+    add(
+        m,
+        "hide_n_sneak_count_powers_dhelmise_and_sinistcha",
+        "If you have 4 or more Pokémon that have the Hide 'n' Sneak Ability in your discard pile, this attack does 140 more damage.",
+        attack(vec![
+            Op::BonusDamage(140, Cond::CountAtLeast(HIDERS, 4)),
+            Op::AttackDamage,
+        ]),
+    );
+    add(
+        m,
+        "hide_n_sneak_count_powers_dhelmise_and_sinistcha",
+        "If you have 6 or more Pokémon that have the Hide 'n' Sneak Ability in your discard pile, place 4 damage counters on each of your opponent's Pokémon.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::StopUnless(Cond::CountAtLeast(HIDERS, 6)),
+            Op::CountersEach {
+                n: 4,
+                target: Target::OppAny,
+            },
+        ]),
+    );
+    // Poltchageist PBL 5
+    add(
+        m,
+        "furtive_drop_places_one_counter",
+        "Place 1 damage counter on your opponent's Active Pokémon.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::CountersOn {
+                n: 1,
+                per: None,
+                target: Target::OppActive,
+            },
+        ]),
+    );
+    // Honchkrow deck: Team Rocket's Pokémon
+    add(
+        m,
+        "torment_locks_the_chosen_attack_next_turn",
+        "Choose 1 of your opponent's Active Pokémon's attacks. During your opponent's next turn, that Pokémon can't use that attack.",
+        attack(vec![Op::AttackDamage, Op::LockOppAttack]),
+    );
+    add(
+        m,
+        "rocket_feathers_and_r_command_count_team_rocket_supporters",
+        "You may discard any number of Supporter cards that have \"Team Rocket\" in their name from your hand, and this attack does 60 damage for each card you discarded in this way.",
+        attack(vec![
+            Op::DiscardUpTo {
+                max: 60,
+                min: 0,
+                filter: TR_SUPPORTER,
+            },
+            Op::AttackDamage,
+        ]),
+    );
+    add(
+        m,
+        "rocket_feathers_and_r_command_count_team_rocket_supporters",
+        "This attack does 20 damage for each Supporter card that has \"Team Rocket\" in its name in your discard pile.",
+        attack(vec![
+            Op::Times(Count::InZone(Who::Me, Zone::Discard, TR_SUPPORTER)),
+            Op::AttackDamage,
+        ]),
+    );
+    add(
+        m,
+        "repelling_veil_and_dark_frost",
+        "If this Pokémon has any Team Rocket's Energy attached, this attack does 60 more damage.",
+        attack(vec![
+            Op::BonusDamage(
+                60,
+                Cond::ThisHasEnergyCard(Filter::NamePrefix("Team Rocket's Energy")),
+            ),
+            Op::AttackDamage,
+        ]),
+    );
+}

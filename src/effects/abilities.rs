@@ -1,0 +1,703 @@
+//! Ability programs of the effect table. Keys are copied verbatim from data/cards.json.
+
+use super::{
+    ACT, Cond, Dest, Filter, Op, Passive, Table, Target, Trigger, Who, Zone, ability, add, search,
+};
+use crate::cards::EnergyType;
+use crate::cards::EnergyType::{Fire, Grass, Metal};
+use crate::state::Special;
+
+/// "Has Team Rocket in its name": every current card uses the "Team Rocket's " prefix.
+const TR: &str = "Team Rocket's ";
+
+pub(super) fn add_all(m: &mut Table) {
+    // Drakloak: Recon Directive
+    add(
+        m,
+        "recon_directive_once_per_turn_and_private",
+        "Once during your turn, you may look at the top 2 cards of your deck and put 1 of them into your hand. Put the other card on the bottom of your deck.",
+        ability(
+            Trigger::Activated {
+                once_per_turn: true,
+                name_limit: None,
+            },
+            vec![Op::Require(Cond::DeckNotEmpty), Op::LookTopTakeOne(2)],
+        ),
+    );
+    // Munkidori: Adrena-Brain
+    add(
+        m,
+        "adrena_brain_moves_counters_and_can_ko",
+        "Once during your turn, if this Pokémon has any Darkness Energy attached, you may move up to 3 damage counters from 1 of your Pokémon to 1 of your opponent's Pokémon.",
+        ability(
+            Trigger::Activated {
+                once_per_turn: true,
+                name_limit: None,
+            },
+            vec![
+                Op::Require(Cond::ThisHasEnergy(EnergyType::Darkness)),
+                Op::Require(Cond::MyPokemonHasDamage),
+                Op::MoveCounters {
+                    max: 3,
+                    from: Target::MyAny,
+                    to: Target::OppAny,
+                },
+            ],
+        ),
+    );
+    // Fezandipiti ex: Flip the Script
+    add(
+        m,
+        "flip_the_script_after_ko_only_once",
+        "Once during your turn, if any of your Pokémon were Knocked Out during your opponent's last turn, you may draw 3 cards. You can't use more than 1 Flip the Script Ability each turn.",
+        ability(
+            Trigger::Activated {
+                once_per_turn: true,
+                name_limit: Some("Flip the Script"),
+            },
+            vec![Op::Require(Cond::KoDuringOppLastTurn), Op::Draw(Who::Me, 3)],
+        ),
+    );
+    // Mega Kangaskhan ex: Run Errand
+    add(
+        m,
+        "run_errand_draws_two_once_per_turn_from_the_active_spot",
+        "Once during your turn, if this Pokémon is in the Active Spot, you may use this Ability. Draw 2 cards. You can't use more than 1 Run Errand Ability each turn.",
+        ability(
+            Trigger::Activated {
+                once_per_turn: true,
+                name_limit: Some("Run Errand"),
+            },
+            vec![Op::Require(Cond::ThisIsActive), Op::Draw(Who::Me, 2)],
+        ),
+    );
+    // Latias ex: Skyliner (the hook is `passive::retreat_cost`)
+    add(
+        m,
+        "skyliner_frees_the_retreat_of_basics",
+        "Your Basic Pokémon in play have no Retreat Cost.",
+        ability(Trigger::Passive(Passive::NoRetreatForBasics), vec![]),
+    );
+    // Lillie's Clefairy ex: Fairy Zone (the hook is `passive::weakness`)
+    add(
+        m,
+        "fairy_zone_makes_the_opponents_dragons_weak_to_psychic",
+        "The Weakness of each of your opponent's Dragon Pokémon in play is now Psychic. (Apply Weakness as ×2.)",
+        ability(Trigger::Passive(Passive::OppDragonWeakToPsychic), vec![]),
+    );
+    // Kyurem: Plasma Bane (the hook is `passive::attack_cost`)
+    add(
+        m,
+        "plasma_bane_needs_colress_in_the_opponents_discard",
+        "If your opponent has any cards in their discard pile that have \"Colress\" in the name, this Pokémon can use the Trifrost attack for Colorless.",
+        ability(
+            Trigger::Passive(Passive::ColorlessAttackIfOppDiscardHas {
+                attack: "Trifrost",
+                name: "Colress",
+            }),
+            vec![],
+        ),
+    );
+    // Mew ex: Memory Helix (the hook is `attack::legal_actions`)
+    add(
+        m,
+        "memory_helix_uses_benched_attacks_with_mews_energy",
+        "This Pokémon can use the attacks of any of your Benched Pokémon. (You still need the necessary Energy to use each attack.)",
+        ability(Trigger::Passive(Passive::UseBenchAttacks), vec![]),
+    );
+    // Iron Thorns ex: Initialization (the hook is `passive::abilities_on`)
+    add(
+        m,
+        "iron_thorns_turns_off_rule_box_abilities_on_both_sides",
+        "As long as this Pokémon is in the Active Spot, Pokémon with a Rule Box in play (both yours and your opponent's) have no Abilities, except for Future Pokémon. (Pokémon ex, Pokémon V, etc. have Rule Boxes.)",
+        ability(Trigger::Passive(Passive::RuleBoxNoAbilities), vec![]),
+    );
+    // Genesect ACE Nullifier (the hook is `passive::ace_spec_locked`)
+    add(
+        m,
+        "ace_nullifier_blocks_ace_spec_cards",
+        "If this Pokémon has a Pokémon Tool attached, your opponent can't play any ACE SPEC cards from their hand.",
+        ability(Trigger::Passive(Passive::OppNoAceSpec), vec![]),
+    );
+    // Bloodmoon Ursaluna ex: Seasoned Skill (the hook is `passive::attack_cost`)
+    add(
+        m,
+        "blood_moon_costs_one_colorless_less_per_prize_taken",
+        "Blood Moon used by this Pokémon costs Colorless less for each Prize card your opponent has taken.",
+        ability(
+            Trigger::Passive(Passive::ColorlessLessPerOppPrize {
+                attack: "Blood Moon",
+            }),
+            vec![],
+        ),
+    );
+    // Meowth ex: Last-Ditch Catch
+    add(
+        m,
+        "meowth_trigger_is_optional",
+        "Once during your turn, when you play this Pokémon from your hand onto your Bench, you may use this Ability. Search your deck for a Supporter card, reveal it, and put it into your hand. Then, shuffle your deck. You can't use more than 1 Ability that has \"Last-Ditch\" in its name each turn.",
+        ability(
+            Trigger::OnBenchFromHand {
+                name_limit: Some("Last-Ditch"),
+            },
+            vec![
+                search(Zone::Deck, Filter::Supporter, 1, Dest::Hand),
+                Op::ShuffleDeck,
+            ],
+        ),
+    );
+    // Tatsugiri: Attract Customers
+    add(
+        m,
+        "attract_customers_finds_a_supporter_in_the_top_six",
+        "Once during your turn, if this Pokémon is in the Active Spot, you may look at the top 6 cards of your deck, reveal a Supporter card you find there, and put it into your hand. Shuffle the other cards back into your deck.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::ThisIsActive),
+                Op::Require(Cond::DeckNotEmpty),
+                Op::LookTop(6),
+                Op::HeldSearch {
+                    filter: Filter::Supporter,
+                    max: 1,
+                    dest: Dest::Hand,
+                },
+                Op::HeldIntoDeck,
+                Op::ShuffleDeck,
+            ],
+        ),
+    );
+    // Talonflame ex: Excited Dive (used from the hand with `PlayBasic`)
+    add(
+        m,
+        "excited_dive_benches_talonflame_from_the_hand",
+        "Once during your turn, if this Pokémon is in your hand, and if you have any Colorless Mega Evolution Pokémon ex in play, you may use this Ability. Put this Pokémon onto your Bench.",
+        ability(
+            Trigger::FromHand { name_limit: None },
+            vec![Op::Require(Cond::InPlay(Filter::MegaExOfType(
+                EnergyType::Colorless,
+            )))],
+        ),
+    );
+    // Mega Rayquaza ex: Ruler's Roar
+    add(
+        m,
+        "rulers_roar_attaches_a_basic_energy_from_the_top_four",
+        "Once during your turn, when you play this Pokémon from your hand onto your Bench, you may use this Ability. Look at the top 4 cards of your deck and attach a Basic Energy card you find there to this Pokémon. Shuffle the other cards and put them on the bottom of your deck.",
+        ability(
+            Trigger::OnBenchFromHand { name_limit: None },
+            vec![
+                Op::Require(Cond::DeckNotEmpty),
+                Op::LookTop(4),
+                Op::HeldSearch {
+                    filter: Filter::BasicEnergy,
+                    max: 1,
+                    dest: Dest::AttachThis,
+                },
+                Op::HeldToDeckBottom,
+            ],
+        ),
+    );
+    // Teal Mask Ogerpon ex: Teal Dance (not the turn's Energy attachment)
+    add(
+        m,
+        "teal_dance_attaches_grass_and_draws_without_using_the_attachment",
+        "Once during your turn, you may attach a Basic Grass Energy card from your hand to this Pokémon. If you attached Energy to a Pokémon in this way, draw a card.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::InZone(
+                    Zone::Hand,
+                    Filter::BasicEnergyOfType(EnergyType::Grass),
+                )),
+                Op::AttachFromHand {
+                    max: 1,
+                    min: 1,
+                    filter: Filter::BasicEnergyOfType(EnergyType::Grass),
+                    target: Target::This,
+                },
+                Op::Draw(Who::Me, 1),
+            ],
+        ),
+    );
+    // Ethan's Ho-Oh ex: Golden Flame
+    add(
+        m,
+        "golden_flame_attaches_up_to_two_fire_to_a_benched_ethans_pokemon",
+        "Once during your turn, you may attach up to 2 Basic Fire Energy cards from your hand to 1 of your Benched Ethan's Pokémon.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::InZone(
+                    Zone::Hand,
+                    Filter::BasicEnergyOfType(EnergyType::Fire),
+                )),
+                Op::Require(Cond::HasTarget(Target::MyBenchNamed("Ethan's "))),
+                Op::AttachFromHand {
+                    max: 2,
+                    min: 1,
+                    filter: Filter::BasicEnergyOfType(EnergyType::Fire),
+                    target: Target::MyBenchNamed("Ethan's "),
+                },
+            ],
+        ),
+    );
+    // Pecharunt ex: Subjugating Chains
+    add(
+        m,
+        "subjugating_chains_switches_in_a_darkness_pokemon_and_poisons_it",
+        "Once during your turn, you may switch 1 of your Benched Darkness Pokémon, except any Pecharunt ex, with your Active Pokémon. If you do, the new Active Pokémon is now Poisoned. You can't use more than 1 Subjugating Chains Ability each turn.",
+        ability(
+            Trigger::Activated {
+                once_per_turn: true,
+                name_limit: Some("Subjugating Chains"),
+            },
+            vec![
+                Op::Require(Cond::HasTarget(Target::MyBenchOfTypeExcept(
+                    EnergyType::Darkness,
+                    "Pecharunt ex",
+                ))),
+                Op::SwitchMine(Target::MyBenchOfTypeExcept(
+                    EnergyType::Darkness,
+                    "Pecharunt ex",
+                )),
+                Op::Inflict(Special::Poisoned, Target::MyActive),
+            ],
+        ),
+    );
+    // Chien-Pao: Snow Sink
+    add(
+        m,
+        "snow_sink_may_discard_the_stadium",
+        "When you play this Pokémon from your hand onto your Bench during your turn, you may discard a Stadium in play.",
+        ability(
+            Trigger::OnBenchFromHand { name_limit: None },
+            vec![Op::Require(Cond::StadiumInPlay), Op::DiscardStadium],
+        ),
+    );
+    // N's Zoroark ex: Trade. Nothing is played from the hand, so "OtherCardsInHand(0)" is "hand
+    // not empty".
+    add(
+        m,
+        "trade_discards_a_card_then_draws_two",
+        "You must discard a card from your hand in order to use this Ability. Once during your turn, you may draw 2 cards.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::OtherCardsInHand(0)),
+                Op::DiscardFromHand {
+                    count: 1,
+                    filter: Filter::Any,
+                },
+                Op::Draw(Who::Me, 2),
+            ],
+        ),
+    );
+    // Talonflame: Sky Hunt
+    add(
+        m,
+        "sky_hunt_discards_a_random_card_on_heads",
+        "Once during your turn, you may use this Ability. Flip a coin. If heads, discard a random card from your opponent's hand.",
+        ability(ACT, vec![Op::FlipOrStop, Op::DiscardRandom(1)]),
+    );
+    // Metang: Metal Maker
+    add(
+        m,
+        "metal_maker_attaches_metal_from_the_top_four",
+        "Once during your turn, you may look at the top 4 cards of your deck and attach any number of Basic Metal Energy cards you find there to your Pokémon in any way you like. Shuffle the other cards and put them on the bottom of your deck.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::DeckNotEmpty),
+                Op::LookTop(4),
+                Op::HeldAttachAny {
+                    filter: Filter::BasicEnergyOfType(EnergyType::Metal),
+                    target: Target::MyAny,
+                },
+                Op::HeldToDeckBottom,
+            ],
+        ),
+    );
+    // Grumpig: Energized Steps
+    add(
+        m,
+        "energized_steps_attaches_basic_energy_when_evolving_from_the_hand",
+        "Once during your turn, when you play this Pokémon from your hand to evolve 1 of your Pokémon, you may use this Ability. Look at the top 4 cards of your deck and attach any number of Basic Energy cards you find there to your Pokémon in any way you like. Shuffle the other cards back into your deck.",
+        ability(
+            Trigger::OnEvolveFromHand { name_limit: None },
+            vec![
+                Op::Require(Cond::DeckNotEmpty),
+                Op::LookTop(4),
+                Op::HeldAttachAny {
+                    filter: Filter::BasicEnergy,
+                    target: Target::MyAny,
+                },
+                Op::HeldIntoDeck,
+                Op::ShuffleDeck,
+            ],
+        ),
+    );
+    // Genesect ex: Metallic Signal
+    add(
+        m,
+        "metallic_signal_finds_evolution_metal_pokemon",
+        "Once during your turn, you may search your deck for up to 2 Evolution Metal Pokémon, reveal them, and put them into your hand. Then, shuffle your deck.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::DeckNotEmpty),
+                search(
+                    Zone::Deck,
+                    Filter::EvolutionOfType(EnergyType::Metal),
+                    2,
+                    Dest::Hand,
+                ),
+                Op::ShuffleDeck,
+            ],
+        ),
+    );
+    // Flutter Mane: Midnight Fluttering (the hook is `passive::abilities_on`)
+    add(
+        m,
+        "midnight_fluttering_turns_off_the_opposing_active",
+        "As long as this Pokémon is in the Active Spot, your opponent's Active Pokémon has no Abilities, except for Midnight Fluttering.",
+        ability(Trigger::Passive(Passive::OppActiveNoAbilities), vec![]),
+    );
+    // Dudunsparce: Run Away Draw
+    add(
+        m,
+        "run_away_draw_shuffles_dudunsparce_in",
+        "Once during your turn, you may draw 3 cards. If you drew any cards in this way, shuffle this Pokémon and all attached cards into your deck.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::DeckNotEmpty),
+                Op::Draw(Who::Me, 3),
+                Op::ShuffleThisIntoDeck,
+            ],
+        ),
+    );
+    // Abra: Teleporter
+    add(
+        m,
+        "shuffle_this_into_the_deck",
+        "Once during your turn, if this Pokémon is in the Active Spot, you may shuffle it and all attached cards into your deck.",
+        ability(
+            ACT,
+            vec![Op::Require(Cond::ThisIsActive), Op::ShuffleThisIntoDeck],
+        ),
+    );
+    // Mega Gengar ex: Shadowy Concealment
+    add(
+        m,
+        "prize_hooks_change_the_prizes_taken",
+        "If 1 of your Darkness Pokémon is Knocked Out by damage from an attack from your opponent's Pokémon ex, that player takes 1 fewer Prize card. The effect of Shadowy Concealment doesn't stack.",
+        ability(
+            Trigger::Passive(Passive::FewerPrizesTypeVsEx(EnergyType::Darkness)),
+            vec![],
+        ),
+    );
+    // Shedinja: Fragile Husk
+    add(
+        m,
+        "prize_hooks_change_the_prizes_taken",
+        "If this Pokémon is Knocked Out by damage from an attack from your opponent's Pokémon ex, your opponent can't take any Prize cards for it.",
+        ability(Trigger::Passive(Passive::NoPrizesVsEx), vec![]),
+    );
+    // Munkidori ex: Oh No You Don't
+    add(
+        m,
+        "prize_hooks_change_the_prizes_taken",
+        "If this Pokémon is Knocked Out by damage from an attack from your opponent's Pokémon, and if you have any Pecharunt ex in play, your opponent takes 1 fewer Prize card.",
+        ability(
+            Trigger::Passive(Passive::FewerPrizesWithInPlay("Pecharunt ex")),
+            vec![],
+        ),
+    );
+    // Hydreigon ex: Greedy Eater
+    add(
+        m,
+        "prize_hooks_change_the_prizes_taken",
+        "If your opponent's Basic Pokémon is Knocked Out by damage from an attack used by this Pokémon, take 1 more Prize card.",
+        ability(Trigger::Passive(Passive::MorePrizesVsBasic), vec![]),
+    );
+    // Damage shields: the hooks are `passive::damage_taken` (step 4) and `passive::survives`.
+    // Crustle DRI 12: Mysterious Rock Inn; Sylveon PRE 40: Safeguard
+    add(
+        m,
+        "crustle_and_friends_prevent_damage_by_attacker_kind",
+        "Prevent all damage done to this Pokémon by attacks from your opponent's Pokémon ex.",
+        ability(
+            Trigger::Passive(Passive::PreventDamageFrom(Filter::PokemonEx)),
+            vec![],
+        ),
+    );
+    // Farigiraf ex: Armor Tail
+    add(
+        m,
+        "crustle_and_friends_prevent_damage_by_attacker_kind",
+        "Prevent all damage done to this Pokémon by attacks from your opponent's Basic Pokémon ex.",
+        ability(
+            Trigger::Passive(Passive::PreventDamageFrom(Filter::BasicPokemonEx)),
+            vec![],
+        ),
+    );
+    // Cornerstone Mask Ogerpon ex: Cornerstone Stance
+    add(
+        m,
+        "crustle_and_friends_prevent_damage_by_attacker_kind",
+        "Prevent all damage from attacks done to this Pokémon by your opponent's Pokémon that have an Ability.",
+        ability(
+            Trigger::Passive(Passive::PreventDamageFrom(Filter::PokemonWithAbility)),
+            vec![],
+        ),
+    );
+    // Shaymin: Flower Curtain
+    add(
+        m,
+        "flower_curtain_protects_benched_pokemon_without_a_rule_box",
+        "Prevent all damage done to your Benched Pokémon that don't have a Rule Box by attacks from your opponent's Pokémon. (Pokémon ex, Pokémon V, etc. have Rule Boxes.)",
+        ability(Trigger::Passive(Passive::BenchNoRuleBoxSafe), vec![]),
+    );
+    // Poltchageist TWM 20, Misty's Magikarp DRI 48, Pikachu 30C 33
+    add(
+        m,
+        "bench_shields_stop_damage_and_effects_on_the_bench",
+        "As long as this Pokémon is on your Bench, prevent all damage from and effects of attacks from your opponent's Pokémon done to this Pokémon.",
+        ability(Trigger::Passive(Passive::BenchSafe), vec![]),
+    );
+    // Rabsca TEF 24
+    add(
+        m,
+        "bench_shields_stop_damage_and_effects_on_the_bench",
+        "Prevent all damage from and effects of attacks from your opponent's Pokémon done to your Benched Pokémon.",
+        ability(Trigger::Passive(Passive::TeamBenchSafe), vec![]),
+    );
+    // Skeledirge SSP 31, Empoleon ex PFL 70, Antique Cover Fossil SCR 129
+    add(
+        m,
+        "ability_shields_stop_effects_of_attacks_or_abilities",
+        "Prevent all effects of attacks used by your opponent's Pokémon done to this Pokémon. (Damage is not an effect.)",
+        ability(Trigger::Passive(Passive::PreventEffects), vec![]),
+    );
+    // Antique Armor Fossil PBL 72
+    add(
+        m,
+        "fossil_abilities_protect",
+        "As long as this Pokémon is in the Active Spot, all of your Pokémon take 10 less damage from attacks from your opponent's Pokémon (after applying Weakness and Resistance).",
+        ability(Trigger::Passive(Passive::ActiveTeamTakesLess(10)), vec![]),
+    );
+    // Antique Plume Fossil WHT 79
+    add(
+        m,
+        "fossil_abilities_protect",
+        "As long as this Pokémon is on your Bench, prevent all damage done to this Pokémon by attacks from your opponent's Pokémon.",
+        ability(Trigger::Passive(Passive::BenchNoDamage), vec![]),
+    );
+    // Shuppet PBL 33, Poltchageist PBL 5
+    add(
+        m,
+        "ability_shields_stop_effects_of_attacks_or_abilities",
+        "Prevent all effects of your opponent's Pokémon's attacks and Abilities done to this Pokémon. (Damage is not an effect.)",
+        ability(
+            Trigger::Passive(Passive::PreventEffectsAndAbilities),
+            vec![],
+        ),
+    );
+    // Crustle BLK 52: Sturdy; Pikachu ex: Resolute Heart
+    add(
+        m,
+        "full_hp_pokemon_survive_with_ten_hp",
+        "If this Pokémon has full HP and would be Knocked Out by damage from an attack, it is not Knocked Out, and its remaining HP becomes 10.",
+        ability(Trigger::Passive(Passive::SurvivesAtFullHp), vec![]),
+    );
+    add(
+        m,
+        "ripening_charge_attaches_grass_and_heals_that_pokemon",
+        "Once during your turn, you may attach a Basic Grass Energy card from your hand to 1 of your Pokémon. If you attached Energy to a Pokémon in this way, heal 30 damage from that Pokémon.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::InZone(Zone::Hand, Filter::BasicEnergyOfType(Grass))),
+                Op::AttachFromHand {
+                    max: 1,
+                    min: 1,
+                    filter: Filter::BasicEnergyOfType(Grass),
+                    target: Target::MyAny,
+                },
+                Op::HealAttached(30),
+            ],
+        ),
+    );
+    // Special Conditions from Abilities (`effect::inflict`, shields as for any Ability)
+    add(
+        m,
+        "abilities_inflict_special_conditions",
+        "Once during your turn, if this Pokémon is in the Active Spot, you may make your opponent's Active Pokémon Asleep.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::ThisIsActive),
+                Op::Inflict(Special::Asleep, Target::OppActive),
+            ],
+        ),
+    );
+    add(
+        m,
+        "abilities_inflict_special_conditions",
+        "Once during your turn, if this Pokémon is in the Active Spot, you may make your opponent's Active Pokémon Burned.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::ThisIsActive),
+                Op::Inflict(Special::Burned, Target::OppActive),
+            ],
+        ),
+    );
+    add(
+        m,
+        "abilities_inflict_special_conditions",
+        "You must discard a Basic Fire Energy card from your hand in order to use this Ability. Once during your turn, you may make your opponent's Active Pokémon Burned.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::InZone(Zone::Hand, Filter::BasicEnergyOfType(Fire))),
+                Op::DiscardFromHand {
+                    count: 1,
+                    filter: Filter::BasicEnergyOfType(Fire),
+                },
+                Op::Inflict(Special::Burned, Target::OppActive),
+            ],
+        ),
+    );
+    add(
+        m,
+        "abilities_inflict_special_conditions",
+        "Once during your turn, you may flip a coin. If heads, choose Burned, Confused, or Poisoned. Your opponent's Active Pokémon is now affected by that Special Condition.",
+        ability(
+            ACT,
+            vec![
+                Op::FlipOrStop,
+                Op::ChooseMode(3),
+                Op::Inflict(Special::Burned, Target::OppActive),
+                Op::Inflict(Special::Confused, Target::OppActive),
+                Op::Inflict(Special::Poisoned, Target::OppActive),
+            ],
+        ),
+    );
+    add(
+        m,
+        "immunity_sources",
+        "This Pokémon can't be Asleep.",
+        ability(Trigger::Passive(Passive::ImmuneTo(Special::Asleep)), vec![]),
+    );
+    // Pokémon Checkup extras (the hook is `passive::checkup_extra`)
+    add(
+        m,
+        "checkup_extras_add_after_poison_and_burn",
+        "As long as this Pokémon is in the Active Spot, put 5 more damage counters on your opponent's Poisoned Pokémon during Pokémon Checkup.",
+        ability(Trigger::Passive(Passive::OppPoisonedMore(50)), vec![]),
+    );
+    add(
+        m,
+        "checkup_extras_add_after_poison_and_burn",
+        "During Pokémon Checkup, put 3 more damage counters on your opponent's Burned Pokémon.",
+        ability(Trigger::Passive(Passive::OppBurnedMore(30)), vec![]),
+    );
+    add(
+        m,
+        "checkup_extras_add_after_poison_and_burn",
+        "If this Pokémon remains Asleep during Pokémon Checkup, heal all damage from this Pokémon.",
+        ability(Trigger::Passive(Passive::HealAllIfAsleep), vec![]),
+    );
+    // Festival Lead: Dipplin, Goldeen, Seaking, Swirlix (the hook is `attack::attack_again`)
+    add(
+        m,
+        "festival_lead_attacks_twice_under_festival_grounds",
+        "If Festival Grounds is in play, this Pokémon may use an attack it has twice. If the first attack Knocks Out your opponent's Active Pokémon, you may attack again after your opponent chooses a new Active Pokémon.",
+        ability(Trigger::Passive(Passive::AttackTwice), vec![]),
+    );
+    // Meganium: Wild Growth (the hook is `energy::card_units`)
+    add(
+        m,
+        "wild_growth_doubles_basic_grass",
+        "Each Basic Grass Energy attached to all of your Pokémon provides GrassGrass Energy. The effect of Wild Growth doesn't stack.",
+        ability(Trigger::Passive(Passive::DoubleBasicEnergy(Grass)), vec![]),
+    );
+    // Archaludon
+    add(
+        m,
+        "retreat_cost_sources_add_up",
+        "All of your Pokémon that have Metal Energy attached have no Retreat Cost.",
+        ability(
+            Trigger::Passive(Passive::TeamNoRetreatWithEnergy(Metal)),
+            vec![],
+        ),
+    );
+    // Toedscruel JTG 89
+    add(
+        m,
+        "retreat_cost_sources_add_up",
+        "As long as this Pokémon is on your Bench, your Active Pokémon's Retreat Cost is ColorlessColorless less.",
+        ability(
+            Trigger::Passive(Passive::BenchedActiveRetreatLess(2)),
+            vec![],
+        ),
+    );
+    // Zoroark 30C 96
+    add(
+        m,
+        "retreat_cost_sources_add_up",
+        "As long as this Pokémon is on your Bench, your Active Pokémon's Retreat Cost is 2 less.",
+        ability(
+            Trigger::Passive(Passive::BenchedActiveRetreatLess(2)),
+            vec![],
+        ),
+    );
+    // Charmander PFL 11 (Agile), Ethan's Magcargo (Melt Away)
+    add(
+        m,
+        "retreat_cost_sources_add_up",
+        "If this Pokémon has no Energy attached, it has no Retreat Cost.",
+        ability(Trigger::Passive(Passive::NoRetreatWithoutEnergy), vec![]),
+    );
+    // Wimpod DLR 10
+    add(
+        m,
+        "retreat_cost_sources_add_up",
+        "If your opponent has any Pokémon ex in play, this Pokémon has no Retreat Cost.",
+        ability(Trigger::Passive(Passive::NoRetreatVsEx), vec![]),
+    );
+    // Ariados TWM 5 (Big Net)
+    add(
+        m,
+        "retreat_cost_sources_add_up",
+        "Your opponent's Active Evolution Pokémon's Retreat Cost is Colorless more.",
+        ability(
+            Trigger::Passive(Passive::OppActiveRetreatMore(Filter::Evolution, 1)),
+            vec![],
+        ),
+    );
+    // Mega Chandelure ex PBL 38
+    add(
+        m,
+        "retreat_cost_sources_add_up",
+        "Your opponent's Active Pokémon's Retreat Cost is Colorless more.",
+        ability(
+            Trigger::Passive(Passive::OppActiveRetreatMore(Filter::Pokemon, 1)),
+            vec![],
+        ),
+    );
+    add(
+        m,
+        "repelling_veil_and_dark_frost",
+        "Prevent all effects of attacks used by your opponent's Pokémon done to your Basic Team Rocket's Pokémon. (Existing effects are not removed. Damage is not an effect.)",
+        ability(
+            Trigger::Passive(Passive::TeamPreventEffects(Filter::AllOf(&[
+                Filter::BasicPokemon,
+                Filter::NamePrefix(TR),
+            ]))),
+            vec![],
+        ),
+    );
+}

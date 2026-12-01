@@ -1,0 +1,230 @@
+//! Deck ops: searching and looking at the deck, putting cards on it and milling it.
+
+use std::mem;
+
+use rand_chacha::ChaCha8Rng;
+
+use super::{
+    EffectFrame, choose, choose_or_done, discard_card, distinct, fits, frame, next_op, passive,
+    provides, public_event, push_event, put_on_bench, reveals, shuffle, shuffle_deck, take,
+    this_slot, top_cards, zone,
+};
+use crate::actions::Action;
+use crate::cards::CardId;
+use crate::effects::{Dest, Op, Zone};
+use crate::state::{EventKind, InPlay, Source, State, private_event};
+
+/// Options of a deck choice op right now.
+pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
+    let me = &state.players[f.owner];
+    match op {
+        // The cards looked at wait in `held`; only the owner decides, and may take none.
+        Op::HeldSearch { filter, max, .. } if f.count < max => {
+            choose_or_done(distinct(&f.held, |c| fits(filter, c)), !f.held.is_empty())
+        }
+        Op::Search {
+            zone: z,
+            filter,
+            max,
+            dest,
+            distinct_types,
+            up_to,
+        } => {
+            let room = dest != Dest::Bench || me.bench.len() < passive::bench_limit(state, f.owner);
+            if f.count >= max || !room {
+                return Vec::new();
+            }
+            let new_type = |c: CardId| !f.held.iter().any(|&h| provides(h) == provides(c));
+            let found = distinct(zone(state, f.owner, z), |c| {
+                fits(filter, c) && (!distinct_types || new_type(c))
+            });
+            // A deck search may fail (hidden zone); a card in the public discard must be taken,
+            // but "up to" with more than one lets the player stop after the first.
+            if z == Zone::Deck && up_to {
+                choose_or_done(found, !me.deck.is_empty())
+            } else {
+                choose(found, z == Zone::Discard && up_to && f.count >= 1)
+            }
+        }
+        Op::SearchEach(filters) => {
+            let open = |c| (0..filters.len()).any(|k| !taken(f, k) && fits(filters[k], c));
+            let left = (0..filters.len()).any(|k| !taken(f, k));
+            choose_or_done(distinct(&me.deck, open), left && !me.deck.is_empty())
+        }
+        Op::LookTopTakeOne(n) => choose(distinct(top_cards(&me.deck, n), |_| true), false),
+        Op::HeldOneToHand if f.count == 0 => choose(distinct(&f.held, |_| true), false),
+        _ => Vec::new(),
+    }
+}
+
+/// Has `SearchEach` already taken a card for filter `k`? (`count` is a bit set.)
+fn taken(f: &EffectFrame, k: usize) -> bool {
+    f.count & (1 << k) != 0
+}
+
+/// A deck op that needs no choice.
+pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
+    match op {
+        Op::ShuffleDeck => shuffle_deck(state, rng, owner),
+        Op::HeldToDiscard => {
+            for c in mem::take(&mut frame(state).held) {
+                discard_card(state, owner, c);
+            }
+        }
+        Op::MillOpp(n) => {
+            let opp = 1 - owner;
+            for _ in 0..n {
+                let Some(c) = state.players[opp].deck.pop() else {
+                    break;
+                };
+                state.players[opp].discard.push(c);
+                push_event(state, public_event(EventKind::Discard, opp, Some(c), 0));
+            }
+        }
+        Op::DiscardDeckTop => {
+            let top = state.players[owner].deck.pop();
+            if let Some(c) = top {
+                state.players[owner].discard.push(c);
+                push_event(state, public_event(EventKind::Discard, owner, Some(c), 0));
+            }
+            frame(state).discarded = top;
+        }
+        Op::LookTop(n) => {
+            let deck = &mut state.players[owner].deck;
+            let looked = deck.split_off(deck.len().saturating_sub(n as usize));
+            // Only the owner sees the cards looked at.
+            for &c in &looked {
+                push_event(state, private_event(owner, c));
+            }
+            frame(state).held.extend(looked);
+        }
+        Op::HeldToDeckBottom => {
+            let mut held = mem::take(&mut frame(state).held);
+            shuffle(rng, &mut held);
+            state.players[owner].deck.splice(0..0, held);
+        }
+        Op::HeldIntoDeck => {
+            let held = mem::take(&mut frame(state).held);
+            state.players[owner].deck.extend(held);
+        }
+        Op::HeldToDeckTop => {
+            // Pick order: the last card picked ends on top (the deck's last card).
+            for c in mem::take(&mut frame(state).held) {
+                state.players[owner].deck.push(c);
+                push_event(state, private_event(owner, c));
+            }
+        }
+        Op::DiscardIntoDeck(filter) => {
+            let me = &mut state.players[owner];
+            let mut moved = false;
+            for c in mem::take(&mut me.discard) {
+                if fits(filter, c) {
+                    me.deck.push(c);
+                    moved = true;
+                } else {
+                    me.discard.push(c);
+                }
+            }
+            if moved {
+                shuffle_deck(state, rng, owner);
+            }
+        }
+        other => panic!("{other:?} is not interpreted yet"),
+    }
+}
+
+/// An answer to a deck choice op.
+pub(super) fn apply(state: &mut State, owner: usize, source: Source, op: Op, action: &Action) {
+    match (op, action) {
+        (Op::Search { zone: z, dest, .. }, Action::ChooseCard(c)) => {
+            take(state, owner, z, *c);
+            if reveals(&source) {
+                push_event(state, public_event(EventKind::Reveal, owner, Some(*c), 0));
+            }
+            match dest {
+                Dest::Hand => {
+                    state.players[owner].hand.push(*c);
+                    // A card from the public discard pile is public.
+                    if z == Zone::Discard {
+                        push_event(state, public_event(EventKind::ToHand, owner, Some(*c), 0));
+                    }
+                }
+                Dest::Bench => {
+                    // Only a card played from the hand can trigger an Ability; ignore the result.
+                    put_on_bench(state, owner, InPlay::new(*c, state.turn));
+                }
+                Dest::Held => frame(state).held.push(*c),
+                Dest::AttachThis => unreachable!("only HeldSearch attaches to this Pokémon"),
+                Dest::Discard | Dest::DeckBottom => unreachable!("only FromOppHand uses these"),
+            }
+            frame(state).count += 1;
+        }
+        (Op::SearchEach(filters), Action::ChooseCard(c)) => {
+            take(state, owner, Zone::Deck, *c);
+            if reveals(&source) {
+                push_event(state, public_event(EventKind::Reveal, owner, Some(*c), 0));
+            }
+            state.players[owner].hand.push(*c);
+            let f = frame(state);
+            let k = (0..filters.len())
+                .find(|&k| !taken(f, k) && fits(filters[k], *c))
+                .expect("the card was an option");
+            f.count |= 1 << k;
+        }
+        (Op::HeldSearch { dest, .. }, Action::ChooseCard(c)) => {
+            let f = frame(state);
+            let pos = f.held.iter().position(|&x| x == *c).expect("card is held");
+            f.held.remove(pos);
+            f.count += 1;
+            let slot = this_slot(f);
+            match dest {
+                Dest::Hand => {
+                    state.players[owner].hand.push(*c);
+                    if reveals(&source) {
+                        push_event(state, public_event(EventKind::Reveal, owner, Some(*c), 0));
+                    }
+                }
+                Dest::AttachThis => {
+                    let mon = state.players[owner].slot_mut(slot).expect("in play");
+                    mon.energy.push(*c);
+                    push_event(state, public_event(EventKind::Attach, owner, Some(*c), 0));
+                }
+                _ => unreachable!("HeldSearch puts cards in the hand or on this Pokémon"),
+            }
+        }
+        (Op::HeldOneToHand, Action::ChooseCard(c)) => {
+            let f = frame(state);
+            let pos = f.held.iter().position(|&x| x == *c).expect("card is held");
+            f.held.remove(pos);
+            f.count += 1;
+            state.players[owner].hand.push(*c);
+            // Revealed held cards (Crispin): which one goes to the hand is public.
+            if reveals(&source) {
+                push_event(state, public_event(EventKind::ToHand, owner, Some(*c), 0));
+            }
+        }
+        (Op::LookTopTakeOne(n), Action::ChooseCard(c)) => {
+            let deck = &mut state.players[owner].deck;
+            let mut looked = deck.split_off(deck.len().saturating_sub(n as usize));
+            let pos = looked.iter().position(|x| x == c).expect("card is on top");
+            let taken = looked.remove(pos);
+            // The rest goes to the bottom (index 0).
+            for (i, rest) in looked.into_iter().enumerate() {
+                deck.insert(i, rest);
+            }
+            state.players[owner].hand.push(taken);
+            next_op(state);
+        }
+        (_, Action::Done) => next_op(state),
+        (_, other) => unreachable!("{other:?} is not an option of {op:?}"),
+    }
+}
+
+/// (Choices made, most choices) of a deck choice op.
+pub(super) fn prompt(f: &EffectFrame, op: Op) -> (u8, u8) {
+    match op {
+        Op::Search { max: n, .. } => (f.count, n),
+        Op::SearchEach(filters) => (f.count.count_ones() as u8, filters.len() as u8),
+        _ => (0, 1),
+    }
+}

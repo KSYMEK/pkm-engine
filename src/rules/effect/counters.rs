@@ -1,0 +1,206 @@
+//! Damage counter ops: putting and moving counters, and healing.
+
+use super::{
+    EffectFrame, attacker_slot, count, counters_blocked, frame, heal, log_counters, next_op,
+    passive, put_counters, reachable_counters, side_player, slot_actions, target_slots, this_slot,
+};
+use crate::actions::{Action, Side};
+use crate::effects::{Count, Op, Target};
+use crate::state::{Slot, State};
+
+/// Options of a counters choice op right now.
+pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
+    match op {
+        Op::PlaceCounters(n, t) if f.count < n => slot_actions(reachable_counters(
+            state,
+            f,
+            target_slots(state, f.owner, t, |_| true),
+        )),
+        Op::Heal { target, .. } if f.count == 0 => {
+            slot_actions(target_slots(state, f.owner, target, |m| m.damage > 0))
+        }
+        Op::MoveCounters { max, from, to } => match (f.target, f.target2) {
+            (None, _) => slot_actions(target_slots(state, f.owner, from, |m| m.damage > 0)),
+            (Some(_), None) => slot_actions(reachable_counters(
+                state,
+                f,
+                target_slots(state, f.owner, to, |_| true),
+            )),
+            (Some((p, s)), Some(_)) => {
+                let counters = state.players[p].slot(s).expect("source is in play").damage / 10;
+                (1..=counters.min(max as u16) as u8)
+                    .map(Action::ChooseNumber)
+                    .collect()
+            }
+        },
+        // No counters (a count of 0): nothing to put, like `execute`.
+        Op::CountersOn { n, per, target } if counters_of(state, f.owner, n, per) > 0 => {
+            slot_actions(reachable_counters(
+                state,
+                f,
+                target_slots(state, f.owner, target, |_| true),
+            ))
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// The damage counters `CountersOn { n, per, .. }` puts on: `n`, times `per` when it counts.
+fn counters_of(state: &State, owner: usize, n: u8, per: Option<Count>) -> u16 {
+    let source = state.effects.last().expect("an effect is running").source;
+    let times = per.map_or(1, |c| count(state, owner, &source, c));
+    n as u16 * times
+}
+
+/// The Pokémon of `target` this effect can put counters on (`counters_blocked` ones left out).
+fn counter_slots(state: &State, owner: usize, target: Target) -> Vec<(Side, Slot)> {
+    let f = state.effects.last().expect("an effect is running");
+    reachable_counters(state, f, target_slots(state, owner, target, |_| true))
+}
+
+/// A counters op that needs no choice.
+pub(super) fn execute(state: &mut State, owner: usize, op: Op) {
+    match op {
+        Op::CountersEach { n, target } => {
+            let f = state.effects.last().expect("an effect is running");
+            let slots = target_slots(state, owner, target, |_| true);
+            let slots: Vec<(usize, Slot)> = slots
+                .into_iter()
+                .map(|(side, slot)| (side_player(side, owner), slot))
+                .filter(|&(p, s)| !counters_blocked(state, f, p, s))
+                .collect();
+            for (p, s) in slots {
+                put_counters(state, p, s, n as u16);
+            }
+        }
+        Op::Heal {
+            amount,
+            target: Target::This,
+        } => {
+            let slot = this_slot(frame(state));
+            heal(state, owner, slot, amount);
+        }
+        Op::HealEach {
+            amount,
+            target: Target::MyAny,
+        } => {
+            let bench = state.players[owner].bench.len() as u8;
+            heal(state, owner, Slot::Active, amount);
+            for i in 0..bench {
+                heal(state, owner, Slot::Bench(i), amount);
+            }
+        }
+        Op::Heal {
+            amount,
+            target: Target::MyActive,
+        } => {
+            heal(state, owner, Slot::Active, amount);
+        }
+        Op::HealPer {
+            amount,
+            per,
+            count: c,
+        } => {
+            let source = frame(state).source;
+            let total = amount + per * count(state, owner, &source, c);
+            heal(state, owner, Slot::Active, total);
+        }
+        Op::HealAttached(amount) => {
+            if let Some((player, slot)) = frame(state).attached {
+                heal(state, player, slot, amount);
+            }
+        }
+        Op::CountersUntilHp { hp, target } => {
+            for (side, slot) in counter_slots(state, owner, target) {
+                let p = side_player(side, owner);
+                let mon = state.players[p].slot(slot).expect("in play");
+                let left = passive::max_hp(state, mon).saturating_sub(mon.damage);
+                if left > hp {
+                    put_counters(state, p, slot, (left - hp) / 10);
+                }
+            }
+        }
+        Op::HealDealt => {
+            let (slot, dealt) = (this_slot(frame(state)), frame(state).dealt);
+            heal(state, owner, slot, dealt);
+        }
+        Op::CountersOn { n, per, target } => {
+            let found = match target {
+                Target::OppActive => Some((1 - owner, Slot::Active)),
+                Target::Attacker => attacker_slot(state, owner),
+                _ => panic!("{target:?} is not a counters target"),
+            };
+            let counters = counters_of(state, owner, n, per);
+            if let Some((p, slot)) = found
+                && counters > 0
+                && !counters_blocked(
+                    state,
+                    state.effects.last().expect("an effect is running"),
+                    p,
+                    slot,
+                )
+            {
+                put_counters(state, p, slot, counters);
+            }
+        }
+        other => panic!("{other:?} is not interpreted yet"),
+    }
+}
+
+/// An answer to a counters choice op.
+pub(super) fn apply(state: &mut State, owner: usize, op: Op, action: &Action) {
+    match (op, action) {
+        (Op::Heal { amount, .. }, Action::ChooseSlot { side, slot }) => {
+            heal(state, side_player(*side, owner), *slot, amount);
+            next_op(state);
+        }
+        (Op::MoveCounters { .. }, Action::ChooseSlot { side, slot }) => {
+            let chosen = Some((side_player(*side, owner), *slot));
+            let f = frame(state);
+            if f.target.is_none() {
+                f.target = chosen;
+            } else {
+                f.target2 = chosen;
+            }
+        }
+        (Op::MoveCounters { .. }, Action::ChooseNumber(n)) => {
+            let f = frame(state);
+            let ((sp, ss), (dp, ds)) = (
+                f.target.expect("source chosen"),
+                f.target2.expect("destination chosen"),
+            );
+            // Moved counters ignore Weakness, Resistance and Tera.
+            let hp = *n as u16 * 10;
+            state.players[sp].slot_mut(ss).expect("in play").damage -= hp;
+            state.players[dp].slot_mut(ds).expect("in play").damage += hp;
+            log_counters(state, sp, ss, -(hp as i16));
+            log_counters(state, dp, ds, hp as i16);
+            next_op(state);
+        }
+        (Op::PlaceCounters(..), Action::ChooseSlot { side, slot }) => {
+            // Damage counters ignore Weakness, Resistance and Tera.
+            let p = side_player(*side, owner);
+            state.players[p].slot_mut(*slot).expect("in play").damage += 10;
+            log_counters(state, p, *slot, 10);
+            frame(state).count += 1;
+        }
+        (Op::CountersOn { n, per, .. }, Action::ChooseSlot { side, slot }) => {
+            let counters = counters_of(state, owner, n, per);
+            put_counters(state, side_player(*side, owner), *slot, counters);
+            next_op(state);
+        }
+        (_, Action::Done) => next_op(state),
+        (_, other) => unreachable!("{other:?} is not an option of {op:?}"),
+    }
+}
+
+/// Choices this step took so far, and the most it takes, for a counters op.
+pub(super) fn prompt(f: &EffectFrame, op: Op) -> (u8, u8) {
+    let chosen = |t: Option<(usize, Slot)>| t.is_some() as u8;
+    match op {
+        Op::PlaceCounters(n, _) => (f.count, n),
+        // From, to, how many.
+        Op::MoveCounters { .. } => (chosen(f.target) + chosen(f.target2), 3),
+        _ => (0, 1),
+    }
+}

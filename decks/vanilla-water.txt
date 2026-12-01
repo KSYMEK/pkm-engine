@@ -1,0 +1,9 @@
+Pokémon: 24
+4 Froakie SCR 39
+4 Frogadier SCR 40
+4 Popplio PBL 18
+4 Brionne PBL 19
+4 Wingull JTG 38
+4 Pelipper JTG 39
+Energy: 36
+36 Basic Water Energy SVE 3

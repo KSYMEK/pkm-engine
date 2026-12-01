@@ -1,0 +1,385 @@
+//! Special Conditions from Abilities, immunity sources and the Pokémon Checkup extras.
+
+use pkm_engine::actions::Action;
+use pkm_engine::cards::{CardId, EnergyType};
+use pkm_engine::game::Game;
+use pkm_engine::max_hp;
+use pkm_engine::state::{EventKind, InPlay, Rotation, Slot, Special, State};
+use pkm_engine::testing::{coin_seed, energy, in_main, in_play, logged, print};
+
+use crate::common::{charmander, setup};
+
+fn shiinotic() -> CardId {
+    print("SSP", "9")
+}
+
+fn volcanion_ex() -> CardId {
+    print("JTG", "31")
+}
+
+fn volcarona() -> CardId {
+    print("BLK", "16")
+}
+
+fn cradily() -> CardId {
+    print("SCR", "6")
+}
+
+fn hoothoot() -> CardId {
+    print("PRE", "77")
+}
+
+fn snom() -> CardId {
+    print("TEF", "45")
+}
+
+fn haunter() -> CardId {
+    print("TEF", "103")
+}
+
+fn brute_bonnet() -> CardId {
+    print("TWM", "118")
+}
+
+fn capsule() -> CardId {
+    print("PAR", "159")
+}
+
+fn jamming_tower() -> CardId {
+    print("TWM", "153")
+}
+
+fn pecharunt() -> CardId {
+    print("PR-SV", "129")
+}
+
+fn magmortar() -> CardId {
+    print("JTG", "21")
+}
+
+fn perilous_jungle() -> CardId {
+    print("TEF", "156")
+}
+
+fn snorlax() -> CardId {
+    print("30C", "119")
+}
+
+fn zorua() -> CardId {
+    print("SFA", "31")
+}
+
+/// Hide 'n' Sneak: prevents the effects of attacks and Abilities done to it.
+fn shuppet() -> CardId {
+    print("PBL", "33")
+}
+
+fn mist() -> CardId {
+    print("TEF", "161")
+}
+
+fn dangerous_laser() -> CardId {
+    print("SFA", "58")
+}
+
+fn festival_grounds() -> CardId {
+    print("TWM", "149")
+}
+
+fn fire() -> CardId {
+    energy(EnergyType::Fire)
+}
+
+fn dark() -> CardId {
+    energy(EnergyType::Darkness)
+}
+
+fn use_ability(slot: Slot) -> Action {
+    Action::UseAbility { slot, index: 0 }
+}
+
+fn conditions(game: &Game) -> Vec<(u8, Option<CardId>, i16)> {
+    logged(game, EventKind::Condition)
+}
+
+fn their(game: &Game) -> &InPlay {
+    game.state.players[1].active.as_ref().unwrap()
+}
+
+fn mine_active(game: &Game) -> &InPlay {
+    game.state.players[0].active.as_ref().unwrap()
+}
+
+#[test]
+fn abilities_inflict_special_conditions() {
+    // Shiinotic: only from the Active Spot.
+    let s = setup(in_play(shiinotic(), &[]), InPlay::new(charmander(), 0));
+    let mut game = Game::from_state(s, 1);
+    assert!(game.legal_actions().contains(&use_ability(Slot::Active)));
+    game.step(&use_ability(Slot::Active)).unwrap();
+    assert_eq!(
+        conditions(&game),
+        vec![(1, Some(charmander()), Special::Asleep as i16)]
+    );
+    assert_eq!(their(&game).rotation, Some(Rotation::Asleep));
+
+    let mut s = setup(InPlay::new(charmander(), 0), InPlay::new(charmander(), 0));
+    s.players[0].bench = vec![InPlay::new(shiinotic(), 0)];
+    let game = Game::from_state(s, 1);
+    assert!(
+        !game
+            .legal_actions()
+            .iter()
+            .any(|a| matches!(a, Action::UseAbility { .. }))
+    );
+
+    // Hide 'n' Sneak stops an Ability's condition, Mist Energy does not.
+    let s = setup(in_play(shiinotic(), &[]), InPlay::new(shuppet(), 0));
+    let mut game = Game::from_state(s, 1);
+    game.step(&use_ability(Slot::Active)).unwrap();
+    assert!(conditions(&game).is_empty());
+    assert_eq!(their(&game).rotation, None);
+    let s = setup(in_play(shiinotic(), &[]), in_play(charmander(), &[mist()]));
+    let mut game = Game::from_state(s, 1);
+    game.step(&use_ability(Slot::Active)).unwrap();
+    assert_eq!(their(&game).rotation, Some(Rotation::Asleep));
+
+    // Volcanion ex: Burned.
+    let s = setup(in_play(volcanion_ex(), &[]), InPlay::new(charmander(), 0));
+    let mut game = Game::from_state(s, 1);
+    game.step(&use_ability(Slot::Active)).unwrap();
+    assert_eq!(
+        conditions(&game),
+        vec![(1, Some(charmander()), Special::Burned as i16)]
+    );
+    assert!(their(&game).burned);
+
+    // Volcarona: a Basic Fire Energy from the hand pays for it.
+    let s = setup(in_play(volcarona(), &[]), InPlay::new(charmander(), 0));
+    let game = Game::from_state(s.clone(), 1);
+    assert!(!game.legal_actions().contains(&use_ability(Slot::Active)));
+    let mut s = s;
+    s.players[0].hand = vec![fire()];
+    let mut game = Game::from_state(s, 1);
+    assert!(game.legal_actions().contains(&use_ability(Slot::Active)));
+    game.step(&use_ability(Slot::Active)).unwrap();
+    assert_eq!(game.legal_actions(), vec![Action::ChooseCard(fire())]);
+    game.step(&Action::ChooseCard(fire())).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(
+        logged(&game, EventKind::Discard),
+        vec![(0, Some(fire()), 0)]
+    );
+    assert!(game.state.players[0].hand.is_empty());
+    assert!(their(&game).burned);
+
+    // Cradily: heads, choose one of three; tails, nothing.
+    let s = setup(in_play(cradily(), &[]), InPlay::new(charmander(), 0));
+    let seed = coin_seed(&s, &use_ability(Slot::Active), true);
+    let mut game = Game::from_state(s.clone(), seed);
+    game.step(&use_ability(Slot::Active)).unwrap();
+    assert_eq!(
+        game.legal_actions(),
+        vec![
+            Action::ChooseNumber(0),
+            Action::ChooseNumber(1),
+            Action::ChooseNumber(2)
+        ]
+    );
+    game.step(&Action::ChooseNumber(1)).unwrap();
+    assert_eq!(
+        conditions(&game),
+        vec![(1, Some(charmander()), Special::Confused as i16)]
+    );
+    assert_eq!(their(&game).rotation, Some(Rotation::Confused));
+    let seed = coin_seed(&s, &use_ability(Slot::Active), false);
+    let mut game = Game::from_state(s, seed);
+    game.step(&use_ability(Slot::Active)).unwrap();
+    assert!(conditions(&game).is_empty());
+    assert!(in_main(&game));
+}
+
+#[test]
+fn immunity_sources() {
+    // Hoothoot can't be Asleep, but can be Poisoned.
+    let s = setup(
+        in_play(snom(), &[energy(EnergyType::Water)]),
+        InPlay::new(hoothoot(), 0),
+    );
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert!(conditions(&game).is_empty());
+    assert_eq!(their(&game).rotation, None);
+    let s = setup(
+        in_play(haunter(), &[dark(), dark()]),
+        InPlay::new(hoothoot(), 0),
+    );
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(
+        conditions(&game),
+        vec![(1, Some(hoothoot()), Special::Poisoned as i16)]
+    );
+
+    // Ancient Booster Energy Capsule: +60 HP, immune, and it cures on attaching.
+    let mut capped = InPlay::new(brute_bonnet(), 0);
+    capped.tool = Some(capsule());
+    let s = setup(in_play(brute_bonnet(), &[dark()]), capped.clone());
+    let mut game = Game::from_state(s, 1);
+    assert_eq!(max_hp(&game.state, their(&game)), 180);
+    game.step(&Action::Attack(0)).unwrap();
+    assert!(conditions(&game).is_empty());
+    assert!(!their(&game).poisoned);
+
+    let mut sick = InPlay::new(brute_bonnet(), 0);
+    sick.poisoned = true;
+    sick.burned = true;
+    sick.rotation = Some(Rotation::Confused);
+    let mut s = setup(sick, InPlay::new(charmander(), 0));
+    s.players[0].hand = vec![capsule()];
+    let mut game = Game::from_state(s, 1);
+    let attach = Action::AttachTool {
+        card: capsule(),
+        target: Slot::Active,
+    };
+    game.step(&attach).unwrap();
+    let mon = mine_active(&game);
+    assert!(!mon.poisoned && !mon.burned && mon.rotation.is_none());
+
+    // A non-Ancient holder gets nothing.
+    let mut plain = InPlay::new(charmander(), 0);
+    plain.tool = Some(capsule());
+    let s = setup(in_play(brute_bonnet(), &[dark()]), plain);
+    let mut game = Game::from_state(s, 1);
+    assert_eq!(max_hp(&game.state, their(&game)), 80);
+    game.step(&Action::Attack(0)).unwrap();
+    assert!(their(&game).poisoned);
+
+    // Jamming Tower: the Tool does nothing.
+    let mut s = setup(in_play(brute_bonnet(), &[dark()]), capped);
+    s.stadium = Some((jamming_tower(), 0));
+    let mut game = Game::from_state(s, 1);
+    assert_eq!(max_hp(&game.state, their(&game)), 120);
+    game.step(&Action::Attack(0)).unwrap();
+    assert!(their(&game).poisoned);
+}
+
+/// Player 0 ends the turn; returns the game afterwards.
+fn end_turn(s: State, seed: u64) -> Game {
+    let mut game = Game::from_state(s, seed);
+    game.step(&Action::EndTurn).unwrap();
+    game
+}
+
+fn poisoned(card: CardId) -> InPlay {
+    let mut mon = InPlay::new(card, 0);
+    mon.poisoned = true;
+    mon
+}
+
+#[test]
+fn checkup_extras_add_after_poison_and_burn() {
+    // Pecharunt Active: 10 poison + 50; on the Bench: 10.
+    let s = setup(InPlay::new(pecharunt(), 0), poisoned(charmander()));
+    assert_eq!(their(&end_turn(s, 1)).damage, 60);
+    let mut s = setup(InPlay::new(charmander(), 0), poisoned(charmander()));
+    s.players[0].bench = vec![InPlay::new(pecharunt(), 0)];
+    assert_eq!(their(&end_turn(s, 1)).damage, 10);
+    // Nothing for an unpoisoned Pokémon.
+    let s = setup(InPlay::new(pecharunt(), 0), InPlay::new(charmander(), 0));
+    assert_eq!(their(&end_turn(s, 1)).damage, 0);
+
+    // Perilous Jungle: both sides, not for Darkness.
+    for (mine, theirs, want) in [
+        (charmander(), zorua(), (30, 10)),
+        (zorua(), charmander(), (10, 30)),
+    ] {
+        let mut s = setup(poisoned(mine), poisoned(theirs));
+        s.stadium = Some((perilous_jungle(), 0));
+        let game = end_turn(s, 1);
+        assert_eq!((mine_active(&game).damage, their(&game).damage), want);
+    }
+
+    // Magma Surge from the Bench: 20 + 30 for a Burned Pokémon, before the burn coin, so the
+    // extra counters also land when the burn is cured.
+    let mut burned = InPlay::new(charmander(), 0);
+    burned.burned = true;
+    let mut s = setup(InPlay::new(charmander(), 0), burned);
+    s.players[0].bench = vec![InPlay::new(magmortar(), 0)];
+    let seed = coin_seed(&s, &Action::EndTurn, false);
+    let game = end_turn(s.clone(), seed);
+    assert_eq!(their(&game).damage, 50);
+    assert!(their(&game).burned);
+    let seed = coin_seed(&s, &Action::EndTurn, true);
+    let game = end_turn(s, seed);
+    assert_eq!(their(&game).damage, 50);
+    assert!(!their(&game).burned);
+
+    // Snorlax: still Asleep after the coin, it heals everything; waking up, it does not.
+    let mut sleepy = InPlay::new(snorlax(), 0);
+    sleepy.damage = 50;
+    sleepy.rotation = Some(Rotation::Asleep);
+    let s = setup(sleepy, InPlay::new(charmander(), 0));
+    let seed = coin_seed(&s, &Action::EndTurn, false);
+    let game = end_turn(s.clone(), seed);
+    assert_eq!(
+        logged(&game, EventKind::Heal),
+        vec![(0, Some(snorlax()), 50)]
+    );
+    assert_eq!(mine_active(&game).damage, 0);
+    let seed = coin_seed(&s, &Action::EndTurn, true);
+    let game = end_turn(s, seed);
+    assert!(logged(&game, EventKind::Heal).is_empty());
+    assert_eq!(mine_active(&game).damage, 50);
+}
+
+#[test]
+fn good_sleep_heals_before_the_checkup_knock_out_check() {
+    // Snorlax with 10 HP left, Poisoned and still Asleep after the coin: it heals everything
+    // before the KO check, so the 10 poison damage does not knock it out.
+    let mut sleepy = poisoned(snorlax());
+    sleepy.damage = max_hp(&State::default(), &InPlay::new(snorlax(), 0)) - 10;
+    sleepy.rotation = Some(Rotation::Asleep);
+    let s = setup(sleepy, InPlay::new(charmander(), 0));
+    let seed = coin_seed(&s, &Action::EndTurn, false);
+    let game = end_turn(s, seed);
+    assert!(game.state.players[0].active.is_some());
+    assert_eq!(mine_active(&game).damage, 0);
+    assert!(game.state.players[0].discard.is_empty());
+}
+
+#[test]
+fn two_magmortars_stack_in_checkup() {
+    // Burned Pokémon: 20 burn + 30 + 30; a Bench Magmortar counts from the Bench.
+    let mut burned = InPlay::new(print("MEG", "104"), 0);
+    burned.burned = true;
+    let mut s = setup(InPlay::new(magmortar(), 0), burned);
+    s.players[0].bench = vec![InPlay::new(magmortar(), 0)];
+    let seed = coin_seed(&s, &Action::EndTurn, true);
+    let game = end_turn(s, seed);
+    // The burn is cured by the coin, but the counters were put on before it: 2 + 3 + 3 = 8.
+    assert_eq!(their(&game).damage, 80);
+}
+
+#[test]
+fn dangerous_laser_burns_and_confuses() {
+    let mut s = setup(InPlay::new(charmander(), 0), InPlay::new(charmander(), 0));
+    s.players[0].hand = vec![dangerous_laser()];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::PlayTrainer(dangerous_laser())).unwrap();
+    assert_eq!(
+        conditions(&game),
+        vec![
+            (1, Some(charmander()), Special::Burned as i16),
+            (1, Some(charmander()), Special::Confused as i16)
+        ]
+    );
+    assert!(their(&game).burned && their(&game).rotation == Some(Rotation::Confused));
+
+    s.stadium = Some((festival_grounds(), 0));
+    s.players[1].active = Some(in_play(charmander(), &[fire()]));
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(dangerous_laser())).unwrap();
+    assert!(conditions(&game).is_empty());
+    assert!(!their(&game).burned && their(&game).rotation.is_none());
+}

@@ -1,0 +1,651 @@
+//! Pokémon Tools and Stadiums: Jamming Tower, Tool and Stadium removal, Tool counts, the ACE
+//! SPEC lock, Air Balloon and Growing Grass Energy.
+
+use crate::common::*;
+use pkm_engine::actions::Action;
+use pkm_engine::cards::CardId;
+use pkm_engine::cards::EnergyType::{Fire, Grass, Metal, Psychic, Water};
+use pkm_engine::effects::PromptKind;
+use pkm_engine::game::Game;
+use pkm_engine::max_hp;
+use pkm_engine::observe::effect_prompt;
+use pkm_engine::state::{EventKind, InPlay, Slot, State};
+use pkm_engine::testing::{energy, in_main, logged, print};
+
+fn cape() -> CardId {
+    print("TEF", "152")
+}
+fn helmet() -> CardId {
+    print("TWM", "158")
+}
+fn fan() -> CardId {
+    print("TWM", "150")
+}
+fn pearl() -> CardId {
+    print("JTG", "151")
+}
+fn balloon() -> CardId {
+    print("BLK", "79")
+}
+fn tower() -> CardId {
+    print("TWM", "153")
+}
+fn area_zero() -> CardId {
+    print("SCR", "131")
+}
+fn genesect() -> CardId {
+    print("SFA", "40")
+}
+fn seaking() -> CardId {
+    print("TWM", "45")
+}
+fn mow_rotom() -> CardId {
+    print("SCR", "8")
+}
+fn dragalge() -> CardId {
+    print("CRI", "65")
+}
+fn skarmory() -> CardId {
+    print("TWM", "119")
+}
+fn wooloo() -> CardId {
+    print("SCR", "124")
+}
+fn chi_yu() -> CardId {
+    print("TWM", "39")
+}
+fn dhelmise() -> CardId {
+    print("MEG", "18")
+}
+fn heat_rotom() -> CardId {
+    print("DRI", "43")
+}
+fn bronzong() -> CardId {
+    print("PFL", "72")
+}
+fn cobalion() -> CardId {
+    print("BLK", "66")
+}
+fn probopass() -> CardId {
+    print("TWM", "102")
+}
+fn minccino() -> CardId {
+    print("TEF", "136")
+}
+fn scrapper() -> CardId {
+    print("WHT", "85")
+}
+fn hammer() -> CardId {
+    print("TWM", "148")
+}
+fn blower() -> CardId {
+    print("SSP", "182")
+}
+fn grass_energy() -> CardId {
+    print("POR", "86")
+}
+fn ogerpon() -> CardId {
+    print("TWM", "25")
+}
+fn spiky() -> CardId {
+    print("JTG", "159")
+}
+fn mist() -> CardId {
+    print("TEF", "161")
+}
+fn lillies_clefairy() -> CardId {
+    print("JTG", "56")
+}
+
+fn holding(mut mon: InPlay, tool: CardId) -> InPlay {
+    mon.tool = Some(tool);
+    mon
+}
+
+fn with_cards(mut mon: InPlay, cards: &[CardId]) -> InPlay {
+    mon.energy.extend(cards);
+    mon
+}
+
+/// Charmander ready to use Fire Claws (30).
+fn claws() -> InPlay {
+    with_energy(charmander(), &[Fire, Fire])
+}
+
+fn froakie_with(tool: CardId) -> InPlay {
+    holding(InPlay::new(froakie(), 0), tool)
+}
+
+/// Player 0 attacks, player 1 defends and keeps a Froakie on the Bench.
+fn board(attacker: InPlay, defender: InPlay) -> State {
+    let mut s = setup(attacker, defender);
+    s.players[1].bench.push(InPlay::new(froakie(), 0));
+    s
+}
+
+fn attack_with(s: State, index: u8) -> Game {
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(index)).unwrap();
+    game
+}
+
+fn can_play(game: &Game, c: CardId) -> bool {
+    game.legal_actions().contains(&Action::PlayTrainer(c))
+}
+
+fn discards(game: &Game) -> Vec<(u8, Option<CardId>, i16)> {
+    logged(game, EventKind::Discard)
+}
+
+/// The Tool and Damage events of an attack, in order.
+fn log(game: &Game) -> Vec<(EventKind, Option<CardId>, i16)> {
+    let kinds = [EventKind::Discard, EventKind::Damage];
+    let mut out = Vec::new();
+    for e in &game.state.events {
+        if kinds.contains(&e.kind) {
+            out.push((e.kind, e.card, e.value));
+        }
+    }
+    out
+}
+
+fn sorted_cards(s: &State, player: usize) -> Vec<CardId> {
+    sorted(s.cards_of(player))
+}
+
+#[test]
+fn jamming_tower_turns_off_tools() {
+    // Their Charmander with Hero's Cape carries 150 damage; the Tower lowers its HP to 80.
+    let mut hurt = holding(InPlay::new(charmander(), 0), cape());
+    hurt.damage = 150;
+    let mut s = board(InPlay::new(charmander(), 0), hurt);
+    s.players[0].hand = vec![tower()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(tower())).unwrap();
+    assert_eq!(
+        logged(&game, EventKind::KnockOut),
+        vec![(1, Some(charmander()), 0)]
+    );
+    assert_eq!(game.state.players[0].prizes.len(), 5);
+
+    // Lucky Helmet and Handheld Fan react only without the Tower.
+    for (on, draws, asks) in [(false, true, true), (true, false, false)] {
+        let mut s = board(claws(), froakie_with(helmet()));
+        s.stadium = on.then_some((tower(), 1));
+        let game = attack_with(s, 0);
+        let drew = logged(&game, EventKind::Draw).iter().any(|d| d.2 == 2);
+        assert_eq!(drew, draws, "Lucky Helmet, Tower {on}");
+        let mut s = board(claws(), froakie_with(fan()));
+        s.players[0].bench.push(InPlay::new(froakie(), 0));
+        s.stadium = on.then_some((tower(), 1));
+        let game = attack_with(s, 0);
+        assert_eq!(!in_main(&game), asks, "Handheld Fan, Tower {on}");
+    }
+
+    // Air Balloon: Retreat Cost 3 with 1 Energy attached.
+    let mut s = board(
+        with_cards(holding(InPlay::new(kangaskhan(), 0), balloon()), &[water()]),
+        InPlay::new(froakie(), 0),
+    );
+    s.players[0].bench.push(InPlay::new(froakie(), 0));
+    let game = Game::from_state(s.clone(), 1);
+    assert!(game.legal_actions().contains(&Action::Retreat { to: 0 }));
+    s.stadium = Some((tower(), 1));
+    let game = Game::from_state(s, 1);
+    assert!(!game.legal_actions().contains(&Action::Retreat { to: 0 }));
+
+    // Lillie's Pearl: 1 Prize card fewer for Lillie's Pokémon, but not under the Tower.
+    for (on, left) in [(false, 5), (true, 4)] {
+        let mut clefairy = holding(InPlay::new(lillies_clefairy(), 0), pearl());
+        clefairy.damage = 150;
+        let mut s = board(with_energy(latias(), &[Psychic; 3]), clefairy);
+        s.stadium = on.then_some((tower(), 0));
+        let game = attack_with(s, 0);
+        assert_eq!(game.state.players[0].prizes.len(), left, "Tower {on}");
+    }
+
+    // Genesect with a Tool still locks ACE SPEC cards: the Tool is attached, only without effect.
+    let mut s = board(
+        InPlay::new(charmander(), 0),
+        holding(InPlay::new(genesect(), 0), helmet()),
+    );
+    s.players[0].hand = vec![cape()];
+    s.stadium = Some((tower(), 1));
+    let game = Game::from_state(s, 1);
+    assert!(
+        !game
+            .legal_actions()
+            .iter()
+            .any(|a| matches!(a, Action::AttachTool { .. }))
+    );
+}
+
+#[test]
+fn air_balloon_lowers_the_retreat_cost_by_two() {
+    let mut s = board(
+        with_cards(holding(InPlay::new(kangaskhan(), 0), balloon()), &[water()]),
+        InPlay::new(froakie(), 0),
+    );
+    s.players[0].bench.push(InPlay::new(froakie(), 0));
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Retreat { to: 0 }).unwrap();
+    assert_eq!(discards(&game).len(), 1);
+    assert_eq!(
+        game.state.players[0].active.as_ref().unwrap().top_card(),
+        froakie()
+    );
+    // Without it the Retreat Cost of 3 is out of reach; a cost never drops below 0.
+    s.players[0].active.as_mut().unwrap().tool = None;
+    let game = Game::from_state(s.clone(), 1);
+    assert!(!game.legal_actions().contains(&Action::Retreat { to: 0 }));
+    s.players[0].active = Some(holding(InPlay::new(froakie(), 0), balloon()));
+    let game = Game::from_state(s, 1);
+    assert!(game.legal_actions().contains(&Action::Retreat { to: 0 }));
+}
+
+#[test]
+fn tool_removal_before_damage() {
+    // Seaking: the Cape goes first, then 50 damage; Froakie (60 HP) is not Knocked Out.
+    let seaking = with_energy(seaking(), &[Water]);
+    let s = board(seaking, froakie_with(cape()));
+    let before = sorted_cards(&s, 1);
+    let game = attack_with(s, 0);
+    assert_eq!(
+        log(&game),
+        vec![
+            (EventKind::Discard, Some(cape()), 0),
+            (EventKind::Damage, Some(froakie()), 50)
+        ]
+    );
+    assert!(logged(&game, EventKind::KnockOut).is_empty());
+    assert_eq!(sorted_cards(&game.state, 1), before);
+
+    // A lower HP counts at the end of the attack: 100 damage on a Charmander that loses its Cape.
+    let mut hurt = holding(InPlay::new(charmander(), 0), cape());
+    hurt.damage = 100;
+    let s = board(with_energy(mow_rotom(), &[Water]), hurt);
+    let game = attack_with(s, 0);
+    assert_eq!(logged(&game, EventKind::KnockOut).len(), 1);
+
+    // Mow Rotom takes the Tool and the Special Energy: Spiky Energy is gone before the damage.
+    let defender = with_cards(
+        holding(InPlay::new(charmander(), 0), cape()),
+        &[spiky(), water()],
+    );
+    let game = attack_with(board(with_energy(mow_rotom(), &[Water]), defender), 0);
+    let defender = game.state.players[1].active.as_ref().unwrap();
+    assert_eq!(
+        (defender.tool, defender.energy.clone()),
+        (None, vec![water()])
+    );
+    assert!(logged(&game, EventKind::Counters).is_empty());
+
+    // Mist Energy stops the attack's effect: nothing is removed.
+    let defender = with_cards(holding(InPlay::new(charmander(), 0), cape()), &[mist()]);
+    let game = attack_with(board(with_energy(mow_rotom(), &[Water]), defender), 0);
+    let defender = game.state.players[1].active.as_ref().unwrap();
+    assert_eq!(
+        (defender.tool, defender.energy.clone()),
+        (Some(cape()), vec![mist()])
+    );
+
+    // Mega Dragalge ex: every Tool and Special Energy on their side, the Bench included.
+    let mut s = board(
+        with_energy(dragalge(), &[Water, Water]),
+        with_cards(
+            holding(InPlay::new(charmander(), 0), cape()),
+            &[spiky(), energy(Fire)],
+        ),
+    );
+    s.players[1].bench = vec![with_cards(froakie_with(helmet()), &[spiky()])];
+    s.players[0].active.as_mut().unwrap().tool = Some(helmet());
+    let before = sorted_cards(&s, 1);
+    let game = attack_with(s, 0);
+    let (active, bench) = (
+        game.state.players[1].active.as_ref().unwrap(),
+        &game.state.players[1].bench[0],
+    );
+    assert_eq!(
+        (active.tool, active.energy.clone()),
+        (None, vec![energy(Fire)])
+    );
+    assert_eq!((bench.tool, bench.energy.clone()), (None, vec![]));
+    assert_eq!(
+        game.state.players[0].active.as_ref().unwrap().tool,
+        Some(helmet())
+    );
+    assert_eq!(game.state.players[1].discard.len(), 4);
+    assert_eq!(sorted_cards(&game.state, 1), before);
+}
+
+/// Their Active Ogerpon ex (a Tera Pokémon) with 6 Benched Pokémon under Area Zero Underdepths.
+fn zero_board(attacker: InPlay) -> State {
+    let mut s = setup(attacker, InPlay::new(ogerpon(), 0));
+    s.players[1].bench = vec![InPlay::new(froakie(), 0); 6];
+    s.stadium = Some((area_zero(), 1));
+    s
+}
+
+#[test]
+fn stadium_attacks_check_or_discard_the_stadium() {
+    // Skarmory Big Storm: the Stadium goes, its owner fits their Bench; no Stadium: only damage.
+    let skarmory = with_energy(skarmory(), &[Water; 3]);
+    let s = zero_board(skarmory.clone());
+    let before = sorted_cards(&s, 1);
+    let mut game = attack_with(s, 1);
+    assert_eq!(game.state.stadium, None);
+    assert_eq!(discards(&game), vec![(1, Some(area_zero()), 0)]);
+    assert_eq!(
+        effect_prompt(&game.state).map(|p| p.kind),
+        Some(PromptKind::DiscardBench)
+    );
+    assert_eq!(game.decision_player(), 1);
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert_eq!(game.state.players[1].bench.len(), 5);
+    assert_eq!(sorted_cards(&game.state, 1).len(), before.len());
+    let mut s = setup(skarmory, InPlay::new(dragapult(), 0));
+    s.players[1].bench.push(InPlay::new(froakie(), 0));
+    let game = attack_with(s, 1);
+    assert!(discards(&game).is_empty());
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 90)]);
+
+    // Wooloo: "you may" discard; Yes or Done after the damage.
+    let wooloo = with_energy(wooloo(), &[Water; 2]);
+    let mut s = board(wooloo.clone(), InPlay::new(dragapult(), 0));
+    s.stadium = Some((area_zero(), 1));
+    let mut game = attack_with(s.clone(), 0);
+    assert_eq!(game.legal_actions(), vec![Action::Yes, Action::Done]);
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 30)]);
+    let mut declined = game.clone();
+    game.step(&Action::Yes).unwrap();
+    assert_eq!(game.state.stadium, None);
+    assert_eq!(discards(&game), vec![(1, Some(area_zero()), 0)]);
+    declined.step(&Action::Done).unwrap();
+    assert_eq!(declined.state.stadium, Some((area_zero(), 1)));
+    s.stadium = None;
+    assert!(in_main(&attack_with(s, 0)));
+
+    // Chi-Yu Ground Melter: +60 and the Stadium goes; none: 60.
+    let chi_yu = with_energy(chi_yu(), &[Fire, Water]);
+    let mut s = board(chi_yu, InPlay::new(dragapult(), 0));
+    let none = attack_with(s.clone(), 1);
+    assert_eq!(hits(&none, 1), vec![(Some(dragapult()), 60)]);
+    s.stadium = Some((area_zero(), 0));
+    let game = attack_with(s, 1);
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 120)]);
+    assert_eq!(game.state.stadium, None);
+    assert_eq!(game.state.players[0].discard, vec![area_zero()]);
+
+    // Dhelmise: +50 for my Stadium only.
+    let dhelmise = with_energy(dhelmise(), &[Grass, Water]);
+    for (owner, damage) in [(0, 80), (1, 30)] {
+        let mut s = board(dhelmise.clone(), InPlay::new(dragapult(), 0));
+        s.stadium = Some((area_zero(), owner));
+        let game = attack_with(s, 0);
+        assert_eq!(hits(&game, 1), vec![(Some(dragapult()), damage)], "{owner}");
+        assert!(game.state.stadium.is_some());
+    }
+}
+
+#[test]
+fn tool_count_and_tool_bonus_attacks() {
+    let target = || InPlay::new(dragapult(), 0);
+    let damage = |s: State, index: u8| hits(&attack_with(s, index), 1)[0].1;
+
+    // Heat Rotom: 30 per Tool on my Pokémon (their Tools do not count).
+    let rotom = holding(with_energy(heat_rotom(), &[Water; 2]), helmet());
+    let mut s = board(rotom, holding(target(), fan()));
+    s.players[0].bench.push(froakie_with(fan()));
+    s.players[0].bench.push(InPlay::new(froakie(), 0));
+    assert_eq!(damage(s.clone(), 1), 60);
+    // ... counted even under Jamming Tower.
+    s.stadium = Some((tower(), 1));
+    assert_eq!(damage(s, 1), 60);
+
+    // Bronzong Tool Drop: 40 per Tool on all Pokémon: 1 of mine, 2 of theirs.
+    let mut s = board(
+        holding(with_energy(bronzong(), &[Water; 3]), helmet()),
+        holding(target(), fan()),
+    );
+    s.players[1].bench = vec![froakie_with(helmet())];
+    assert_eq!(damage(s.clone(), 1), 120);
+    s.stadium = Some((tower(), 1));
+    assert_eq!(damage(s, 1), 120);
+
+    // Cobalion Metal Arms: 80, or 120 with a Tool on itself.
+    let arms = with_energy(cobalion(), &[Metal, Metal, Water]);
+    assert_eq!(damage(board(arms.clone(), target()), 1), 80);
+    assert_eq!(damage(board(holding(arms, helmet()), target()), 1), 120);
+
+    // Probopass Assault Laser: +80 when their Active has a Tool, not their Bench.
+    let laser = with_energy(probopass(), &[Water; 3]);
+    assert_eq!(
+        damage(board(laser.clone(), holding(target(), fan())), 0),
+        160
+    );
+    let mut s = board(laser, target());
+    s.players[1].bench = vec![froakie_with(fan())];
+    assert_eq!(damage(s, 0), 80);
+}
+
+#[test]
+fn discard_up_to_two_tools() {
+    // Minccino Cleaning Up: their Pokémon with a Tool, a pick at a time, at most two.
+    let minccino = with_energy(minccino(), &[Water; 2]);
+    let mut s = board(
+        minccino.clone(),
+        holding(InPlay::new(charmander(), 0), cape()),
+    );
+    s.players[1].bench = vec![froakie_with(helmet())];
+    let before = sorted_cards(&s, 1);
+    let mut game = attack_with(s, 1);
+    assert_eq!(
+        game.legal_actions(),
+        vec![theirs(Slot::Active), theirs(Slot::Bench(0)), Action::Done]
+    );
+    assert_eq!(
+        effect_prompt(&game.state).map(|p| (p.kind, p.count, p.max)),
+        Some((PromptKind::DiscardEnergy, 0, 2))
+    );
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    assert_eq!(
+        game.legal_actions(),
+        vec![theirs(Slot::Active), Action::Done]
+    );
+    game.step(&Action::Done).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[1].bench[0].tool, None);
+    assert_eq!(
+        game.state.players[1].active.as_ref().unwrap().tool,
+        Some(cape())
+    );
+    assert_eq!(sorted_cards(&game.state, 1), before);
+
+    // Three Tools: two picks end the effect.
+    let mut s = board(minccino.clone(), froakie_with(cape()));
+    s.players[1].bench = vec![froakie_with(helmet()), froakie_with(fan())];
+    let mut game = attack_with(s, 1);
+    game.step(&theirs(Slot::Active)).unwrap();
+    game.step(&theirs(Slot::Bench(1))).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[1].bench[0].tool, Some(helmet()));
+    assert_eq!(game.state.players[1].bench[1].tool, None);
+
+    // Mist Energy: the Pokémon is not an option; with nothing to pick the effect just ends.
+    let mut s = board(
+        minccino.clone(),
+        with_cards(froakie_with(cape()), &[mist()]),
+    );
+    s.players[1].bench = vec![froakie_with(helmet())];
+    let game = attack_with(s, 1);
+    assert_eq!(
+        game.legal_actions(),
+        vec![theirs(Slot::Bench(0)), Action::Done]
+    );
+    let s = board(minccino, InPlay::new(froakie(), 0));
+    assert!(in_main(&attack_with(s, 1)));
+
+    // Tool Scrapper: either side's Tools; not playable with none in play.
+    let mut s = board(InPlay::new(charmander(), 0), froakie_with(helmet()));
+    s.players[0].active.as_mut().unwrap().tool = Some(cape());
+    s.players[0].hand = vec![scrapper()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(scrapper())).unwrap();
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine(Slot::Active), theirs(Slot::Active), Action::Done]
+    );
+    game.step(&mine(Slot::Active)).unwrap();
+    game.step(&theirs(Slot::Active)).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].discard, vec![scrapper(), cape()]);
+    assert_eq!(game.state.players[1].discard, vec![helmet()]);
+    let mut s = board(InPlay::new(charmander(), 0), InPlay::new(froakie(), 0));
+    s.players[0].hand = vec![scrapper()];
+    assert!(!can_play(&Game::from_state(s, 1), scrapper()));
+
+    // Taking the Cape off a Pokémon carrying 100 damage Knocks it Out.
+    let mut hurt = holding(InPlay::new(charmander(), 0), cape());
+    hurt.damage = 100;
+    let mut s = board(InPlay::new(charmander(), 0), hurt);
+    s.players[0].hand = vec![scrapper()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(scrapper())).unwrap();
+    game.step(&theirs(Slot::Active)).unwrap();
+    assert_eq!(logged(&game, EventKind::KnockOut).len(), 1);
+}
+
+#[test]
+fn enhanced_hammer_and_megaton_blower() {
+    // Hammer: only Pokémon with Special Energy; then only the Special Energy card.
+    let mut s = board(
+        InPlay::new(charmander(), 0),
+        with_cards(InPlay::new(charmander(), 0), &[spiky(), energy(Fire)]),
+    );
+    s.players[1].bench = vec![
+        with_cards(InPlay::new(froakie(), 0), &[water()]),
+        with_cards(InPlay::new(froakie(), 0), &[mist()]),
+    ];
+    s.players[0].hand = vec![hammer()];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::PlayTrainer(hammer())).unwrap();
+    assert_eq!(
+        game.legal_actions(),
+        vec![theirs(Slot::Active), theirs(Slot::Bench(1))]
+    );
+    game.step(&theirs(Slot::Active)).unwrap();
+    assert_eq!(game.legal_actions(), vec![Action::ChooseCard(spiky())]);
+    game.step(&Action::ChooseCard(spiky())).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[1].discard, vec![spiky()]);
+    // Only Basic Energy in play: Hammer is not playable.
+    s.players[1].active.as_mut().unwrap().energy = vec![energy(Fire)];
+    s.players[1].bench[1].energy = vec![];
+    assert!(!can_play(&Game::from_state(s, 1), hammer()));
+
+    // Blower: every Tool and Special Energy, and the Stadium; Basic Energy stays.
+    let mut s = board(
+        InPlay::new(charmander(), 0),
+        with_cards(
+            holding(InPlay::new(charmander(), 0), cape()),
+            &[spiky(), energy(Fire)],
+        ),
+    );
+    s.players[1].bench = vec![with_cards(froakie_with(helmet()), &[mist()])];
+    s.players[0].active.as_mut().unwrap().tool = Some(fan());
+    s.stadium = Some((area_zero(), 1));
+    s.players[0].hand = vec![blower()];
+    let before = [sorted_cards(&s, 0), sorted_cards(&s, 1)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(blower())).unwrap();
+    assert!(in_main(&game));
+    let (active, bench) = (
+        game.state.players[1].active.as_ref().unwrap(),
+        &game.state.players[1].bench[0],
+    );
+    assert_eq!(
+        (active.tool, active.energy.clone()),
+        (None, vec![energy(Fire)])
+    );
+    assert_eq!((bench.tool, bench.energy.clone()), (None, vec![]));
+    assert_eq!(game.state.stadium, None);
+    assert_eq!(
+        game.state.players[0].active.as_ref().unwrap().tool,
+        Some(fan())
+    );
+    assert_eq!(game.state.players[1].discard.len(), 5);
+    assert_eq!(sorted_cards(&game.state, 0), before[0]);
+    assert_eq!(sorted_cards(&game.state, 1), before[1]);
+
+    // Nothing to discard: not playable.
+    let mut s = board(InPlay::new(charmander(), 0), InPlay::new(froakie(), 0));
+    s.players[0].hand = vec![blower()];
+    assert!(!can_play(&Game::from_state(s, 1), blower()));
+}
+
+#[test]
+fn growing_grass_energy_adds_hp_to_grass_pokemon() {
+    let mut s = board(InPlay::new(charmander(), 0), InPlay::new(froakie(), 0));
+    s.players[0].active = Some(with_cards(InPlay::new(ogerpon(), 0), &[grass_energy()]));
+    s.players[1].active = Some(with_cards(InPlay::new(charmander(), 0), &[grass_energy()]));
+    let game = Game::from_state(s, 1);
+    let hp = |p: usize| max_hp(&game.state, game.state.players[p].active.as_ref().unwrap());
+    assert_eq!((hp(0), hp(1)), (230, 80));
+
+    // Paying it as a Retreat Cost lowers the HP: 215 damage Knocks Ogerpon ex Out on the Bench.
+    let mut s = board(
+        with_cards(InPlay::new(ogerpon(), 0), &[grass_energy()]),
+        InPlay::new(froakie(), 0),
+    );
+    s.players[0].active.as_mut().unwrap().damage = 215;
+    s.players[0].bench.push(InPlay::new(froakie(), 0));
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Retreat { to: 0 }).unwrap();
+    assert_eq!(
+        logged(&game, EventKind::KnockOut),
+        vec![(0, Some(ogerpon()), 0)]
+    );
+    assert_eq!(game.state.players[1].prizes.len(), 4);
+}
+
+#[test]
+fn ace_nullifier_blocks_ace_spec_cards() {
+    let locked = |s: State| {
+        let game = Game::from_state(s, 1);
+        let attach = game
+            .legal_actions()
+            .iter()
+            .any(|a| matches!(a, Action::AttachTool { card, .. } if *card == cape()));
+        (attach, can_play(&game, blower()))
+    };
+    let mut s = board(
+        InPlay::new(charmander(), 0),
+        holding(InPlay::new(genesect(), 0), helmet()),
+    );
+    s.players[0].hand = vec![cape(), blower()];
+    s.stadium = Some((area_zero(), 1));
+    assert_eq!(locked(s.clone()), (false, false));
+
+    // From the Bench too; a Tool that is not an ACE SPEC card still attaches.
+    let mut bench = s.clone();
+    bench.players[1].active = Some(InPlay::new(froakie(), 0));
+    bench.players[1].bench = vec![holding(InPlay::new(genesect(), 0), helmet())];
+    assert_eq!(locked(bench), (false, false));
+    let mut other = s.clone();
+    other.players[0].hand = vec![fan()];
+    let game = Game::from_state(other, 1);
+    assert!(game.legal_actions().contains(&Action::AttachTool {
+        card: fan(),
+        target: Slot::Active
+    }));
+
+    // Genesect without a Tool: both legal. The lock is on the opponent only.
+    s.players[1].active.as_mut().unwrap().tool = None;
+    assert_eq!(locked(s.clone()), (true, true));
+    s.players[1].active.as_mut().unwrap().tool = Some(helmet());
+    s.players[0].active = Some(holding(InPlay::new(genesect(), 0), helmet()));
+    s.players[0].bench = vec![InPlay::new(froakie(), 0)];
+    s.players[0].hand = vec![cape(), blower()];
+    s.players[1].active = Some(with_cards(InPlay::new(charmander(), 0), &[spiky()]));
+    assert_eq!(locked(s), (true, true));
+}

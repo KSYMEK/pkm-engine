@@ -1,0 +1,559 @@
+//! Damage reactions on the Attacking Pokémon (Spiky Energy, Handheld Fan, Abilities like Poison
+//! Point) and the prize hooks of a Knocked Out Pokémon (Lillie's Pearl, Shedinja, ...).
+
+use crate::common::*;
+use pkm_engine::actions::Action;
+use pkm_engine::cards::CardId;
+use pkm_engine::cards::EnergyType::{Darkness, Fire, Lightning, Psychic, Water};
+use pkm_engine::effects::PromptKind;
+use pkm_engine::game::Game;
+use pkm_engine::observe::effect_prompt;
+use pkm_engine::state::{EventKind, GameResult, InPlay, Slot, Special, State};
+use pkm_engine::testing::{coin_seed, energy, logged, print};
+
+fn spiky() -> CardId {
+    print("JTG", "159")
+}
+
+fn fan() -> CardId {
+    print("TWM", "150")
+}
+
+fn helmet() -> CardId {
+    print("TWM", "158")
+}
+
+fn pearl() -> CardId {
+    print("JTG", "151")
+}
+
+fn lillies_clefairy() -> CardId {
+    print("JTG", "56")
+}
+
+fn shedinja() -> CardId {
+    print("MEG", "61")
+}
+
+fn pecharunt() -> CardId {
+    print("SFA", "39")
+}
+
+fn mega_gengar() -> CardId {
+    print("PFL", "56")
+}
+
+fn munkidori() -> CardId {
+    print("SFA", "37")
+}
+
+fn hydreigon() -> CardId {
+    print("WHT", "67")
+}
+
+fn roselia() -> CardId {
+    print("TEF", "8")
+}
+
+fn numel() -> CardId {
+    print("ASC", "27")
+}
+
+fn bruxish() -> CardId {
+    print("SSP", "49")
+}
+
+fn scrafty() -> CardId {
+    print("ASC", "135")
+}
+
+fn turtonator() -> CardId {
+    print("POR", "17")
+}
+
+fn pincurchin() -> CardId {
+    print("ASC", "68")
+}
+
+fn iron_thorns() -> CardId {
+    print("TWM", "77")
+}
+
+fn abra() -> CardId {
+    print("MEG", "54")
+}
+
+fn battle_cage() -> CardId {
+    print("PFL", "85")
+}
+
+fn legendary_summit() -> CardId {
+    print("DLR", "96")
+}
+
+/// Charmander ready to use Fire Claws (30).
+fn claws() -> InPlay {
+    with_energy(charmander(), &[Fire, Fire])
+}
+
+/// Dragapult ex ready to use Jet Headbutt (70).
+fn jet() -> InPlay {
+    with_energy(dragapult(), &[Water])
+}
+
+/// Latias ex ready to use Eon Blade (200).
+fn blade() -> InPlay {
+    with_energy(latias(), &[Psychic; 3])
+}
+
+fn holding(card: CardId, tool: CardId) -> InPlay {
+    let mut mon = InPlay::new(card, 0);
+    mon.tool = Some(tool);
+    mon
+}
+
+fn with_cards(mut mon: InPlay, cards: &[CardId]) -> InPlay {
+    mon.energy.extend(cards);
+    mon
+}
+
+/// Player 0 attacks with attack `index`; player 1 keeps a Froakie on the Bench.
+fn attack(attacker: InPlay, index: u8, defender: InPlay) -> Game {
+    let mut s = setup(attacker, defender);
+    s.players[1].bench.push(InPlay::new(froakie(), 0));
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(index)).unwrap();
+    game
+}
+
+fn counters(game: &Game) -> Vec<(u8, Option<CardId>, i16)> {
+    logged(game, EventKind::Counters)
+}
+
+fn prizes_left(game: &Game, player: usize) -> usize {
+    game.state.players[player].prizes.len()
+}
+
+#[test]
+fn spiky_energy_puts_counters_on_the_attacker() {
+    let defender = with_cards(InPlay::new(charmander(), 0), &[spiky(), energy(Fire)]);
+    let game = attack(jet(), 0, defender);
+    assert_eq!(hits(&game, 1), vec![(Some(charmander()), 70)]);
+    assert_eq!(counters(&game), vec![(0, Some(dragapult()), 20)]);
+    assert_eq!(game.state.players[0].active.as_ref().unwrap().damage, 20);
+
+    // Latias ex knocks Charmander out; the counters still land.
+    let defender = with_cards(InPlay::new(charmander(), 0), &[spiky(), energy(Fire)]);
+    let game = attack(blade(), 0, defender);
+    assert_eq!(logged(&game, EventKind::KnockOut).len(), 1);
+    assert_eq!(counters(&game), vec![(0, Some(latias()), 20)]);
+
+    // Two Spiky Energy: two events.
+    let defender = with_cards(InPlay::new(froakie(), 0), &[spiky(), spiky()]);
+    let game = attack(jet(), 0, defender);
+    assert_eq!(counters(&game), vec![(0, Some(dragapult()), 20); 2]);
+    assert_eq!(game.state.players[0].active.as_ref().unwrap().damage, 40);
+
+    // Only the Active reacts: Cruel Arrow hits a Benched Pokémon with Spiky Energy.
+    let mut s = setup(
+        with_energy(fezandipiti(), &[Water; 3]),
+        InPlay::new(froakie(), 0),
+    );
+    s.players[1]
+        .bench
+        .push(with_cards(InPlay::new(froakie(), 0), &[spiky()]));
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    assert!(counters(&game).is_empty());
+}
+
+#[test]
+fn reactions_follow_an_attacker_that_switched_out() {
+    let mut s = setup(
+        with_energy(abra(), &[Psychic]),
+        with_cards(InPlay::new(charmander(), 0), &[spiky()]),
+    );
+    s.players[0].bench.push(InPlay::new(froakie(), 0));
+    s.players[1].bench.push(InPlay::new(froakie(), 0));
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    let me = &game.state.players[0];
+    assert_eq!(me.active.as_ref().unwrap().top_card(), froakie());
+    assert_eq!(me.bench[0].top_card(), abra());
+    assert_eq!(me.bench[0].damage, 20);
+    assert_eq!(me.active.as_ref().unwrap().damage, 0);
+    assert_eq!(counters(&game), vec![(0, Some(abra()), 20)]);
+
+    // Poison Point: a Benched Pokémon has no Special Conditions.
+    let mut s = setup(with_energy(abra(), &[Psychic]), InPlay::new(roselia(), 0));
+    s.players[0].bench.push(InPlay::new(froakie(), 0));
+    s.players[1].bench.push(InPlay::new(froakie(), 0));
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert!(!game.state.players[0].bench[0].poisoned);
+    assert!(logged(&game, EventKind::Condition).is_empty());
+}
+
+#[test]
+fn damage_reaction_abilities_hit_the_attacker() {
+    // Roselia: Poison Point. It is Knocked Out (weak to Fire); the reaction still happens.
+    let game = attack(claws(), 0, InPlay::new(roselia(), 0));
+    assert!(game.state.players[0].active.as_ref().unwrap().poisoned);
+    assert_eq!(
+        logged(&game, EventKind::Condition),
+        vec![(0, Some(charmander()), Special::Poisoned as i16)]
+    );
+    // Numel: Burned.
+    let game = attack(claws(), 0, InPlay::new(numel(), 0));
+    // (the Checkup coin may heal it at once, so read the log)
+    assert_eq!(
+        logged(&game, EventKind::Condition),
+        vec![(0, Some(charmander()), Special::Burned as i16)]
+    );
+    // Bruxish: 3 counters.
+    let game = attack(claws(), 0, InPlay::new(bruxish(), 0));
+    assert_eq!(counters(&game), vec![(0, Some(charmander()), 30)]);
+
+    // Mega Scrafty ex: 5 counters Knock Out a Kangaskhan ex with 260 damage, after the attack.
+    let mut attacker = with_energy(kangaskhan(), &[Water; 3]);
+    attacker.damage = 260;
+    let s = setup(attacker, InPlay::new(scrafty(), 0));
+    let seed = coin_seed(&s, &Action::Attack(0), false);
+    let mut s = s;
+    s.players[1].bench.push(InPlay::new(froakie(), 0));
+    s.players[0].bench.push(InPlay::new(froakie(), 0));
+    let mut game = Game::from_state(s, seed);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(counters(&game), vec![(0, Some(kangaskhan()), 50)]);
+    assert_eq!(
+        logged(&game, EventKind::KnockOut),
+        vec![(0, Some(kangaskhan()), 0)]
+    );
+
+    // Turtonator: the owner of the Ability chooses the Energy.
+    let mut s = setup(
+        with_energy(charmander(), &[Fire, Water]),
+        InPlay::new(turtonator(), 0),
+    );
+    s.players[1].bench.push(InPlay::new(froakie(), 0));
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.decision_player(), 1);
+    assert_eq!(
+        game.legal_actions(),
+        sorted(vec![energy(Fire), energy(Water)])
+            .into_iter()
+            .map(Action::ChooseCard)
+            .collect::<Vec<_>>()
+    );
+    game.step(&Action::ChooseCard(energy(Water))).unwrap();
+    let me = &game.state.players[0];
+    assert_eq!(me.discard, vec![energy(Water)]);
+    assert_eq!(me.active.as_ref().unwrap().energy, vec![energy(Fire)]);
+
+    // Hop's Pincurchin ex has no Ability under my Active Iron Thorns ex (Initialization).
+    let thorns = with_energy(iron_thorns(), &[Lightning; 3]);
+    let game = attack(thorns, 0, InPlay::new(pincurchin(), 0));
+    assert!(!hits(&game, 1).is_empty());
+    assert!(counters(&game).is_empty());
+    // The same Ability works against anyone else.
+    let game = attack(claws(), 0, InPlay::new(pincurchin(), 0));
+    assert_eq!(counters(&game), vec![(0, Some(charmander()), 30)]);
+}
+
+#[test]
+fn handheld_fan_moves_an_energy_of_the_attacker() {
+    let mut s = setup(
+        with_energy(charmander(), &[Fire, Water]),
+        holding(froakie(), fan()),
+    );
+    s.players[0].bench.push(InPlay::new(froakie(), 0));
+    s.players[1].bench.push(InPlay::new(froakie(), 0));
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.decision_player(), 1);
+    assert_eq!(
+        effect_prompt(&game.state).unwrap().kind,
+        PromptKind::MoveEnergy
+    );
+    assert_eq!(
+        game.legal_actions(),
+        sorted(vec![energy(Fire), energy(Water)])
+            .into_iter()
+            .map(Action::ChooseCard)
+            .collect::<Vec<_>>()
+    );
+    game.step(&Action::ChooseCard(energy(Water))).unwrap();
+    assert_eq!(game.legal_actions(), vec![theirs(Slot::Bench(0))]);
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    let me = &game.state.players[0];
+    assert_eq!(me.bench[0].energy, vec![energy(Water)]);
+    assert_eq!(me.active.as_ref().unwrap().energy, vec![energy(Fire)]);
+    assert_eq!(
+        logged(&game, EventKind::Attach),
+        vec![(0, Some(energy(Water)), 0)]
+    );
+    assert!(game.state.pending.is_empty() && game.state.effects.is_empty());
+
+    // No Bench for the attacker's side: nothing to decide.
+    let mut s = setup(
+        with_energy(charmander(), &[Fire, Water]),
+        holding(froakie(), fan()),
+    );
+    s.players[1].bench.push(InPlay::new(froakie(), 0));
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert!(game.state.pending.is_empty() && game.state.effects.is_empty());
+    assert_eq!(
+        game.state.players[0].active.as_ref().unwrap().energy.len(),
+        2
+    );
+}
+
+#[test]
+fn reactions_run_in_order_after_the_attack() {
+    let mut defender = with_cards(holding(bruxish(), helmet()), &[spiky()]);
+    defender.energy.push(energy(Water));
+    let game = attack(jet(), 0, defender.clone());
+    let events: Vec<(EventKind, i16)> = game
+        .state
+        .events
+        .iter()
+        .skip_while(|e| e.kind != EventKind::Damage)
+        .map(|e| (e.kind, e.value))
+        .collect();
+    assert_eq!(
+        events[..4],
+        [
+            (EventKind::Damage, 70),
+            (EventKind::Draw, 2),
+            (EventKind::Counters, 20),
+            (EventKind::Counters, 30)
+        ]
+    );
+    assert_eq!(game.state.players[0].active.as_ref().unwrap().damage, 50);
+
+    // Battle Cage and my attacker on the Bench: the Ability's counters are blocked, Spiky's land.
+    let mut s = setup(with_energy(abra(), &[Psychic]), defender);
+    s.players[0].bench.push(InPlay::new(froakie(), 0));
+    s.players[1].bench.push(InPlay::new(froakie(), 0));
+    s.stadium = Some((battle_cage(), 1));
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert_eq!(counters(&game), vec![(0, Some(abra()), 20)]);
+    assert_eq!(game.state.players[0].bench[0].damage, 20);
+}
+
+/// Player 0's `attacker` (Active) KOs player 1's Active `defender`, which has damage `damage`;
+/// both have a Bench so the game goes on. Returns (their Prize cards left, mine left).
+fn knock_out(
+    attacker: InPlay,
+    defender: InPlay,
+    damage: u16,
+    bench: Vec<InPlay>,
+    stadium: Option<CardId>,
+) -> usize {
+    let mut defender = defender;
+    defender.damage = damage;
+    let mut s: State = setup(attacker, defender);
+    s.players[0].bench.push(InPlay::new(froakie(), 0));
+    s.players[1].bench = bench;
+    s.players[1].bench.push(InPlay::new(froakie(), 0));
+    s.stadium = stadium.map(|c| (c, 1));
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(logged(&game, EventKind::KnockOut).len(), 1);
+    prizes_left(&game, 0)
+}
+
+#[test]
+fn prize_hooks_change_the_prizes_taken() {
+    // Lillie's Pearl on a Lillie's Pokémon ex: 2 - 1.
+    let clefairy = InPlay::new(lillies_clefairy(), 0);
+    assert_eq!(knock_out(blade(), clefairy.clone(), 150, vec![], None), 4);
+    assert_eq!(
+        knock_out(
+            blade(),
+            holding(lillies_clefairy(), pearl()),
+            150,
+            vec![],
+            None
+        ),
+        5
+    );
+    // Not a Lillie's Pokémon: the Pearl does nothing.
+    assert_eq!(
+        knock_out(blade(), holding(pecharunt(), pearl()), 0, vec![], None),
+        4
+    );
+
+    // Shedinja: nothing for an ex attacker, 1 for anyone else.
+    assert_eq!(
+        knock_out(blade(), InPlay::new(shedinja(), 0), 0, vec![], None),
+        6
+    );
+    assert_eq!(
+        knock_out(claws(), InPlay::new(shedinja(), 0), 40, vec![], None),
+        5
+    );
+
+    // Shadowy Concealment does not stack: Pecharunt ex (Darkness ex) with two Mega Gengar ex.
+    let gengars = vec![InPlay::new(mega_gengar(), 0), InPlay::new(mega_gengar(), 0)];
+    assert_eq!(
+        knock_out(blade(), InPlay::new(pecharunt(), 0), 0, gengars, None),
+        5
+    );
+    // Only against an ex attacker.
+    let gengar = vec![InPlay::new(mega_gengar(), 0)];
+    assert_eq!(
+        knock_out(claws(), InPlay::new(pecharunt(), 0), 190, gengar, None),
+        4
+    );
+
+    // Munkidori ex: 1 fewer with Pecharunt ex in play.
+    let ally = vec![InPlay::new(pecharunt(), 0)];
+    assert_eq!(
+        knock_out(claws(), InPlay::new(munkidori(), 0), 190, ally, None),
+        5
+    );
+    assert_eq!(
+        knock_out(claws(), InPlay::new(munkidori(), 0), 190, vec![], None),
+        4
+    );
+
+    // Legendary Summit: Colorless Pokémon, both sides.
+    let summit = Some(legendary_summit());
+    assert_eq!(
+        knock_out(blade(), InPlay::new(kangaskhan(), 0), 150, vec![], summit),
+        4
+    );
+    assert_eq!(
+        knock_out(blade(), InPlay::new(kangaskhan(), 0), 150, vec![], None),
+        3
+    );
+
+    // Hydreigon ex: 1 more for a Basic.
+    let bite = with_energy(hydreigon(), &[Darkness; 5]);
+    assert_eq!(
+        knock_out(bite.clone(), InPlay::new(charmander(), 0), 0, vec![], None),
+        4
+    );
+    // Not for an evolved Pokémon.
+    assert_eq!(
+        knock_out(bite, InPlay::new(dragapult(), 0), 300, vec![], None),
+        4
+    );
+}
+
+#[test]
+fn ko_prizes_are_counted_before_anyone_leaves_play() {
+    // Latias ex (190 damage) Knocks Out Shedinja; its Spiky Energy Knocks Latias out.
+    let mut attacker = blade();
+    attacker.damage = 190;
+    let defender = with_cards(InPlay::new(shedinja(), 0), &[spiky()]);
+    let mut s = setup(attacker, defender);
+    s.players[0].bench.push(InPlay::new(froakie(), 0));
+    s.players[1].bench.push(InPlay::new(froakie(), 0));
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(logged(&game, EventKind::KnockOut).len(), 2);
+    assert_eq!(prizes_left(&game, 0), 6);
+    assert_eq!(prizes_left(&game, 1), 4);
+    assert!(!game.is_over());
+}
+
+#[test]
+fn a_reaction_that_takes_both_last_prizes_ties_the_game() {
+    // Latias ex (190 damage) Knocks Out Charmander; its Spiky Energy Knocks Latias out. Each
+    // player takes their last Prize card at once.
+    let mut attacker = blade();
+    attacker.damage = 190;
+    let defender = with_cards(InPlay::new(charmander(), 0), &[spiky()]);
+    let mut s = setup(attacker, defender);
+    s.players[0].bench.push(InPlay::new(froakie(), 0));
+    s.players[1].bench.push(InPlay::new(froakie(), 0));
+    s.players[0].prizes.truncate(1);
+    s.players[1].prizes.truncate(2);
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.result(), Some(GameResult::Tie));
+    assert_eq!(prizes_left(&game, 0), 0);
+    assert_eq!(prizes_left(&game, 1), 0);
+}
+
+#[test]
+fn effect_shields_do_not_stop_spiky_energy_or_a_poison_ability() {
+    // Mist Energy stops the effects of attacks only: Spiky Energy is not an attack, and Poison
+    // Point is an Ability.
+    let mist = print("TEF", "161");
+    let defender = with_cards(InPlay::new(roselia(), 0), &[spiky()]);
+    let game = attack(with_cards(claws(), &[mist]), 0, defender);
+    let me = game.state.players[0].active.as_ref().unwrap();
+    assert!(me.poisoned);
+    assert_eq!(me.damage, 20);
+}
+
+#[test]
+fn a_mega_ex_with_a_fewer_prize_hook_gives_two() {
+    // Mega Kangaskhan ex is worth 3 Prize cards; Legendary Summit (Colorless) takes 1 away.
+    let summit = Some(legendary_summit());
+    assert_eq!(
+        knock_out(blade(), InPlay::new(kangaskhan(), 0), 150, vec![], summit),
+        4
+    );
+}
+
+#[test]
+fn several_knock_outs_in_one_attack_each_use_their_hooks() {
+    // Regice Blizzard: 90 to the Active, 10 to each Benched Pokémon. The Active Kangaskhan (3
+    // Prizes) and a Benched one both fall, and so does a Froakie; Legendary Summit takes 1 off
+    // each Colorless Pokémon: 2 + 2 + 1.
+    let regice = with_energy(print("JTG", "42"), &[Water; 3]);
+    let mut s = setup(regice, InPlay::new(kangaskhan(), 0));
+    s.players[1].active.as_mut().unwrap().damage = 220;
+    let mut bench_ex = InPlay::new(kangaskhan(), 0);
+    bench_ex.damage = 290;
+    let mut bench_froakie = InPlay::new(froakie(), 0);
+    bench_froakie.damage = 50;
+    s.players[1].bench = vec![bench_ex, bench_froakie, InPlay::new(froakie(), 0)];
+    s.players[0].bench.push(InPlay::new(froakie(), 0));
+    s.stadium = Some((legendary_summit(), 1));
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(logged(&game, EventKind::KnockOut).len(), 3);
+    assert_eq!(prizes_left(&game, 0), 1);
+    // Without the Stadium the same attack takes 3 + 3 + 1.
+    let mut s = setup(
+        with_energy(print("JTG", "42"), &[Water; 3]),
+        InPlay::new(kangaskhan(), 0),
+    );
+    s.players[1].active.as_mut().unwrap().damage = 220;
+    let mut bench_ex = InPlay::new(kangaskhan(), 0);
+    bench_ex.damage = 290;
+    s.players[1].bench = vec![bench_ex, InPlay::new(froakie(), 0)];
+    s.players[0].bench.push(InPlay::new(froakie(), 0));
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(prizes_left(&game, 0), 0);
+}
+
+#[test]
+fn lillies_pearl_does_nothing_when_counters_from_a_reaction_knock_out() {
+    // Lillie's Clefairy ex with the Pearl hits a Spiky Energy Pokémon; the counters (not attack
+    // damage) Knock it out, so the Pearl takes no Prize card away.
+    let mut attacker = holding(lillies_clefairy(), pearl());
+    attacker.energy = vec![energy(Psychic), energy(Water)];
+    attacker.damage = 180;
+    let defender = with_cards(InPlay::new(charmander(), 0), &[spiky()]);
+    let mut s = setup(attacker, defender);
+    s.players[0].bench.push(InPlay::new(froakie(), 0));
+    s.players[1].bench.push(InPlay::new(froakie(), 0));
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(logged(&game, EventKind::KnockOut).len(), 1);
+    assert_eq!(prizes_left(&game, 1), 4);
+}

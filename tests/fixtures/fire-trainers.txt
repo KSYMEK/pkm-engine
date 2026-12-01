@@ -1,0 +1,19 @@
+Pokémon: 24
+4 Charmander ASC 20
+4 Charmeleon PFL 12
+4 Torchic JTG 22
+4 Combusken JTG 23
+2 Meowth ex POR 62
+2 Fezandipiti ex ASC 142
+2 Dreepy TWM 128
+2 Drakloak TWM 129
+Trainer: 16
+4 Ultra Ball MEG 131
+2 Poké Pad POR 81
+2 Boss's Orders MEG 114
+2 Switch MEG 130
+2 Lillie's Determination MEG 119
+2 Judge POR 76
+2 Crushing Hammer POR 71
+Energy: 20
+20 Basic Fire Energy SVE 2

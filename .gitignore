@@ -1,0 +1,14 @@
+# build output
+/target
+__pycache__/
+.venv/
+uv.lock
+
+# the Python module built by maturin
+*.pyd
+*.so
+python/pkm_engine/_core*
+python/pkm_engine/*.pdb
+
+# replays written by `play` and `simulate --replay-dir`
+replays/

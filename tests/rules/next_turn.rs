@@ -1,0 +1,507 @@
+//! Next-turn markers from attack templates: "do N more" (step 2), "takes N more" (step 4),
+//! Harden ("prevent damage of N or less"), retaliation counters, and the locks and shields.
+
+use crate::common::*;
+use pkm_engine::actions::Action;
+use pkm_engine::cards::CardId;
+use pkm_engine::cards::EnergyType::{
+    Darkness, Fighting, Fire, Grass, Lightning, Metal, Psychic, Water,
+};
+use pkm_engine::effects::MarkerKind;
+use pkm_engine::game::Game;
+use pkm_engine::state::{EventKind, InPlay, Marker, Slot, State};
+use pkm_engine::testing::{coin_seed, energy, logged, print};
+
+fn mon(card: CardId) -> InPlay {
+    InPlay::new(card, 0)
+}
+
+fn switch() -> CardId {
+    print("MEG", "130")
+}
+
+fn vibrava() -> CardId {
+    print("SSP", "206")
+}
+
+fn kilowattrel() -> CardId {
+    print("TWM", "76")
+}
+
+fn metagross() -> CardId {
+    print("TEF", "178")
+}
+
+/// Player 0 uses attack `i` from `s` (turn 3); it is then turn 4, player 1.
+fn attack(s: State, i: u8) -> Game {
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(i)).unwrap();
+    assert_eq!((game.state.turn, game.state.current), (4, 1));
+    game
+}
+
+/// Plays `action` from `s` with a seed whose first coin lands on `heads`.
+fn flipped(s: &State, action: &Action, heads: bool) -> Game {
+    let mut game = Game::from_state(s.clone(), coin_seed(s, action, heads));
+    game.step(action).unwrap();
+    game
+}
+
+fn active(game: &Game, player: usize) -> &InPlay {
+    game.state.players[player].active.as_ref().unwrap()
+}
+
+fn kinds(game: &Game, player: usize) -> Vec<MarkerKind> {
+    active(game, player)
+        .markers
+        .iter()
+        .map(|m| m.kind)
+        .collect()
+}
+
+fn markers(game: &Game) -> Vec<(u8, Option<CardId>, i16)> {
+    logged(game, EventKind::Marker)
+}
+
+fn end_turn(game: &mut Game) {
+    game.step(&Action::EndTurn).unwrap();
+}
+
+/// Column `col` of `player`'s Active, seen by both players (markers are public).
+fn feat(game: &Game, player: usize, col: usize) -> f32 {
+    let mine = game.observe(player).pokemon_feats[0][0][col];
+    let theirs = game.observe(1 - player).pokemon_feats[1][0][col];
+    assert_eq!(mine, theirs);
+    mine
+}
+
+fn can_attack(game: &Game) -> bool {
+    game.legal_actions()
+        .iter()
+        .any(|a| matches!(a, Action::Attack(_)))
+}
+
+fn can_retreat(game: &Game) -> bool {
+    game.legal_actions()
+        .iter()
+        .any(|a| matches!(a, Action::Retreat { .. }))
+}
+
+#[test]
+fn next_turn_damage_boosts() {
+    // Kilowattrel TWM 76 Wind Power Charge (10): 120 more in my next turn, on every attack.
+    let charge = |defender: InPlay| {
+        let mut s = setup(
+            with_energy(kilowattrel(), &[Lightning, Lightning]),
+            defender,
+        );
+        s.players[0].bench = vec![mon(charmander())];
+        s.players[0].hand = vec![switch(), switch()];
+        attack(s, 0)
+    };
+    let mut game = charge(mon(dragapult()));
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 10)]);
+    // Marker value 5 = column 24 (deals more), the sum of the "more" markers.
+    assert_eq!(markers(&game), vec![(0, Some(kilowattrel()), 5)]);
+    assert_eq!(feat(&game, 0, 24), 120.0);
+    end_turn(&mut game);
+    assert_eq!(game.state.turn, 5);
+    assert_eq!(feat(&game, 0, 24), 120.0);
+    // Strong Volt (index 1): 100 + 120.
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(hits(&game, 1)[1], (Some(dragapult()), 220));
+    game.step(&Action::ChooseCard(energy(Lightning))).unwrap();
+    assert_eq!(game.state.turn, 6);
+    assert_eq!(feat(&game, 0, 24), 0.0);
+
+    // Switched out and back in turn 5: the marker is gone, Strong Volt does 100.
+    let mut game = charge(mon(dragapult()));
+    end_turn(&mut game);
+    for _ in 0..2 {
+        game.step(&Action::PlayTrainer(switch())).unwrap();
+        game.step(&mine(Slot::Bench(0))).unwrap();
+    }
+    assert_eq!(active(&game, 0).top_card(), kilowattrel());
+    assert!(kinds(&game, 0).is_empty());
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(hits(&game, 1)[1], (Some(dragapult()), 100));
+
+    // Before Weakness: Froakie (weak to Lightning) takes (100 + 120) x 2.
+    let mut game = charge(mon(froakie()));
+    end_turn(&mut game);
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(
+        hits(&game, 1),
+        vec![(Some(froakie()), 20), (Some(froakie()), 440)]
+    );
+
+    // All "more" before any "less": Chikorita's Growl (20 less) in turn 4, then Wind Power
+    // Charge again in turn 5: 10 + 120 - 20 = 110 (not 0 + 120).
+    let chikorita = print("ASC", "8");
+    let mut game = charge(with_energy(chikorita, &[Water]));
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.state.turn, 5);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(
+        hits(&game, 1),
+        vec![(Some(chikorita), 10), (Some(chikorita), 110)]
+    );
+    // ... whatever the order of the markers on the attacker.
+    let mut charged = with_energy(kilowattrel(), &[Lightning]);
+    let kinds = [MarkerKind::DealsLess(20), MarkerKind::DealsMore(120)];
+    charged.markers = kinds.iter().map(|&kind| Marker { kind, turn: 3 }).collect();
+    let game = attack(setup(charged, mon(dragapult())), 0);
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 110)]);
+
+    // Metagross TEF 178 Meteor Mash (60): 60 more, only for Meteor Mash.
+    let mash = || {
+        attack(
+            setup(with_energy(metagross(), &[Metal; 4]), mon(dragapult())),
+            0,
+        )
+    };
+    let mut game = mash();
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 60)]);
+    assert_eq!(markers(&game), vec![(0, Some(metagross()), 5)]);
+    assert_eq!(feat(&game, 0, 24), 60.0);
+    end_turn(&mut game);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(hits(&game, 1)[1], (Some(dragapult()), 120));
+    // Luster Blast (index 1) keeps its printed 200.
+    let mut game = mash();
+    end_turn(&mut game);
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(hits(&game, 1)[1], (Some(dragapult()), 200));
+
+    // Lucario ex PRE 51 Tornado Rush (index 1): 100, then 200.
+    let lucario = with_energy(print("PRE", "51"), &[Fighting, Fighting]);
+    let mut game = attack(setup(lucario, mon(dragapult())), 1);
+    end_turn(&mut game);
+    game.step(&Action::Attack(1)).unwrap();
+    let both = vec![(Some(dragapult()), 100), (Some(dragapult()), 200)];
+    assert_eq!(hits(&game, 1), both);
+}
+
+/// Vibrava (Screech) against their `defender`, my `attacker` on the Bench (turn 3).
+fn screech_state(defender: InPlay, attacker: InPlay) -> State {
+    let mut s = setup(with_energy(vibrava(), &[Water, Water]), defender);
+    s.players[0].bench = vec![attacker];
+    s
+}
+
+/// Vibrava's Screech (turn 3) on their `defender`; turn 4 is theirs.
+fn screech(defender: InPlay, attacker: InPlay) -> Game {
+    attack(screech_state(defender, attacker), 0)
+}
+
+/// They end turn 4; in turn 5 Vibrava retreats and my new Active uses attack `i`.
+fn swap_and_attack(game: &mut Game, i: u8) {
+    end_turn(game);
+    game.step(&Action::Retreat { to: 0 }).unwrap();
+    game.step(&Action::Attack(i)).unwrap();
+}
+
+#[test]
+fn next_turn_markers_follow_the_damage_steps() {
+    let claws = || with_energy(charmander(), &[Fire, Fire]);
+    // Screech (Vibrava SSP 206): their Kangaskhan takes 50 more in my next turn, after W/R.
+    let mut game = screech(mon(kangaskhan()), claws());
+    // Marker value 9 = column 28 (other markers).
+    assert_eq!(markers(&game), vec![(1, Some(kangaskhan()), 9)]);
+    assert_eq!(feat(&game, 1, 28), 1.0);
+    swap_and_attack(&mut game, 0);
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 80)]);
+    // Dudunsparce ex JTG 121 Destructive Drill ignores effects on their Active: no 50 more.
+    let drill = with_energy(print("JTG", "121"), &[Water; 3]);
+    let mut game = screech(mon(kangaskhan()), drill);
+    swap_and_attack(&mut game, 1);
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 150)]);
+    // Kangaskhan retreats in turn 4: the marker leaves with it, the new Active takes 30.
+    let mut s = screech_state(with_energy(kangaskhan(), &[Water; 3]), claws());
+    s.players[1].bench = vec![mon(kangaskhan())];
+    let mut game = attack(s, 0);
+    game.step(&Action::Retreat { to: 0 }).unwrap();
+    assert!(game.state.players[1].bench[0].markers.is_empty());
+    swap_and_attack(&mut game, 0);
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 30)]);
+
+    // "Takes N more" comes before the reductions: Cetitan SSP 54 (Solid Body, 30 less) takes
+    // 20 + 50 - 30 = 40 from my Froakie's Rain Splash.
+    let cetitan = print("SSP", "54");
+    let mut game = screech(mon(cetitan), with_energy(froakie(), &[Water, Water]));
+    swap_and_attack(&mut game, 0);
+    assert_eq!(hits(&game, 1), vec![(Some(cetitan), 40)]);
+    // ... and adds only to damage that is there: Chikorita's Seed Bomb (30) on Metagross
+    // (resists Grass 30) stays 0, no Damage event.
+    let chikorita = with_energy(print("ASC", "8"), &[Grass, Grass]);
+    let mut game = screech(mon(metagross()), chikorita);
+    swap_and_attack(&mut game, 1);
+    assert!(hits(&game, 1).is_empty());
+    assert_eq!(game.state.turn, 6);
+
+    // Mabosstiff PBL 58 Plunging Headbutt (index 1): it takes 100 more in their next turn.
+    let mabosstiff = print("PBL", "58");
+    let s = setup(
+        with_energy(mabosstiff, &[Darkness; 3]),
+        with_energy(dragapult(), &[Water]),
+    );
+    let mut game = attack(s, 1);
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 210)]);
+    assert_eq!(markers(&game), vec![(0, Some(mabosstiff), 9)]);
+    assert_eq!(feat(&game, 0, 28), 1.0);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(hits(&game, 0), vec![(Some(mabosstiff), 170)]);
+
+    // Metapod JTG 2 Harden: the final damage of 60 or less, after Weakness, Resistance and every
+    // defender-side modifier, is prevented.
+    let metapod = print("JTG", "2");
+    let harden = |their: InPlay| attack(setup(with_energy(metapod, &[Grass]), their), 0);
+    let mut game = harden(with_energy(dragapult(), &[Water]));
+    assert_eq!(markers(&game), vec![(0, Some(metapod), 9)]);
+    assert_eq!(feat(&game, 0, 28), 1.0);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(hits(&game, 0), vec![(Some(metapod), 70)]);
+    let mut game = harden(with_energy(froakie(), &[Water, Water]));
+    game.step(&Action::Attack(0)).unwrap();
+    assert!(hits(&game, 0).is_empty());
+    // Fire Claws 30 x 2 (Metapod is weak to Fire) = 60: prevented.
+    let mut game = harden(with_energy(charmander(), &[Fire, Fire]));
+    game.step(&Action::Attack(0)).unwrap();
+    assert!(hits(&game, 0).is_empty());
+    assert_eq!(game.state.turn, 5);
+    // Jet Headbutt's 70 is over 60, but a "takes 30 less" marker lowers it to 40: prevented.
+    let with_marker = |kind: MarkerKind, their: InPlay| {
+        let mut game = harden(their);
+        let marker = Marker { kind, turn: 4 };
+        let metapod = game.state.players[0].active.as_mut().unwrap();
+        metapod.markers.push(marker);
+        game.step(&Action::Attack(0)).unwrap();
+        game
+    };
+    let game = with_marker(
+        MarkerKind::TakesLess(30),
+        with_energy(dragapult(), &[Water]),
+    );
+    assert!(hits(&game, 0).is_empty());
+    // "Takes more" counts too: Froakie's 20 + 50 = 70 is over 60 (dealt), 20 + 40 = 60 is not.
+    let froakie_pair = || with_energy(froakie(), &[Water, Water]);
+    let game = with_marker(MarkerKind::TakesMore(50), froakie_pair());
+    assert_eq!(hits(&game, 0), vec![(Some(metapod), 70)]);
+    let game = with_marker(MarkerKind::TakesMore(40), froakie_pair());
+    assert!(hits(&game, 0).is_empty());
+    // Both: 70 + 50 - 30 = 90 is dealt.
+    let mut game = harden(with_energy(dragapult(), &[Water]));
+    let metapod_mon = game.state.players[0].active.as_mut().unwrap();
+    metapod_mon.markers.push(Marker {
+        kind: MarkerKind::TakesMore(50),
+        turn: 4,
+    });
+    metapod_mon.markers.push(Marker {
+        kind: MarkerKind::TakesLess(30),
+        turn: 4,
+    });
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(hits(&game, 0), vec![(Some(metapod), 90)]);
+    // The Tool too: 70 - 60 (Haban Berry PRE 111, from Dragon) = 10 is prevented. Nothing was
+    // dealt, so the Berry stays.
+    let haban = print("PRE", "111");
+    let mut holder = with_energy(metapod, &[Grass]);
+    holder.tool = Some(haban);
+    let mut game = attack(setup(holder, with_energy(dragapult(), &[Water])), 0);
+    game.step(&Action::Attack(0)).unwrap();
+    assert!(hits(&game, 0).is_empty());
+    assert!(game.state.players[0].discard.is_empty());
+    assert_eq!(
+        game.state.players[0].active.as_ref().unwrap().tool,
+        Some(haban)
+    );
+}
+
+#[test]
+fn retaliation_counters_on_the_attacker() {
+    // `maker` uses attack `i` (turn 3); their Dragapult ex hits it with Jet Headbutt (turn 4).
+    let rammed = |maker: InPlay, i: u8, attacker: InPlay| {
+        let mut s = setup(maker, attacker);
+        s.players[0].bench = vec![mon(charmander())];
+        let mut game = attack(s, i);
+        game.step(&Action::Attack(0)).unwrap();
+        game
+    };
+    let jet = || with_energy(dragapult(), &[Water]);
+    let counters = |game: &Game| logged(game, EventKind::Counters);
+
+    // Bouffalant SSP 151 Ready to Ram: 6 counters on the Attacking Pokémon, right after the hit.
+    let bouffalant = print("SSP", "151");
+    let game = rammed(with_energy(bouffalant, &[Water, Water]), 0, jet());
+    assert_eq!(hits(&game, 0), vec![(Some(bouffalant), 70)]);
+    assert_eq!(counters(&game), vec![(1, Some(dragapult()), 60)]);
+    assert_eq!(active(&game, 1).damage, 40 + 60);
+    // Turn 3's hit, the hit on Bouffalant, then the counters.
+    let order: Vec<EventKind> = game
+        .state
+        .events
+        .iter()
+        .map(|e| e.kind)
+        .filter(|k| matches!(k, EventKind::Damage | EventKind::Counters))
+        .collect();
+    let (hit, counted) = (EventKind::Damage, EventKind::Counters);
+    assert_eq!(order, vec![hit, hit, counted]);
+    // Iron Boulder ex TEF 217 Repulsor Axe: 8; Mega Slowbro ex PBL 31 Shellnado Spin: 12.
+    let boulder = with_energy(print("TEF", "217"), &[Fighting, Water]);
+    let game = rammed(boulder, 0, jet());
+    assert_eq!(counters(&game), vec![(1, Some(dragapult()), 80)]);
+    let slowbro = with_energy(print("PBL", "31"), &[Psychic; 3]);
+    let game = rammed(slowbro, 0, jet());
+    assert_eq!(counters(&game), vec![(1, Some(dragapult()), 120)]);
+
+    // Knocked Out by the hit (60 + 70 = 130 HP): the counters still land.
+    let mut hurt = with_energy(bouffalant, &[Water, Water]);
+    hurt.damage = 60;
+    let game = rammed(hurt, 0, jet());
+    assert_eq!(counters(&game), vec![(1, Some(dragapult()), 60)]);
+    assert_eq!(
+        logged(&game, EventKind::KnockOut),
+        vec![(0, Some(bouffalant), 0)]
+    );
+
+    // The counters land after the attack ends. Torterra ex TEF 12 (40 damage from turn 3) uses
+    // Jungle Hammer, which Knocks Bouffalant Out and then heals 50: 40 - 50 -> 0, then the 60
+    // counters = 60 (counters first would leave 100 - 50 = 50).
+    let torterra = with_energy(print("TEF", "12"), &[Grass, Water, Water]);
+    let mut s = setup(with_energy(bouffalant, &[Water, Water]), torterra);
+    s.players[0].bench = vec![mon(charmander())];
+    let mut game = attack(s, 0);
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(active(&game, 1).damage, 60);
+    assert_eq!(counters(&game), vec![(1, Some(print("TEF", "12")), 60)]);
+    assert_eq!(
+        logged(&game, EventKind::KnockOut),
+        vec![(0, Some(bouffalant), 0)]
+    );
+
+    // Hit, then switched to the Bench by the same attack (Mightyena TEF 106, 50 damage then
+    // "switch out"): the counters were earned at the hit and still land.
+    let mightyena = with_energy(print("TEF", "106"), &[Darkness, Water]);
+    let mut s = setup(with_energy(bouffalant, &[Water, Water]), mightyena);
+    s.players[0].bench = vec![mon(charmander())];
+    let mut game = attack(s, 0);
+    game.step(&Action::Attack(0)).unwrap();
+    let choose = game.legal_actions()[0].clone();
+    game.step(&choose).unwrap();
+    assert_eq!(counters(&game), vec![(1, Some(print("TEF", "106")), 60)]);
+    assert_eq!(active(&game, 0).top_card(), charmander());
+    let benched: Vec<CardId> = game.state.players[0]
+        .bench
+        .iter()
+        .map(|m| m.top_card())
+        .collect();
+    assert_eq!(benched, vec![bouffalant]);
+
+    // Mist Energy on the attacker stops the counters (an effect of my attack).
+    let mist = print("TEF", "161");
+    let mut misty = mon(dragapult());
+    misty.energy = vec![mist];
+    let game = rammed(with_energy(bouffalant, &[Water, Water]), 0, misty);
+    assert_eq!(hits(&game, 0), vec![(Some(bouffalant), 70)]);
+    assert!(counters(&game).is_empty());
+}
+
+#[test]
+fn next_turn_protection_and_locks() {
+    // Manectric PBL 89 Flashing Barrier: no damage from Evolution Pokémon in their next turn.
+    let manectric = print("PBL", "89");
+    let barrier = |their: InPlay| attack(setup(with_energy(manectric, &[Lightning; 2]), their), 0);
+    let mut game = barrier(with_energy(dragapult(), &[Water]));
+    game.step(&Action::Attack(0)).unwrap();
+    assert!(hits(&game, 0).is_empty());
+    let mut game = barrier(with_energy(charmander(), &[Fire, Fire]));
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(hits(&game, 0), vec![(Some(manectric), 30)]);
+
+    // Deoxys CRI 33 Psy Protection: no damage from Pokémon with an Ability (Latias ex).
+    let deoxys = print("CRI", "33");
+    let shield = |their: InPlay| attack(setup(with_energy(deoxys, &[Psychic; 3]), their), 0);
+    let mut game = shield(with_energy(latias(), &[Psychic; 3]));
+    game.step(&Action::Attack(0)).unwrap();
+    assert!(hits(&game, 0).is_empty());
+    let mut game = shield(with_energy(dragapult(), &[Water]));
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(hits(&game, 0), vec![(Some(deoxys), 70)]);
+
+    // Oinkologne JTG 140 Aromatic Stomps: heads, their Active can't attack (value 0).
+    let oinkologne = with_energy(print("JTG", "140"), &[Water, Water]);
+    let s = setup(oinkologne, with_energy(kangaskhan(), &[Water; 3]));
+    let game = flipped(&s, &Action::Attack(0), true);
+    assert_eq!(markers(&game), vec![(1, Some(kangaskhan()), 0)]);
+    assert!(!can_attack(&game));
+    let game = flipped(&s, &Action::Attack(0), false);
+    assert!(markers(&game).is_empty());
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 50)]);
+    assert!(can_attack(&game));
+    // Murkrow 30C 93 Clumsily Clutch: heads, their Active can't retreat (value 2).
+    let murkrow = with_energy(print("30C", "93"), &[Darkness]);
+    let s = setup(murkrow, mon(kangaskhan()));
+    let game = flipped(&s, &Action::Attack(0), true);
+    assert_eq!(markers(&game), vec![(1, Some(kangaskhan()), 2)]);
+    let game = flipped(&s, &Action::Attack(0), false);
+    assert!(markers(&game).is_empty());
+
+    // Nosepass TWM 101 Power Rush: tails, it can't attack in my next turn.
+    let nosepass = print("TWM", "101");
+    let s = setup(with_energy(nosepass, &[Water; 3]), mon(kangaskhan()));
+    let mut game = flipped(&s, &Action::Attack(0), false);
+    assert_eq!(markers(&game), vec![(0, Some(nosepass), 0)]);
+    end_turn(&mut game);
+    assert_eq!(game.state.turn, 5);
+    assert!(!can_attack(&game));
+    let mut game = flipped(&s, &Action::Attack(0), true);
+    assert!(markers(&game).is_empty());
+    end_turn(&mut game);
+    assert!(can_attack(&game));
+
+    // Tranquill BLK 149 Fly: tails, nothing at all; heads, 40 and full protection.
+    let tranquill = print("BLK", "149");
+    let s = setup(with_energy(tranquill, &[Water]), mon(kangaskhan()));
+    let game = flipped(&s, &Action::Attack(0), false);
+    assert!(hits(&game, 1).is_empty());
+    assert!(markers(&game).is_empty());
+    let game = flipped(&s, &Action::Attack(0), true);
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 40)]);
+    let both = vec![(0, Some(tranquill), 6), (0, Some(tranquill), 7)];
+    assert_eq!(markers(&game), both);
+
+    // Slakoth SSP 212 Take It Easy: heals 60 (all of its 50), then can't retreat next turn.
+    let slakoth = print("SSP", "212");
+    let mut lazy = with_energy(slakoth, &[Water, Water]);
+    lazy.damage = 50;
+    let mut s = setup(lazy, mon(kangaskhan()));
+    s.players[0].bench = vec![mon(charmander())];
+    let mut game = attack(s, 0);
+    assert_eq!(active(&game, 0).damage, 0);
+    assert_eq!(markers(&game), vec![(0, Some(slakoth), 2)]);
+    end_turn(&mut game);
+    assert_eq!(game.state.turn, 5);
+    assert!(!can_retreat(&game));
+
+    // Whirlipede TWM 116 Poison Ring: Poisoned and can't retreat.
+    let whirlipede = with_energy(print("TWM", "116"), &[Darkness]);
+    let game = attack(setup(whirlipede, mon(kangaskhan())), 0);
+    assert!(active(&game, 1).poisoned);
+    assert_eq!(kinds(&game, 1), vec![MarkerKind::CantRetreat]);
+
+    // Donphan SSP 103 Guarded Rolling (index 1): 120, 2 Energy chosen, then 100 less next turn.
+    let donphan = print("SSP", "103");
+    let s = setup(
+        with_energy(donphan, &[Fighting, Fighting, Water, Water]),
+        mon(dragapult()),
+    );
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 120)]);
+    game.step(&Action::ChooseCard(energy(Water))).unwrap();
+    game.step(&Action::ChooseCard(energy(Water))).unwrap();
+    assert_eq!(game.state.turn, 4);
+    assert_eq!(active(&game, 0).energy.len(), 2);
+    assert_eq!(kinds(&game, 0), vec![MarkerKind::TakesLess(100)]);
+    assert_eq!(markers(&game), vec![(0, Some(donphan), 3)]);
+}

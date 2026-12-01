@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="darkreader-lock">
+<title>pkm-engine play</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/viewer/style.css">
+</head>
+<body class="page-play">
+<main class="table-wrap">
+  <div id="board" class="table" aria-label="Card table" hidden></div>
+  <div id="note" class="note" role="status">Loading the table…</div>
+</main>
+<aside class="rail" aria-label="Game log">
+  <header class="rail-head">
+    <span class="wordmark">pkm-engine <span>play</span></span>
+    <button id="new-game" class="btn small" type="button">New game</button>
+  </header>
+  <h2 id="log-title">Log</h2>
+  <ol id="log" class="log groups" aria-labelledby="log-title"></ol>
+</aside>
+<div id="menu" class="popover menu" popover role="menu" aria-label="Actions"></div>
+<div id="status" class="visually-hidden" role="status" aria-live="polite"></div>
+<script type="module" src="/viewer/play.js"></script>
+</body>
+</html>

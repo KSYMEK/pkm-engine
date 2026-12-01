@@ -1,0 +1,243 @@
+//! Damage counts, multipliers and multi-target damage (templates in `src/templates/`).
+
+use crate::common::*;
+use pkm_engine::actions::Action;
+use pkm_engine::cards::EnergyType::{Darkness, Fighting, Fire, Grass, Lightning, Psychic, Water};
+use pkm_engine::cards::{CardId, EnergyType};
+use pkm_engine::effects::PromptKind;
+use pkm_engine::game::Game;
+use pkm_engine::observe::effect_prompt;
+use pkm_engine::state::{EventKind, InPlay, Slot, State};
+use pkm_engine::testing::{energy, logged, print};
+
+/// The attacker (with `types` attached) in the Active Spot against Mega Kangaskhan ex.
+fn duel(card: CardId, types: &[EnergyType]) -> State {
+    setup(with_energy(card, types), with_energy(kangaskhan(), &[]))
+}
+
+/// Plays attack `attack`; returns the game.
+fn attack(s: &State, attack: u8) -> Game {
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(attack)).unwrap();
+    game
+}
+
+/// The damage player 1's Active took from attack `index` (`None`: no Damage event on player 1).
+fn hit(s: &State, index: u8) -> Option<i16> {
+    let game = attack(s, index);
+    let hits = logged(&game, EventKind::Damage);
+    hits.iter().find(|d| d.0 == 1).map(|d| d.2)
+}
+
+fn ultra_ball() -> CardId {
+    print("SVI", "196")
+}
+
+fn two_benched(s: &mut State) {
+    s.players[0].bench = vec![InPlay::new(charmander(), 0), InPlay::new(charmander(), 0)];
+}
+
+#[test]
+fn times_counts_set_the_damage() {
+    // Beheeyem TEF 74 Cosmic Beatdown (20x) and Espeon ex 30C 70 Solar Beatdown (30x): 3 in play.
+    let mut s = duel(print("TEF", "74"), &[Psychic]);
+    two_benched(&mut s);
+    assert_eq!(hit(&s, 0), Some(60));
+    let mut s = duel(print("30C", "70"), &[Psychic, Water]);
+    two_benched(&mut s);
+    assert_eq!(hit(&s, 0), Some(90));
+    // Glalie TWM 52 Damage Beat (20x) and Galarian Obstagoon ASC 132 Scarring Shout (70x): 5 counters.
+    let mut s = duel(print("TWM", "52"), &[Water]);
+    s.players[1].active.as_mut().unwrap().damage = 50;
+    assert_eq!(hit(&s, 0), Some(100));
+    let mut s = duel(print("ASC", "132"), &[Darkness, Water]);
+    s.players[1].active.as_mut().unwrap().damage = 50;
+    assert_eq!(hit(&s, 0), Some(350));
+    // Dudunsparce ex JTG 121 Tenacious Tail: two of their Pokémon are ex.
+    let mut s = duel(print("JTG", "121"), &[Water]);
+    s.players[1].bench = vec![
+        InPlay::new(print("SSP", "76"), 0),
+        InPlay::new(charmander(), 0),
+    ];
+    assert_eq!(hit(&s, 0), Some(120));
+    // Pecharunt ex SFA 39 Irritated Outburst: the opponent took 2 of THEIR prizes.
+    let mut s = duel(print("SFA", "39"), &[Darkness, Darkness]);
+    s.players[1].prizes.truncate(4);
+    assert_eq!(hit(&s, 0), Some(120));
+    // Mega Rayquaza ex DLR 84 Storm Emerald: Fire x3 and Lightning x1 on all of my Pokémon.
+    let mut s = duel(print("DLR", "84"), &[Fire, Fire, Lightning]);
+    s.players[0].bench = vec![with_energy(charmander(), &[Fire, Water])];
+    assert_eq!(hit(&s, 0), Some(200));
+    // N's Darmanitan JTG 27 Back Draft: 2 Basic Energy in their discard pile.
+    let mut s = duel(print("JTG", "27"), &[Water, Water]);
+    s.players[1].discard = vec![water(), water(), ultra_ball()];
+    assert_eq!(hit(&s, 0), Some(60));
+}
+
+#[test]
+fn zero_times_does_no_damage() {
+    // Back Draft with no Basic Energy in the opponent's discard pile.
+    let mut s = duel(print("JTG", "27"), &[Water, Water]);
+    s.players[1].discard = vec![ultra_ball()];
+    let game = attack(&s, 0);
+    assert!(logged(&game, EventKind::Damage).is_empty());
+    assert_eq!(game.state.turn, 4);
+}
+
+#[test]
+fn bonus_per_count_adds_to_printed_damage() {
+    // Teal Mask Ogerpon ex TWM 25 Myriad Leaf Shower: 3 + 2 Energy on both Active Pokémon.
+    let s = setup(
+        with_energy(print("TWM", "25"), &[Grass, Grass, Grass]),
+        with_energy(kangaskhan(), &[Water, Water]),
+    );
+    assert_eq!(hit(&s, 0), Some(180));
+    // Rabsca TEF 24 Psychic: 10 + 30 per Energy on their Active (Rabsca ex would add 90).
+    let s = setup(
+        with_energy(print("TEF", "24"), &[Grass]),
+        with_energy(kangaskhan(), &[Water, Water]),
+    );
+    assert_eq!(hit(&s, 0), Some(70));
+    // Koraidon ex TEF 120 Retribution Strike: 20 + 10 per damage counter on itself.
+    let mut s = duel(print("TEF", "120"), &[Fire, Fighting]);
+    s.players[0].active.as_mut().unwrap().damage = 50;
+    assert_eq!(hit(&s, 0), Some(70));
+    // Cinccino BLK 76 Do the Wave: 20 + 20 per Benched Pokémon of mine.
+    let mut s = duel(print("BLK", "76"), &[Water]);
+    two_benched(&mut s);
+    assert_eq!(hit(&s, 0), Some(60));
+}
+
+#[test]
+fn bellowing_thunder_discards_any_amount_of_basic_energy() {
+    let make = || {
+        let mut s = duel(print("TEF", "123"), &[Lightning, Fighting]);
+        s.players[0].bench = vec![with_energy(charmander(), &[Fire])];
+        Game::from_state(s, 1)
+    };
+    let mut game = make();
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine(Slot::Active), mine(Slot::Bench(0)), Action::Done]
+    );
+    assert_eq!(
+        effect_prompt(&game.state).unwrap().kind,
+        PromptKind::DiscardEnergy
+    );
+    game.step(&mine(Slot::Active)).unwrap();
+    let mut both = vec![energy(Lightning), energy(Fighting)];
+    both.sort();
+    let choices: Vec<Action> = both.into_iter().map(Action::ChooseCard).collect();
+    assert_eq!(game.legal_actions(), choices);
+    game.step(&Action::ChooseCard(energy(Lightning))).unwrap();
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    game.step(&Action::ChooseCard(energy(Fire))).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 140)]);
+    assert_eq!(game.state.players[0].discard.len(), 2);
+    assert_eq!(game.state.turn, 4);
+
+    // Done at once: nothing is discarded and no damage is dealt.
+    let mut game = make();
+    game.step(&Action::Attack(1)).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert!(logged(&game, EventKind::Damage).is_empty());
+    assert!(game.state.players[0].discard.is_empty());
+    assert_eq!(
+        game.state.players[0].active.as_ref().unwrap().energy.len(),
+        2
+    );
+    assert_eq!(game.state.turn, 4);
+}
+
+#[test]
+fn extra_target_templates() {
+    // Iron Valiant TEF 79 Gemini Laser: 20, then 20 to a chosen Benched Pokémon of theirs.
+    let mut s = duel(print("TEF", "79"), &[Water]);
+    s.players[1].bench = vec![InPlay::new(charmander(), 0), InPlay::new(froakie(), 0)];
+    let mut game = attack(&s, 0);
+    assert_eq!(
+        game.legal_actions(),
+        vec![theirs(Slot::Bench(0)), theirs(Slot::Bench(1))]
+    );
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    assert_eq!(
+        hits(&game, 1),
+        vec![(Some(kangaskhan()), 20), (Some(charmander()), 20)]
+    );
+    // Regice JTG 42 Blizzard: 90, then 10 to each of their Benched Pokémon.
+    let mut s = duel(print("JTG", "42"), &[Water, Water, Water]);
+    s.players[1].bench = vec![InPlay::new(charmander(), 0), InPlay::new(froakie(), 0)];
+    let game = attack(&s, 1);
+    assert_eq!(
+        hits(&game, 1),
+        vec![
+            (Some(kangaskhan()), 90),
+            (Some(charmander()), 10),
+            (Some(froakie()), 10)
+        ]
+    );
+    // Sandslash TWM 98 Earthquake: 10 to each of my Benched Pokémon; Tera takes nothing.
+    let mut s = duel(print("TWM", "98"), &[Fighting, Water]);
+    s.players[0].bench = vec![
+        InPlay::new(charmander(), 0),
+        InPlay::new(print("TWM", "25"), 0),
+    ];
+    let game = attack(&s, 1);
+    assert_eq!(hits(&game, 0), vec![(Some(charmander()), 10)]);
+    // Cinderace ex PR-SV 163 Garnet Volley: 180 to any one of their Pokémon.
+    let ogerpon = print("TWM", "25");
+    let scyther = print("TEF", "1"); // Grass, weak to Fire; no Ability (Rabsca would shield its Bench)
+    let mut s = duel(print("PR-SV", "163"), &[Fire, Fighting, Darkness]);
+    s.players[1].bench = vec![InPlay::new(scyther, 0), InPlay::new(ogerpon, 0)];
+    let mut game = attack(&s, 1);
+    assert_eq!(
+        game.legal_actions(),
+        vec![
+            theirs(Slot::Active),
+            theirs(Slot::Bench(0)),
+            theirs(Slot::Bench(1))
+        ]
+    );
+    // A Benched Pokémon weak to Fire takes no Weakness; a Benched Tera takes nothing.
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(scyther), 180)]);
+    let mut game = attack(&s, 1);
+    game.step(&theirs(Slot::Bench(1))).unwrap();
+    assert!(hits(&game, 1).is_empty());
+    // Articuno 30C 18 Hail: 30 to each of their Pokémon; Charmander (Active, weak to Water) takes
+    // Weakness, the Benched Froakie does not.
+    let mut s = setup(
+        with_energy(print("30C", "18"), &[Water, Water, Water]),
+        InPlay::new(charmander(), 0),
+    );
+    s.players[1].bench = vec![InPlay::new(froakie(), 0)];
+    let game = attack(&s, 0);
+    assert_eq!(
+        hits(&game, 1),
+        vec![(Some(charmander()), 60), (Some(froakie()), 30)]
+    );
+}
+
+#[test]
+fn flamebody_cannon_discards_and_hits_the_bench() {
+    // N's Darmanitan JTG 27: 90, discard all Energy, 90 to a chosen Benched Pokémon.
+    let mut s = duel(print("JTG", "27"), &[Fire, Fire, Water]);
+    s.players[1].bench = vec![InPlay::new(froakie(), 0)];
+    let mut game = attack(&s, 1);
+    assert_eq!(game.legal_actions(), vec![theirs(Slot::Bench(0))]);
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    assert_eq!(
+        hits(&game, 1),
+        vec![(Some(kangaskhan()), 90), (Some(froakie()), 90)]
+    );
+    assert!(
+        game.state.players[0]
+            .active
+            .as_ref()
+            .unwrap()
+            .energy
+            .is_empty()
+    );
+}

@@ -1,0 +1,319 @@
+//! Fuzz tests on fixed meta decks and decks built around one kind of card.
+
+use crate::harness::{
+    Mode, abilities, decks, dragapult, evolution, festival, fuzz, fuzz_attacking,
+    fuzz_attacking_with, items_and_tools, meta, modes, ns_zoroark, seeds, slowking, special_energy,
+};
+
+#[test]
+fn dragapult_mirror_keeps_invariants() {
+    let dragapult = dragapult();
+    fuzz(&dragapult, &dragapult, 300, Mode::Uniform);
+}
+
+#[test]
+fn dragapult_vs_vanilla_keeps_invariants() {
+    let (_, water) = decks();
+    fuzz(&dragapult(), &water, 200, Mode::Uniform);
+}
+
+#[test]
+fn attacking_dragapult_mirror_keeps_invariants() {
+    let dragapult = dragapult();
+    fuzz_attacking(&dragapult, &dragapult, seeds(200, 10000));
+}
+
+#[test]
+fn attacking_dragapult_vs_vanilla_keeps_invariants() {
+    let (_, water) = decks();
+    fuzz_attacking(&dragapult(), &water, seeds(200, 10000));
+}
+
+#[test]
+fn slowking_mirror_keeps_invariants() {
+    let slowking = slowking();
+    fuzz(&slowking, &slowking, 300, Mode::Uniform);
+}
+
+#[test]
+fn slowking_vs_dragapult_keeps_invariants() {
+    fuzz(&slowking(), &dragapult(), 300, Mode::Uniform);
+}
+
+#[test]
+fn attacking_slowking_mirror_keeps_invariants() {
+    let slowking = slowking();
+    fuzz_attacking(&slowking, &slowking, seeds(200, 10000));
+}
+
+#[test]
+fn attacking_slowking_vs_dragapult_keeps_invariants() {
+    fuzz_attacking(&slowking(), &dragapult(), seeds(200, 10000));
+}
+
+#[test]
+fn abilities_mirror_keeps_invariants() {
+    let deck = abilities();
+    fuzz(&deck, &deck, 300, Mode::Uniform);
+}
+
+#[test]
+fn abilities_vs_slowking_keeps_invariants() {
+    fuzz(&abilities(), &slowking(), 200, Mode::Uniform);
+}
+
+#[test]
+fn attacking_abilities_mirror_keeps_invariants() {
+    let deck = abilities();
+    fuzz_attacking(&deck, &deck, seeds(200, 10000));
+}
+
+#[test]
+fn ns_zoroark_mirror_keeps_invariants() {
+    let deck = ns_zoroark();
+    fuzz(&deck, &deck, 300, Mode::Uniform);
+}
+
+#[test]
+fn attacking_ns_zoroark_mirror_keeps_invariants() {
+    let deck = ns_zoroark();
+    fuzz_attacking(&deck, &deck, seeds(200, 10000));
+}
+
+#[test]
+fn items_and_tools_mirror_keeps_invariants() {
+    let deck = items_and_tools();
+    fuzz(&deck, &deck, 300, Mode::Uniform);
+}
+
+#[test]
+fn items_and_tools_vs_ns_zoroark_keeps_invariants() {
+    fuzz(&items_and_tools(), &ns_zoroark(), 200, Mode::Uniform);
+}
+
+#[test]
+fn basic_box_mirror_keeps_invariants() {
+    let deck = meta("basic-box");
+    fuzz(&deck, &deck, 300, Mode::Uniform);
+}
+
+#[test]
+fn basic_box_vs_dragapult_keeps_invariants() {
+    fuzz(&meta("basic-box"), &dragapult(), 300, Mode::Uniform);
+}
+
+#[test]
+fn attacking_basic_box_vs_dragapult_keeps_invariants() {
+    let needed = ["markers", "discard_bench", "talonflame", "modified_hp_kos"];
+    fuzz_attacking_with(&meta("basic-box"), &dragapult(), seeds(200, 10000), &needed);
+}
+
+#[test]
+fn ns_zoroark_deck_mirror_keeps_invariants() {
+    let deck = meta("ns-zoroark");
+    fuzz(&deck, &deck, 300, Mode::Uniform);
+}
+
+#[test]
+fn ns_zoroark_deck_vs_dragapult_keeps_invariants() {
+    fuzz(&meta("ns-zoroark"), &dragapult(), 300, Mode::Uniform);
+}
+
+#[test]
+fn attacking_ns_zoroark_deck_vs_dragapult_keeps_invariants() {
+    let needed = ["markers", "night_joker"];
+    fuzz_attacking_with(
+        &meta("ns-zoroark"),
+        &dragapult(),
+        seeds(200, 10000),
+        &needed,
+    );
+}
+
+#[test]
+fn mega_rayquaza_mirror_keeps_invariants() {
+    let deck = meta("mega-rayquaza");
+    fuzz(&deck, &deck, 300, Mode::Uniform);
+}
+
+#[test]
+fn mega_rayquaza_vs_dragapult_keeps_invariants() {
+    fuzz(&meta("mega-rayquaza"), &dragapult(), 300, Mode::Uniform);
+}
+
+#[test]
+fn attacking_mega_rayquaza_vs_dragapult_keeps_invariants() {
+    let needed = ["heals", "talonflame"];
+    fuzz_attacking_with(
+        &meta("mega-rayquaza"),
+        &dragapult(),
+        seeds(200, 10000),
+        &needed,
+    );
+}
+
+#[test]
+fn evolution_mirror_keeps_invariants() {
+    let deck = evolution();
+    fuzz(&deck, &deck, 300, Mode::Uniform);
+}
+
+#[test]
+fn evolution_vs_dragapult_keeps_invariants() {
+    fuzz(&evolution(), &dragapult(), 200, Mode::Uniform);
+}
+
+#[test]
+fn attacking_evolution_mirror_keeps_invariants() {
+    let deck = evolution();
+    let needed = ["effect_evolutions", "evolve_abilities", "modified_hp_kos"];
+    fuzz_attacking_with(&deck, &deck, seeds(200, 10000), &needed);
+}
+
+#[test]
+fn modes_mirror_keeps_invariants() {
+    let deck = modes();
+    fuzz(&deck, &deck, 300, Mode::Uniform);
+    fuzz(&deck, &deck, 100, Mode::Builder);
+}
+
+#[test]
+fn modes_vs_dragapult_keeps_invariants() {
+    fuzz(&modes(), &dragapult(), 200, Mode::Uniform);
+}
+
+#[test]
+fn crustle_mirror_keeps_invariants() {
+    let deck = meta("crustle");
+    fuzz(&deck, &deck, 300, Mode::Uniform);
+}
+
+#[test]
+fn crustle_vs_dragapult_keeps_invariants() {
+    fuzz(&meta("crustle"), &dragapult(), 300, Mode::Uniform);
+}
+
+#[test]
+fn attacking_crustle_vs_dragapult_keeps_invariants() {
+    let needed = ["opp_hand", "attacker_counters", "ex_walled"];
+    fuzz_attacking_with(&meta("crustle"), &dragapult(), seeds(200, 10000), &needed);
+}
+
+#[test]
+fn mega_excadrill_mirror_keeps_invariants() {
+    let deck = meta("mega-excadrill");
+    fuzz(&deck, &deck, 300, Mode::Uniform);
+}
+
+#[test]
+fn mega_excadrill_vs_dragapult_keeps_invariants() {
+    fuzz(&meta("mega-excadrill"), &dragapult(), 300, Mode::Uniform);
+}
+
+#[test]
+fn attacking_mega_excadrill_vs_dragapult_keeps_invariants() {
+    let needed = ["choose_mode"];
+    let deck = meta("mega-excadrill");
+    fuzz_attacking_with(&deck, &dragapult(), seeds(200, 10000), &needed);
+}
+
+#[test]
+fn alakazam_mirror_keeps_invariants() {
+    let deck = meta("alakazam");
+    fuzz(&deck, &deck, 300, Mode::Uniform);
+}
+
+#[test]
+fn alakazam_vs_dragapult_keeps_invariants() {
+    fuzz(&meta("alakazam"), &dragapult(), 300, Mode::Uniform);
+}
+
+#[test]
+fn attacking_alakazam_vs_dragapult_keeps_invariants() {
+    let needed = ["evolve_offers"];
+    fuzz_attacking_with(&meta("alakazam"), &dragapult(), seeds(200, 10000), &needed);
+}
+
+/// Hydrapple, Dhelmise and Honchkrow: mirror, against Dragapult and attacking against it.
+#[test]
+fn hydrapple_mirror_keeps_invariants() {
+    let deck = meta("hydrapple");
+    fuzz(&deck, &deck, 300, Mode::Uniform);
+}
+
+#[test]
+fn hydrapple_vs_dragapult_keeps_invariants() {
+    fuzz(&meta("hydrapple"), &dragapult(), 300, Mode::Uniform);
+}
+
+#[test]
+fn attacking_hydrapple_vs_dragapult_keeps_invariants() {
+    let needed = ["multi_unit_paid"];
+    fuzz_attacking_with(&meta("hydrapple"), &dragapult(), seeds(200, 10000), &needed);
+}
+
+#[test]
+fn dhelmise_mirror_keeps_invariants() {
+    let deck = meta("dhelmise");
+    fuzz(&deck, &deck, 300, Mode::Uniform);
+}
+
+#[test]
+fn dhelmise_vs_dragapult_keeps_invariants() {
+    fuzz(&meta("dhelmise"), &dragapult(), 300, Mode::Uniform);
+}
+
+#[test]
+fn attacking_dhelmise_vs_dragapult_keeps_invariants() {
+    let needed = ["discard_up_to"];
+    fuzz_attacking_with(&meta("dhelmise"), &dragapult(), seeds(200, 10000), &needed);
+}
+
+#[test]
+fn honchkrow_mirror_keeps_invariants() {
+    let deck = meta("honchkrow");
+    fuzz(&deck, &deck, 300, Mode::Uniform);
+}
+
+#[test]
+fn honchkrow_vs_dragapult_keeps_invariants() {
+    fuzz(&meta("honchkrow"), &dragapult(), 300, Mode::Uniform);
+}
+
+#[test]
+fn attacking_honchkrow_vs_dragapult_keeps_invariants() {
+    let needed = ["lock_opp_attack", "end_of_turn_discard", "multi_unit_paid"];
+    let deck = meta("honchkrow");
+    fuzz_attacking_with(&deck, &dragapult(), seeds(200, 10000), &needed);
+}
+
+#[test]
+fn festival_mirror_keeps_invariants() {
+    let deck = festival();
+    fuzz(&deck, &deck, 300, Mode::Uniform);
+}
+
+#[test]
+fn attacking_festival_mirror_keeps_invariants() {
+    let deck = festival();
+    fuzz_attacking_with(&deck, &deck, seeds(200, 10000), &["second_attack"]);
+}
+
+#[test]
+fn attacking_festival_vs_dragapult_keeps_invariants() {
+    let needed = ["second_attack"];
+    fuzz_attacking_with(&festival(), &dragapult(), seeds(200, 10000), &needed);
+}
+
+#[test]
+fn special_energy_mirror_keeps_invariants() {
+    let deck = special_energy();
+    fuzz(&deck, &deck, 300, Mode::Uniform);
+}
+
+#[test]
+fn attacking_special_energy_mirror_keeps_invariants() {
+    let needed = ["multi_unit_paid", "jet_switch", "end_of_turn_discard"];
+    let deck = special_energy();
+    fuzz_attacking_with(&deck, &deck, seeds(200, 10000), &needed);
+}

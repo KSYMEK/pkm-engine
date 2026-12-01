@@ -1,0 +1,19 @@
+Pokémon: 28
+4 Charmander ASC 20
+4 Charmeleon PFL 12
+4 Froakie SCR 39
+4 Torchic JTG 22
+4 Combusken JTG 23
+4 Munkidori TWM 95
+4 Dreepy TWM 128
+Trainer: 20
+4 Kieran TWM 154
+4 Brock's Scouting JTG 146
+2 Team Rocket's Petrel DRI 176
+2 Hilda WHT 84
+2 Pokégear 3.0 SVI 186
+2 Jumbo Ice Cream PFL 91
+2 Switch MEG 130
+2 Lumiose City POR 77
+Energy: 12
+12 Basic Fire Energy SVE 2

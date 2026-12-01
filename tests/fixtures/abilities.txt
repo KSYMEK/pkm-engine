@@ -1,0 +1,24 @@
+Pokémon: 28
+4 Tatsugiri TWM 131
+2 Mega Rayquaza ex DLR 84
+3 Mega Kangaskhan ex MEG 104
+2 Teal Mask Ogerpon ex TWM 25
+2 Ethan's Ho-Oh ex DRI 39
+2 Pecharunt ex SFA 39
+2 Chien-Pao SSP 56
+1 Fezandipiti ex ASC 142
+4 Fletchling DLR 86
+4 Fletchinder DLR 87
+2 Talonflame ex DLR 88
+Trainer: 16
+4 Area Zero Underdepths SCR 131
+4 Ultra Ball MEG 131
+2 Judge POR 76
+2 Boss's Orders MEG 114
+2 Buddy-Buddy Poffin TEF 144
+2 Poké Pad POR 81
+Energy: 16
+4 Basic Fire Energy SVE 2
+4 Basic Grass Energy SVE 1
+4 Basic Lightning Energy SVE 4
+4 Darkness Energy MEE 15

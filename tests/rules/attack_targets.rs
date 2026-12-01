@@ -1,0 +1,478 @@
+//! Attacks with chosen targets and counters: Phantom Dive, Cruel Arrow, Trifrost, Thunder Raid, Pinpoint Dive.
+
+use pkm_engine::actions::{Action, Side};
+use pkm_engine::cards::EnergyType::{Psychic, Water};
+use pkm_engine::cards::{CardId, EnergyType, card};
+use pkm_engine::effects::PromptKind;
+use pkm_engine::game::Game;
+use pkm_engine::observe::effect_prompt;
+use pkm_engine::state::{Decision, EventKind, GameResult, InPlay, Slot};
+use pkm_engine::testing::{logged, print};
+
+use crate::common::{
+    attack_theirs, charmander, choose_slot, damage_on, dragapult, fezandipiti, froakie, kangaskhan,
+    latias, setup, water, with_energy,
+};
+
+fn munkidori() -> CardId {
+    print("TWM", "95")
+}
+
+fn budew() -> CardId {
+    print("ASC", "16")
+}
+
+fn meowth() -> CardId {
+    print("POR", "62")
+}
+
+#[test]
+fn phantom_dive_distributes_six_counters() {
+    let attacker = with_energy(dragapult(), &[EnergyType::Fire, EnergyType::Psychic]);
+    let mut s = setup(attacker, InPlay::new(dragapult(), 0));
+    s.players[1].bench.push(InPlay::new(dragapult(), 0)); // Tera on the bench still gets counters
+    s.players[1].bench.push(InPlay::new(froakie(), 0));
+    let mut game = Game::from_state(s, 1);
+
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(damage_on(&game, 1, Slot::Active), 200);
+    let both = vec![
+        choose_slot(Side::Theirs, Slot::Bench(0)),
+        choose_slot(Side::Theirs, Slot::Bench(1)),
+    ];
+    for i in 0..6 {
+        assert_eq!(game.decision_player(), 0);
+        assert_eq!(game.legal_actions(), both);
+        // Four counters on the Tera Pokémon, two on the other one.
+        let slot = if i < 4 { 0 } else { 1 };
+        game.step(&choose_slot(Side::Theirs, Slot::Bench(slot)))
+            .unwrap();
+    }
+    assert_eq!(damage_on(&game, 1, Slot::Bench(0)), 40);
+    assert_eq!(damage_on(&game, 1, Slot::Bench(1)), 20);
+    assert_eq!(game.state.turn, 4);
+    let attack = vec![(1, Some(dragapult()), 200)];
+    assert_eq!(logged(&game, EventKind::Damage), attack);
+    let counters = logged(&game, EventKind::Counters);
+    assert_eq!(counters.len(), 6);
+    assert_eq!(counters[0], (1, Some(dragapult()), 10));
+    assert_eq!(counters[5], (1, Some(froakie()), 10));
+}
+
+#[test]
+fn phantom_dive_knocks_out_three_and_wins() {
+    let attacker = with_energy(dragapult(), &[EnergyType::Fire, EnergyType::Psychic]);
+    let mut s = setup(attacker, InPlay::new(charmander(), 0));
+    s.players[0].prizes = vec![water(); 3];
+    let mut hurt_ex = InPlay::new(fezandipiti(), 0);
+    hurt_ex.damage = 180; // 30 HP left
+    let survivor = InPlay::new(froakie(), 0);
+    s.players[1].bench = vec![hurt_ex, InPlay::new(budew(), 0), survivor];
+    let mut game = Game::from_state(s, 1);
+
+    game.step(&Action::Attack(1)).unwrap();
+    for slot in [0, 0, 0, 1, 1, 1] {
+        game.step(&choose_slot(Side::Theirs, Slot::Bench(slot)))
+            .unwrap();
+    }
+    // Active (1 prize) + ex (2) + Budew (1) is worth 4, and only 3 were left.
+    assert_eq!(game.result(), Some(GameResult::Win(0)));
+    assert!(game.state.pending.is_empty() && game.state.effects.is_empty());
+    assert!(game.state.players[0].prizes.is_empty());
+    assert_eq!(logged(&game, EventKind::KnockOut).len(), 3);
+    assert_eq!(logged(&game, EventKind::Prizes), vec![(0, None, 3)]);
+}
+
+#[test]
+fn cruel_arrow_knocks_out_a_benched_ex_for_two_prizes() {
+    let attacker = with_energy(fezandipiti(), &[EnergyType::Water; 3]);
+    let mut s = setup(attacker, InPlay::new(charmander(), 0));
+    let mut hurt_ex = InPlay::new(meowth(), 0);
+    hurt_ex.damage = 70; // Meowth ex: 170 HP, 100 left
+    s.players[1].bench.push(hurt_ex);
+    let mut game = Game::from_state(s, 1);
+
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&choose_slot(Side::Theirs, Slot::Bench(0)))
+        .unwrap();
+    let hit = vec![(1, Some(meowth()), 100)];
+    assert_eq!(logged(&game, EventKind::Damage), hit);
+    let ko = vec![(1, Some(meowth()), 0)];
+    assert_eq!(logged(&game, EventKind::KnockOut), ko);
+    assert_eq!(logged(&game, EventKind::Prizes), vec![(0, None, 2)]);
+    assert_eq!(game.state.players[0].prizes.len(), 4);
+    assert_eq!(game.state.turn, 4);
+}
+
+#[test]
+fn cruel_arrow_into_the_active_applies_weakness() {
+    // Fezandipiti ex is a Darkness Pokémon and Munkidori is weak to Darkness: 100 doubled.
+    assert_eq!(card(fezandipiti()).types, vec![EnergyType::Darkness]);
+    assert_eq!(card(munkidori()).weakness, Some(EnergyType::Darkness));
+    let attacker = with_energy(fezandipiti(), &[EnergyType::Water; 3]);
+    let mut s = setup(attacker, InPlay::new(munkidori(), 0));
+    s.players[1].bench.push(InPlay::new(froakie(), 0));
+    let mut game = Game::from_state(s, 1);
+
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&choose_slot(Side::Theirs, Slot::Active)).unwrap();
+    let hit = vec![(1, Some(munkidori()), 200)];
+    assert_eq!(logged(&game, EventKind::Damage), hit);
+    let ko = vec![(1, Some(munkidori()), 0)];
+    assert_eq!(logged(&game, EventKind::KnockOut), ko);
+}
+
+#[test]
+fn phantom_dive_without_bench_just_hits() {
+    let attacker = with_energy(dragapult(), &[EnergyType::Fire, EnergyType::Psychic]);
+    let s = setup(attacker, InPlay::new(dragapult(), 0));
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(damage_on(&game, 1, Slot::Active), 200);
+    assert_eq!(game.state.turn, 4);
+}
+
+#[test]
+fn tera_blocks_bench_attack_damage_only() {
+    let attacker = || with_energy(fezandipiti(), &[EnergyType::Water; 3]);
+    let build = || {
+        let mut s = setup(attacker(), InPlay::new(dragapult(), 0));
+        s.players[1].bench.push(InPlay::new(dragapult(), 0));
+        s.players[1].bench.push(InPlay::new(munkidori(), 0));
+        s
+    };
+    let all = vec![
+        choose_slot(Side::Theirs, Slot::Active),
+        choose_slot(Side::Theirs, Slot::Bench(0)),
+        choose_slot(Side::Theirs, Slot::Bench(1)),
+    ];
+
+    // Benched Tera Pokémon: no damage.
+    let mut game = Game::from_state(build(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.legal_actions(), all);
+    game.step(&all[1]).unwrap();
+    assert_eq!(damage_on(&game, 1, Slot::Bench(0)), 0);
+    assert_eq!(game.state.turn, 4);
+
+    // Active Tera Pokémon is not protected.
+    let mut game = Game::from_state(build(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&all[0]).unwrap();
+    assert_eq!(damage_on(&game, 1, Slot::Active), 100);
+
+    // Benched non-Tera Pokémon: 100, with no Weakness (Munkidori is weak to Darkness).
+    let mut game = Game::from_state(build(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&all[2]).unwrap();
+    assert_eq!(damage_on(&game, 1, Slot::Bench(1)), 100);
+}
+
+/// Mew ex: Teleportation Burst 30, may switch this Pokémon with a Benched one.
+fn mew() -> CardId {
+    print("30C", "66")
+}
+
+/// Kyurem: Trifrost, 110 to 3 of the opponent's Pokémon.
+fn kyurem() -> CardId {
+    print("SFA", "47")
+}
+
+/// Zeraora: Scratch, Thunder Raid.
+fn zeraora() -> CardId {
+    print("DRI", "78")
+}
+
+fn trifrost_attacker() -> InPlay {
+    with_energy(
+        kyurem(),
+        &[
+            EnergyType::Water,
+            EnergyType::Water,
+            EnergyType::Metal,
+            EnergyType::Metal,
+            EnergyType::Fire,
+        ],
+    )
+}
+
+#[test]
+fn trifrost_hits_three_different_pokemon() {
+    let mut s = setup(trifrost_attacker(), InPlay::new(kangaskhan(), 0));
+    s.players[1].bench = vec![
+        InPlay::new(latias(), 0),
+        InPlay::new(mew(), 0),
+        InPlay::new(charmander(), 0),
+    ];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert!(
+        game.state.players[0]
+            .active
+            .as_ref()
+            .unwrap()
+            .energy
+            .is_empty()
+    );
+    assert_eq!(game.state.players[0].discard.len(), 5);
+    assert_eq!(game.legal_actions().len(), 4);
+    assert_eq!(
+        effect_prompt(&game.state).unwrap().kind,
+        PromptKind::DamageTo
+    );
+    assert_eq!(effect_prompt(&game.state).unwrap().count, 0);
+    assert_eq!(effect_prompt(&game.state).unwrap().max, 3);
+    game.step(&attack_theirs(Slot::Active)).unwrap();
+    assert!(!game.legal_actions().contains(&attack_theirs(Slot::Active)));
+    assert_eq!(effect_prompt(&game.state).unwrap().count, 1);
+    game.step(&attack_theirs(Slot::Bench(0))).unwrap();
+    game.step(&attack_theirs(Slot::Bench(2))).unwrap();
+    let damage = logged(&game, EventKind::Damage);
+    assert_eq!(
+        damage,
+        vec![
+            (1, Some(kangaskhan()), 110),
+            (1, Some(latias()), 110),
+            (1, Some(charmander()), 110)
+        ]
+    );
+    assert_eq!(game.state.players[0].prizes.len(), 5);
+    assert_eq!(game.state.players[1].bench.len(), 2);
+    assert_eq!(game.state.turn, 4);
+}
+
+#[test]
+fn trifrost_with_fewer_targets_hits_them_all() {
+    let mut s = setup(trifrost_attacker(), InPlay::new(kangaskhan(), 0));
+    s.players[1].bench = vec![InPlay::new(latias(), 0)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.legal_actions().len(), 2);
+    game.step(&attack_theirs(Slot::Bench(0))).unwrap();
+    assert_eq!(game.legal_actions(), vec![attack_theirs(Slot::Active)]);
+    game.step(&attack_theirs(Slot::Active)).unwrap();
+    assert_eq!(damage_on(&game, 1, Slot::Active), 110);
+    assert_eq!(damage_on(&game, 1, Slot::Bench(0)), 110);
+    assert_eq!(game.state.turn, 4);
+}
+
+#[test]
+fn trifrost_resolves_two_knockouts_once_after_the_attack() {
+    let mut s = setup(trifrost_attacker(), InPlay::new(froakie(), 0));
+    s.players[1].bench = vec![InPlay::new(charmander(), 0), InPlay::new(mew(), 0)];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    for slot in [Slot::Active, Slot::Bench(0), Slot::Bench(1)] {
+        // Nothing is knocked out until the whole attack is chosen.
+        assert_eq!(game.state.players[0].prizes.len(), 6);
+        game.step(&attack_theirs(slot)).unwrap();
+    }
+    assert_eq!(game.state.players[0].prizes.len(), 4);
+    assert_eq!(
+        game.state.pending.last().unwrap().decision,
+        Decision::PromoteActive
+    );
+    assert_eq!(game.decision_player(), 1);
+    assert_eq!(game.state.turn, 3);
+    assert_eq!(game.result(), None);
+
+    // Taking the last prizes wins right after the attack.
+    s.players[0].prizes = vec![water(); 2];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    for slot in [Slot::Active, Slot::Bench(0), Slot::Bench(1)] {
+        game.step(&attack_theirs(slot)).unwrap();
+    }
+    assert_eq!(game.result(), Some(GameResult::Win(0)));
+}
+
+#[test]
+fn thunder_raid_targets_only_benched_ex() {
+    let make = || {
+        let attacker = with_energy(zeraora(), &[EnergyType::Lightning; 3]);
+        let mut s = setup(attacker, InPlay::new(kangaskhan(), 0));
+        s.players[1].bench = vec![
+            InPlay::new(froakie(), 0),
+            InPlay::new(latias(), 0),
+            InPlay::new(dragapult(), 0),
+        ];
+        Game::from_state(s, 1)
+    };
+    let mut game = make();
+    game.step(&Action::Attack(1)).unwrap();
+    assert!(
+        game.state.players[0]
+            .active
+            .as_ref()
+            .unwrap()
+            .energy
+            .is_empty()
+    );
+    assert_eq!(game.state.players[0].discard.len(), 3);
+    assert_eq!(
+        game.legal_actions(),
+        vec![attack_theirs(Slot::Bench(1)), attack_theirs(Slot::Bench(2))]
+    );
+    game.step(&attack_theirs(Slot::Bench(1))).unwrap();
+    assert_eq!(
+        logged(&game, EventKind::Damage),
+        vec![(1, Some(latias()), 210)]
+    );
+    assert_eq!(game.state.players[0].prizes.len(), 4);
+    assert_eq!(game.state.turn, 4);
+
+    // A Tera ex takes nothing: no Damage event, no knockout.
+    let mut game = make();
+    game.step(&Action::Attack(1)).unwrap();
+    game.step(&attack_theirs(Slot::Bench(2))).unwrap();
+    assert!(logged(&game, EventKind::Damage).is_empty());
+    assert_eq!(damage_on(&game, 1, Slot::Bench(2)), 0);
+    assert_eq!(game.state.players[0].prizes.len(), 6);
+    assert_eq!(game.state.turn, 4);
+}
+
+#[test]
+fn thunder_raid_without_benched_ex_only_discards() {
+    let attacker = with_energy(zeraora(), &[EnergyType::Lightning; 3]);
+    let mut s = setup(attacker, InPlay::new(kangaskhan(), 0));
+    s.players[1].bench = vec![InPlay::new(froakie(), 0)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(game.state.players[0].discard.len(), 3);
+    assert!(logged(&game, EventKind::Damage).is_empty());
+    assert_eq!(game.state.turn, 4);
+}
+
+/// Stage 2 Psychic: Powerful Hand [P], 2 counters per card in my hand.
+fn alakazam() -> CardId {
+    print("MEG", "56")
+}
+
+/// Stage 1 Darkness: Haunt [D], 3 counters on their Active.
+fn haunter() -> CardId {
+    print("POR", "49")
+}
+
+/// Basic Psychic Ancient: Hex Hurl [C, C, C] 90, 2 counters on their Bench as I like.
+fn flutter_mane() -> CardId {
+    print("TEF", "78")
+}
+
+/// Stage 1 Grass: Cursed Drop [G], 4 counters on their Pokémon as I like.
+fn sinistcha() -> CardId {
+    print("TWM", "22")
+}
+
+fn mist_energy() -> CardId {
+    print("TEF", "161")
+}
+
+fn counters_logged(game: &Game) -> Vec<(u8, Option<CardId>, i16)> {
+    logged(game, EventKind::Counters)
+}
+
+#[test]
+fn counter_placing_attacks() {
+    // Powerful Hand: 2 counters for each card in my hand, at once, no Damage event.
+    let mut s = setup(
+        with_energy(alakazam(), &[Psychic]),
+        InPlay::new(kangaskhan(), 0),
+    );
+    s.players[0].hand = vec![water(); 4];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(counters_logged(&game), vec![(1, Some(kangaskhan()), 80)]);
+    assert!(logged(&game, EventKind::Damage).is_empty());
+    assert_eq!(damage_on(&game, 1, Slot::Active), 80);
+    // An empty hand puts none.
+    s.players[0].hand.clear();
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert!(counters_logged(&game).is_empty());
+    // Mist Energy stops the effect of the attack.
+    s.players[0].hand = vec![water(); 4];
+    s.players[1].active = Some(with_energy(kangaskhan(), &[]));
+    s.players[1].active.as_mut().unwrap().energy = vec![mist_energy()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert!(counters_logged(&game).is_empty());
+    assert_eq!(damage_on(&game, 1, Slot::Active), 0);
+
+    // Haunt: 3 counters on their Active.
+    let s = setup(
+        with_energy(haunter(), &[EnergyType::Darkness]),
+        InPlay::new(kangaskhan(), 0),
+    );
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(counters_logged(&game), vec![(1, Some(kangaskhan()), 30)]);
+
+    // Hex Hurl: 90, then 2 counters one at a time on their Bench.
+    let mut s = setup(
+        with_energy(flutter_mane(), &[Water; 3]),
+        InPlay::new(kangaskhan(), 0),
+    );
+    s.players[1].bench = vec![InPlay::new(froakie(), 0), InPlay::new(charmander(), 0)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    let both = vec![
+        choose_slot(Side::Theirs, Slot::Bench(0)),
+        choose_slot(Side::Theirs, Slot::Bench(1)),
+    ];
+    for _ in 0..2 {
+        assert_eq!(game.legal_actions(), both);
+        game.step(&choose_slot(Side::Theirs, Slot::Bench(1)))
+            .unwrap();
+    }
+    assert_eq!(damage_on(&game, 1, Slot::Active), 90);
+    assert_eq!(damage_on(&game, 1, Slot::Bench(1)), 20);
+    assert_eq!(game.state.turn, 4);
+
+    // Cursed Drop: 4 counters on any of their Pokémon, the Active too.
+    let mut s = setup(
+        with_energy(sinistcha(), &[EnergyType::Grass]),
+        InPlay::new(kangaskhan(), 0),
+    );
+    s.players[1].bench = vec![InPlay::new(froakie(), 0)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    let any = vec![
+        choose_slot(Side::Theirs, Slot::Active),
+        choose_slot(Side::Theirs, Slot::Bench(0)),
+    ];
+    for i in 0..4 {
+        assert_eq!(game.legal_actions(), any);
+        let slot = if i < 1 { Slot::Active } else { Slot::Bench(0) };
+        game.step(&choose_slot(Side::Theirs, slot)).unwrap();
+    }
+    assert_eq!(damage_on(&game, 1, Slot::Active), 10);
+    assert_eq!(damage_on(&game, 1, Slot::Bench(0)), 30);
+    assert_eq!(game.state.turn, 4);
+}
+
+/// Shaymin TEF 13, Pinpoint Dive: 60 damage to 1 Benched Pokémon ex (no Pokémon V is legal in
+/// Standard, so "ex or V" is ex), nothing to the Active; without a Benched ex nothing happens.
+#[test]
+fn pinpoint_dive_hits_only_a_benched_ex() {
+    let shaymin = with_energy(print("TEF", "13"), &[EnergyType::Grass]);
+    let make = |bench: Vec<InPlay>| {
+        let mut s = setup(shaymin.clone(), InPlay::new(kangaskhan(), 0));
+        s.players[1].bench = bench;
+        Game::from_state(s, 1)
+    };
+    let mut game = make(vec![InPlay::new(froakie(), 0), InPlay::new(latias(), 0)]);
+    game.step(&Action::Attack(0)).unwrap();
+    let ex = choose_slot(Side::Theirs, Slot::Bench(1));
+    assert_eq!(game.legal_actions(), vec![ex.clone()]);
+    game.step(&ex).unwrap();
+    assert_eq!(
+        logged(&game, EventKind::Damage),
+        vec![(1, Some(latias()), 60)]
+    );
+    assert_eq!(game.state.turn, 4);
+
+    let mut game = make(vec![InPlay::new(froakie(), 0)]);
+    game.step(&Action::Attack(0)).unwrap();
+    assert!(logged(&game, EventKind::Damage).is_empty());
+    assert_eq!(game.state.turn, 4);
+}

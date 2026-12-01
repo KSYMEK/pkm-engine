@@ -1,0 +1,441 @@
+//! Trainers that change the board: gust and switch effects, Tool and Stadium removal, healing Items.
+
+use pkm_engine::actions::{Action, Side};
+use pkm_engine::cards::{CardId, EnergyType};
+use pkm_engine::effects::PromptKind;
+use pkm_engine::game::Game;
+use pkm_engine::observe::effect_prompt;
+use pkm_engine::state::{EventKind, InPlay, Slot};
+use pkm_engine::testing::{energy, in_main, logged, print};
+
+use crate::common::{
+    can_play, charmander, choose_slot, froakie, kangaskhan, mine, play_trainer, sorted, theirs,
+    trainer_base, trainer_options, water,
+};
+
+fn judge() -> CardId {
+    print("SVI", "176")
+}
+
+/// Stage 1.
+fn charmeleon() -> CardId {
+    print("PFL", "12")
+}
+
+/// Stage 2.
+fn blaziken() -> CardId {
+    print("DRI", "42")
+}
+
+fn boss_orders() -> CardId {
+    print("MEG", "114")
+}
+
+fn switch() -> CardId {
+    print("MEG", "130")
+}
+
+fn rosa() -> CardId {
+    print("POR", "84")
+}
+
+#[test]
+fn boss_orders_gusts_chosen_bench() {
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![boss_orders()];
+    s.players[1].bench = vec![InPlay::new(froakie(), 0), InPlay::new(charmeleon(), 0)];
+    s.players[1].active.as_mut().unwrap().poisoned = true;
+    s.players[1].bench[1].burned = true;
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(boss_orders())).unwrap();
+    assert_eq!(
+        game.legal_actions(),
+        vec![
+            choose_slot(Side::Theirs, Slot::Bench(0)),
+            choose_slot(Side::Theirs, Slot::Bench(1)),
+        ]
+    );
+    game.step(&choose_slot(Side::Theirs, Slot::Bench(1)))
+        .unwrap();
+    assert!(in_main(&game));
+    let opp = &game.state.players[1];
+    // The new Active keeps its condition; the old one loses it on the Bench.
+    let active = opp.active.as_ref().unwrap();
+    assert_eq!(active.cards, vec![charmeleon()]);
+    assert!(active.burned);
+    assert_eq!(opp.bench[1].cards, vec![charmander()]);
+    assert!(!opp.bench[1].poisoned);
+    assert_eq!(opp.bench[0].cards, vec![froakie()]);
+    let switched = vec![(1, Some(charmeleon()), 0)];
+    assert_eq!(logged(&game, EventKind::Switch), switched);
+}
+
+#[test]
+fn boss_orders_needs_opponent_bench() {
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![boss_orders()];
+    s.players[0].bench = vec![InPlay::new(froakie(), 0)];
+    assert!(!can_play(&Game::from_state(s.clone(), 1), boss_orders()));
+    s.players[1].bench = vec![InPlay::new(froakie(), 0)];
+    assert!(can_play(&Game::from_state(s, 1), boss_orders()));
+}
+
+#[test]
+fn switch_swaps_and_clears_conditions() {
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![switch()];
+    assert!(!can_play(&Game::from_state(s.clone(), 1), switch()));
+    s.players[0].bench = vec![InPlay::new(froakie(), 0), InPlay::new(charmeleon(), 0)];
+    s.players[0].active.as_mut().unwrap().poisoned = true;
+    s.players[0].active.as_mut().unwrap().damage = 20;
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(switch())).unwrap();
+    assert_eq!(
+        game.legal_actions(),
+        vec![
+            choose_slot(Side::Mine, Slot::Bench(0)),
+            choose_slot(Side::Mine, Slot::Bench(1)),
+        ]
+    );
+    game.step(&choose_slot(Side::Mine, Slot::Bench(0))).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.active.as_ref().unwrap().cards, vec![froakie()]);
+    let old = &me.bench[0];
+    assert_eq!(old.cards, vec![charmander()]);
+    assert!(!old.poisoned);
+    assert_eq!(old.damage, 20);
+    assert_eq!(
+        logged(&game, EventKind::Switch),
+        vec![(0, Some(froakie()), 0)]
+    );
+}
+
+#[test]
+fn rosa_needs_more_prizes() {
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![rosa()];
+    s.players[0].bench = vec![InPlay::new(blaziken(), 0)];
+    s.players[0].prizes = vec![water(); 3];
+    s.players[1].prizes = vec![water(); 3];
+    assert!(!can_play(&Game::from_state(s.clone(), 1), rosa()));
+    s.players[0].prizes = vec![water(); 4];
+    // A Stage 2 must be in play.
+    let mut no_stage2 = s.clone();
+    no_stage2.players[0].bench.clear();
+    assert!(!can_play(&Game::from_state(no_stage2, 1), rosa()));
+
+    let fire = energy(EnergyType::Fire);
+    s.players[0].discard = vec![water(), water(), fire, judge()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(rosa())).unwrap();
+    // Only the Stage 2 is a target.
+    assert_eq!(
+        game.legal_actions(),
+        vec![choose_slot(Side::Mine, Slot::Bench(0))]
+    );
+    game.step(&choose_slot(Side::Mine, Slot::Bench(0))).unwrap();
+    assert_eq!(trainer_options(&game), (sorted(vec![water(), fire]), true));
+    game.step(&Action::ChooseCard(water())).unwrap();
+    game.step(&Action::ChooseCard(fire)).unwrap();
+    // Two cards attached: the effect is over.
+    assert!(in_main(&game));
+    let p = &game.state.players[0];
+    assert_eq!(p.bench[0].energy, vec![water(), fire]);
+    assert_eq!(
+        sorted(p.discard.clone()),
+        sorted(vec![water(), judge(), rosa()])
+    );
+
+    // "Up to 2": Done ends it early.
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![rosa()];
+    s.players[0].bench = vec![InPlay::new(blaziken(), 0)];
+    s.players[0].prizes = vec![water(); 4];
+    s.players[0].discard = vec![water()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(rosa())).unwrap();
+    game.step(&choose_slot(Side::Mine, Slot::Bench(0))).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert!(in_main(&game));
+    assert!(game.state.players[0].bench[0].energy.is_empty());
+}
+
+fn academy() -> CardId {
+    print("SFA", "54")
+}
+
+fn blowtorch() -> CardId {
+    print("PFL", "86")
+}
+
+fn tome() -> CardId {
+    print("CRI", "83")
+}
+
+fn lucky_helmet() -> CardId {
+    print("TWM", "158")
+}
+
+fn boomerang() -> CardId {
+    print("TWM", "166")
+}
+
+fn heros_cape() -> CardId {
+    print("TEF", "152")
+}
+
+#[test]
+fn blowtorch_discards_a_tool_a_special_energy_or_the_stadium() {
+    let fire = energy(EnergyType::Fire);
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![blowtorch(), fire];
+    let mut helmeted = InPlay::new(froakie(), 0);
+    helmeted.tool = Some(lucky_helmet());
+    s.players[1].bench = vec![helmeted, InPlay::new(froakie(), 0)];
+    s.players[1].active.as_mut().unwrap().energy = vec![boomerang()];
+    s.stadium = Some((academy(), 1));
+    let mut game = Game::from_state(s.clone(), 1);
+
+    game.step(&Action::PlayTrainer(blowtorch())).unwrap();
+    assert_eq!(trainer_options(&game), (vec![fire], false));
+    game.step(&Action::ChooseCard(fire)).unwrap();
+    assert_eq!(
+        game.legal_actions(),
+        vec![
+            theirs(Slot::Active),
+            theirs(Slot::Bench(0)),
+            Action::ChooseCard(academy()),
+        ]
+    );
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    assert_eq!(trainer_options(&game), (vec![lucky_helmet()], false));
+    game.step(&Action::ChooseCard(lucky_helmet())).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[1].bench[0].tool, None);
+    assert_eq!(game.state.players[1].discard, vec![lucky_helmet()]);
+
+    // The Stadium: it goes to its owner's discard pile.
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::PlayTrainer(blowtorch())).unwrap();
+    game.step(&Action::ChooseCard(fire)).unwrap();
+    game.step(&Action::ChooseCard(academy())).unwrap();
+    assert_eq!(game.state.stadium, None);
+    assert_eq!(game.state.players[1].discard, vec![academy()]);
+
+    // A Special Energy.
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::PlayTrainer(blowtorch())).unwrap();
+    game.step(&Action::ChooseCard(fire)).unwrap();
+    game.step(&theirs(Slot::Active)).unwrap();
+    game.step(&Action::ChooseCard(boomerang())).unwrap();
+    assert!(
+        game.state.players[1]
+            .active
+            .as_ref()
+            .unwrap()
+            .energy
+            .is_empty()
+    );
+
+    // No Basic Fire Energy in hand, or nothing to discard: it can't be played.
+    let mut no_fire = s.clone();
+    no_fire.players[0].hand = vec![blowtorch(), water()];
+    assert!(!can_play(&Game::from_state(no_fire, 1), blowtorch()));
+    let mut nothing = s;
+    nothing.stadium = None;
+    nothing.players[1].bench[0].tool = None;
+    nothing.players[1].active.as_mut().unwrap().energy.clear();
+    assert!(!can_play(&Game::from_state(nothing, 1), blowtorch()));
+}
+
+#[test]
+fn blowtorch_removing_heros_cape_can_knock_out() {
+    let fire = energy(EnergyType::Fire);
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![blowtorch(), fire];
+    s.players[0].prizes = vec![water(); 6];
+    let mut caped = InPlay::new(charmander(), 0);
+    caped.tool = Some(heros_cape());
+    caped.damage = 150; // 80 + 100 HP with the Cape
+    s.players[1].active = Some(caped);
+    s.players[1].bench = vec![InPlay::new(froakie(), 0)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(blowtorch())).unwrap();
+    game.step(&Action::ChooseCard(fire)).unwrap();
+    game.step(&theirs(Slot::Active)).unwrap();
+    game.step(&Action::ChooseCard(heros_cape())).unwrap();
+    assert_eq!(game.state.players[0].prizes.len(), 5);
+    assert!(game.state.players[1].active.is_none());
+    assert!(game.state.players[1].discard.contains(&heros_cape()));
+    assert!(game.state.players[1].discard.contains(&charmander()));
+}
+
+#[test]
+fn transformation_tome_swaps_a_basic_from_the_discard() {
+    let fire = energy(EnergyType::Fire);
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![tome(), tome()];
+    let mut mon = InPlay::new(charmander(), 0);
+    mon.damage = 30;
+    mon.energy = vec![fire];
+    s.players[0].active = Some(mon);
+    s.players[0].discard = vec![kangaskhan()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(tome())).unwrap();
+    assert_eq!(trainer_options(&game), (vec![kangaskhan()], false));
+    game.step(&Action::ChooseCard(kangaskhan())).unwrap();
+    assert_eq!(game.legal_actions(), vec![mine(Slot::Active)]);
+    game.step(&mine(Slot::Active)).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    let active = me.active.as_ref().unwrap();
+    assert_eq!(active.cards, vec![kangaskhan()]);
+    assert_eq!((active.damage, active.energy.clone()), (30, vec![fire]));
+    assert!(me.hand.is_empty());
+    assert_eq!(
+        sorted(me.discard.clone()),
+        sorted(vec![tome(), tome(), charmander()])
+    );
+    assert_eq!(logged(&game, EventKind::PlayTrainer).len(), 2);
+}
+
+#[test]
+fn transformation_tome_needs_two_copies() {
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![tome()];
+    s.players[0].discard = vec![kangaskhan()];
+    assert!(!can_play(&Game::from_state(s.clone(), 1), tome()));
+    s.players[0].hand = vec![tome(), tome()];
+    assert!(can_play(&Game::from_state(s.clone(), 1), tome()));
+    s.item_lock_turn[0] = 3;
+    assert!(!can_play(&Game::from_state(s.clone(), 1), tome()));
+    // No Basic Pokémon in the discard pile.
+    s.item_lock_turn[0] = 0;
+    s.players[0].discard.clear();
+    assert!(!can_play(&Game::from_state(s, 1), tome()));
+}
+
+#[test]
+fn observing_a_game_ended_by_a_swap_knockout_does_not_panic() {
+    // The swap leaves 200 damage on an 80 HP Basic: knocked out, no Bench, the opponent's last
+    // Prize. The finished game has no Active Pokémon and no legal actions to build.
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![tome(); 4];
+    s.players[1].prizes.truncate(1);
+    let mut mon = InPlay::new(kangaskhan(), 0);
+    mon.damage = 200;
+    s.players[0].active = Some(mon);
+    s.players[0].discard = vec![charmander(); 2];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(tome())).unwrap();
+    game.step(&Action::ChooseCard(charmander())).unwrap();
+    game.step(&mine(Slot::Active)).unwrap();
+    assert!(game.is_over());
+    for viewer in 0..2 {
+        assert!(game.observe(viewer).choices.iter().all(|&c| c == 0));
+    }
+}
+
+fn kieran() -> CardId {
+    print("TWM", "154")
+}
+
+fn jumbo_ice_cream() -> CardId {
+    print("PFL", "91")
+}
+
+fn rice_ball() -> CardId {
+    print("DLR", "101")
+}
+
+fn mode_prompt(game: &Game) -> (PromptKind, u8, u8) {
+    let p = effect_prompt(&game.state).unwrap();
+    (p.kind, p.count, p.max)
+}
+
+#[test]
+fn kieran_chooses_switch_or_ex_bonus() {
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![kieran()];
+    s.players[0].bench = vec![InPlay::new(froakie(), 0)];
+    let modes = vec![Action::ChooseNumber(0), Action::ChooseNumber(1)];
+
+    // Mode 0: switch.
+    let mut game = Game::from_state(s.clone(), 1);
+    play_trainer(&mut game, kieran());
+    assert_eq!(game.legal_actions(), modes);
+    assert_eq!(mode_prompt(&game), (PromptKind::ChooseMode, 0, 1));
+    // Both players see the decision kind (ChooseMode = 21, shown as 22).
+    assert_eq!(game.observe(0).decision[2], 22);
+    assert_eq!(game.observe(1).decision[2], 22);
+    game.step(&Action::ChooseNumber(0)).unwrap();
+    assert_eq!(game.legal_actions(), vec![mine(Slot::Bench(0))]);
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.active.as_ref().unwrap().top_card(), froakie());
+    assert_eq!(me.bench[0].top_card(), charmander());
+    // The other mode did not run.
+    assert_eq!(game.state.flags.ex_attack_bonus, 0);
+
+    // Mode 1: +30 against an Active ex, visible in the observation.
+    let mut game = Game::from_state(s.clone(), 1);
+    play_trainer(&mut game, kieran());
+    game.step(&Action::ChooseNumber(1)).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.flags.ex_attack_bonus, 30);
+    assert_eq!(game.observe(0).global[20], 30.0);
+    let me = &game.state.players[0];
+    assert_eq!(me.active.as_ref().unwrap().top_card(), charmander());
+
+    // No Bench: the switch does nothing, so only mode 1 is offered.
+    s.players[0].bench.clear();
+    let mut game = Game::from_state(s, 1);
+    assert!(can_play(&game, kieran()));
+    play_trainer(&mut game, kieran());
+    assert_eq!(game.legal_actions(), vec![Action::ChooseNumber(1)]);
+    game.step(&Action::ChooseNumber(1)).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.flags.ex_attack_bonus, 30);
+}
+
+#[test]
+fn active_heal_items() {
+    let hurt = |energy: usize, damage: u16| {
+        let mut s = trainer_base(3);
+        let mut mon = InPlay::new(kangaskhan(), 0);
+        mon.energy = vec![water(); energy];
+        mon.damage = damage;
+        s.players[0].active = Some(mon);
+        s
+    };
+    let damage = |game: &Game| game.state.players[0].active.as_ref().unwrap().damage;
+    // Jumbo Ice Cream: needs 3 Energy attached to the Active, then heals 80.
+    let mut s = hurt(3, 100);
+    s.players[0].hand = vec![jumbo_ice_cream()];
+    let mut game = Game::from_state(s, 1);
+    play_trainer(&mut game, jumbo_ice_cream());
+    assert!(in_main(&game));
+    assert_eq!(damage(&game), 20);
+    assert_eq!(logged(&game, EventKind::Heal).len(), 1);
+    let mut s = hurt(2, 100);
+    s.players[0].hand = vec![jumbo_ice_cream()];
+    assert!(!can_play(&Game::from_state(s, 1), jumbo_ice_cream()));
+    // An undamaged Active is a legal target.
+    let mut s = hurt(3, 0);
+    s.players[0].hand = vec![jumbo_ice_cream()];
+    assert!(can_play(&Game::from_state(s, 1), jumbo_ice_cream()));
+
+    // Tasty Rice Ball: 30, and 30 more per other copy in the discard pile.
+    let mut s = hurt(0, 200);
+    s.players[0].hand = vec![rice_ball()];
+    s.players[0].discard = vec![rice_ball(), rice_ball(), water()];
+    let mut game = Game::from_state(s.clone(), 1);
+    play_trainer(&mut game, rice_ball());
+    assert_eq!(damage(&game), 110);
+    s.players[0].discard.clear();
+    let mut game = Game::from_state(s, 1);
+    play_trainer(&mut game, rice_ball());
+    assert_eq!(damage(&game), 170);
+}

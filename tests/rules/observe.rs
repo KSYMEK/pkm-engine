@@ -1,0 +1,338 @@
+//! Observation columns and events.
+
+use pkm_engine::actions::Action;
+use pkm_engine::cards::{CardId, EnergyType, card};
+use pkm_engine::effects::{EffectPrompt, MarkerKind, PromptKind};
+use pkm_engine::game::Game;
+use pkm_engine::observe::{effect_prompt, token};
+use pkm_engine::state::{Event, EventKind, GameResult, InPlay, Marker, public_event};
+use pkm_engine::testing::{blank_state, energy, print};
+
+use crate::common::{charmander, froakie, observe_base};
+
+fn charmeleon() -> CardId {
+    print("PFL", "12")
+}
+
+#[test]
+fn observation_of_known_board() {
+    let mut s = observe_base(3);
+    let fire = energy(EnergyType::Fire);
+    let mon = s.players[0].active.as_mut().unwrap();
+    mon.damage = 30;
+    mon.poisoned = true;
+    mon.energy = vec![fire, energy(EnergyType::Water)];
+    s.players[0].hand = vec![charmeleon(), charmander(), fire];
+    let game = Game::from_state(s, 1);
+    let obs = game.observe(0);
+
+    let mut hand = [token(charmeleon()), token(charmander()), token(fire)];
+    hand.sort();
+    assert_eq!(obs.hand[..3], hand[..]);
+    assert_eq!(obs.hand[3], 0);
+    assert_eq!(obs.pokemon[0][0], [token(charmander()), 0, 0, 0]);
+    assert_eq!(obs.pokemon[1][0][0], token(froakie()));
+    assert_eq!(obs.pokemon_feats[0][0][..5], [1.0, 30.0, 80.0, 50.0, 1.0]);
+    assert_eq!(obs.pokemon_feats[0][0][11], 1.0);
+    assert_eq!(obs.pokemon_feats[0][0][12], 1.0);
+    assert_eq!(obs.global[0], 3.0);
+    assert_eq!(obs.global[1], 1.0);
+    assert_eq!(obs.global[4], 10.0);
+    assert_eq!(obs.global[8], 6.0);
+    assert_eq!(obs.global[16..20], [0.0; 4]);
+    assert_eq!(obs.pokemon_feats[0][0][18], 0.0);
+    assert_eq!(obs.decision, [0, 0, 0]);
+    assert_eq!(obs.choices, [0; 64]);
+    assert_eq!(obs.events, [[0; 4]; 32]);
+}
+
+#[test]
+fn more_than_sixteen_energies_show_the_sixteen_lowest() {
+    let mut s = observe_base(3);
+    let (fire, water) = (energy(EnergyType::Fire), energy(EnergyType::Water));
+    let mon = s.players[0].active.as_mut().unwrap();
+    mon.energy = [vec![water; 10], vec![fire; 10]].concat();
+    let obs = Game::from_state(s, 1).observe(0);
+    let (low, high) = (fire.min(water), fire.max(water));
+    let mut want = vec![token(low); 10];
+    want.extend([token(high); 6]);
+    assert_eq!(obs.energy[0][0][..], want[..]);
+}
+
+#[test]
+fn flags_from_both_sides() {
+    let mut s = observe_base(3);
+    s.item_lock_turn = [3, 4]; // I am locked now, the opponent next turn
+    s.ko_last_turn = [true, false];
+    let mut drakloak = InPlay::new(print("TWM", "129"), 0);
+    drakloak.ability_used_turn = [0, 3];
+    s.players[0].bench.push(drakloak);
+    let game = Game::from_state(s, 1);
+    let (mine, theirs) = (game.observe(0), game.observe(1));
+    assert_eq!(mine.global[16..20], [1.0, 1.0, 1.0, 0.0]);
+    assert_eq!(theirs.global[16..20], [0.0, 0.0, 0.0, 1.0]);
+    assert_eq!(mine.pokemon_feats[0][1][18], 1.0);
+    assert_eq!(theirs.pokemon_feats[1][1][18], 1.0);
+    assert_eq!(mine.pokemon_feats[0][0][18], 0.0);
+
+    // A triggered Ability (Meowth ex benched from the hand) counts too.
+    let meowth = print("POR", "62");
+    let mut s = observe_base(3);
+    s.players[0].hand = vec![meowth];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayBasic(meowth)).unwrap();
+    game.step(&Action::Yes).unwrap();
+    assert_eq!(game.observe(0).pokemon_feats[0][1][18], 1.0);
+
+    // An Ability used on an earlier turn, and the "never" (0) marks during setup, do not count.
+    let mut s = observe_base(4);
+    let mut old = InPlay::new(print("TWM", "129"), 0);
+    old.ability_used_turn = [3, 0];
+    s.players[1].bench.push(old);
+    assert_eq!(
+        Game::from_state(s, 1).observe(1).pokemon_feats[0][1][18],
+        0.0
+    );
+    let mut setup = blank_state(0, 0);
+    setup.players[0].active = Some(InPlay::new(charmander(), 0));
+    let obs = Game::from_state(setup, 1).observe(0);
+    assert_eq!(obs.global[16..20], [0.0; 4]);
+    assert_eq!(obs.pokemon_feats[0][0][..2], [1.0, 0.0]);
+    assert_eq!(obs.pokemon_feats[0][0][18], 0.0);
+}
+
+#[test]
+fn event_rows_are_relative_and_right_aligned() {
+    let fire = energy(EnergyType::Fire);
+    let mut s = observe_base(3);
+    s.events = vec![
+        public_event(EventKind::Attach, 0, Some(fire), 0),
+        Event {
+            private_to: Some(1),
+            ..public_event(EventKind::Reveal, 1, Some(froakie()), 0)
+        },
+        public_event(EventKind::KnockOut, 1, Some(froakie()), 0),
+        public_event(EventKind::Prizes, 0, None, 1),
+    ];
+    let game = Game::from_state(s.clone(), 1);
+    let (mine, theirs) = (game.observe(0), game.observe(1));
+    assert_eq!(mine.events[..29], [[0; 4]; 29]);
+    assert_eq!(
+        mine.events[29..],
+        [
+            [3, 0, token(fire), 0],
+            [7, 1, token(froakie()), 0],
+            [12, 0, 0, 1]
+        ]
+    );
+    assert_eq!(theirs.events[..28], [[0; 4]; 28]);
+    assert_eq!(
+        theirs.events[28..],
+        [
+            [3, 1, token(fire), 0],
+            [8, 0, token(froakie()), 0],
+            [7, 0, token(froakie()), 0],
+            [12, 1, 0, 1]
+        ]
+    );
+
+    // Only the newest 32 visible events are kept, oldest first.
+    s.events = (0..40)
+        .map(|i| public_event(EventKind::Draw, 0, None, i))
+        .collect();
+    let rows = Game::from_state(s, 1).observe(0).events;
+    assert_eq!(rows[0], [9, 0, 0, 8]);
+    assert_eq!(rows[31], [9, 0, 0, 39]);
+}
+
+/// Ultra Ball's discard and search steps differ by prompt kind and count; both players see them.
+#[test]
+fn effect_prompt_tells_the_step() {
+    let ultra_ball = print("MEG", "131");
+    let fire = energy(EnergyType::Fire);
+    let mut s = observe_base(3);
+    s.players[0].hand = vec![ultra_ball, fire, fire, charmander()];
+    s.players[0].deck.push(charmeleon());
+    let mut game = Game::from_state(s, 1);
+    assert_eq!(effect_prompt(&game.state), None);
+    let prompt = |kind, count, max| {
+        Some(EffectPrompt {
+            kind,
+            count,
+            max,
+            source: ultra_ball,
+        })
+    };
+
+    game.step(&Action::PlayTrainer(ultra_ball)).unwrap();
+    let discard = prompt(PromptKind::DiscardFromHand, 0, 2);
+    assert_eq!(effect_prompt(&game.state), discard);
+    assert_eq!(game.observe(1).decision, [8, token(ultra_ball), 2]);
+    game.step(&Action::ChooseCard(fire)).unwrap();
+    let discard = prompt(PromptKind::DiscardFromHand, 1, 2);
+    assert_eq!(effect_prompt(&game.state), discard);
+    game.step(&Action::ChooseCard(fire)).unwrap();
+    let search = prompt(PromptKind::Search, 0, 1);
+    assert_eq!(effect_prompt(&game.state), search);
+    assert_eq!(game.observe(0).decision, [8, token(ultra_ball), 3]);
+    game.step(&Action::ChooseCard(charmeleon())).unwrap();
+    assert_eq!(effect_prompt(&game.state), None);
+
+    // A triggered Ability waits for Yes or Done.
+    let meowth = print("POR", "62");
+    let mut s = observe_base(3);
+    s.players[0].hand = vec![meowth];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayBasic(meowth)).unwrap();
+    let offer = EffectPrompt {
+        kind: PromptKind::UseAbility,
+        count: 0,
+        max: 1,
+        source: meowth,
+    };
+    assert_eq!(effect_prompt(&game.state), Some(offer));
+    assert_eq!(game.observe(0).decision, [8, token(meowth), 1]);
+}
+
+#[test]
+fn observation_after_game_over() {
+    let mut s = observe_base(3);
+    s.players[1].deck.clear();
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::EndTurn).unwrap();
+    assert_eq!(game.result(), Some(GameResult::Win(0)));
+    let obs = game.observe(0);
+    assert_eq!(obs.decision, [7, 0, 0]);
+    assert_eq!(obs.choices, [0; 64]);
+    assert_eq!(obs.global[2], 0.0);
+}
+
+#[test]
+fn empty_active_keeps_bench_in_bench_slots() {
+    let mut s = observe_base(3);
+    s.players[0].active = None;
+    s.players[0].bench.push(InPlay::new(charmander(), 0));
+    let obs = Game::from_state(s, 1).observe(0);
+    assert_eq!(obs.pokemon[0][0], [0; 4]);
+    assert_eq!(obs.pokemon_feats[0][0], [0.0; 29]);
+    assert_eq!(obs.pokemon[0][1][0], token(charmander()));
+    assert_eq!(obs.pokemon_feats[0][1][0], 1.0);
+}
+
+fn roserade() -> CardId {
+    print("TEF", "9")
+}
+
+fn trevenant() -> CardId {
+    print("TWM", "13")
+}
+
+/// Roserade's Bind Down (70) on player 1's Charmander: it can't retreat during turn 4.
+fn bind_down() -> Game {
+    let mut s = observe_base(3);
+    let mut attacker = InPlay::new(roserade(), 0);
+    attacker.energy = vec![energy(EnergyType::Grass); 2];
+    s.players[0].active = Some(attacker);
+    s.players[1].active = Some(InPlay::new(charmander(), 0));
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game
+}
+
+#[test]
+fn marker_features_are_visible_to_both_players() {
+    let mut game = bind_down();
+    assert_eq!(game.state.turn, 4);
+    // Column 21 = can't retreat, on player 1's Active.
+    assert_eq!(game.observe(0).pokemon_feats[1][0][21], 1.0);
+    assert_eq!(game.observe(1).pokemon_feats[0][0][21], 1.0);
+    // The marker is gone once its turn is over.
+    game.step(&Action::EndTurn).unwrap();
+    assert_eq!(game.state.turn, 5);
+    assert_eq!(game.observe(0).pokemon_feats[1][0][21], 0.0);
+    assert_eq!(game.observe(1).pokemon_feats[0][0][21], 0.0);
+}
+
+#[test]
+fn marker_columns_sum_and_name_the_locked_attack() {
+    let mut s = observe_base(3);
+    let mut mon = InPlay::new(trevenant(), 0);
+    // Trevenant's second attack is Forest Dump.
+    let forest_dump = card(trevenant()).attacks[1].name.as_str();
+    let kinds = [
+        MarkerKind::CantAttack,
+        MarkerKind::CantUseAttack(forest_dump),
+        MarkerKind::CantRetreat,
+        MarkerKind::TakesLess(30),
+        MarkerKind::TakesLess(20),
+        MarkerKind::DealsLess(10),
+        MarkerKind::PreventDamage(None),
+        MarkerKind::PreventEffects,
+        MarkerKind::AttackFlip,
+    ];
+    mon.markers = kinds.iter().map(|&kind| Marker { kind, turn: 4 }).collect();
+    s.players[1].active = Some(mon);
+    let game = Game::from_state(s, 1);
+    let expected = [1.0, 2.0, 1.0, 50.0, 10.0, 0.0, 1.0, 1.0, 1.0, 0.0];
+    assert_eq!(game.observe(0).pokemon_feats[1][0][19..], expected);
+    assert_eq!(game.observe(1).pokemon_feats[0][0][19..], expected);
+    // No markers: all zero.
+    assert_eq!(game.observe(0).pokemon_feats[0][0][19..], [0.0; 10]);
+}
+
+#[test]
+fn hp_features_use_modified_hp() {
+    // Charmander (80) with Hero's Cape (+100) and 30 damage.
+    let mut s = observe_base(3);
+    let mon = s.players[0].active.as_mut().unwrap();
+    mon.tool = Some(print("TEF", "152"));
+    mon.damage = 30;
+    let f = Game::from_state(s, 1).observe(0).pokemon_feats[0][0];
+    assert_eq!(f[2], 180.0);
+    assert_eq!(f[3], 150.0);
+}
+
+#[test]
+fn global_shows_my_ex_attack_bonus() {
+    let black_belt = print("JTG", "143");
+    let mut s = observe_base(3);
+    s.players[0].hand = vec![black_belt];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(black_belt)).unwrap();
+    assert_eq!(game.observe(0).global[20], 40.0);
+    assert_eq!(game.observe(1).global[20], 0.0);
+}
+
+#[test]
+fn global_shows_knock_outs_by_attack_damage() {
+    let mut s = observe_base(3);
+    s.ko_by_attack_last = [true, false];
+    s.ko_by_attack = [false, true];
+    let game = Game::from_state(s, 1);
+    // 21-22: last turn (me, opponent); 23-24: this turn (me, opponent).
+    assert_eq!(game.observe(0).global[21..], [1.0, 0.0, 0.0, 1.0]);
+    assert_eq!(game.observe(1).global[21..], [0.0, 1.0, 1.0, 0.0]);
+}
+
+#[test]
+fn heal_and_marker_events_have_v5_codes() {
+    let has = |game: &Game, player: usize, row| game.observe(player).events.contains(&row);
+    // Trevenant's Giga Drain deals 50 to Charmander and heals Trevenant by 50.
+    let mut s = observe_base(3);
+    let mut attacker = InPlay::new(trevenant(), 0);
+    attacker.energy = vec![energy(EnergyType::Grass), energy(EnergyType::Water)];
+    attacker.damage = 70;
+    s.players[0].active = Some(attacker);
+    s.players[1].active = Some(InPlay::new(charmander(), 0));
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(EventKind::Heal as i32 + 1, 22);
+    assert!(has(&game, 0, [22, 0, token(trevenant()), 50]));
+    assert!(has(&game, 1, [22, 1, token(trevenant()), 50]));
+
+    // Bind Down: Marker (23), value 2 = can't retreat (column 21 - 19).
+    let game = bind_down();
+    assert_eq!(EventKind::Marker as i32 + 1, 23);
+    assert!(has(&game, 0, [23, 1, token(charmander()), 2]));
+    assert!(has(&game, 1, [23, 0, token(charmander()), 2]));
+}

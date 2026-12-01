@@ -1,0 +1,355 @@
+//! The opponent's hand: reveal, random discard, "your opponent discards" (they choose), and
+//! looking at the revealed hand to choose a card. Trainers and the Ability are in `trainer_hand.rs`
+//! and `ability_hand.rs`.
+
+use crate::common::*;
+use pkm_engine::actions::Action;
+use pkm_engine::cards::EnergyType::{Colorless, Fire, Metal, Water};
+use pkm_engine::cards::{CardId, card};
+use pkm_engine::effects::PromptKind;
+use pkm_engine::game::Game;
+use pkm_engine::observe::effect_prompt;
+use pkm_engine::state::{EventKind, InPlay};
+use pkm_engine::testing::{energy, logged, options, print};
+
+fn ultra_ball() -> CardId {
+    print("MEG", "131")
+}
+
+fn fire() -> CardId {
+    energy(Fire)
+}
+
+/// `card` with three Energy of its own type, enough for every attack used here.
+fn armed(c: CardId) -> InPlay {
+    let t = card(c).types.first().copied().unwrap_or(Water);
+    let t = if t == Colorless { Water } else { t };
+    with_energy(c, &[t; 3])
+}
+
+/// Player 0 is about to attack with `attacker` into a Kangaskhan; player 1 holds `theirs`.
+fn before(attacker: CardId, theirs: &[CardId]) -> Game {
+    let mut s = setup(armed(attacker), InPlay::new(kangaskhan(), 0));
+    s.players[1].hand = theirs.to_vec();
+    // An attack ends the turn, and they draw: a Metal Energy, so it can be told apart.
+    s.players[1].deck = vec![metal(); 10];
+    Game::from_state(s, 1)
+}
+
+/// The same, after player 0 used attack `index`.
+fn attacked(attacker: CardId, index: u8, theirs: &[CardId]) -> Game {
+    let mut game = before(attacker, theirs);
+    game.step(&Action::Attack(index)).unwrap();
+    game
+}
+
+fn mienfoo() -> CardId {
+    print("SCR", "83")
+}
+
+fn hoothoot() -> CardId {
+    print("TEF", "126")
+}
+
+fn krokorok() -> CardId {
+    print("BLK", "58")
+}
+
+fn luxray() -> CardId {
+    print("TWM", "68")
+}
+
+fn porygon() -> CardId {
+    print("DRI", "153")
+}
+
+fn metal() -> CardId {
+    energy(Metal)
+}
+
+/// The hand of `player`, without the Metal Energy they drew when their turn began.
+fn hand_of(game: &Game, player: usize) -> Vec<CardId> {
+    let mut hand = game.state.players[player].hand.clone();
+    if player == 1 {
+        let drawn = hand.iter().position(|&c| c == metal()).expect("they drew");
+        hand.remove(drawn);
+    }
+    sorted(hand)
+}
+
+fn discards(game: &Game, player: u8) -> Vec<CardId> {
+    logged(game, EventKind::Discard)
+        .into_iter()
+        .filter(|d| d.0 == player)
+        .map(|d| d.1.unwrap())
+        .collect()
+}
+
+fn prompt(game: &Game) -> (PromptKind, u8, u8) {
+    let p = effect_prompt(&game.state).expect("an effect decision is open");
+    (p.kind, p.count, p.max)
+}
+
+#[test]
+fn random_hand_discards() {
+    // Mienfoo Knock Off: one card of their hand, public, from the game RNG.
+    let theirs = [water(), fire(), ultra_ball()];
+    let game = attacked(mienfoo(), 0, &theirs);
+    let gone = logged(&game, EventKind::Discard);
+    assert_eq!(gone.len(), 1);
+    let c = gone[0].1.unwrap();
+    assert!(gone[0].0 == 1 && gone[0].2 == 0 && theirs.contains(&c));
+    assert_eq!(hand_of(&game, 1).len(), 2);
+    assert!(game.state.players[1].discard == vec![c]);
+    // Same seed, same card.
+    let again = attacked(mienfoo(), 0, &theirs);
+    assert_eq!(logged(&again, EventKind::Discard), gone);
+    // Uniform over cards, not over ids: two Water and one Fire.
+    let mut waters = 0;
+    for seed in 0..60 {
+        let mut s = before(mienfoo(), &[water(), water(), fire()]).state;
+        s.players[1].hand = vec![water(), water(), fire()];
+        let mut game = Game::from_state(s, seed);
+        game.step(&Action::Attack(0)).unwrap();
+        waters += (discards(&game, 1)[0] == water()) as u32;
+    }
+    assert!(waters > 30, "two of three cards are Water, saw {waters}/60");
+    // An empty hand: nothing happens.
+    let game = attacked(mienfoo(), 0, &[]);
+    assert!(logged(&game, EventKind::Discard).is_empty());
+
+    // Scovillain ex TEF 22: a random card, then the top card of their deck.
+    let mut s = setup(armed(print("TEF", "22")), InPlay::new(kangaskhan(), 0));
+    s.players[1].hand = vec![water(), fire()];
+    s.players[1].deck = vec![water(), ultra_ball()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(1)).unwrap();
+    let gone = discards(&game, 1);
+    assert_eq!(gone.len(), 2);
+    assert_eq!(gone[1], ultra_ball());
+    assert_eq!(game.state.players[1].hand.len(), 2); // one left, plus the card drawn at the start of their turn
+
+    // Furfrou POR 67 Hand Trim: down to 5 cards; with 5 or fewer nothing is discarded.
+    let hand = [
+        water(),
+        fire(),
+        water(),
+        fire(),
+        water(),
+        fire(),
+        ultra_ball(),
+    ];
+    let game = attacked(print("POR", "67"), 0, &hand);
+    assert_eq!(hand_of(&game, 1).len(), 5);
+    assert_eq!(discards(&game, 1).len(), 2);
+    let game = attacked(print("POR", "67"), 0, &hand[..5]);
+    assert!(discards(&game, 1).is_empty());
+}
+
+#[test]
+fn reveal_hand_attacks_show_their_hand() {
+    // Hoothoot TEF 126: a public Reveal per card, sorted by id (the hand's order doesn't leak).
+    let theirs = [ultra_ball(), fire(), water()];
+    let game = attacked(hoothoot(), 0, &theirs);
+    let shown: Vec<_> = logged(&game, EventKind::Reveal);
+    let want: Vec<_> = sorted(theirs.to_vec())
+        .into_iter()
+        .map(|c| (1, Some(c), 0))
+        .collect();
+    assert_eq!(shown, want);
+    assert_eq!(hand_of(&game, 1), sorted(theirs.to_vec()));
+    let reveal = EventKind::Reveal as i32 + 1;
+    for viewer in 0..2 {
+        let rows = game.observe(viewer).events;
+        let n = rows.iter().filter(|r| r[0] == reveal).count();
+        assert_eq!(n, 3, "viewer {viewer}");
+    }
+
+    // Beautifly ASC 13 Energy Straw: 80 per Energy card in their hand, after the Reveals.
+    let game = attacked(print("ASC", "13"), 1, &theirs);
+    assert_eq!(logged(&game, EventKind::Reveal).len(), 3);
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 160)]);
+    let kinds: Vec<EventKind> = game.state.events.iter().map(|e| e.kind).collect();
+    let last_reveal = kinds.iter().rposition(|&k| k == EventKind::Reveal).unwrap();
+    let damage = kinds.iter().position(|&k| k == EventKind::Damage).unwrap();
+    assert!(last_reveal < damage);
+
+    // Whimsicott ex WHT 5 Wondrous Cotton: 50 per Trainer card.
+    let theirs = [ultra_ball(), ultra_ball(), fire()];
+    let game = attacked(print("WHT", "5"), 1, &theirs);
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 100)]);
+
+    // An empty hand reveals nothing.
+    let game = attacked(hoothoot(), 0, &[]);
+    assert!(logged(&game, EventKind::Reveal).is_empty());
+}
+
+#[test]
+fn random_card_goes_back_into_their_deck() {
+    // Snorunt TWM 51: reveal the card, shuffle it into their deck.
+    let game = attacked(print("TWM", "51"), 0, &[ultra_ball()]);
+    assert_eq!(
+        logged(&game, EventKind::Reveal),
+        vec![(1, Some(ultra_ball()), 0)]
+    );
+    assert_eq!(logged(&game, EventKind::Shuffle), vec![(1, None, 0)]);
+    assert!(hand_of(&game, 1).is_empty());
+    assert_eq!(game.state.players[1].deck.len(), 10);
+    assert!(game.state.players[1].deck.contains(&ultra_ball()));
+    // Two cards: only one goes back.
+    let game = attacked(print("TWM", "51"), 0, &[water(), fire()]);
+    assert_eq!(hand_of(&game, 1).len(), 1);
+    assert_eq!(game.state.players[1].deck.len(), 10);
+    // Aipom PFL 78 says the same thing with a comma.
+    let game = attacked(print("PFL", "78"), 0, &[ultra_ball()]);
+    assert!(hand_of(&game, 1).is_empty());
+    // Nothing in hand: nothing happens.
+    let game = attacked(print("TWM", "51"), 0, &[]);
+    assert!(logged(&game, EventKind::Reveal).is_empty());
+    assert!(logged(&game, EventKind::Shuffle).is_empty());
+}
+
+#[test]
+fn opponent_discards_attacks_let_them_choose() {
+    // Krokorok BLK 58 Tighten Up: THEY pick 2 cards of their own hand.
+    let theirs = [water(), fire(), ultra_ball()];
+    let mut game = attacked(krokorok(), 0, &theirs);
+    assert_eq!(game.decision_player(), 1);
+    assert_eq!(prompt(&game), (PromptKind::OppDiscardsFromHand, 0, 2));
+    assert_eq!(options(&game), (sorted(theirs.to_vec()), false));
+    game.step(&Action::ChooseCard(fire())).unwrap();
+    assert_eq!(game.decision_player(), 1);
+    assert_eq!(prompt(&game), (PromptKind::OppDiscardsFromHand, 1, 2));
+    assert_eq!(options(&game), (sorted(vec![water(), ultra_ball()]), false));
+    game.step(&Action::ChooseCard(ultra_ball())).unwrap();
+    assert!(game.state.pending.is_empty() && game.state.effects.is_empty());
+    assert_eq!(discards(&game, 1), vec![fire(), ultra_ball()]);
+    assert_eq!(hand_of(&game, 1), vec![water()]);
+
+    // A hand of 1: that card, and no second decision.
+    let mut game = attacked(krokorok(), 0, &[fire()]);
+    assert_eq!(options(&game), (vec![fire()], false));
+    game.step(&Action::ChooseCard(fire())).unwrap();
+    assert!(game.state.pending.is_empty() && game.state.effects.is_empty());
+    // An empty hand: no decision at all.
+    let game = attacked(krokorok(), 0, &[]);
+    assert!(game.state.pending.is_empty() && game.state.effects.is_empty());
+
+    // Sandile BLK 57: one card.
+    let mut game = attacked(print("BLK", "57"), 0, &theirs);
+    assert_eq!(prompt(&game), (PromptKind::OppDiscardsFromHand, 0, 1));
+    game.step(&Action::ChooseCard(water())).unwrap();
+    assert!(game.state.pending.is_empty() && game.state.effects.is_empty());
+    assert_eq!(hand_of(&game, 1).len(), 2);
+
+    // Team Rocket's Porygon DRI 153: with my hand empty nothing happens to anyone.
+    let game = attacked(porygon(), 0, &theirs);
+    assert!(game.state.pending.is_empty() && game.state.effects.is_empty());
+    assert_eq!(hand_of(&game, 1).len(), 3);
+    // With a card in my hand, I discard first; then they choose.
+    let mut s = setup(armed(porygon()), InPlay::new(kangaskhan(), 0));
+    s.players[0].hand = vec![water()];
+    s.players[1].hand = theirs.to_vec();
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.decision_player(), 0);
+    assert_eq!(prompt(&game).0, PromptKind::DiscardFromHand);
+    game.step(&Action::ChooseCard(water())).unwrap();
+    assert_eq!(game.decision_player(), 1);
+    assert_eq!(prompt(&game), (PromptKind::OppDiscardsFromHand, 0, 1));
+    game.step(&Action::ChooseCard(ultra_ball())).unwrap();
+    assert!(game.state.pending.is_empty() && game.state.effects.is_empty());
+    assert_eq!(discards(&game, 0), vec![water()]);
+    assert_eq!(discards(&game, 1), vec![ultra_ball()]);
+}
+
+#[test]
+fn revealed_card_to_discard_or_deck_bottom() {
+    let theirs = [water(), fire(), ultra_ball()];
+    // Luxray ex TWM 68 Piercing Gaze: Reveal x3, then I choose one to discard (no Done).
+    let mut game = attacked(luxray(), 0, &theirs);
+    assert_eq!(logged(&game, EventKind::Reveal).len(), 3);
+    assert_eq!(game.decision_player(), 0);
+    assert_eq!(prompt(&game), (PromptKind::ChooseFromOppHand, 0, 1));
+    assert_eq!(options(&game), (sorted(theirs.to_vec()), false));
+    game.step(&Action::ChooseCard(ultra_ball())).unwrap();
+    assert!(game.state.pending.is_empty() && game.state.effects.is_empty());
+    assert_eq!(
+        logged(&game, EventKind::Discard),
+        vec![(1, Some(ultra_ball()), 0)]
+    );
+    assert_eq!(game.state.players[1].discard, vec![ultra_ball()]);
+    assert_eq!(hand_of(&game, 1).len(), 2);
+
+    // N's Purrloin JTG 96: the card goes under their deck; no new event for it.
+    let mut game = attacked(print("JTG", "96"), 0, &theirs);
+    game.step(&Action::ChooseCard(fire())).unwrap();
+    let deck = &game.state.players[1].deck;
+    assert_eq!((deck.len(), deck[0]), (10, fire()));
+    assert_eq!(hand_of(&game, 1), sorted(vec![water(), ultra_ball()]));
+    assert!(logged(&game, EventKind::Discard).is_empty());
+    assert_eq!(logged(&game, EventKind::Reveal).len(), 3);
+
+    // Eevee 30C 116 Fetch and Hide: an Item only.
+    let mut game = attacked(print("30C", "116"), 0, &theirs);
+    assert_eq!(options(&game), (vec![ultra_ball()], false));
+    game.step(&Action::ChooseCard(ultra_ball())).unwrap();
+    assert_eq!(game.state.players[1].deck[0], ultra_ball());
+    // No Item in their hand: no decision.
+    let game = attacked(print("30C", "116"), 0, &[water(), fire()]);
+    assert!(game.state.pending.is_empty() && game.state.effects.is_empty());
+    // An empty hand with Luxray ex: no decision either.
+    let game = attacked(luxray(), 0, &[]);
+    assert!(game.state.pending.is_empty() && game.state.effects.is_empty());
+}
+
+#[test]
+fn hand_size_attacks_count_their_hand() {
+    let four = [water(), fire(), water(), ultra_ball()];
+    // Hypno DLR 44 Mind Ruler: 20 per card.
+    let game = attacked(print("DLR", "44"), 0, &four);
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 80)]);
+    // Mega Froslass ex ASC 47: 50 per card.
+    let game = attacked(print("ASC", "47"), 0, &four[..2]);
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 100)]);
+
+    // Mienshao SCR 84 Gale Roundhouse (Fighting): 60 more with 5 or fewer cards.
+    let mienshao = print("SCR", "84");
+    let play = |n: usize| {
+        let mut s = setup(armed(mienshao), InPlay::new(dragapult(), 0));
+        s.players[1].hand = vec![water(); n];
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Attack(0)).unwrap();
+        hits(&game, 1)
+    };
+    assert_eq!(play(5), vec![(Some(dragapult()), 90)]);
+    assert_eq!(play(6), vec![(Some(dragapult()), 30)]);
+
+    // Scraggy 30C 94 Nitpick: their hand into their deck, they draw 4.
+    let game = attacked(print("30C", "94"), 0, &[water(), fire(), ultra_ball()]);
+    assert_eq!(logged(&game, EventKind::Shuffle), vec![(1, None, 0)]);
+    // Then the draw that starts their turn.
+    assert_eq!(logged(&game, EventKind::Draw)[0], (1, None, 4));
+    assert_eq!(game.state.players[1].hand.len(), 5);
+    assert_eq!(game.state.players[1].deck.len(), 8);
+
+    // Mr. Mime JTG 58 Mimic: my hand into my deck, I draw a card per card of theirs.
+    let mut s = setup(armed(print("JTG", "58")), InPlay::new(kangaskhan(), 0));
+    s.players[0].hand = vec![water(), fire()];
+    s.players[1].hand = vec![water(), fire(), ultra_ball()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(logged(&game, EventKind::Draw)[0], (0, None, 3));
+    assert_eq!(game.state.players[0].hand.len(), 3);
+    assert_eq!(game.state.players[0].deck.len(), 9);
+}
+
+#[test]
+fn their_hand_size_condition() {
+    // Krookodile BLK 59 Cursed Slug: 120 more with 3 or fewer cards in their hand.
+    let krookodile = print("BLK", "59");
+    for (n, damage) in [(3, 240), (4, 120)] {
+        let game = attacked(krookodile, 1, &vec![water(); n]);
+        assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), damage)], "{n}");
+    }
+}

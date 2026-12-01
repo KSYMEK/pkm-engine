@@ -1,0 +1,535 @@
+//! What each side can and cannot see: hidden cards, looked-at cards and the opponent's choices.
+
+use pkm_engine::actions::Action;
+use pkm_engine::cards::{CardId, EnergyType};
+use pkm_engine::deck::Deck;
+use pkm_engine::effects::PromptKind;
+use pkm_engine::encode::action_mask;
+use pkm_engine::game::Game;
+use pkm_engine::observe::{EVENT_ROWS, observe, token};
+use pkm_engine::replay::player_view;
+use pkm_engine::state::{Decision, EventKind, InPlay, Pending, Slot, State};
+use pkm_engine::testing::{blank_state, energy, print};
+use rand::{RngExt, SeedableRng};
+use rand_chacha::ChaCha8Rng;
+use std::fs;
+
+use crate::common::{charmander, froakie, observe_base};
+
+fn charmeleon() -> CardId {
+    print("PFL", "12")
+}
+
+#[test]
+fn seek_inspiration_discard_and_choice_are_public() {
+    let (slowking, zeraora) = (print("SCR", "58"), print("DRI", "78"));
+    let mut s = observe_base(3);
+    let mut attacker = InPlay::new(slowking, 0);
+    attacker.energy = vec![energy(EnergyType::Psychic), energy(EnergyType::Water)];
+    s.players[0].active = Some(attacker);
+    s.players[0].deck.push(zeraora);
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+
+    let (mine, theirs) = (game.observe(0), game.observe(1));
+    // The discarded top card is public: both logs and both views of the discard pile.
+    let discard = EventKind::Discard as i32 + 1;
+    assert_eq!(mine.events[EVENT_ROWS - 1], [discard, 0, token(zeraora), 0]);
+    assert_eq!(
+        theirs.events[EVENT_ROWS - 1],
+        [discard, 1, token(zeraora), 0]
+    );
+    assert_eq!(mine.discard[0][0], token(zeraora));
+    assert_eq!(theirs.discard[1][0], token(zeraora));
+    // Effect decision of Slowking's attack, kind ChooseAttack (decision[2] = 15).
+    assert_eq!(mine.decision, [8, token(slowking), 15]);
+    assert_eq!(PromptKind::ChooseAttack as i32 + 1, 15);
+    assert_eq!(theirs.decision, mine.decision);
+    // Attacks are chosen by action, not by card: no `choices` for anyone.
+    assert!(mine.choices.iter().chain(&theirs.choices).all(|&c| c == 0));
+}
+
+/// Recon Directive looks at the top 2 cards for its owner only; Ultra Ball's find is public.
+#[test]
+fn reveal_visibility() {
+    let (drakloak, ultra_ball) = (print("TWM", "129"), print("MEG", "131"));
+    let fire = energy(EnergyType::Fire);
+    let reveal = EventKind::Reveal as i32 + 1;
+    let reveals = |rows: &[[i32; 4]; 32]| -> Vec<i32> {
+        rows.iter()
+            .filter(|r| r[0] == reveal)
+            .map(|r| r[2])
+            .collect()
+    };
+
+    let mut s = observe_base(3);
+    s.players[0].bench.push(InPlay::new(drakloak, 0));
+    s.players[0].deck = vec![fire, charmeleon(), froakie()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::UseAbility {
+        slot: Slot::Bench(0),
+        index: 0,
+    })
+    .unwrap();
+    let (mine, theirs) = (game.observe(0), game.observe(1));
+    let mut top = [token(charmeleon()), token(froakie())];
+    top.sort();
+    assert_eq!(
+        reveals(&mine.events),
+        vec![token(charmeleon()), token(froakie())]
+    );
+    assert_eq!(reveals(&theirs.events), Vec::<i32>::new());
+    // Both see that the Ability was used, and what is being resolved.
+    let ability = [EventKind::Ability as i32 + 1, 0, token(drakloak), 0];
+    assert_eq!(mine.events[31 - 2], ability);
+    assert_eq!(theirs.events[31], [ability[0], 1, token(drakloak), 0]);
+    // Prompt kind LookTop (9) + 1.
+    assert_eq!(mine.decision, [8, token(drakloak), 10]);
+    assert_eq!(theirs.decision, [8, token(drakloak), 10]);
+    assert_eq!(mine.choices[..3], [top[0], top[1], 0]);
+    assert_eq!(theirs.choices, [0; 64]);
+
+    // Ultra Ball: the discard choice and the search candidates are the decider's only;
+    // the card found is revealed to both.
+    let mut s = observe_base(3);
+    s.players[0].hand = vec![ultra_ball, fire, fire, charmander()];
+    s.players[0].deck.push(charmeleon());
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(ultra_ball)).unwrap();
+    game.step(&Action::ChooseCard(fire)).unwrap();
+    game.step(&Action::ChooseCard(fire)).unwrap();
+    let (mine, theirs) = (game.observe(0), game.observe(1));
+    assert_eq!(mine.choices[..2], [token(charmeleon()), 0]);
+    assert_eq!(theirs.choices, [0; 64]);
+    // Prompt kind Search (2) + 1: the discards are done.
+    assert_eq!(theirs.decision, [8, token(ultra_ball), 3]);
+    game.step(&Action::ChooseCard(charmeleon())).unwrap();
+    for player in [0, 1] {
+        let obs = game.observe(player);
+        assert_eq!(reveals(&obs.events), vec![token(charmeleon())]);
+        assert_eq!(obs.decision, [0, 0, 0]);
+    }
+}
+
+#[test]
+fn observation_ignores_hidden_information() {
+    let mut a = observe_base(3);
+    a.players[0].deck[0] = charmander();
+    a.players[1].hand = vec![charmander(), charmander()];
+    let mut b = a.clone();
+    // My own cards (my decklist) are known, not where they lie: Charmander moves to my prizes.
+    b.players[0].deck[0] = energy(EnergyType::Water);
+    b.players[0].prizes[0] = charmander();
+    // The opponent's hidden cards may be anything.
+    b.players[1].hand = vec![froakie(), energy(EnergyType::Fire)];
+    b.players[1].prizes = vec![froakie(); 6];
+    b.players[1].deck = vec![froakie(); 10];
+    assert_eq!(
+        Game::from_state(a, 1).observe(0),
+        Game::from_state(b, 1).observe(0)
+    );
+
+    // A pending decision of the opponent shows no choices to the observer.
+    let mut s = blank_state(0, 0);
+    s.players[1].hand = vec![charmander(), froakie()];
+    s.pending.push(Pending {
+        player: 1,
+        decision: Decision::SetupActive,
+    });
+    let game = Game::from_state(s, 1);
+    assert_eq!(game.observe(0).choices, [0; 64]);
+    assert_eq!(game.observe(0).decision, [3, 0, 0]);
+    assert_ne!(game.observe(1).choices, [0; 64]);
+}
+
+#[test]
+fn setup_placement_is_hidden_in_turn_zero() {
+    let fire = Deck::parse(&fs::read_to_string("decks/vanilla-fire.txt").unwrap()).unwrap();
+    let water = Deck::parse(&fs::read_to_string("decks/vanilla-water.txt").unwrap()).unwrap();
+    let mut game = Game::new(&fire, &water, 3).unwrap();
+    let first = loop {
+        let first = game.state.first_player;
+        let placed = game.state.players[first].active.is_some();
+        if game.state.turn == 0 && placed && game.state.decision_player() != first {
+            break first;
+        }
+        assert_eq!(
+            game.state.turn, 0,
+            "setup ended before the opponent decided"
+        );
+        let action = game.legal_actions()[0].clone();
+        game.step(&action).unwrap();
+    };
+    let other = 1 - first;
+    let seen = game.observe(other);
+    assert_eq!(seen.pokemon[1], [[0; 4]; 9]);
+    assert_eq!(seen.energy[1], [[0; 16]; 9]);
+    assert_eq!(seen.pokemon_feats[1], [[0.0; 29]; 9]);
+    // Setup Bench events of `first` are private too.
+    let bench = EventKind::Bench as i32 + 1;
+    assert!(!seen.events.iter().any(|r| r[0] == bench && r[1] == 1));
+    assert_ne!(game.observe(first).pokemon[0][0][0], 0);
+}
+
+#[test]
+fn academy_top_card_is_private_to_its_owner() {
+    let academy = print("SFA", "54");
+    let mut s = observe_base(3);
+    s.stadium = Some((academy, 1));
+    s.players[0].hand = vec![charmander(), froakie()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::UseStadium).unwrap();
+    // The candidates are the decider's only; kind HandToDeckTop (15) + 1.
+    assert_eq!(game.observe(0).decision[2], 16);
+    assert_eq!(PromptKind::HandToDeckTop as i32 + 1, 16);
+    assert_eq!(game.observe(1).choices, [0; 64]);
+
+    game.step(&Action::ChooseCard(charmander())).unwrap();
+    let used = EventKind::UseStadium as i32 + 1;
+    let reveal = EventKind::Reveal as i32 + 1;
+    assert_eq!(
+        game.observe(0).events[31],
+        [reveal, 0, token(charmander()), 0]
+    );
+    assert_eq!(game.observe(0).events[30], [used, 0, token(academy), 0]);
+    // The opponent sees the use, not the card.
+    assert_eq!(game.observe(1).events[31], [used, 1, token(academy), 0]);
+}
+
+#[test]
+fn ciphermaniac_top_cards_are_private_to_their_owner() {
+    let ciphermaniac = print("TEF", "145");
+    let ultra_ball = print("MEG", "131");
+    let mut s = observe_base(3);
+    s.players[0].hand = vec![ciphermaniac];
+    s.players[0].deck = vec![
+        energy(EnergyType::Water),
+        froakie(),
+        ultra_ball,
+        energy(EnergyType::Water),
+    ];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(ciphermaniac)).unwrap();
+    // The candidates are the decider's only.
+    assert_eq!(game.observe(1).choices, [0; 64]);
+    game.step(&Action::ChooseCard(ultra_ball)).unwrap();
+    game.step(&Action::ChooseCard(froakie())).unwrap();
+
+    // Oldest to newest: the first pick, then the second (the top card).
+    let reveal = EventKind::Reveal as i32 + 1;
+    let rows = |player: usize| -> Vec<[i32; 4]> {
+        let obs = game.observe(player);
+        obs.events
+            .iter()
+            .copied()
+            .filter(|e| e[0] == reveal)
+            .collect()
+    };
+    assert_eq!(
+        rows(0),
+        vec![
+            [reveal, 0, token(ultra_ball), 0],
+            [reveal, 0, token(froakie()), 0]
+        ]
+    );
+    assert!(rows(1).is_empty());
+}
+
+/// Shuffles the hidden cards of `opp` (deck, hand, prizes) among themselves and scrambles its
+/// private events, keeping the zone sizes.
+fn scramble_hidden(s: &State, opp: usize, rng: &mut ChaCha8Rng) -> State {
+    let mut t = s.clone();
+    let p = &mut t.players[opp];
+    let (d, h) = (p.deck.len(), p.hand.len());
+    let mut pool: Vec<CardId> = [p.deck.clone(), p.hand.clone(), p.prizes.clone()].concat();
+    for i in (1..pool.len()).rev() {
+        pool.swap(i, rng.random_range(0..=i));
+    }
+    p.deck = pool[..d].to_vec();
+    p.hand = pool[d..d + h].to_vec();
+    p.prizes = pool[d + h..].to_vec();
+    for e in t.events.iter_mut() {
+        if e.private_to == Some(opp as u8) {
+            e.card = e.card.map(|c| if c == 0 { 1 } else { c - 1 });
+            e.value = e.value.wrapping_add(77);
+        }
+    }
+    t
+}
+
+#[test]
+fn views_and_mask_do_not_depend_on_the_opponents_hidden_cards() {
+    let read = |p: &str| Deck::parse(&fs::read_to_string(p).unwrap()).unwrap();
+    let slowking = read("decks/meta/slowking.txt");
+    let dragapult = read("decks/meta/dragapult.txt");
+    for (a, b) in [(&slowking, &slowking), (&slowking, &dragapult)] {
+        for seed in 0..4 {
+            let mut game = Game::new(a, b, seed).unwrap();
+            let mut rng = ChaCha8Rng::seed_from_u64(seed);
+            let mut step = 0;
+            while !game.is_over() {
+                // Sampled steps only: the check is quadratic in the game length.
+                if game.state.turn > 0 && step % 5 == 0 {
+                    for viewer in 0..2 {
+                        let s = &game.state;
+                        let t = scramble_hidden(s, 1 - viewer, &mut rng);
+                        assert_eq!(observe(s, viewer), observe(&t, viewer));
+                        assert_eq!(player_view(s, viewer), player_view(&t, viewer));
+                        if s.decision_player() == viewer {
+                            assert_eq!(action_mask(s), action_mask(&t));
+                        }
+                    }
+                }
+                let legal = game.legal_actions();
+                game.step(&legal[rng.random_range(0..legal.len())]).unwrap();
+                step += 1;
+            }
+        }
+    }
+}
+
+/// Ruler's Roar looks at the top 4 cards: only the owner sees them, in the log and as choices.
+#[test]
+fn looked_at_cards_are_private_to_their_owner() {
+    let rayquaza = print("DLR", "84");
+    let (fire, lightning) = (energy(EnergyType::Fire), energy(EnergyType::Lightning));
+    let reveal = EventKind::Reveal as i32 + 1;
+    let reveals = |rows: &[[i32; 4]; 32]| rows.iter().filter(|r| r[0] == reveal).count();
+
+    let mut s = observe_base(3);
+    s.players[0].hand = vec![rayquaza];
+    s.players[0].deck = vec![charmander(), fire, lightning, froakie(), charmeleon()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayBasic(rayquaza)).unwrap();
+    game.step(&Action::Yes).unwrap();
+    let (mine, theirs) = (game.observe(0), game.observe(1));
+    assert_eq!(reveals(&mine.events), 4);
+    assert_eq!(reveals(&theirs.events), 0);
+    let mut found = [token(fire), token(lightning)];
+    found.sort();
+    assert_eq!(mine.choices[..3], [found[0], found[1], 0]);
+    assert_eq!(theirs.choices, [0; 64]);
+    // Prompt kind LookTop (9) + 1, for both: the question is public, the cards are not.
+    assert_eq!(mine.decision, [8, token(rayquaza), 10]);
+    assert_eq!(theirs.decision, [8, token(rayquaza), 10]);
+}
+
+/// Attract Customers opens its decision even when the top 6 hold no Supporter, so the opponent's
+/// observation is the same with or without a match.
+#[test]
+fn a_look_without_a_match_looks_the_same_to_the_opponent() {
+    let (tatsugiri, judge) = (print("TWM", "131"), print("SVI", "176"));
+    let fire = energy(EnergyType::Fire);
+    let build = |deck: Vec<CardId>| {
+        let mut s = observe_base(3);
+        s.players[0].active = Some(InPlay::new(tatsugiri, 0));
+        s.players[0].deck = deck;
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::UseAbility {
+            slot: Slot::Active,
+            index: 0,
+        })
+        .unwrap();
+        game
+    };
+    let hit = build(vec![fire, fire, fire, fire, fire, judge]);
+    let miss = build(vec![fire; 6]);
+    assert_eq!(miss.legal_actions(), vec![Action::Done]);
+    assert_eq!(hit.observe(1).decision, miss.observe(1).decision);
+    assert_eq!(hit.observe(1).events, miss.observe(1).events);
+    assert_eq!(hit.observe(1).choices, [0; 64]);
+    assert_eq!(miss.observe(1).choices, [0; 64]);
+    assert_eq!(miss.observe(0).choices, [0; 64]);
+}
+
+/// Sorted tokens of `cards`.
+fn tokens(cards: &[CardId]) -> Vec<i32> {
+    let mut out: Vec<i32> = cards.iter().map(|&c| token(c)).collect();
+    out.sort();
+    out
+}
+
+#[test]
+fn decklist_is_my_own_sorted_list_for_the_whole_game() {
+    let read = |p: &str| Deck::parse(&fs::read_to_string(p).unwrap()).unwrap();
+    let (fire, water) = (
+        read("decks/vanilla-fire.txt"),
+        read("decks/vanilla-water.txt"),
+    );
+    let (mine, theirs) = (tokens(&fire.cards), tokens(&water.cards));
+    assert_ne!(mine, theirs);
+    let mut game = Game::new(&fire, &water, 5).unwrap();
+    let mut rng = ChaCha8Rng::seed_from_u64(5);
+    while !game.is_over() {
+        assert_eq!(game.observe(0).decklist.to_vec(), mine);
+        assert_eq!(game.observe(1).decklist.to_vec(), theirs);
+        let legal = game.legal_actions();
+        game.step(&legal[rng.random_range(0..legal.len())]).unwrap();
+    }
+}
+
+#[test]
+fn deck_cards_show_my_whole_deck_only_while_i_search_it() {
+    let ultra_ball = print("MEG", "131");
+    let (fire, water) = (energy(EnergyType::Fire), energy(EnergyType::Water));
+    // Ultra Ball: discard 2, then search the deck for a Pokémon.
+    let play = |deck: Vec<CardId>| {
+        let mut s = observe_base(3);
+        s.players[0].hand = vec![ultra_ball, fire, fire, charmander()];
+        s.players[0].deck = deck;
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::PlayTrainer(ultra_ball)).unwrap();
+        game
+    };
+    let deck = vec![water, charmeleon(), water, froakie()];
+    let mut game = play(deck.clone());
+    assert_eq!(game.observe(0).deck_cards, [0; 60]);
+    game.step(&Action::ChooseCard(fire)).unwrap();
+    game.step(&Action::ChooseCard(fire)).unwrap();
+    // The search: my whole deck, sorted, for me only.
+    let seen = game.observe(0).deck_cards;
+    assert_eq!(seen[..4], tokens(&deck)[..]);
+    assert_eq!(seen[4..], [0; 56]);
+    assert_eq!(game.observe(1).deck_cards, [0; 60]);
+    // The deck order does not leak.
+    let mut reversed = play(deck.iter().rev().copied().collect());
+    reversed.step(&Action::ChooseCard(fire)).unwrap();
+    reversed.step(&Action::ChooseCard(fire)).unwrap();
+    assert_eq!(reversed.observe(0), game.observe(0));
+    assert_eq!(reversed.observe(1), game.observe(1));
+    // After the search: hidden again.
+    game.step(&Action::ChooseCard(charmeleon())).unwrap();
+    assert_eq!(game.observe(0).deck_cards, [0; 60]);
+}
+
+/// The non-zero choices of an observation.
+fn shown(choices: &[i32]) -> Vec<i32> {
+    choices.iter().copied().filter(|&c| c != 0).collect()
+}
+
+/// Evolving from the deck (Cellular Evolution) is a deck search: its decision opens even when
+/// nothing matches, and only the searcher sees the deck and the candidates.
+#[test]
+fn evolving_from_the_deck_shows_the_deck_to_the_searcher_only() {
+    let (duosion, abra, kadabra) = (print("BLK", "38"), print("MEG", "54"), print("MEG", "55"));
+    let water = energy(EnergyType::Water);
+    let attack = |deck: Vec<CardId>| {
+        let mut s = observe_base(3);
+        let mut attacker = InPlay::new(duosion, 0);
+        attacker.energy = vec![water];
+        s.players[0].active = Some(attacker);
+        s.players[0].bench = vec![InPlay::new(abra, 0)];
+        s.players[0].deck = deck;
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Attack(0)).unwrap();
+        game
+    };
+    let mut hit = attack(vec![water, kadabra, water]);
+    let miss = attack(vec![water, water, water]);
+    assert_eq!(
+        hit.legal_actions(),
+        vec![Action::ChooseCard(kadabra), Action::Done]
+    );
+    assert_eq!(miss.legal_actions(), vec![Action::Done]);
+    let seen = hit.observe(0);
+    assert_eq!(seen.deck_cards[..3], tokens(&[water, kadabra, water])[..]);
+    assert_eq!(shown(&seen.choices), vec![token(kadabra)]);
+    // The opponent sees the same in both games: no deck, no candidates.
+    assert_eq!(hit.observe(1), miss.observe(1));
+    assert_eq!(hit.observe(1).deck_cards, [0; 60]);
+    assert!(shown(&hit.observe(1).choices).is_empty());
+    // While the found card waits for its Pokémon, the deck stays the searcher's only.
+    hit.step(&Action::ChooseCard(kadabra)).unwrap();
+    assert_eq!(hit.observe(0).deck_cards[..2], tokens(&[water, water])[..]);
+    assert_eq!(hit.observe(1).deck_cards, [0; 60]);
+}
+
+/// The opponent's hand: a reveal is public, the candidates are the decider's only, and when
+/// the opponent discards, THEY decide from their own hand.
+#[test]
+fn opponents_hand_choices_are_private_to_the_decider() {
+    let (eri, xerosic, ball) = (print("TEF", "146"), print("SFA", "64"), print("MEG", "131"));
+    let (fire, water) = (energy(EnergyType::Fire), energy(EnergyType::Water));
+    let reveal = EventKind::Reveal as i32 + 1;
+
+    // Eri: both see the Reveal rows, only the player choosing sees the Items.
+    let mut s = observe_base(3);
+    s.players[0].hand = vec![eri];
+    s.players[1].hand = vec![ball, ball, fire, water];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(eri)).unwrap();
+    let (mine, theirs) = (game.observe(0), game.observe(1));
+    assert_eq!(shown(&mine.choices), vec![token(ball)]);
+    assert_eq!(theirs.choices, [0; 64]);
+    // Prompt kind ChooseFromOppHand (22) + 1.
+    assert_eq!(mine.decision, [8, token(eri), 23]);
+    assert_eq!(theirs.decision, [8, token(eri), 23]);
+    for obs in [&mine, &theirs] {
+        assert_eq!(obs.events.iter().filter(|r| r[0] == reveal).count(), 4);
+    }
+    // Their own hand is as before; mine doesn't show it.
+    assert_eq!(shown(&theirs.hand), tokens(&[ball, ball, fire, water]));
+    assert!(shown(&mine.hand).is_empty());
+    let (view0, view1) = (player_view(&game.state, 0), player_view(&game.state, 1));
+    assert!(view0.players[1].hand.is_empty());
+    assert!(view0.pending.is_some() && view1.pending.is_none());
+    assert_eq!(
+        view1.events.iter().filter(|e| e.kind == "Reveal").count(),
+        4
+    );
+    assert_eq!(
+        view0.events.iter().filter(|e| e.kind == "Reveal").count(),
+        4
+    );
+
+    // Xerosic: the opponent decides, from their own hand; I see nothing.
+    let mut s = observe_base(3);
+    s.players[0].hand = vec![xerosic];
+    s.players[1].hand = vec![ball, fire, water, water, fire];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(xerosic)).unwrap();
+    let (mine, theirs) = (game.observe(0), game.observe(1));
+    assert_eq!(shown(&theirs.choices), tokens(&[ball, fire, water]));
+    assert_eq!(mine.choices, [0; 64]);
+    // Prompt kind OppDiscardsFromHand (23) + 1, the same code for both.
+    assert_eq!(theirs.decision, [8, token(xerosic), 24]);
+    assert_eq!(mine.decision, [8, token(xerosic), 24]);
+    assert_eq!(theirs.global[2], 1.0);
+    assert_eq!(mine.global[2], 0.0);
+    assert!(shown(&mine.hand).is_empty());
+    assert_eq!(shown(&theirs.hand).len(), 5);
+    let (view0, view1) = (player_view(&game.state, 0), player_view(&game.state, 1));
+    assert!(view0.pending.is_none() && view1.pending.is_some());
+    assert!(view0.players[1].hand.is_empty());
+    assert_eq!(view1.players[1].hand.len(), 5);
+    // Their discard is public once it happens.
+    game.step(&Action::ChooseCard(ball)).unwrap();
+    game.step(&Action::ChooseCard(fire)).unwrap();
+    let discard = EventKind::Discard as i32 + 1;
+    for viewer in 0..2 {
+        let rows = game.observe(viewer).events;
+        let seen = rows.iter().filter(|r| r[0] == discard).count();
+        assert_eq!(seen, 2, "viewer {viewer}");
+    }
+    assert_eq!(game.observe(0).discard[1][..2], tokens(&[ball, fire])[..]);
+
+    // A random discard (Mienfoo Knock Off) is public once discarded; the hand stays hidden.
+    let mut s = observe_base(3);
+    let mut mon = InPlay::new(print("SCR", "83"), 0);
+    mon.energy = vec![energy(EnergyType::Fighting)];
+    s.players[0].active = Some(mon);
+    s.players[1].hand = vec![ball, fire];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    let gone = game.state.players[1].discard[0];
+    for viewer in 0..2 {
+        let rows = game.observe(viewer).events;
+        let row = rows
+            .iter()
+            .find(|r| r[0] == discard)
+            .expect("public Discard");
+        assert_eq!(row[2], token(gone));
+        assert_eq!(game.observe(viewer).decision[2], 0);
+    }
+    assert!(shown(&game.observe(0).hand).is_empty());
+}
