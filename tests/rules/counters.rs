@@ -4,6 +4,7 @@ use crate::common::*;
 use pkm_engine::actions::Action;
 use pkm_engine::cards::CardId;
 use pkm_engine::cards::EnergyType::{self, Darkness, Fighting, Grass, Psychic, Water};
+use pkm_engine::effects::PromptKind;
 use pkm_engine::game::Game;
 use pkm_engine::observe::effect_prompt;
 use pkm_engine::state::{EventKind, InPlay, Slot, State};
@@ -250,4 +251,76 @@ fn damage_to_a_damaged_benched_pokemon() {
     assert_eq!(hits(&game, 1)[1], (Some(charmander()), 60));
     let game = go(duel(print("BLK", "168"), &[Fighting, Fighting], plain), 0);
     assert_eq!(hits(&game, 1).len(), 1);
+}
+
+/// Patrat CRI 70: damage counters can't be moved, whoever owns it. Munkidori's Adrena-Brain
+/// (a move and nothing else) is not offered.
+#[test]
+fn patrat_stops_counter_moves() {
+    let munkidori = print("TWM", "95");
+    let patrat = print("CRI", "70");
+    let mut munki = with_energy(munkidori, &[Darkness]);
+    munki.damage = 10;
+    let board = || {
+        let mut s = setup(mon(charmander()), mon(kangaskhan()));
+        s.players[0].bench.push(munki.clone());
+        s
+    };
+    let game = Game::from_state(board(), 1);
+    assert!(can_use(&game, Slot::Bench(0)));
+    for player in [0, 1] {
+        let mut s = board();
+        s.players[player].bench.push(mon(patrat));
+        assert!(!can_use(&Game::from_state(s, 1), Slot::Bench(0)));
+    }
+}
+
+#[test]
+fn spiritual_end_quadruples_counters() {
+    let poltchageist = print("PBL", "5");
+    let setup_end = |hiders: usize| {
+        let mut s = duel(
+            print("PBL", "35"),
+            &[Psychic],
+            vec![damaged(charmander(), 20), mon(froakie())],
+        );
+        s.players[0].discard = vec![poltchageist; hiders];
+        s.players[1].active.as_mut().unwrap().damage = 30;
+        s
+    };
+    // 12 Hide 'n' Sneak Pokémon: nothing to choose, nothing happens.
+    let game = go(setup_end(12), 0);
+    assert!(counters(&game).is_empty());
+    assert_eq!(game.state.turn, 4);
+
+    // 13: choose 2 Pokémon; the Active goes from 3 to 12 counters, a Pokémon without any stays so.
+    let mut game = go(setup_end(13), 0);
+    assert_eq!(
+        effect_prompt(&game.state).unwrap().kind,
+        PromptKind::PlaceCounters
+    );
+    assert_eq!(game.legal_actions().len(), 3);
+    game.step(&theirs(Slot::Active)).unwrap();
+    // The first one is not offered again.
+    assert_eq!(
+        game.legal_actions(),
+        vec![theirs(Slot::Bench(0)), theirs(Slot::Bench(1))]
+    );
+    game.step(&theirs(Slot::Bench(1))).unwrap();
+    assert_eq!(counters(&game), vec![(1, Some(kangaskhan()), 90)]);
+    let theirs_now = &game.state.players[1];
+    assert_eq!(theirs_now.active.as_ref().unwrap().damage, 120);
+    assert_eq!(theirs_now.bench[0].damage, 20);
+    assert_eq!(theirs_now.bench[1].damage, 0);
+    assert!(logged(&game, EventKind::Damage).is_empty());
+    assert_eq!(game.state.turn, 4);
+
+    // An effect shield (Mist Energy) keeps a Pokémon out of the choice.
+    let mut s = setup_end(13);
+    s.players[1].active.as_mut().unwrap().energy.push(mist());
+    let game = go(s, 0);
+    assert_eq!(
+        game.legal_actions(),
+        vec![theirs(Slot::Bench(0)), theirs(Slot::Bench(1))]
+    );
 }

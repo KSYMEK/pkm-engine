@@ -39,6 +39,36 @@ fn bench_attacks(state: &State, owner: usize, prefix: &str) -> Vec<Action> {
     out
 }
 
+/// Attacks of the opponent's Active Pokémon (when it passes `filter`) `Op::CopyOppActiveAttack`
+/// may use, as `Attack(i)`: implemented, not copying an attack themselves, not locked.
+fn opp_attacks(state: &State, owner: usize, filter: Filter) -> Vec<Action> {
+    let Some(active) = state.players[1 - owner].active.as_ref() else {
+        return Vec::new();
+    };
+    if !fits(filter, active.top_card()) {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for (i, attack) in active.top().attacks.iter().enumerate() {
+        let source = Source::Attack {
+            card: active.top_card(),
+            index: i as u8,
+        };
+        let usable = program(&source).is_some_and(|p| {
+            !p.iter().any(|op| {
+                matches!(
+                    op,
+                    Op::CopyBenchAttack(_) | Op::CopyOppActiveAttack(_) | Op::CopyAttack
+                )
+            })
+        });
+        if usable && !locked_attack(state, owner, &attack.name) {
+            out.push(Action::Attack(i as u8));
+        }
+    }
+    out
+}
+
 /// Can the owner's Active not use the attack `name` this turn (`MarkerKind::CantUseAttack`)?
 fn locked_attack(state: &State, owner: usize, name: &str) -> bool {
     state.players[owner].active.as_ref().is_some_and(|a| {
@@ -64,6 +94,7 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             }
         }
         Op::CopyBenchAttack(prefix) => bench_attacks(state, f.owner, prefix),
+        Op::CopyOppActiveAttack(filter) => opp_attacks(state, f.owner, filter),
         // Even a single attack is a question (the card is public, so is the choice).
         Op::CopyAttack => match f.discarded {
             Some(c) if fits(Filter::PokemonNoRuleBox, c) => (0..card(c).attacks.len() as u8)
@@ -72,6 +103,10 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
                 .collect(),
             _ => Vec::new(),
         },
+        // The same Pokémon may be chosen again.
+        Op::DamageRepeat { times, target, .. } if f.chosen.len() < times as usize => {
+            slot_actions(target_slots(state, f.owner, target, |_| true))
+        }
         Op::DamageToPer { per, target, .. } => {
             // A snipe per count: the one target, unless the count is 0.
             if !f.chosen.is_empty() || total(state, f.owner, &f.source, per) == 0 {
@@ -118,12 +153,15 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
             let total = printed * f.times.unwrap_or(1) + f.bonus;
             let ignore = f.ignore;
             if state.players[1 - owner].active.is_some() {
-                let dealt = deal_attack_damage(state, owner, Slot::Active, total, ignore);
+                let dealt = deal_attack_damage(state, rng, owner, Slot::Active, total, ignore);
                 frame(state).dealt = dealt;
             }
         }
         Op::Ignore(what) => frame(state).ignore = Some(what),
         Op::ExAttackBonus(n) => state.flags.ex_attack_bonus += n,
+        Op::TurnAttackBonus(filter, n) => state.flags.attack_bonuses.push((filter, n)),
+        Op::TeraExtraPrize => state.flags.tera_extra_prize = true,
+        Op::ExtraPrizeThisAttack => state.flags.attack_extra_prize = true,
         Op::BonusDamage(n, cond) => {
             let source = frame(state).source;
             if holds(state, owner, &source, cond) {
@@ -167,10 +205,10 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
                 }
                 Target::OppBench | Target::OppAny => {
                     if target == Target::OppAny && their_active {
-                        deal_attack_damage(state, owner, Slot::Active, amount, ignore);
+                        deal_attack_damage(state, rng, owner, Slot::Active, amount, ignore);
                     }
                     for i in 0..their_bench {
-                        deal_attack_damage(state, owner, Slot::Bench(i), amount, ignore);
+                        deal_attack_damage(state, rng, owner, Slot::Bench(i), amount, ignore);
                     }
                 }
                 other => panic!("{other:?} is not hurt by DamageEach"),
@@ -222,20 +260,44 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
 }
 
 /// An answer to an attack damage choice op.
-pub(super) fn apply(state: &mut State, owner: usize, op: Op, action: &Action) {
+pub(super) fn apply(
+    state: &mut State,
+    rng: &mut ChaCha8Rng,
+    owner: usize,
+    op: Op,
+    action: &Action,
+) {
     match (op, action) {
         (Op::DamageToPer { amount, per, .. }, Action::ChooseSlot { slot, .. }) => {
             let owner = frame(state).owner;
             let f = frame(state);
             let (ignore, source) = (f.ignore, f.source);
             let damage = amount * total(state, owner, &source, per);
-            deal_attack_damage(state, owner, *slot, damage, ignore);
+            deal_attack_damage(state, rng, owner, *slot, damage, ignore);
             frame(state).chosen.push((1 - owner, *slot));
+        }
+        (Op::DamageRepeat { amount, times, .. }, Action::ChooseSlot { slot, .. }) => {
+            frame(state).chosen.push((1 - owner, *slot));
+            if frame(state).chosen.len() == times as usize {
+                // One portion per Pokémon: 20 for each time it was chosen, in the order first chosen.
+                let ignore = frame(state).ignore;
+                let chosen = frame(state).chosen.clone();
+                let mut slots: Vec<Slot> = Vec::new();
+                for &(_, s) in &chosen {
+                    if !slots.contains(&s) {
+                        slots.push(s);
+                    }
+                }
+                for s in slots {
+                    let hits = chosen.iter().filter(|&&(_, c)| c == s).count() as u16;
+                    deal_attack_damage(state, rng, owner, s, amount * hits, ignore);
+                }
+            }
         }
         (Op::DamageTo { amount, .. }, Action::ChooseSlot { side, slot }) => {
             assert_eq!(*side, Side::Theirs, "attack damage hits the opponent");
             let ignore = frame(state).ignore;
-            deal_attack_damage(state, owner, *slot, amount, ignore);
+            deal_attack_damage(state, rng, owner, *slot, amount, ignore);
             frame(state).chosen.push((1 - owner, *slot));
         }
         (
@@ -257,6 +319,22 @@ pub(super) fn apply(state: &mut State, owner: usize, op: Op, action: &Action) {
             // The copy runs as a nested attack frame of the same attacker; knockouts and the
             // end of the turn wait for the outer frame (`finish`). No cost, no Confusion flip.
             let copied = frame(state).discarded.expect("a Pokémon was discarded");
+            next_op(state);
+            let event = public_event(EventKind::Attack, owner, Some(copied), *i as i16);
+            push_event(state, event);
+            let source = Source::Attack {
+                card: copied,
+                index: *i,
+            };
+            push_frame(state, owner, source);
+        }
+        (Op::CopyOppActiveAttack(_), Action::Attack(i)) => {
+            // Like `CopyBenchAttack`: a nested frame of the same attacker, no cost, no flip.
+            let copied = state.players[1 - owner]
+                .active
+                .as_ref()
+                .expect("the opponent has an Active")
+                .top_card();
             next_op(state);
             let event = public_event(EventKind::Attack, owner, Some(copied), *i as i16);
             push_event(state, event);
@@ -288,6 +366,7 @@ pub(super) fn prompt(f: &EffectFrame, op: Op) -> (u8, u8) {
     match op {
         Op::DamageTo { targets, .. } => (f.chosen.len() as u8, targets),
         Op::DamageToPer { .. } => (f.chosen.len() as u8, 1),
+        Op::DamageRepeat { times, .. } => (f.chosen.len() as u8, times),
         _ => (0, 1),
     }
 }

@@ -1,12 +1,35 @@
 //! Evolution ops: evolving from the deck and Rare Candy.
 
 use super::{
-    EffectFrame, candy_slots, choose, choose_or_done, counted, distinct, evolve, evolves_onto,
-    frame, next_op, remove_from_hand, slot_actions, take, target_slots, this_slot,
+    EffectFrame, candy_slots, choose, choose_or_done, counted, distinct, evolve, evolved_fits,
+    evolves_onto, frame, next_op, passive, remove_from_hand, slot_actions, take, target_slots,
+    this_slot,
 };
-use crate::actions::Action;
+use crate::actions::{Action, Side};
+use crate::cards::CardId;
 use crate::effects::{Op, Target, Zone};
-use crate::state::{Slot, State};
+use crate::state::{EventKind, Slot, State, public_event, push_event};
+
+/// Does the owner have a Basic Pokémon that may evolve now (`Cond::MyBasicMayEvolve`)? Reads only
+/// the board, never the hidden deck.
+pub(super) fn basic_may_evolve(state: &State, owner: usize) -> bool {
+    state.turn > 2
+        && !target_slots(state, owner, Target::MyBasic, |m| {
+            m.turn_played < state.turn
+        })
+        .is_empty()
+}
+
+/// The owner's Basic Pokémon the deck card `c` may evolve now, by the normal evolution rules:
+/// not on the owner's first turn, and not a Pokémon put into play this turn (Grand Tree).
+fn evolve_slots(state: &State, owner: usize, c: CardId) -> Vec<(Side, Slot)> {
+    if state.turn <= 2 {
+        return Vec::new();
+    }
+    target_slots(state, owner, Target::MyBasic, |m| {
+        evolves_onto(c, m) && passive::may_evolve_now(state, m, c)
+    })
+}
 
 /// Options of an evolve choice op right now.
 pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
@@ -20,6 +43,14 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             ),
             Some(&c) => slot_actions(candy_slots(state, f.owner, c)),
         },
+        // Grand Tree: like `EvolveFromDeck`, for the Basic Pokémon that may evolve now.
+        Op::EvolveFromDeck(Target::MyBasic) => match f.held.first() {
+            None => {
+                let found = distinct(&me.deck, |c| !evolve_slots(state, f.owner, c).is_empty());
+                choose_or_done(found, !me.deck.is_empty())
+            }
+            Some(&c) => slot_actions(evolve_slots(state, f.owner, c)),
+        },
         // A deck card that evolves from one of the Pokémon (the hidden deck: `Done` always), then
         // (held) the Pokémon it evolves.
         Op::EvolveFromDeck(t) => match f.held.first() {
@@ -29,6 +60,24 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
                 choose_or_done(found, !me.deck.is_empty())
             }
             Some(&c) => slot_actions(target_slots(state, f.owner, t, |m| evolves_onto(c, m))),
+        },
+        // The Pokémon `EvolveFromDeck(MyBasic)` just evolved (`attached`), once more.
+        Op::EvolveAgainFromDeck => match f.attached.and_then(|(p, s)| state.players[p].slot(s)) {
+            Some(mon) => choose_or_done(
+                distinct(&me.deck, |c| evolves_onto(c, mon)),
+                !me.deck.is_empty(),
+            ),
+            None => Vec::new(),
+        },
+        // An evolved Pokémon of the filter, then how many cards to take off it.
+        Op::Devolve(filter) => match f.target {
+            None => slot_actions(target_slots(state, f.owner, Target::MyAny, |m| {
+                evolved_fits(filter, m)
+            })),
+            Some((p, s)) => {
+                let cards = state.players[p].slot(s).map_or(0, |m| m.cards.len());
+                (1..cards as u8).map(Action::ChooseNumber).collect()
+            }
         },
         Op::EvolveEachFromDeck => match me.bench.get(f.count as usize) {
             Some(mon) => choose_or_done(
@@ -60,10 +109,39 @@ pub(super) fn apply(state: &mut State, owner: usize, op: Op, action: &Action) {
         }
         (Op::RareCandy | Op::EvolveFromDeck(_), Action::ChooseSlot { slot, .. }) => {
             let c = frame(state).held.pop().expect("a card is held");
+            // `EvolveAgainFromDeck` goes onto this Pokémon next.
+            if op == Op::EvolveFromDeck(Target::MyBasic) {
+                frame(state).attached = Some((owner, *slot));
+            }
             // The frame moves on first: an offered Ability (Psychic Draw after Rare Candy) goes
             // on top of it, like a copied attack.
             next_op(state);
             evolve(state, owner, *slot, c, op == Op::RareCandy);
+        }
+        (Op::EvolveAgainFromDeck, Action::ChooseCard(c)) => {
+            take(state, owner, Zone::Deck, *c);
+            let (_, slot) = frame(state).attached.expect("a Pokémon evolved");
+            next_op(state);
+            evolve(state, owner, slot, *c, false);
+        }
+        (Op::Devolve(_), Action::ChooseSlot { slot, .. }) => {
+            frame(state).target = Some((owner, *slot));
+        }
+        (Op::Devolve(_), Action::ChooseNumber(n)) => {
+            let (_, slot) = frame(state).target.expect("a Pokémon was chosen");
+            let turn = state.turn;
+            let mon = state.players[owner].slot_mut(slot).expect("in play");
+            let removed = mon.cards.split_off(mon.cards.len() - *n as usize);
+            // Like an evolved Pokémon: it can't evolve again this turn.
+            mon.turn_played = turn;
+            // A different top card: its Abilities have not been used yet this turn.
+            mon.ability_used_turn = [0; 2];
+            mon.clear_conditions();
+            for c in removed {
+                state.players[owner].hand.push(c);
+                push_event(state, public_event(EventKind::ToHand, owner, Some(c), 0));
+            }
+            next_op(state);
         }
         (Op::EvolveEachFromDeck, Action::ChooseCard(c)) => {
             take(state, owner, Zone::Deck, *c);
@@ -82,7 +160,11 @@ pub(super) fn apply(state: &mut State, owner: usize, op: Op, action: &Action) {
 pub(super) fn prompt(state: &State, f: &EffectFrame, op: Op) -> (u8, u8) {
     match op {
         // A card, then (held) its Pokémon; `This` has no second step.
-        Op::RareCandy | Op::EvolveFromDeck(Target::MyAny) => (f.held.len() as u8, 2),
+        Op::RareCandy | Op::EvolveFromDeck(Target::MyAny | Target::MyBasic) => {
+            (f.held.len() as u8, 2)
+        }
+        // The Pokémon, then the number of cards.
+        Op::Devolve(_) => (f.target.is_some() as u8, 2),
         // The Benched Pokémon searched for so far.
         Op::EvolveEachFromDeck => (f.count, state.players[f.owner].bench.len() as u8),
         _ => (0, 1),

@@ -1,13 +1,13 @@
 //! Healing, and discarding or moving Energy (templates in `src/templates/`).
 
 use crate::common::*;
-use pkm_engine::actions::Action;
+use pkm_engine::actions::{Action, Side};
 use pkm_engine::cards::EnergyType::{Fire, Grass, Lightning, Psychic, Water};
 use pkm_engine::cards::{CardId, EnergyType, all_cards};
 use pkm_engine::effects::PromptKind;
 use pkm_engine::game::Game;
 use pkm_engine::observe::effect_prompt;
-use pkm_engine::state::{EventKind, InPlay, Slot, State};
+use pkm_engine::state::{EventKind, InPlay, Rotation, Slot, State};
 use pkm_engine::testing::{energy, logged, options, print};
 
 fn trevenant() -> CardId {
@@ -387,4 +387,152 @@ fn energy_cards_are_conserved_by_the_energy_ops() {
     assert_eq!(game.state.cards_of(0).len(), total);
     game.step(&mine(Slot::Bench(0))).unwrap();
     assert_eq!(game.state.cards_of(0).len(), total);
+}
+
+fn center_lady() -> CardId {
+    print("MEG", "123")
+}
+
+fn biancas_devotion() -> CardId {
+    print("TEF", "142")
+}
+
+fn wallys_compassion() -> CardId {
+    print("MEG", "132")
+}
+
+/// Mega Lucario ex (340 HP).
+fn mega_ex() -> CardId {
+    print("MEG", "77")
+}
+
+/// Dragapult ex: an ex that is not a Mega.
+fn plain_ex() -> CardId {
+    print("TWM", "130")
+}
+
+fn slot_options(game: &Game) -> Vec<Action> {
+    game.legal_actions()
+}
+
+#[test]
+fn pokemon_center_lady_heals_and_recovers() {
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![center_lady()];
+    s.players[0].active.as_mut().unwrap().damage = 100;
+    let mut bench = InPlay::new(froakie(), 0);
+    bench.poisoned = true;
+    bench.burned = true;
+    bench.rotation = Some(Rotation::Asleep);
+    bench.damage = 0;
+    s.players[0].bench = vec![bench, InPlay::new(froakie(), 0)];
+    let mut game = Game::from_state(s, 1);
+    play_trainer(&mut game, center_lady());
+    // The undamaged but Poisoned bench Pokémon is an option; the clean one is not.
+    assert_eq!(
+        slot_options(&game),
+        vec![
+            choose_slot(Side::Mine, Slot::Active),
+            choose_slot(Side::Mine, Slot::Bench(0)),
+        ]
+    );
+    game.step(&choose_slot(Side::Mine, Slot::Bench(0))).unwrap();
+    let healed = game.state.players[0].bench[0].clone();
+    assert!(!healed.poisoned && !healed.burned && healed.rotation.is_none());
+
+    // The damaged Active loses 60.
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![center_lady()];
+    s.players[0].active.as_mut().unwrap().damage = 100;
+    let mut game = Game::from_state(s, 1);
+    play_trainer(&mut game, center_lady());
+    game.step(&choose_slot(Side::Mine, Slot::Active)).unwrap();
+    assert_eq!(damage_of(&game, 0, Slot::Active), 40);
+    assert_eq!(heals(&game).len(), 1);
+}
+
+#[test]
+fn pokemon_center_lady_needs_a_hurt_pokemon() {
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![center_lady()];
+    let game = Game::from_state(s, 1);
+    assert!(!can_play(&game, center_lady()));
+}
+
+#[test]
+fn bianca_devotion_heals_low_hp_only() {
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![biancas_devotion()];
+    let active = s.players[0].active.as_mut().unwrap();
+    active.damage = active.printed_hp() - 30;
+    let mut b0 = InPlay::new(mega_ex(), 0);
+    b0.damage = 300; // 40 left
+    let mut b1 = InPlay::new(mega_ex(), 0);
+    b1.damage = 330; // 10 left
+    let b2 = InPlay::new(mega_ex(), 0); // no damage
+    s.players[0].bench = vec![b0, b1, b2];
+    let mut game = Game::from_state(s, 1);
+    play_trainer(&mut game, biancas_devotion());
+    assert_eq!(
+        slot_options(&game),
+        vec![
+            choose_slot(Side::Mine, Slot::Active),
+            choose_slot(Side::Mine, Slot::Bench(1)),
+        ]
+    );
+    game.step(&choose_slot(Side::Mine, Slot::Bench(1))).unwrap();
+    assert_eq!(damage_of(&game, 0, Slot::Bench(1)), 0);
+    assert_eq!(damage_of(&game, 0, Slot::Bench(0)), 300);
+}
+
+#[test]
+fn bianca_devotion_needs_a_low_hp_pokemon() {
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![biancas_devotion()];
+    let mut b = InPlay::new(mega_ex(), 0);
+    b.damage = 300;
+    s.players[0].bench = vec![b];
+    let game = Game::from_state(s, 1);
+    assert!(!can_play(&game, biancas_devotion()));
+}
+
+#[test]
+fn wally_compassion_heals_mega_and_returns_energy() {
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![wallys_compassion()];
+    let mut hurt = with_energy(mega_ex(), &[Fire, Water]);
+    hurt.damage = 120;
+    let healthy = with_energy(mega_ex(), &[Fire]);
+    let mut other = with_energy(plain_ex(), &[Fire]);
+    other.damage = 50;
+    s.players[0].active = Some(other);
+    s.players[0].bench = vec![healthy, hurt];
+    let attached = s.players[0].bench[1].energy.clone();
+    let mut game = Game::from_state(s, 1);
+    play_trainer(&mut game, wallys_compassion());
+    assert_eq!(
+        slot_options(&game),
+        vec![choose_slot(Side::Mine, Slot::Bench(1))]
+    );
+    game.step(&choose_slot(Side::Mine, Slot::Bench(1))).unwrap();
+    assert_eq!(damage_of(&game, 0, Slot::Bench(1)), 0);
+    assert!(energy_of(&game, 0, Slot::Bench(1)).is_empty());
+    for e in attached {
+        assert!(game.state.players[0].hand.contains(&e));
+    }
+    assert_eq!(logged(&game, EventKind::ToHand).len(), 2);
+    // The unhurt Mega ex kept its Energy.
+    assert_eq!(energy_of(&game, 0, Slot::Bench(0)).len(), 1);
+}
+
+#[test]
+fn wally_compassion_needs_a_hurt_mega_ex() {
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![wallys_compassion()];
+    let mut other = InPlay::new(plain_ex(), 0);
+    other.damage = 50;
+    s.players[0].active = Some(other);
+    s.players[0].bench = vec![InPlay::new(mega_ex(), 0)];
+    let game = Game::from_state(s, 1);
+    assert!(!can_play(&game, wallys_compassion()));
 }

@@ -436,3 +436,65 @@ fn trolley_recycler_sacred_ash_and_enriching_energy() {
     let game = Game::from_state(s, 1);
     assert!(!game.legal_actions().contains(&attach(enriching())));
 }
+
+fn dusk_ball() -> CardId {
+    print("SSP", "175")
+}
+
+#[test]
+fn dusk_ball_finds_pokemon_at_the_bottom() {
+    let fire = energy(EnergyType::Fire);
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![dusk_ball()];
+    // Bottom..top: the bottom 7 hold a Charmander; the Froakie one card above them and the
+    // Froakie on top are out of reach.
+    s.players[0].deck = vec![
+        fire,
+        charmander(),
+        water(),
+        water(),
+        water(),
+        water(),
+        water(),
+        froakie(),
+        water(),
+        froakie(),
+    ];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::PlayTrainer(dusk_ball())).unwrap();
+    // Seven private Reveals, mine only.
+    let private = game.state.events.iter();
+    let private = private.filter(|e| e.kind == EventKind::Reveal && e.private_to == Some(0));
+    assert_eq!(private.count(), 7);
+    assert_eq!(game.observe(1).choices, [0; 64]);
+    assert_eq!(trainer_options(&game), (vec![charmander()], true));
+    game.step(&Action::ChooseCard(charmander())).unwrap();
+    assert!(in_main(&game));
+    let p = &game.state.players[0];
+    assert_eq!(p.hand, vec![charmander()]);
+    assert_eq!(p.deck.len(), 9);
+    assert!(!p.deck.contains(&charmander()));
+    // The card found is revealed to both.
+    let events = game.state.events.iter();
+    let public = events.filter(|e| e.kind == EventKind::Reveal && e.private_to.is_none());
+    assert_eq!(
+        public.filter_map(|e| e.card).collect::<Vec<_>>(),
+        [charmander()]
+    );
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+
+    // "May": Done takes nothing; everything goes back and the deck is shuffled.
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::PlayTrainer(dusk_ball())).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].deck.len(), 10);
+    assert!(game.state.players[0].hand.is_empty());
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+
+    // No Pokémon in the bottom 7: only Done.
+    s.players[0].deck[1] = water();
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(dusk_ball())).unwrap();
+    assert_eq!(game.legal_actions(), vec![Action::Done]);
+}

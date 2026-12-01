@@ -7,7 +7,9 @@ use pkm_engine::state::{EventKind, InPlay, Slot, State};
 use pkm_engine::testing::{blank_state, logged, print};
 use pkm_engine::{knocked_out, max_hp};
 
-use crate::common::{charmander, fezandipiti, hits, kangaskhan, setup, theirs, water, with_energy};
+use crate::common::{
+    charmander, dragapult, fezandipiti, hits, kangaskhan, setup, theirs, water, with_energy,
+};
 
 /// Basic Future ex, retreat 4: Initialization.
 fn iron_thorns() -> CardId {
@@ -294,4 +296,56 @@ fn evolving_into_a_weakened_stage_2_can_knock_it_out() {
     .unwrap();
     assert!(game.state.players[0].bench.is_empty());
     assert_eq!(game.state.players[1].prizes.len(), 5);
+}
+
+#[test]
+fn iron_crown_boosts_other_future_pokemon() {
+    // Iron Crown SSP 132 (Future) Deleting Slash 40; Iron Crown ex TEF 81 Cobalt Command.
+    let (crown, crown_ex) = (print("SSP", "132"), print("TEF", "81"));
+    let metal = [EnergyType::Metal; 3];
+    let dealt = |attacker: CardId, bench: &[CardId]| {
+        let mut s = setup(with_energy(attacker, &metal), InPlay::new(dragapult(), 0));
+        for &c in bench {
+            s.players[0].bench.push(InPlay::new(c, 0));
+        }
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Attack(0)).unwrap();
+        hits(&game, 1)[0].1
+    };
+    assert_eq!(dealt(crown, &[]), 40);
+    assert_eq!(dealt(crown, &[crown_ex]), 60);
+    // Every Iron Crown ex adds its own 20.
+    assert_eq!(dealt(crown, &[crown_ex, crown_ex]), 80);
+    // Not a Future Pokémon: no bonus.
+    let fire = with_energy(charmander(), &[EnergyType::Fire; 2]);
+    let mut s = setup(fire, InPlay::new(dragapult(), 0));
+    s.players[0].bench.push(InPlay::new(crown_ex, 0));
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(hits(&game, 1)[0].1, 30);
+    // Iron Crown ex itself, even with a second one Benched: Twin Shotels 50 stays 50.
+    let psychic = [EnergyType::Psychic, EnergyType::Water, EnergyType::Water];
+    let mut s = setup(with_energy(crown_ex, &psychic), InPlay::new(dragapult(), 0));
+    s.players[0].bench.push(InPlay::new(crown_ex, 0));
+    s.players[1].bench.push(InPlay::new(charmander(), 0));
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&theirs(Slot::Active)).unwrap();
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    assert_eq!(hits(&game, 1)[0].1, 50);
+}
+
+#[test]
+fn lose_cool_needs_two_counters() {
+    // Annihilape DRI 92 Impact Blow (160) on Dragapult ex.
+    let dealt = |damage: u16| {
+        let mut ape = with_energy(print("DRI", "92"), &[EnergyType::Fighting; 2]);
+        ape.damage = damage;
+        let mut game = Game::from_state(setup(ape, InPlay::new(dragapult(), 0)), 1);
+        game.step(&Action::Attack(0)).unwrap();
+        hits(&game, 1)[0].1
+    };
+    assert_eq!(dealt(0), 160);
+    assert_eq!(dealt(10), 160);
+    assert_eq!(dealt(20), 280);
 }

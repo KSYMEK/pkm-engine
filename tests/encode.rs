@@ -791,3 +791,24 @@ fn fossil_actions_encode_within_existing_ranges() {
     assert_eq!(codes_seen.len(), actions.len());
     assert!(encode_action(&game.state, &discard) >= USE_ABILITY);
 }
+
+/// The five newest meta decks, in mirrors and against Dragapult.
+#[test]
+fn encoding_is_a_bijection_with_the_newest_meta_decks() {
+    let dragapult = read("decks/meta/dragapult.txt");
+    let (mirror, versus, sweep) = (seeds(20, 60), seeds(10, 30), seeds(2, 5));
+    let names = [
+        "talonflame-dusknoir",
+        "mega-lucario",
+        "festival-lead",
+        "dragapult-blaziken",
+        "lopunny-dudunsparce",
+    ];
+    for (i, name) in names.iter().enumerate() {
+        let deck = read(&format!("decks/meta/{name}.txt"));
+        let start = 200 * i as u64;
+        check_bijection(&deck, &deck, start..start + mirror, sweep);
+        let vs = start + 60..start + 60 + versus;
+        check_bijection(&deck, &dragapult, vs, 0);
+    }
+}

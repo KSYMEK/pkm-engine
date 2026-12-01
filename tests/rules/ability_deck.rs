@@ -4,10 +4,10 @@ use pkm_engine::actions::{Action, Side};
 use pkm_engine::cards::{CardId, EnergyType};
 use pkm_engine::game::Game;
 use pkm_engine::state::{EventKind, InPlay, Slot};
-use pkm_engine::testing::{energy, in_main, in_play, logged, options, print};
+use pkm_engine::testing::{blank_state, energy, in_main, in_play, logged, options, print};
 
 use crate::common::{
-    ability_base, can_use, charmander, choose_slot, froakie, sorted, use_ability, water,
+    ability_base, can_use, charmander, choose_slot, froakie, kangaskhan, sorted, use_ability, water,
 };
 
 fn drakloak() -> CardId {
@@ -360,4 +360,153 @@ fn run_away_draw_shuffles_dudunsparce_in() {
     // An empty deck: no Ability.
     s.players[0].deck.clear();
     assert!(!can_use(&Game::from_state(s, 1), Slot::Bench(0)));
+}
+
+fn thwackey() -> CardId {
+    print("TWM", "15")
+}
+
+fn dipplin() -> CardId {
+    print("TWM", "18")
+}
+
+fn flutter_mane() -> CardId {
+    print("TEF", "78")
+}
+
+fn fan_rotom() -> CardId {
+    print("SCR", "118")
+}
+
+fn hoothoot() -> CardId {
+    print("SCR", "114")
+}
+
+fn noctowl() -> CardId {
+    print("SCR", "115")
+}
+
+fn terapagos() -> CardId {
+    print("SCR", "128")
+}
+
+fn poke_ball() -> CardId {
+    print("SVI", "185")
+}
+
+#[test]
+fn thwackey_searches_with_festival_lead_active() {
+    let mut s = ability_base();
+    s.players[0].bench.push(InPlay::new(thwackey(), 0));
+    s.players[0].deck = vec![water(), lillie(), charmander(), water()];
+    // Charmander has no Festival Lead.
+    assert!(!can_use(&Game::from_state(s.clone(), 1), Slot::Bench(0)));
+
+    // The Active prints Festival Lead, but its Abilities are off (Midnight Fluttering).
+    let mut off = s.clone();
+    off.players[0].active = Some(InPlay::new(dipplin(), 0));
+    off.players[1].active = Some(InPlay::new(flutter_mane(), 0));
+    assert!(!can_use(&Game::from_state(off, 1), Slot::Bench(0)));
+
+    s.players[0].active = Some(InPlay::new(dipplin(), 0));
+    let mut game = Game::from_state(s, 1);
+    assert!(can_use(&game, Slot::Bench(0)));
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    // Any card; the deck is hidden, so Done is always offered.
+    assert_eq!(
+        options(&game),
+        (sorted(vec![water(), lillie(), charmander()]), true)
+    );
+    game.step(&Action::ChooseCard(lillie())).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.hand, vec![lillie()]);
+    assert_eq!(me.deck.len(), 3);
+    assert_eq!(logged(&game, EventKind::Shuffle), vec![(0, None, 0)]);
+    assert!(!can_use(&game, Slot::Bench(0)));
+    // A plain search is private: nothing is revealed.
+    assert!(logged(&game, EventKind::Reveal).is_empty());
+}
+
+#[test]
+fn fan_call_only_on_first_turn() {
+    let rotom_deck = vec![
+        charmander(),
+        kangaskhan(),
+        terapagos(),
+        hoothoot(),
+        noctowl(),
+        fan_rotom(),
+    ];
+    let build = |turn: u16, current: usize| {
+        let mut s = blank_state(turn, current);
+        for pl in &mut s.players {
+            pl.active = Some(InPlay::new(charmander(), 0));
+            pl.deck = vec![water(); 10];
+        }
+        s.players[current].bench.push(InPlay::new(fan_rotom(), 0));
+        s.players[current].bench.push(InPlay::new(fan_rotom(), 0));
+        s.players[current].deck = rotom_deck.clone();
+        s
+    };
+    // Turn 1 of the first player, turn 2 of the second player.
+    for (turn, current) in [(1, 0), (2, 1)] {
+        let mut game = Game::from_state(build(turn, current), 1);
+        assert!(can_use(&game, Slot::Bench(0)));
+        game.step(&use_ability(Slot::Bench(0))).unwrap();
+        // Colorless Pokémon with 100 HP or less (Evolutions too), the deck is hidden.
+        assert_eq!(
+            options(&game),
+            (sorted(vec![hoothoot(), noctowl(), fan_rotom()]), true)
+        );
+        game.step(&Action::ChooseCard(hoothoot())).unwrap();
+        game.step(&Action::ChooseCard(noctowl())).unwrap();
+        game.step(&Action::Done).unwrap();
+        assert!(in_main(&game));
+        let me = &game.state.players[current];
+        assert_eq!(sorted(me.hand.clone()), sorted(vec![hoothoot(), noctowl()]));
+        // Found cards are revealed; the deck is shuffled.
+        assert_eq!(logged(&game, EventKind::Reveal).len(), 2);
+        assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+        // Only one Fan Call per turn, from either Fan Rotom.
+        assert!(!can_use(&game, Slot::Bench(0)));
+        assert!(!can_use(&game, Slot::Bench(1)));
+    }
+    // Turn 3 is the first player's second turn; turn 4 the second player's.
+    assert!(!can_use(&Game::from_state(build(3, 0), 1), Slot::Bench(0)));
+    assert!(!can_use(&Game::from_state(build(4, 1), 1), Slot::Bench(0)));
+}
+
+#[test]
+fn jewel_seeker_needs_tera() {
+    let mut s = ability_base();
+    s.players[0].bench.push(InPlay::new(hoothoot(), 0));
+    s.players[0].hand = vec![noctowl()];
+    s.players[0].deck = vec![water(), lillie(), poke_ball(), charmander(), lillie()];
+    let evolve = Action::Evolve {
+        card: noctowl(),
+        target: Slot::Bench(0),
+    };
+
+    // No Tera Pokémon in play: nothing is offered.
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&evolve).unwrap();
+    assert!(in_main(&game));
+    assert!(game.state.players[0].hand.is_empty());
+
+    s.players[0].bench.push(InPlay::new(terapagos(), 0));
+    let mut game = Game::from_state(s, 1);
+    game.step(&evolve).unwrap();
+    assert_eq!(game.legal_actions(), vec![Action::Yes, Action::Done]);
+    game.step(&Action::Yes).unwrap();
+    assert_eq!(options(&game), (sorted(vec![lillie(), poke_ball()]), true));
+    game.step(&Action::ChooseCard(lillie())).unwrap();
+    game.step(&Action::ChooseCard(poke_ball())).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(sorted(me.hand.clone()), sorted(vec![lillie(), poke_ball()]));
+    assert_eq!(me.deck.len(), 3);
+    // "Reveal them": the opponent sees both cards.
+    assert_eq!(logged(&game, EventKind::Reveal).len(), 2);
+    assert_eq!(logged(&game, EventKind::Shuffle), vec![(0, None, 0)]);
 }

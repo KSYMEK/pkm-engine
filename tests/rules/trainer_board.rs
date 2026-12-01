@@ -6,7 +6,7 @@ use pkm_engine::effects::PromptKind;
 use pkm_engine::game::Game;
 use pkm_engine::observe::effect_prompt;
 use pkm_engine::state::{EventKind, InPlay, Slot};
-use pkm_engine::testing::{energy, in_main, logged, print};
+use pkm_engine::testing::{coin_seed, energy, in_main, logged, print};
 
 use crate::common::{
     can_play, charmander, choose_slot, froakie, kangaskhan, mine, play_trainer, sorted, theirs,
@@ -438,4 +438,92 @@ fn active_heal_items() {
     let mut game = Game::from_state(s, 1);
     play_trainer(&mut game, rice_ball());
     assert_eq!(damage(&game), 170);
+}
+
+fn prime_catcher() -> CardId {
+    print("TEF", "157")
+}
+
+fn pokemon_catcher() -> CardId {
+    print("SVI", "187")
+}
+
+fn surfer() -> CardId {
+    print("SSP", "187")
+}
+
+fn active_of(game: &Game, p: usize) -> CardId {
+    game.state.players[p].active.as_ref().unwrap().top_card()
+}
+
+#[test]
+fn prime_catcher_gusts_then_switches() {
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![prime_catcher()];
+    s.players[0].bench = vec![InPlay::new(froakie(), 0), InPlay::new(charmeleon(), 0)];
+    // No opponent bench: not playable.
+    assert!(!can_play(&Game::from_state(s.clone(), 1), prime_catcher()));
+
+    s.players[1].bench = vec![InPlay::new(froakie(), 0)];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::PlayTrainer(prime_catcher())).unwrap();
+    game.step(&choose_slot(Side::Theirs, Slot::Bench(0)))
+        .unwrap();
+    // Then the player's own Active swaps with a chosen Benched Pokémon.
+    game.step(&choose_slot(Side::Mine, Slot::Bench(1))).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(active_of(&game, 1), froakie());
+    assert_eq!(game.state.players[1].bench[0].top_card(), charmander());
+    assert_eq!(active_of(&game, 0), charmeleon());
+    assert_eq!(game.state.players[0].bench[1].top_card(), charmander());
+
+    // Without a bench of their own only the gust happens.
+    s.players[0].bench.clear();
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(prime_catcher())).unwrap();
+    game.step(&choose_slot(Side::Theirs, Slot::Bench(0)))
+        .unwrap();
+    assert!(in_main(&game));
+    assert_eq!(active_of(&game, 1), froakie());
+    assert_eq!(active_of(&game, 0), charmander());
+}
+
+#[test]
+fn pokemon_catcher_gusts_on_heads() {
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![pokemon_catcher()];
+    assert!(!can_play(
+        &Game::from_state(s.clone(), 1),
+        pokemon_catcher()
+    ));
+    s.players[1].bench = vec![InPlay::new(froakie(), 0)];
+    let play = Action::PlayTrainer(pokemon_catcher());
+    for heads in [true, false] {
+        let seed = coin_seed(&s, &play, heads);
+        let mut game = Game::from_state(s.clone(), seed);
+        game.step(&play).unwrap();
+        if heads {
+            game.step(&choose_slot(Side::Theirs, Slot::Bench(0)))
+                .unwrap();
+        }
+        assert!(in_main(&game));
+        let new_active = if heads { froakie() } else { charmander() };
+        assert_eq!(active_of(&game, 1), new_active);
+        assert_eq!(game.state.players[0].discard, vec![pokemon_catcher()]);
+    }
+}
+
+#[test]
+fn surfer_switches_then_draws_to_five() {
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![surfer(), charmander()];
+    assert!(!can_play(&Game::from_state(s.clone(), 1), surfer()));
+
+    s.players[0].bench = vec![InPlay::new(froakie(), 0)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(surfer())).unwrap();
+    game.step(&choose_slot(Side::Mine, Slot::Bench(0))).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(active_of(&game, 0), froakie());
+    assert_eq!(game.state.players[0].hand.len(), 5);
 }

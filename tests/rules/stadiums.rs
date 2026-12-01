@@ -9,7 +9,7 @@ use pkm_engine::testing::{energy, finish_setup, in_main, logged, print};
 use std::fs;
 
 use crate::common::{
-    can_play, charmander, froakie, play_trainer, sorted, trainer_base, trainer_options, water,
+    can_play, charmander, froakie, mine, play_trainer, sorted, trainer_base, trainer_options, water,
 };
 
 fn poffin() -> CardId {
@@ -345,3 +345,104 @@ fn lumiose_city_benches_a_basic_and_ends_the_turn() {
 }
 
 // ---- Precious Trolley, Energy Recycler, Sacred Ash, Enriching Energy ----
+
+#[test]
+fn nighttime_mine_raises_tera_costs() {
+    use crate::common::{kangaskhan, with_energy};
+    let mine = print("ASC", "197");
+    let dragapult = print("TWM", "130"); // Tera, Jet Headbutt [Colorless]
+    let can_attack = |attacker: usize, active: InPlay, stadium: bool| {
+        let mut s = trainer_base(3);
+        s.current = attacker;
+        s.players[attacker].active = Some(active);
+        s.players[1 - attacker].active = Some(with_energy(kangaskhan(), &[]));
+        s.stadium = stadium.then_some((mine, 1));
+        Game::from_state(s, 1)
+            .legal_actions()
+            .contains(&Action::Attack(0))
+    };
+    let one = |c: CardId| with_energy(c, &[EnergyType::Water]);
+    let two = |c: CardId| with_energy(c, &[EnergyType::Water; 2]);
+    for attacker in [0, 1] {
+        assert!(can_attack(attacker, one(dragapult), false));
+        assert!(!can_attack(attacker, one(dragapult), true));
+        assert!(can_attack(attacker, two(dragapult), true));
+        // A non-Tera Pokémon (Mega Lopunny ex, Gale Thrust [Colorless]) is not touched.
+        assert!(can_attack(attacker, one(print("PFL", "84")), true));
+    }
+}
+
+fn grand_tree() -> CardId {
+    print("SCR", "136")
+}
+
+fn dreepy() -> CardId {
+    print("TWM", "128")
+}
+
+fn drakloak() -> CardId {
+    print("TWM", "129")
+}
+
+fn dragapult() -> CardId {
+    print("TWM", "130")
+}
+
+#[test]
+fn grand_tree_evolves_twice() {
+    let mut s = trainer_base(3);
+    s.stadium = Some((grand_tree(), 1));
+    // The Active has been in play since turn 1; the Benched one was put into play this turn.
+    s.players[0].active = Some(InPlay::new(dreepy(), 1));
+    s.players[0].bench = vec![InPlay::new(dreepy(), 3)];
+    s.players[0].deck = vec![water(), dragapult(), drakloak(), water()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::UseStadium).unwrap();
+    // The deck is hidden: the Stage 1 or `Done`, then only the Pokémon that may evolve.
+    assert_eq!(trainer_options(&game), (vec![drakloak()], true));
+    game.step(&Action::ChooseCard(drakloak())).unwrap();
+    assert_eq!(game.legal_actions(), vec![mine(Slot::Active)]);
+    game.step(&mine(Slot::Active)).unwrap();
+    // Then the Stage 2 on the same Pokémon.
+    assert_eq!(trainer_options(&game), (vec![dragapult()], true));
+    game.step(&Action::ChooseCard(dragapult())).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(
+        me.active.as_ref().unwrap().cards,
+        vec![dreepy(), drakloak(), dragapult()]
+    );
+    assert_eq!(me.deck.len(), 2);
+    assert_eq!(logged(&game, EventKind::Evolve).len(), 2);
+    // Once per turn.
+    assert!(!game.legal_actions().contains(&Action::UseStadium));
+}
+
+#[test]
+fn grand_tree_may_stop_after_the_stage_1() {
+    let mut s = trainer_base(3);
+    s.stadium = Some((grand_tree(), 1));
+    s.players[0].active = Some(InPlay::new(dreepy(), 1));
+    s.players[0].deck = vec![dragapult(), drakloak()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::UseStadium).unwrap();
+    game.step(&Action::ChooseCard(drakloak())).unwrap();
+    game.step(&mine(Slot::Active)).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert!(in_main(&game));
+    let active = game.state.players[0].active.as_ref().unwrap();
+    assert_eq!(active.cards, vec![dreepy(), drakloak()]);
+    assert_eq!(game.state.players[0].deck.len(), 1);
+}
+
+#[test]
+fn grand_tree_does_not_evolve_on_the_first_turn() {
+    let mut s = trainer_base(1);
+    s.stadium = Some((grand_tree(), 1));
+    s.players[0].active = Some(InPlay::new(dreepy(), 0));
+    s.players[0].deck = vec![drakloak(), water()];
+    let game = Game::from_state(s, 1);
+    // Nothing can evolve: the Stadium is not offered, and the deck stays untouched.
+    assert!(!game.legal_actions().contains(&Action::UseStadium));
+    assert_eq!(game.state.players[0].deck.len(), 2);
+}

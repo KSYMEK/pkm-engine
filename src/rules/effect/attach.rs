@@ -72,7 +72,9 @@ fn attach(state: &mut State, z: Zone, c: CardId, player: usize, slot: Slot) {
     let mon = state.players[player].slot_mut(slot).expect("in play");
     mon.energy.push(c);
     push_event(state, public_event(EventKind::Attach, player, Some(c), 0));
-    frame(state).count += 1;
+    let f = frame(state);
+    f.count += 1;
+    f.attached = Some((player, slot));
 }
 
 /// Options of an Energy choice op right now. `AttachAny` asks for a card of the zone, then
@@ -152,6 +154,28 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
                 _ => Vec::new(),
             }
         }
+        // A Pokémon other than this one with a matching Energy, then one of its cards; `Done`
+        // any time. Nothing to move: no decision.
+        Op::MoveEnergyAnyToThis(filter) => {
+            let this = this_slot(f);
+            match f.target {
+                Some((p, s)) => {
+                    let mut out = choose(energy_of(state, p, s, filter), false);
+                    out.push(Action::Done);
+                    out
+                }
+                None => {
+                    let mut slots = slots_with_energy(state, f.owner, Target::MyAny, filter);
+                    slots.retain(|&(_, s)| s != this);
+                    if slots.is_empty() {
+                        return Vec::new();
+                    }
+                    let mut out = slot_actions(slots);
+                    out.push(Action::Done);
+                    out
+                }
+            }
+        }
         Op::HeldAttachTo(t) if !f.held.is_empty() => {
             slot_actions(target_slots(state, f.owner, t, |_| true))
         }
@@ -192,12 +216,20 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             targets,
             filter,
             target,
+            zone: z,
         } => {
-            if !me.discard.iter().any(|&c| fits(filter, c)) {
+            let found = distinct(zone(state, f.owner, z), |c| fits(filter, c));
+            // The deck is hidden: it is asked while it has cards, even when none fits.
+            let hidden = z == Zone::Deck && !me.deck.is_empty();
+            if found.is_empty() && !hidden {
                 return Vec::new();
             }
             if f.target.is_some() {
-                return choose(distinct(&me.discard, |c| fits(filter, c)), false);
+                return if z == Zone::Deck {
+                    choose_or_done(found, true)
+                } else {
+                    choose(found, false)
+                };
             }
             if f.chosen.len() >= targets as usize {
                 return Vec::new();
@@ -396,9 +428,9 @@ pub(super) fn apply(
             f.target = Some(chosen);
             f.chosen.push(chosen);
         }
-        (Op::AttachToEach { .. }, Action::ChooseCard(c)) => {
+        (Op::AttachToEach { zone: z, .. }, Action::ChooseCard(c)) => {
             let (p, s) = frame(state).target.expect("a Pokémon was chosen");
-            take(state, owner, Zone::Discard, *c);
+            take(state, owner, z, *c);
             state.players[p]
                 .slot_mut(s)
                 .expect("target is in play")
@@ -408,6 +440,10 @@ pub(super) fn apply(
             let f = frame(state);
             f.target = None;
             f.count += 1;
+            // Once the Active got Energy it stays remembered (`Cond::AttachedToActive`).
+            if f.attached != Some((p, Slot::Active)) {
+                f.attached = Some((p, s));
+            }
         }
         (Op::AttachFromDiscard { .. }, Action::ChooseCard(c)) => {
             let (p, s) = frame(state).target.expect("a target was chosen");
@@ -495,6 +531,24 @@ pub(super) fn apply(
             let f = frame(state);
             f.held.push(*e);
             f.held_owner = p;
+        }
+        (Op::MoveEnergyAnyToThis(_), Action::ChooseSlot { slot, .. }) => {
+            frame(state).target = Some((owner, *slot));
+        }
+        (Op::MoveEnergyAnyToThis(_), Action::ChooseCard(e)) => {
+            let (_, from) = frame(state).target.expect("a Pokémon was chosen");
+            let to = this_slot(frame(state));
+            let mon = state.players[owner].slot_mut(from).expect("in play");
+            let pos = mon.energy.iter().position(|x| x == e);
+            mon.energy.remove(pos.expect("energy is attached"));
+            state.players[owner]
+                .slot_mut(to)
+                .expect("in play")
+                .energy
+                .push(*e);
+            push_event(state, public_event(EventKind::Attach, owner, Some(*e), 0));
+            // The next pair starts with a new Pokémon.
+            frame(state).target = None;
         }
         (Op::HeldAttachAny { .. }, Action::ChooseCard(c)) => frame(state).discarded = Some(*c),
         (Op::HeldAttachAny { .. }, Action::ChooseSlot { side, slot }) => {
@@ -599,6 +653,7 @@ pub(super) fn prompt(f: &EffectFrame, op: Op) -> (u8, u8) {
             ..
         } => (f.count, max),
         Op::AttachAny { max, .. } => (2 * f.count + f.discarded.is_some() as u8, 2 * max),
+        Op::MoveEnergyAnyToThis(_) => (chosen(f.target), 2),
         Op::OppEnergyToHand(n) => (f.count, n),
         _ => (0, 1),
     }

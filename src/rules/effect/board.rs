@@ -25,6 +25,9 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             (0..count).map(Action::Attack).collect()
         }
         Op::LockOppAttack => Vec::new(),
+        Op::MarkChosen { target, .. } if f.count == 0 => {
+            slot_actions(target_slots(state, f.owner, target, |_| true))
+        }
         // A gust moves both Pokémon, so it is an effect on the Active too: an Active protected
         // from effects of attacks stops it, and a protected Benched Pokémon
         // can't be chosen.
@@ -199,6 +202,12 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
                 marker::place(state, player, slot, kind, turn);
             }
         }
+        Op::RecoverThis => {
+            let slot = this_slot(frame(state));
+            if let Some(mon) = state.players[owner].slot_mut(slot) {
+                mon.recover_all();
+            }
+        }
         Op::LockThisAttack => {
             let f = frame(state);
             let Source::Attack { card: c, index } = f.source else {
@@ -245,6 +254,15 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
         Op::DiscardStadium => {
             take_stadium(state);
         }
+        Op::SwitchThisToActive => {
+            if let Slot::Bench(i) = this_slot(frame(state)) {
+                switch_in(state, owner, i);
+                // The Ability's Pokémon is in the Active Spot now.
+                if let Source::Ability { slot, .. } = &mut frame(state).source {
+                    *slot = Slot::Active;
+                }
+            }
+        }
         Op::KnockOut(target) => {
             let (player, slot) = match target {
                 Target::This => (owner, this_slot(frame(state))),
@@ -284,6 +302,11 @@ pub(super) fn apply(
     action: &Action,
 ) {
     match (op, action) {
+        (Op::MarkChosen { kind, when, .. }, Action::ChooseSlot { side, slot }) => {
+            let turn = marker_turn(state, when);
+            marker::place(state, side_player(*side, owner), *slot, kind, turn);
+            next_op(state);
+        }
         (
             Op::Gust,
             Action::ChooseSlot {

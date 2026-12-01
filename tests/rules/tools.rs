@@ -649,3 +649,41 @@ fn ace_nullifier_blocks_ace_spec_cards() {
     s.players[1].active = Some(with_cards(InPlay::new(charmander(), 0), &[spiky()]));
     assert_eq!(locked(s), (true, true));
 }
+
+#[test]
+fn brave_bangle_and_maximum_belt_hit_ex_actives() {
+    let (bangle, belt) = (print("PBL", "104"), print("TEF", "154"));
+    // Damage of attack 0 of `attacker` holding `tool` (Fire Energy) on `defender`.
+    let dealt = |attacker: CardId, tool: CardId, defender: CardId, jamming: bool| {
+        let mut mon = with_energy(attacker, &[Fire, Fire]);
+        mon.tool = Some(tool);
+        let mut s = setup(mon, InPlay::new(defender, 0));
+        s.stadium = jamming.then_some((tower(), 1));
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Attack(0)).unwrap();
+        hits(&game, 1)[0].1
+    };
+    // Charmander (30, no Rule Box) and Dragapult ex (70) against Mega Kangaskhan ex and Charmander.
+    assert_eq!(dealt(charmander(), bangle, kangaskhan(), false), 60);
+    assert_eq!(dealt(charmander(), bangle, charmander(), false), 30);
+    assert_eq!(dealt(dragapult(), bangle, kangaskhan(), false), 70);
+    assert_eq!(dealt(charmander(), belt, kangaskhan(), false), 80);
+    assert_eq!(dealt(charmander(), belt, charmander(), false), 30);
+    assert_eq!(dealt(dragapult(), belt, kangaskhan(), false), 120);
+    // Jamming Tower turns both off.
+    assert_eq!(dealt(charmander(), bangle, kangaskhan(), true), 30);
+    assert_eq!(dealt(charmander(), belt, kangaskhan(), true), 30);
+    // Only the Active takes the bonus: Cruel Arrow (100) into the Active ex or a Benched ex.
+    let arrow_at = |slot: Slot| {
+        let mut mon = with_energy(fezandipiti(), &[Water; 3]);
+        mon.tool = Some(belt);
+        let mut s = setup(mon, InPlay::new(kangaskhan(), 0));
+        s.players[1].bench.push(InPlay::new(kangaskhan(), 0));
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Attack(0)).unwrap();
+        game.step(&theirs(slot)).unwrap();
+        hits(&game, 1)[0].1
+    };
+    assert_eq!(arrow_at(Slot::Active), 150);
+    assert_eq!(arrow_at(Slot::Bench(0)), 100);
+}

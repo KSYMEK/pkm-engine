@@ -69,6 +69,24 @@ fn status_of_the_hydrapple_dhelmise_honchkrow_decks_is_ok() {
 }
 
 #[test]
+fn status_of_the_newest_meta_decks_is_ok() {
+    let names = [
+        "talonflame-dusknoir",
+        "mega-lucario",
+        "festival-lead",
+        "dragapult-blaziken",
+        "lopunny-dudunsparce",
+    ];
+    for name in names {
+        assert_eq!(
+            status(&[&format!("decks/meta/{name}.txt")]).trim(),
+            "OK",
+            "{name}"
+        );
+    }
+}
+
+#[test]
 fn status_counts_do_not_drop() {
     let text = status(&[]);
     let summary = text.lines().last().unwrap();
@@ -79,7 +97,7 @@ fn status_counts_do_not_drop() {
         .parse()
         .unwrap();
     // The implemented count when this floor was last raised; it must only grow.
-    assert!(count >= 1465, "{summary}");
+    assert!(count >= 1521, "{summary}");
 }
 
 #[test]

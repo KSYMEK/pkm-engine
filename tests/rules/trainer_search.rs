@@ -484,3 +484,178 @@ fn pokegear_finds_a_supporter_in_the_top_seven() {
     s.players[0].deck.clear();
     assert!(!can_play(&Game::from_state(s, 1), pokegear()));
 }
+
+fn adventure_lantern() -> CardId {
+    print("DLR", "90")
+}
+
+fn fighting_gong() -> CardId {
+    print("MEG", "116")
+}
+
+fn colress_tenacity() -> CardId {
+    print("SFA", "57")
+}
+
+fn ethans_adventure() -> CardId {
+    print("DRI", "165")
+}
+
+fn energy_search() -> CardId {
+    print("SVI", "172")
+}
+
+fn energy_retrieval() -> CardId {
+    print("SVI", "171")
+}
+
+#[test]
+fn adventure_lantern_finds_fire_and_lightning() {
+    let (fire, lightning, wat) = (
+        energy(EnergyType::Fire),
+        energy(EnergyType::Lightning),
+        energy(EnergyType::Water),
+    );
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![adventure_lantern()];
+    s.players[0].deck = vec![fire, fire, lightning, wat];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(adventure_lantern()))
+        .unwrap();
+    assert_eq!(
+        trainer_options(&game),
+        (sorted(vec![fire, lightning]), true)
+    );
+    game.step(&Action::ChooseCard(fire)).unwrap();
+    game.step(&Action::ChooseCard(lightning)).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].hand, vec![fire, lightning]);
+    assert_eq!(public_reveals(&game), sorted(vec![fire, lightning]));
+    assert_eq!(last_kind(&game), EventKind::Shuffle);
+}
+
+#[test]
+fn fighting_gong_finds_energy_or_basic() {
+    let (fighting, wat) = (energy(EnergyType::Fighting), water());
+    let (meditite, medicham) = (print("TEF", "82"), print("TEF", "83"));
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![fighting_gong()];
+    s.players[0].deck = vec![fighting, meditite, medicham, wat, froakie()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(fighting_gong())).unwrap();
+    assert_eq!(
+        trainer_options(&game),
+        (sorted(vec![fighting, meditite]), true)
+    );
+    game.step(&Action::ChooseCard(meditite)).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].hand, vec![meditite]);
+    assert_eq!(public_reveals(&game), vec![meditite]);
+}
+
+#[test]
+fn colress_tenacity_finds_stadium_and_energy() {
+    let (jamming_tower, neo_upper) = (print("TWM", "153"), print("TEF", "162"));
+    let fire = energy(EnergyType::Fire);
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![colress_tenacity()];
+    s.players[0].deck = vec![jamming_tower, jamming_tower, neo_upper, fire, charmander()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(colress_tenacity())).unwrap();
+    assert_eq!(
+        trainer_options(&game),
+        (sorted(vec![jamming_tower, neo_upper, fire]), true)
+    );
+    game.step(&Action::ChooseCard(jamming_tower)).unwrap();
+    // The Stadium slot is used: only Energy is left.
+    assert_eq!(
+        trainer_options(&game),
+        (sorted(vec![neo_upper, fire]), true)
+    );
+    game.step(&Action::ChooseCard(neo_upper)).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].hand, vec![jamming_tower, neo_upper]);
+    assert_eq!(
+        public_reveals(&game),
+        sorted(vec![jamming_tower, neo_upper])
+    );
+    assert_eq!(last_kind(&game), EventKind::Shuffle);
+}
+
+#[test]
+fn ethans_adventure_finds_three() {
+    let (pinsir, cyndaquil) = (print("DRI", "1"), print("DRI", "32"));
+    let (fire, wat) = (energy(EnergyType::Fire), water());
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![ethans_adventure()];
+    // Not found: another Ethan's card that is no Pokémon, Water, a Pokémon of another name.
+    s.players[0].deck = vec![
+        pinsir,
+        cyndaquil,
+        fire,
+        fire,
+        wat,
+        charmander(),
+        ethans_adventure(),
+    ];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::PlayTrainer(ethans_adventure())).unwrap();
+    assert_eq!(
+        trainer_options(&game),
+        (sorted(vec![pinsir, cyndaquil, fire]), true)
+    );
+    game.step(&Action::ChooseCard(pinsir)).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].hand, vec![pinsir]);
+    assert_eq!(public_reveals(&game), vec![pinsir]);
+
+    // Three cards fill the search.
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(ethans_adventure())).unwrap();
+    for c in [pinsir, cyndaquil, fire] {
+        game.step(&Action::ChooseCard(c)).unwrap();
+    }
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].hand, vec![pinsir, cyndaquil, fire]);
+}
+
+#[test]
+fn energy_search_finds_basic_energy() {
+    let (fire, neo_upper) = (energy(EnergyType::Fire), print("TEF", "162"));
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![energy_search()];
+    s.players[0].deck = vec![fire, neo_upper, charmander()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(energy_search())).unwrap();
+    assert_eq!(trainer_options(&game), (vec![fire], true));
+    game.step(&Action::ChooseCard(fire)).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].hand, vec![fire]);
+    assert_eq!(public_reveals(&game), vec![fire]);
+    assert_eq!(last_kind(&game), EventKind::Shuffle);
+}
+
+#[test]
+fn energy_retrieval_takes_two_from_discard() {
+    let (fire, neo_upper) = (energy(EnergyType::Fire), print("TEF", "162"));
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![energy_retrieval()];
+    s.players[0].discard = vec![neo_upper, charmander()];
+    assert!(!can_play(
+        &Game::from_state(s.clone(), 1),
+        energy_retrieval()
+    ));
+
+    s.players[0].discard = vec![fire, fire, water(), neo_upper];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(energy_retrieval())).unwrap();
+    assert_eq!(trainer_options(&game), (sorted(vec![fire, water()]), false));
+    game.step(&Action::ChooseCard(fire)).unwrap();
+    game.step(&Action::ChooseCard(water())).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(
+        sorted(game.state.players[0].hand.clone()),
+        sorted(vec![fire, water()])
+    );
+}

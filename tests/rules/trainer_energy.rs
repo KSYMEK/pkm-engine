@@ -267,3 +267,79 @@ fn ns_pp_up_attaches_to_a_benched_ns_pokemon() {
     s.players[0].discard.clear();
     assert!(!can_play(&Game::from_state(s, 1), pp_up()));
 }
+
+fn janine() -> CardId {
+    print("SFA", "59")
+}
+
+/// Basic Darkness, 60 HP.
+fn ekans() -> CardId {
+    print("TEF", "100")
+}
+
+fn dark() -> CardId {
+    energy(EnergyType::Darkness)
+}
+
+#[test]
+fn janine_secret_art_attaches_to_two_darkness() {
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![janine()];
+    s.players[0].active = Some(InPlay::new(ekans(), 0));
+    s.players[0].bench = vec![
+        InPlay::new(ekans(), 0),
+        InPlay::new(charmander(), 0),
+        InPlay::new(ekans(), 0),
+    ];
+    s.players[0].deck = vec![water(), dark(), dark(), dark()];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::PlayTrainer(janine())).unwrap();
+    // Only Darkness Pokémon are offered.
+    assert_eq!(
+        game.legal_actions(),
+        vec![
+            choose_slot(Side::Mine, Slot::Active),
+            choose_slot(Side::Mine, Slot::Bench(0)),
+            choose_slot(Side::Mine, Slot::Bench(2)),
+        ]
+    );
+    game.step(&mine(Slot::Active)).unwrap();
+    // The deck is hidden: the Energy or `Done`.
+    assert_eq!(trainer_options(&game), (vec![dark()], true));
+    game.step(&Action::ChooseCard(dark())).unwrap();
+    // A different Pokémon next; the Active is not offered again.
+    assert_eq!(
+        game.legal_actions(),
+        vec![
+            choose_slot(Side::Mine, Slot::Bench(0)),
+            choose_slot(Side::Mine, Slot::Bench(2)),
+            Action::Done,
+        ]
+    );
+    game.step(&mine(Slot::Bench(2))).unwrap();
+    game.step(&Action::ChooseCard(dark())).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.active.as_ref().unwrap().energy, vec![dark()]);
+    assert!(me.active.as_ref().unwrap().poisoned);
+    assert_eq!(me.bench[2].energy, vec![dark()]);
+    assert!(me.bench[0].energy.is_empty());
+    assert_eq!(me.deck.len(), 2);
+
+    // Only the Bench got Energy (an earlier pick, then `Done`): nothing is Poisoned.
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::PlayTrainer(janine())).unwrap();
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    game.step(&Action::ChooseCard(dark())).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert!(!me.active.as_ref().unwrap().poisoned);
+    assert_eq!(me.bench[0].energy, vec![dark()]);
+
+    // No Darkness Pokémon: the card can't be played.
+    s.players[0].active = Some(InPlay::new(charmander(), 0));
+    s.players[0].bench = vec![InPlay::new(charmander(), 0)];
+    let game = Game::from_state(s, 1);
+    assert!(!can_play(&game, janine()));
+}

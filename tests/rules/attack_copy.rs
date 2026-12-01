@@ -428,3 +428,48 @@ fn night_joker_respects_locked_attacks() {
         vec![Action::AttackWith { bench: 0, index: 0 }]
     );
 }
+
+fn mimikyu() -> CardId {
+    print("DRI", "87")
+}
+
+/// Dragapult ex: a Tera Pokémon with Jet Headbutt 70 and Phantom Dive.
+fn dragapult() -> CardId {
+    print("TWM", "130")
+}
+
+#[test]
+fn gemstone_mimicry_copies_tera_attack() {
+    let attacker = with_energy(mimikyu(), &[EnergyType::Psychic, EnergyType::Water]);
+    let mut s = setup(attacker, InPlay::new(dragapult(), 0));
+    s.players[1].bench = vec![InPlay::new(froakie(), 0)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(
+        effect_prompt(&game.state).unwrap().kind,
+        PromptKind::ChooseAttack
+    );
+    assert_eq!(
+        game.legal_actions(),
+        vec![Action::Attack(0), Action::Attack(1)]
+    );
+    game.step(&Action::Attack(0)).unwrap(); // Jet Headbutt, cost not paid
+    assert_eq!(
+        logged(&game, EventKind::Damage),
+        vec![(1, Some(dragapult()), 70)]
+    );
+    assert_eq!(
+        logged(&game, EventKind::Attack),
+        vec![(0, Some(mimikyu()), 0), (0, Some(dragapult()), 0)]
+    );
+    assert_eq!(game.state.turn, 4);
+
+    // The Defending Pokémon is not a Tera Pokémon: the attack does nothing.
+    let attacker = with_energy(mimikyu(), &[EnergyType::Psychic, EnergyType::Water]);
+    let mut game = Game::from_state(setup(attacker, InPlay::new(charmander(), 0)), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert!(effect_prompt(&game.state).is_none());
+    assert_eq!(game.state.turn, 4);
+    assert_eq!(logged(&game, EventKind::Attack).len(), 1);
+    assert!(logged(&game, EventKind::Damage).is_empty());
+}

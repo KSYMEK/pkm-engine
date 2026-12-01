@@ -431,3 +431,87 @@ fn an_evolution_knocked_out_by_gravity_mountain_gets_no_ability_offer() {
     assert!(logged(&game, EventKind::Ability).is_empty());
     assert_eq!(logged(&game, EventKind::KnockOut).len(), 1);
 }
+
+fn ralts() -> CardId {
+    print("MEG", "58")
+}
+fn kirlia() -> CardId {
+    print("MEG", "59")
+}
+fn gardevoir() -> CardId {
+    print("MEG", "60")
+}
+fn timepiece() -> CardId {
+    print("MEG", "128")
+}
+
+/// Turn 3: my Active is Ralts > Kirlia > Mega Gardevoir ex (since turn 1) with `damage`, a
+/// Water Energy and Poison; a Benched Ralts and a Benched Charmeleon are no Psychic Evolutions.
+fn timepiece_board(damage: u16) -> State {
+    let mut s = board(gardevoir());
+    let active = s.players[0].active.as_mut().unwrap();
+    active.cards = vec![ralts(), kirlia(), gardevoir()];
+    active.damage = damage;
+    active.energy = vec![water()];
+    active.poisoned = true;
+    active.ability_used_turn = [3, 3];
+    s.players[0].bench = vec![InPlay::new(ralts(), 1), InPlay::new(charmander(), 1)];
+    s.players[0].hand = vec![timepiece()];
+    s
+}
+
+#[test]
+fn strange_timepiece_devolves_psychic() {
+    let mut game = Game::from_state(timepiece_board(60), 1);
+    game.step(&Action::PlayTrainer(timepiece())).unwrap();
+    assert_eq!(game.legal_actions(), vec![mine(Slot::Active)]);
+    assert_eq!(effect_prompt(&game.state).unwrap().kind, PromptKind::Heal);
+    game.step(&mine(Slot::Active)).unwrap();
+    assert_eq!(
+        game.legal_actions(),
+        vec![Action::ChooseNumber(1), Action::ChooseNumber(2)]
+    );
+    assert_eq!(
+        effect_prompt(&game.state).unwrap().kind,
+        PromptKind::ChooseMode
+    );
+    game.step(&Action::ChooseNumber(1)).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    let active = me.active.as_ref().unwrap();
+    assert_eq!(active.cards, vec![ralts(), kirlia()]);
+    assert_eq!((active.damage, active.energy.clone()), (60, vec![water()]));
+    assert!(!active.poisoned);
+    assert_eq!(active.turn_played, 3);
+    assert_eq!(active.ability_used_turn, [0, 0]);
+    assert_eq!(me.hand, vec![gardevoir()]);
+    // It can't evolve again this turn.
+    assert!(
+        !game
+            .legal_actions()
+            .iter()
+            .any(|a| matches!(a, Action::Evolve { .. }))
+    );
+
+    // Two cards: a Basic again, both cards in the hand.
+    let mut game = Game::from_state(timepiece_board(10), 1);
+    game.step(&Action::PlayTrainer(timepiece())).unwrap();
+    game.step(&mine(Slot::Active)).unwrap();
+    game.step(&Action::ChooseNumber(2)).unwrap();
+    let me = &game.state.players[0];
+    assert_eq!(me.active.as_ref().unwrap().cards, vec![ralts()]);
+    assert_eq!(sorted(me.hand.clone()), sorted(vec![kirlia(), gardevoir()]));
+}
+
+#[test]
+fn strange_timepiece_knocks_out_a_pokemon_with_too_much_damage() {
+    // 100 damage is more than a Ralts' 70 HP.
+    let mut game = Game::from_state(timepiece_board(100), 1);
+    game.step(&Action::PlayTrainer(timepiece())).unwrap();
+    game.step(&mine(Slot::Active)).unwrap();
+    game.step(&Action::ChooseNumber(2)).unwrap();
+    let me = &game.state.players[0];
+    assert!(me.discard.contains(&ralts()));
+    assert_eq!(game.state.players[1].prizes.len(), 5);
+    assert_eq!(logged(&game, EventKind::KnockOut).len(), 1);
+}

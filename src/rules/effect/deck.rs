@@ -98,6 +98,14 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
             }
             frame(state).held.extend(looked);
         }
+        Op::LookBottom(n) => {
+            let deck = &mut state.players[owner].deck;
+            let looked: Vec<CardId> = deck.drain(..(n as usize).min(deck.len())).collect();
+            for &c in &looked {
+                push_event(state, private_event(owner, c));
+            }
+            frame(state).held.extend(looked);
+        }
         Op::HeldToDeckBottom => {
             let mut held = mem::take(&mut frame(state).held);
             shuffle(rng, &mut held);

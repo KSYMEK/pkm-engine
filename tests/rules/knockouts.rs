@@ -3,11 +3,11 @@
 
 use crate::common::*;
 use pkm_engine::actions::Action;
-use pkm_engine::cards::EnergyType::{Darkness, Fighting, Metal, Psychic, Water};
+use pkm_engine::cards::EnergyType::{Darkness, Fighting, Fire, Metal, Psychic, Water};
 use pkm_engine::cards::{CardId, card};
 use pkm_engine::game::Game;
-use pkm_engine::state::{EventKind, GameResult, InPlay, State};
-use pkm_engine::testing::{logged, print};
+use pkm_engine::state::{EventKind, GameResult, InPlay, Slot, State};
+use pkm_engine::testing::{coin_seed, logged, print};
 
 fn mon(card: CardId) -> InPlay {
     InPlay::new(card, 0)
@@ -163,4 +163,131 @@ fn an_attack_and_its_recoil_that_take_both_last_prizes_tie() {
     game.step(&Action::Attack(1)).unwrap();
     game.step(&Action::Yes).unwrap();
     assert_eq!(game.result(), Some(GameResult::Tie));
+}
+
+#[test]
+fn durable_body_survives_on_heads() {
+    // Annihilape PBL 41 (150 HP) takes Eon Blade (200).
+    let ape = print("PBL", "41");
+    let blade = || with_energy(latias(), &[Psychic; 3]);
+    let attack0 = Action::Attack(0);
+    let s = duel(blade(), mon(ape));
+    for (heads, dealt, knocked_out) in [(true, 140, 0), (false, 200, 1)] {
+        let seed = coin_seed(&s, &attack0, heads);
+        let mut game = Game::from_state(s.clone(), seed);
+        game.step(&attack0).unwrap();
+        assert_eq!(hits(&game, 1), vec![(Some(ape), dealt)]);
+        assert_eq!(logged(&game, EventKind::KnockOut).len(), knocked_out);
+        assert_eq!(logged(&game, EventKind::CoinFlip).len(), 1);
+        // The same seed gives the same game.
+        let mut again = Game::from_state(s.clone(), seed);
+        again.step(&attack0).unwrap();
+        assert_eq!(again.state, game.state);
+    }
+    // Damaged: it needs no full HP. 50 HP left, 200 would Knock it Out; heads leaves 10.
+    let mut hurt = mon(ape);
+    hurt.damage = 100;
+    let s = duel(blade(), hurt);
+    let mut game = Game::from_state(s.clone(), coin_seed(&s, &attack0, true));
+    game.step(&attack0).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(ape), 40)]);
+    // Damage below the HP left: no coin.
+    let s = duel(with_energy(charmander(), &[Fire, Fire]), mon(ape));
+    let game = attack(s, 0);
+    assert_eq!(hits(&game, 1), vec![(Some(ape), 30)]);
+    assert!(logged(&game, EventKind::CoinFlip).is_empty());
+    // Survival Brace works first at full HP: no coin, the Brace is used up.
+    let mut braced = mon(ape);
+    braced.tool = Some(print("TWM", "164"));
+    let game = attack(duel(blade(), braced), 0);
+    assert_eq!(hits(&game, 1), vec![(Some(ape), 140)]);
+    assert!(logged(&game, EventKind::CoinFlip).is_empty());
+}
+
+fn briar() -> CardId {
+    print("SCR", "132")
+}
+
+#[test]
+fn briar_takes_one_more_prize_with_tera() {
+    // Dragapult ex (Tera) Jet Headbutt (70) vs a Charmander with 20 HP left.
+    let tera = || with_energy(dragapult(), &[Water]);
+    let weak = || {
+        let mut c = mon(charmander());
+        c.damage = 60;
+        c
+    };
+    let play = |attacker: InPlay, prizes_left: usize| {
+        let mut s = setup(attacker, weak());
+        s.players[0].hand = vec![briar()];
+        s.players[1].prizes.truncate(prizes_left);
+        Game::from_state(s, 1)
+    };
+    // Only with exactly 2 Prize cards left.
+    for (left, ok) in [(3, false), (2, true), (1, false)] {
+        assert_eq!(can_play(&play(tera(), left), briar()), ok, "{left}");
+    }
+    // Tera attacker: 1 + 1.
+    let mut game = play(tera(), 2);
+    game.step(&Action::PlayTrainer(briar())).unwrap();
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(prizes_taken(&game, 0), vec![2]);
+    // Not a Tera attacker (Latias ex): the usual 1.
+    let mut game = play(with_energy(latias(), &[Psychic; 3]), 2);
+    game.step(&Action::PlayTrainer(briar())).unwrap();
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(prizes_taken(&game, 0), vec![1]);
+    // 2 + 1 Prize cards in a Knock Out of an ex win the game.
+    let mut s = setup(tera(), mon(dragapult()));
+    s.players[1].active.as_mut().unwrap().damage = 260;
+    s.players[0].hand = vec![briar()];
+    s.players[0].prizes.truncate(3);
+    s.players[1].prizes.truncate(2);
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(briar())).unwrap();
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.result(), Some(GameResult::Win(0)));
+    // The flag ends with the turn.
+    let mut game = play(tera(), 2);
+    game.step(&Action::PlayTrainer(briar())).unwrap();
+    assert!(game.state.flags.tera_extra_prize);
+    game.step(&Action::EndTurn).unwrap();
+    assert!(!game.state.flags.tera_extra_prize);
+}
+
+#[test]
+fn briar_gives_no_extra_prize_for_a_benched_knock_out() {
+    // Farigiraf ex (Tera) Dirty Beam: 30 to a Benched Charmander with 20 HP left.
+    let mut weak = mon(charmander());
+    weak.damage = 60;
+    let mut s = setup(
+        with_energy(print("TEF", "108"), &[Psychic; 3]),
+        mon(kangaskhan()),
+    );
+    s.players[1].bench = vec![weak];
+    s.players[0].hand = vec![briar()];
+    s.players[1].prizes.truncate(2);
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(briar())).unwrap();
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    assert_eq!(kos(&game), 1);
+    assert_eq!(prizes_taken(&game, 0), vec![1]);
+}
+
+#[test]
+fn unown_takes_one_more_prize() {
+    let unown = || with_energy(print("30C", "72"), &[Psychic, Psychic]);
+    // Mysterious Signal (40) Knocks Out a Charmander with 20 HP left: 1 + 1.
+    let mut weak = mon(charmander());
+    weak.damage = 60;
+    let game = attack(duel(unown(), weak.clone()), 0);
+    assert_eq!(prizes_taken(&game, 0), vec![2]);
+    // No Knock Out: nothing is taken, and the flag ends with the turn.
+    let game = attack(duel(unown(), mon(charmander())), 0);
+    assert!(prizes_taken(&game, 0).is_empty());
+    assert!(!game.state.flags.attack_extra_prize);
+    // Without Unown's attack the same Knock Out gives the usual 1 (Latias ex Eon Blade).
+    let game = attack(duel(with_energy(latias(), &[Psychic; 3]), weak), 0);
+    assert_eq!(prizes_taken(&game, 0), vec![1]);
 }

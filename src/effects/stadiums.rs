@@ -1,7 +1,7 @@
 //! Stadium rules of the effect table. Keys are copied verbatim from data/cards.json.
 
 use super::{
-    Cond, Dest, Filter, Op, Passive, Table, Who, Zone, add, passive_rule, play, search,
+    Cond, Dest, Filter, Op, Passive, Table, Target, Who, Zone, add, passive_rule, play, search,
     stadium_action,
 };
 use crate::cards::EnergyType;
@@ -31,6 +31,13 @@ pub(super) fn add_all(m: &mut Table) {
             Op::Require(Cond::OtherCardsInHand(0)),
             Op::HandToDeckTop,
         ]),
+    );
+    // Nighttime Mine (the hook is `passive::attack_cost`)
+    add(
+        m,
+        "nighttime_mine_raises_tera_costs",
+        "Attacks used by each Tera Pokémon in play (both yours and your opponent's) cost Colorless more.",
+        passive_rule(Passive::TeraAttacksCostMore(1), vec![]),
     );
     // Legendary Pyroduct
     add(
@@ -102,6 +109,19 @@ pub(super) fn add_all(m: &mut Table) {
             search(Zone::Deck, Filter::BasicPokemon, 1, Dest::Bench),
             Op::ShuffleDeck,
             Op::EndTurn,
+        ]),
+    );
+    // Grand Tree
+    add(
+        m,
+        "grand_tree_evolves_twice",
+        "Once during each player's turn, that player may search their deck for a Stage 1 Pokémon that evolves from 1 of their Basic Pokémon and put it onto that Pokémon to evolve it. If that Pokémon was evolved in this way, that player may search their deck for a Stage 2 Pokémon that evolves from that Pokémon and put it onto that Pokémon to evolve it. Then, that player shuffles their deck. (Players can't evolve a Basic Pokémon during their first turn or a Basic Pokémon that was put into play this turn.)",
+        stadium_action(vec![
+            Op::Require(Cond::DeckNotEmpty),
+            Op::Require(Cond::MyBasicMayEvolve),
+            Op::EvolveFromDeck(Target::MyBasic),
+            Op::EvolveAgainFromDeck,
+            Op::ShuffleDeck,
         ]),
     );
     // Battle Cage

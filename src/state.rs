@@ -1,7 +1,7 @@
 //! The complete, hashable game state.
 
 use crate::cards::{CardDef, CardId, card};
-use crate::effects::{Ignore, MarkerKind};
+use crate::effects::{Filter, Ignore, MarkerKind};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Slot {
@@ -47,6 +47,9 @@ pub struct InPlay {
     /// The turn this Pokémon last attacked (`begin_attack`, after the flips); 0 = never. It
     /// finds the Attacking Pokémon even after it switched to the Bench.
     pub attacked_turn: u16,
+    /// The turn this Pokémon last moved from the Bench to the Active Spot (`turn::swap_active`,
+    /// promotion after a Knock Out); 0 = never. Set for any such move, also the opponent's gust.
+    pub to_active_turn: u16,
 }
 
 impl InPlay {
@@ -64,6 +67,7 @@ impl InPlay {
             markers: Vec::new(),
             hit_by_attack: false,
             attacked_turn: 0,
+            to_active_turn: 0,
         }
     }
 
@@ -80,11 +84,23 @@ impl InPlay {
         self.top().hp
     }
 
-    pub fn clear_conditions(&mut self) {
+    /// Recovers from all Special Conditions (markers stay).
+    pub fn recover_all(&mut self) {
         self.poisoned = false;
         self.burned = false;
         self.rotation = None;
+    }
+
+    pub fn clear_conditions(&mut self) {
+        self.recover_all();
         self.markers.clear();
+    }
+
+    /// Evolving or moving to the Bench: Special Conditions and attack effects end; a Trainer's
+    /// protection of this Pokémon (`SafeFromEx`, Acerola's Mischief) stays.
+    pub fn end_attack_effects(&mut self) {
+        self.recover_all();
+        self.markers.retain(|m| m.kind == MarkerKind::SafeFromEx);
     }
 }
 
@@ -205,7 +221,8 @@ pub struct EffectFrame {
     pub discarded: Option<CardId>,
     /// Damage the frame's `AttackDamage` dealt to the opponent's Active (`HealDealt` reads it).
     pub dealt: u16,
-    /// The Pokémon `AttachFromHand` last attached to (`HealAttached` reads it); `next_op` keeps it.
+    /// The Pokémon `AttachFromHand` last attached to (`HealAttached` reads it), or
+    /// `EvolveFromDeck(MyBasic)` last evolved (`EvolveAgainFromDeck`); `next_op` keeps it.
     pub attached: Option<(usize, Slot)>,
     /// What the frame's attack damage ignores (`Op::Ignore`); `next_op` keeps it.
     pub ignore: Option<Ignore>,
@@ -327,6 +344,16 @@ pub struct TurnFlags {
     /// More damage this player's attacks do to the opponent's Active Pokémon ex (Black Belt's
     /// Training).
     pub ex_attack_bonus: u16,
+    /// "During this turn, attacks used by your Pokémon passing the filter do N more damage to the
+    /// opponent's Active Pokémon" (Gladion's Final Battle, Premium Power Pro): one entry per card
+    /// played (`passive::attack_bonus`).
+    pub attack_bonuses: Vec<(Filter, u16)>,
+    /// Briar: this turn, the opponent's Active Knocked Out by damage from an attack of a Tera
+    /// Pokémon of this player gives 1 more Prize card (`knockout::prizes_for`).
+    pub tera_extra_prize: bool,
+    /// Unown's Mysterious Signal: this turn, each Pokémon of the opponent Knocked Out by damage
+    /// from an attack gives 1 more Prize card (`knockout::prizes_for`).
+    pub attack_extra_prize: bool,
     /// Attacks ended this turn (0, 1 or 2; Festival Lead's second is `attack::attack_again`).
     pub attacks: u8,
 }

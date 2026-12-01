@@ -307,3 +307,65 @@ fn emma_draws_per_pokemon_in_their_hand() {
 }
 
 // ---- "Choose 1" and the Crustle deck's Trainers ----
+
+fn hassel() -> CardId {
+    print("TWM", "151")
+}
+
+fn naveen() -> CardId {
+    print("POR", "79")
+}
+
+#[test]
+fn hassel_takes_three_of_top_eight() {
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![hassel()];
+    // The last pushed card is the top: the top 8 are Froakie, 3 Charmander lie below.
+    s.players[0].deck = vec![charmander(); 3];
+    s.players[0].deck.extend([froakie(); 8]);
+    // Without a Knock Out during the opponent's last turn the card cannot be played.
+    assert!(!can_play(&Game::from_state(s.clone(), 1), hassel()));
+
+    s.ko_last_turn[0] = true;
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(hassel())).unwrap();
+    assert_eq!(trainer_options(&game), (vec![froakie()], true));
+    for _ in 0..3 {
+        game.step(&Action::ChooseCard(froakie())).unwrap();
+    }
+    assert!(in_main(&game));
+    let p = &game.state.players[0];
+    assert_eq!(p.hand, vec![froakie(); 3]);
+    assert_eq!(p.deck.len(), 8);
+    assert_eq!(game.state.events.last().unwrap().kind, EventKind::Shuffle);
+}
+
+#[test]
+fn naveen_discards_then_draws_to_five() {
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![
+        naveen(),
+        charmander(),
+        charmander(),
+        froakie(),
+        froakie(),
+        froakie(),
+    ];
+    s.players[0].deck.clear();
+    assert!(!can_play(&Game::from_state(s.clone(), 1), naveen()));
+
+    s.players[0].deck = vec![water(); 10];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(naveen())).unwrap();
+    game.step(&Action::ChooseCard(charmander())).unwrap();
+    game.step(&Action::ChooseCard(froakie())).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert!(in_main(&game));
+    let p = &game.state.players[0];
+    assert_eq!(p.hand.len(), 5);
+    assert_eq!(
+        sorted(p.discard.clone()),
+        sorted(vec![naveen(), charmander(), froakie()])
+    );
+    assert_eq!(p.deck.len(), 8);
+}

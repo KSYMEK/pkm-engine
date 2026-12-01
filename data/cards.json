@@ -102541,7 +102541,7 @@
    "name": "Adventure Lantern",
    "supertype": "Trainer",
    "subtypes": [
-    "Pokémon Tool"
+    "Item"
    ],
    "regulation_mark": "J",
    "printings": [

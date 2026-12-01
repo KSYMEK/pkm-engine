@@ -5,7 +5,7 @@ use pkm_engine::actions::Action;
 use pkm_engine::cards::EnergyType::{Darkness, Fighting, Fire, Grass, Lightning, Psychic, Water};
 use pkm_engine::cards::{CardId, EnergyType, all_cards};
 use pkm_engine::game::Game;
-use pkm_engine::state::{EventKind, InPlay, Rotation, State};
+use pkm_engine::state::{EventKind, InPlay, Rotation, Slot, State};
 use pkm_engine::testing::energy;
 use pkm_engine::testing::{logged, print};
 
@@ -394,4 +394,158 @@ fn attacks_that_do_nothing_without_their_condition() {
         names.dedup();
         assert_eq!(names.len(), 1, "{prefix}");
     }
+}
+
+fn gladion() -> CardId {
+    print("PBL", "77")
+}
+
+fn premium_power_pro() -> CardId {
+    print("MEG", "124")
+}
+
+#[test]
+fn gladion_final_battle_boosts_non_rule_box() {
+    let game_with = |attacker: InPlay, defender: InPlay, hand: Vec<CardId>| {
+        let mut s = setup(attacker, defender);
+        s.players[0].hand = hand;
+        Game::from_state(s, 1)
+    };
+    let claws = || with_energy(charmander(), &[Fire, Fire]);
+    // Playable only as the last card of the hand.
+    let two = game_with(claws(), mon(dragapult()), vec![gladion(), water()]);
+    assert!(!can_play(&two, gladion()));
+    let mut game = game_with(claws(), mon(dragapult()), vec![gladion()]);
+    assert!(can_play(&game, gladion()));
+    // Charmander has no Rule Box: 30 + 80.
+    game.step(&Action::PlayTrainer(gladion())).unwrap();
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 110)]);
+    // The next turn of the owner has no bonus.
+    game.step(&Action::EndTurn).unwrap();
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(hits(&game, 1).last(), Some(&(Some(dragapult()), 30)));
+    // Dragapult ex has a Rule Box: 70.
+    let attacker = with_energy(dragapult(), &[Water]);
+    let mut game = game_with(attacker, mon(kangaskhan()), vec![gladion()]);
+    game.step(&Action::PlayTrainer(gladion())).unwrap();
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 70)]);
+}
+
+#[test]
+fn premium_power_pro_boosts_fighting() {
+    // Annihilape DRI 92 Impact Blow (160, Fighting) and Froakie SCR 39 Rain Splash (20, Water).
+    let ape = with_energy(print("DRI", "92"), &[Fighting, Fighting]);
+    let splash = with_energy(froakie(), &[Water, Water]);
+    let boosted = |attacker: &InPlay, defender: CardId, copies: usize| {
+        let mut s = setup(attacker.clone(), mon(defender));
+        s.players[0].hand = vec![premium_power_pro(); copies];
+        let mut game = Game::from_state(s, 1);
+        for _ in 0..copies {
+            game.step(&Action::PlayTrainer(premium_power_pro()))
+                .unwrap();
+        }
+        game.step(&Action::Attack(0)).unwrap();
+        hits(&game, 1)[0].1
+    };
+    assert_eq!(boosted(&ape, dragapult(), 1), 190);
+    // Two cards add up.
+    assert_eq!(boosted(&ape, dragapult(), 2), 220);
+    // Weakness doubles the boosted damage: Mega Kangaskhan ex is weak to Fighting.
+    assert_eq!(boosted(&ape, kangaskhan(), 0), 320);
+    assert_eq!(boosted(&ape, kangaskhan(), 2), 440);
+    // A Water Pokémon gets nothing.
+    assert_eq!(boosted(&splash, dragapult(), 2), 20);
+}
+
+/// Mega Lopunny ex PFL 84: Gale Thrust (Colorless) does 60, +170 if it moved to the Active Spot this turn.
+fn mega_lopunny() -> InPlay {
+    with_energy(print("PFL", "84"), &[EnergyType::Water])
+}
+
+/// Turn 3: Charmander (1 Water) is Active, Mega Lopunny ex is on the Bench, Kangaskhan defends.
+fn lopunny_on_bench() -> State {
+    let mut s = setup(
+        with_energy(charmander(), &[EnergyType::Water]),
+        mon(kangaskhan()),
+    );
+    s.players[0].bench.push(mega_lopunny());
+    s
+}
+
+/// Damage the opponent of the current player takes from attack 0.
+fn gale_thrust_after(game: &mut Game) -> Option<i16> {
+    let victim = 1 - game.state.current as u8;
+    game.step(&Action::Attack(0)).unwrap();
+    hits(game, victim).last().map(|d| d.1)
+}
+
+#[test]
+fn gale_thrust_needs_a_move_to_active() {
+    // Active since the start of the turn: no bonus.
+    let s = setup(mega_lopunny(), mon(kangaskhan()));
+    assert_eq!(hit(&s, 0), Some(60));
+
+    // Retreat: +170.
+    let mut game = Game::from_state(lopunny_on_bench(), 1);
+    game.step(&Action::Retreat { to: 0 }).unwrap();
+    assert_eq!(gale_thrust_after(&mut game), Some(230));
+
+    // Switch (a Trainer): +170.
+    let switch = print("SVI", "194");
+    let mut s = lopunny_on_bench();
+    s.players[0].hand = vec![switch];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(switch)).unwrap();
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert_eq!(gale_thrust_after(&mut game), Some(230));
+
+    // Promoted during the opponent's turn: on its own next turn it was not moved "this turn".
+    let mut s = setup(
+        with_energy(dragapult(), &[EnergyType::Water]),
+        mon(froakie()),
+    );
+    s.players[1].bench.push(mega_lopunny());
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert_eq!(game.state.current, 1);
+    assert_eq!(gale_thrust_after(&mut game), Some(60));
+}
+
+/// Dusknoir (Active) Knocks itself Out in my turn; the Mega Lopunny ex I promote then moved to
+/// the Active Spot this turn.
+#[test]
+fn gale_thrust_after_own_turn_promotion() {
+    let mut s = setup(mon(print("SFA", "20")), mon(kangaskhan()));
+    s.players[0].bench.push(mega_lopunny());
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::UseAbility {
+        slot: Slot::Active,
+        index: 0,
+    })
+    .unwrap();
+    game.step(&theirs(Slot::Active)).unwrap();
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert_eq!(game.state.current, 0);
+    assert_eq!(gale_thrust_after(&mut game), Some(230));
+}
+
+#[test]
+fn love_resonance_bonus_on_shared_type() {
+    // Enamorus TWM 93 Love Resonance: 80, +120 when any of my Pokémon shares a type with any of theirs.
+    let enamorus = || with_energy(print("TWM", "93"), &[Psychic, Water, Water]);
+    // Psychic against Colorless: nothing shared.
+    let s = setup(enamorus(), mon(kangaskhan()));
+    assert_eq!(hit(&s, 1), Some(80));
+    // My Fire Bench against their Fire Bench: shared.
+    let mut s = setup(enamorus(), mon(kangaskhan()));
+    s.players[0].bench.push(mon(charmander()));
+    s.players[1].bench.push(mon(charmander()));
+    assert_eq!(hit(&s, 1), Some(200));
+    // Their Psychic Pokémon against my Psychic Active: shared.
+    let mut s = setup(enamorus(), mon(kangaskhan()));
+    s.players[1].bench.push(mon(latias()));
+    assert_eq!(hit(&s, 1), Some(200));
 }

@@ -1,8 +1,9 @@
 //! What each side can and cannot see: hidden cards, looked-at cards and the opponent's choices.
 
-use pkm_engine::actions::Action;
+use pkm_engine::actions::{Action, Side};
 use pkm_engine::cards::{CardId, EnergyType};
 use pkm_engine::deck::Deck;
+use pkm_engine::deck_search_owner;
 use pkm_engine::effects::PromptKind;
 use pkm_engine::encode::action_mask;
 use pkm_engine::game::Game;
@@ -532,4 +533,116 @@ fn opponents_hand_choices_are_private_to_the_decider() {
         assert_eq!(game.observe(viewer).decision[2], 0);
     }
     assert!(shown(&game.observe(0).hand).is_empty());
+}
+
+/// Hassel looks at the top 8 cards for its owner only: no choices and no card events for the opponent.
+#[test]
+fn hassel_top_cards_are_private() {
+    let hassel = print("TWM", "151");
+    let reveal = EventKind::Reveal as i32 + 1;
+    let mut s = observe_base(3);
+    s.players[0].hand = vec![hassel];
+    s.players[0].deck = vec![energy(EnergyType::Fire); 8];
+    s.ko_last_turn[0] = true;
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(hassel)).unwrap();
+    let (mine, theirs) = (game.observe(0), game.observe(1));
+    let fire = token(energy(EnergyType::Fire));
+    assert_eq!(mine.choices[..2], [fire, 0]);
+    assert_eq!(theirs.choices, [0; 64]);
+    let reveals = |rows: &[[i32; 4]; 32]| rows.iter().filter(|r| r[0] == reveal).count();
+    assert_eq!(reveals(&mine.events), 8);
+    assert_eq!(reveals(&theirs.events), 0);
+}
+
+/// Dusk Ball looks at the bottom 7 cards for its owner only; the Pokémon found is revealed to both.
+#[test]
+fn dusk_ball_bottom_cards_are_private() {
+    let dusk_ball = print("SSP", "175");
+    let reveal = EventKind::Reveal as i32 + 1;
+    let reveals = |rows: &[[i32; 4]; 32]| -> Vec<i32> {
+        rows.iter()
+            .filter(|r| r[0] == reveal)
+            .map(|r| r[2])
+            .collect()
+    };
+    let mut s = observe_base(3);
+    s.players[0].hand = vec![dusk_ball];
+    s.players[0].deck = vec![charmeleon(), froakie(), energy(EnergyType::Fire)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(dusk_ball)).unwrap();
+    let (mine, theirs) = (game.observe(0), game.observe(1));
+    let fire = token(energy(EnergyType::Fire));
+    let mut seen = [token(charmeleon()), token(froakie()), fire];
+    seen.sort();
+    let mut mine_reveals = reveals(&mine.events);
+    mine_reveals.sort();
+    // All three cards are in the bottom 7.
+    assert_eq!(mine_reveals, seen.to_vec());
+    assert_eq!(reveals(&theirs.events), Vec::<i32>::new());
+    // Both cards and Done are offered to the owner only.
+    assert!(
+        mine.choices[..3].contains(&token(charmeleon()))
+            && mine.choices[..3].contains(&token(froakie()))
+    );
+    assert_eq!(theirs.choices, [0; 64]);
+    // Prompt kind LookTop (9) + 1: the question is public, the cards are not.
+    assert_eq!(mine.decision, [8, token(dusk_ball), 10]);
+    assert_eq!(theirs.decision, [8, token(dusk_ball), 10]);
+    game.step(&Action::ChooseCard(froakie())).unwrap();
+    for player in [0, 1] {
+        assert!(reveals(&game.observe(player).events).contains(&token(froakie())));
+    }
+}
+
+/// Janine's Secret Art and Grand Tree search the deck: the open decision looks the same to the
+/// opponent whether or not the deck holds a match, and they never see the choices.
+#[test]
+fn janine_and_grand_tree_searches_look_the_same_to_the_opponent() {
+    let (janine, tree) = (print("SFA", "59"), print("SCR", "136"));
+    let (ekans, dreepy, drakloak) = (
+        print("TEF", "100"),
+        print("TWM", "128"),
+        print("TWM", "129"),
+    );
+    let (dark, water) = (energy(EnergyType::Darkness), energy(EnergyType::Water));
+    let janine_card_step = |deck: Vec<CardId>| {
+        let mut s = observe_base(3);
+        s.players[0].active = Some(InPlay::new(ekans, 0));
+        s.players[0].hand = vec![janine];
+        s.players[0].deck = deck;
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::PlayTrainer(janine)).unwrap();
+        // Choosing the Pokémon is a board choice: the deck is not exposed yet.
+        assert_eq!(deck_search_owner(&game.state), None);
+        game.step(&Action::ChooseSlot {
+            side: Side::Mine,
+            slot: Slot::Active,
+        })
+        .unwrap();
+        assert_eq!(deck_search_owner(&game.state), Some(0));
+        game
+    };
+    let (hit, miss) = (
+        janine_card_step(vec![water, dark]),
+        janine_card_step(vec![water; 2]),
+    );
+    assert_eq!(miss.legal_actions(), vec![Action::Done]);
+    assert_eq!(hit.observe(1), miss.observe(1));
+
+    let tree_step = |deck: Vec<CardId>| {
+        let mut s = observe_base(3);
+        s.stadium = Some((tree, 1));
+        s.players[0].active = Some(InPlay::new(dreepy, 1));
+        s.players[0].deck = deck;
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::UseStadium).unwrap();
+        game
+    };
+    let (hit, miss) = (tree_step(vec![water, drakloak]), tree_step(vec![water; 2]));
+    assert_eq!(miss.legal_actions(), vec![Action::Done]);
+    assert_eq!(hit.observe(1).decision, miss.observe(1).decision);
+    assert_eq!(hit.observe(1).events, miss.observe(1).events);
+    assert_eq!(shown(&hit.observe(1).choices), Vec::<i32>::new());
+    assert_eq!(shown(&hit.observe(0).choices).len(), 1);
 }

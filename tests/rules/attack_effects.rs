@@ -658,3 +658,20 @@ fn send_flowers_attaches_an_energy_to_a_benched_grass_pokemon() {
     assert!(logged(&game, EventKind::Shuffle).is_empty());
     assert_eq!(game.state.turn, 4);
 }
+
+#[test]
+fn aroma_shot_recovers_this() {
+    // Arboliva ex DRI 23 Aroma Shot (160): after the damage it recovers from every condition.
+    let mut attacker = with_energy(print("DRI", "23"), &[Water; 3]);
+    attacker.poisoned = true;
+    attacker.burned = true;
+    let mut s = setup(attacker, InPlay::new(kangaskhan(), 0));
+    s.players[1].bench = vec![InPlay::new(froakie(), 0)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(damage_on(&game, 1, Slot::Active), 160);
+    let me = game.state.players[0].active.as_ref().unwrap();
+    assert!(!me.poisoned && !me.burned && me.rotation.is_none());
+    // Not even Burn's coin flip happens at the Checkup.
+    assert!(logged(&game, EventKind::CoinFlip).is_empty());
+}

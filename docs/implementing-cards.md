@@ -139,6 +139,11 @@ Every rule has ONE function; a new card only adds a source to it, never a second
   `passive::damage_taken` (step 4, skipped as a whole by `Ignore::DefenderEffects`); "do N less"
   of the defending Active in `opp_deals_less` (step 2); full-HP survival in `survives` (step 6).
   A Tool leaving play on its own: `effect::discard_tool`.
+- "This turn, attacks do N more" (Gladion's Final Battle, Premium Power Pro): `Op::TurnAttackBonus(Filter, n)`
+  pushes onto `TurnFlags.attack_bonuses`; `passive::attack_bonus` adds every entry the attacker fits in damage
+  step 2. A bonus never gets its own check in the damage path.
+- A reaction from ANY Pokémon in play (Spiteful Swirl) adds to the same `Source::Retaliate` queue that
+  `damage::react` builds (`passive::team_dark_retaliate`), so one frame and one counters event cover all holders.
 - Texts of one shape: add a template arm in `src/templates/` first (the family file of the text's
   shape, section 2; `ability_template` for Ability texts); `status --cards` prints
   `card<TAB>kind<TAB>text` for every missing text, so you can see which shapes repeat.
@@ -177,7 +182,16 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   Helmet), so a later heal of the attacker comes first. Columns 24 / 28 and `Marker` values 5 / 9
   carry them.
 - **Knock Out prizes.** `knockout::prizes_for` is the one count (ex, Mega, Tera, extra-prize
-  Abilities). Prizes of all simultaneous KOs are counted before any Pokémon leaves play.
+  Abilities, and the turn flags `TurnFlags.tera_extra_prize` (Briar) and `attack_extra_prize` (Unown, set by
+  `Op::ExtraPrizeThisAttack` after `AttackDamage`)). Prizes of all simultaneous KOs are counted before any
+  Pokémon leaves play.
+- **Coin-flip survival.** A "flip a coin to stay at 10 HP" Ability (Annihilape's Durable Body) lives in
+  `survives` (step 6), after Sturdy and Survival Brace; the coin is a public event from the game RNG, so
+  `deal_attack_damage` and `survives` take `rng` and flip only when the hit would be a Knock Out.
+- **"This turn" protection from one kind of attacker.** `MarkerKind::SafeFromEx` (Acerola's Mischief) is a
+  defender-side source: damage in `passive::damage_taken` (step 4) and attack effects in `damage::shielded`.
+  It is not an attack effect, so it stays through a move to the Bench and evolving (`InPlay::end_attack_effects`)
+  and ends only with its turn or a devolve.
 - **`KnockOut` and `WinGame`.** Damage becomes max HP, the KO resolves after the frame; not "damage from an
   attack" (no `hit_by_attack`, Sturdy, Survival Brace). A protected Active stays. `WinGame` clears the
   frames and decisions.
@@ -205,9 +219,15 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
 - **Ending an attack and attacking again.** Every attack ends in `attack::end_attack`; Festival Lead's second
   attack is `attack::attack_again`, which offers a second Main decision only if an attack is legal
   (never a Main decision with only `EndTurn`). `TurnFlags.attacks` is 0..=2; there is no Checkup between attacks.
+- **Moving to the Active Spot.** `InPlay.to_active_turn` is set only in `turn::swap_active` and
+  `knockout::apply_promote` (retreat, Switch effects, gusts and promotions all go through them); never write it
+  elsewhere. `Cond::ThisMovedToActiveThisTurn` reads it.
 - **Retreat Cost.** One function, `passive::retreat_cost(state, player, slot)`: printed + "more" - "less", "has no
   Retreat Cost" wins, Toedscruel/Zoroark/Ariados/Gravity Gemstone/Magnetic Metal Energy/Archaludon included. Attacks
   that read a Retreat Cost call it too.
+- **Self-Knock Out Abilities.** Whether Dusclops / Dusknoir may use their Ability is decided once, in
+  `turn::ability_actions`, through `passive::self_ko_blocked` (Psyduck's Damp, either player); a blocked
+  Ability is not offered.
 - **Special Conditions from Abilities.** Can a Pokémon get a condition: `passive::immune_to`. Extra damage at
   Pokémon Checkup (Pecharunt, Magmortar, Perilous Jungle, Snorlax's heal): `passive::checkup_extra`, one pass that
   runs before the Poison/Burn loop. A Knock Out at Checkup is between turns: not "during your opponent's last turn".
@@ -223,7 +243,13 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   ACE Nullifier still blocks because the Tool is attached). A Tool leaving play: `effect::discard_tool`.
   A Tool-hook test must also check it is off under Jamming Tower.
 - **Evolving.** Every evolution (Evolve action, Rare Candy, from the deck) goes through
-  `turn::evolve`; it clears conditions and markers and offers `OnEvolveFromHand` Abilities.
+  `turn::evolve`; it clears conditions and attack-effect markers (`InPlay::end_attack_effects`) and offers
+  `OnEvolveFromHand` Abilities.
+- **Moving damage counters.** `Op::MoveCounters` does nothing, and a card whose only effect it is cannot be
+  played, while an Ability with `Passive::CountersCantMove` (Patrat) is in play; the check is
+  `passive::counters_cant_move`, called from the counters executor and from playability.
+- **Looking at the bottom of the deck.** `Op::LookBottom(n)` is `LookTop` from the other end (private reveal,
+  cards go to `held`).
 - **"Choose 1".** `Op::ChooseMode` (kind 22, answered with `ChooseNumber(i)`): list the modes in the
   op; a mode that would do nothing is not offered. The chosen mode is an ordinary program step.
 - **Fossils and Trainers with an Ability (rule 6).** An Antique fossil is a Trainer card that plays
@@ -270,5 +296,34 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   your Benched Pokémon").
 - King's Order (Kingdra ex) puts any Water Pokémon, Evolutions too, onto the Bench (the text does not say Basic).
 - A gust from an attack is stopped by an effect shield on the Active; damage-only protection does not stop it.
+- Psyduck's Damp switches off every Ability whose program Knocks Out its own Pokémon, for both players, as long as
+  a Psyduck with a working Damp is in play.
+- Cursed Blast is a Knock Out by an effect, not by attack damage: normal Prize cards, no Briar, Unown or "was hit
+  by an attack" effects. The Pokémon is Knocked Out even when the counters can't be placed (Battle Cage).
+- "This turn" attack bonuses (Gladion's Final Battle, Premium Power Pro) apply only to the Active Spot, before
+  Weakness, stack per card, and end with the turn. Gladion's Final Battle needs it to be the only card in hand.
+- Briar gives the extra Prize only when the opponent has exactly 2 Prize cards left and a Tera Pokémon's attack
+  Knocks Out the Active; it adds to Unown's and to "more Prize cards" Abilities.
+- Brave Bangle and Maximum Belt work only against an Active `ex`, and are off under Jamming Tower.
+- Iron Crown ex's Cobalt Command adds +20 per working Ability, for Future Pokémon other than Iron Crown ex.
+- Durable Body flips only when the damage would Knock Out the Pokémon, after Sturdy and Survival Brace; no coin if
+  one of them already saved it.
+- Gale Thrust counts every move from the Bench to the Active Spot this turn: retreat, Switch, Prime Catcher and
+  promotion after a Knock Out.
+- Nighttime Mine makes every Tera Pokémon's attacks cost 1 Colorless more; Enamorus's Incarnate Solidarity then
+  removes all Colorless from its cost.
+- Patrat stops moving damage counters (not placing them); a card that only moves counters is not playable.
+- Spiteful Swirl puts its counters after the attack, once per Spiritomb with a working Ability, only when the
+  owner's Active is Darkness. Spiritual End needs 13 or more "Hide 'n' Sneak" Pokémon in the owner's discard pile
+  and is an effect, not damage (an effect shield blocks it).
+- Strange Timepiece keeps damage, Energy and Tool, clears conditions and markers, and can't evolve that Pokémon
+  again this turn; if damage is at least the new max HP it is Knocked Out.
+- Acerola's Mischief needs the opponent to have 2 or fewer Prize cards; the chosen Pokémon is unaffected by
+  the opponent's `ex` attacks (damage and effects) for the opponent's next turn, also after moving to the Bench.
+- Oil Salvo ("choose 1 of your opponent's Pokémon 6 times") deals its damage after all choices, one amount per
+  Pokémon (20 times the picks), so damage modifiers apply once to that total; Knock Outs come after all damage.
+- Iron Leaves ex's Rapid Vernier swap is not a retreat: no cost, and it does not use the turn's retreat.
+- Fan Call works only on its owner's first turn.
+- Team Rocket's Mimikyu copies an attack of a Tera Active without paying its cost; copying attacks are not offered.
 - For a rules doubt, check the rules compendium at https://compendium.pokegym.net/ first, then ask the
   maintainers; never guess.

@@ -557,3 +557,70 @@ fn lillies_pearl_does_nothing_when_counters_from_a_reaction_knock_out() {
     assert_eq!(logged(&game, EventKind::KnockOut).len(), 1);
     assert_eq!(prizes_left(&game, 1), 4);
 }
+
+fn punk_helmet() -> CardId {
+    print("PFL", "92")
+}
+
+fn spiritomb() -> CardId {
+    print("MEG", "87")
+}
+
+/// Zorua: a Basic Darkness Pokémon without an Ability.
+fn zorua() -> CardId {
+    print("SFA", "31")
+}
+
+fn jamming_tower() -> CardId {
+    print("TWM", "153")
+}
+
+#[test]
+fn punk_helmet_hits_back_for_darkness() {
+    // Dragapult ex hits a Darkness holder: 4 counters on it.
+    let game = attack(jet(), 0, holding(zorua(), punk_helmet()));
+    assert_eq!(counters(&game), vec![(0, Some(dragapult()), 40)]);
+    // Also when the holder is Knocked Out.
+    let game = attack(blade(), 0, holding(zorua(), punk_helmet()));
+    assert_eq!(logged(&game, EventKind::KnockOut).len(), 1);
+    assert_eq!(counters(&game), vec![(0, Some(latias()), 40)]);
+    // Not a Darkness Pokémon: nothing.
+    let game = attack(jet(), 0, holding(charmander(), punk_helmet()));
+    assert!(counters(&game).is_empty());
+    // Jamming Tower turns the Tool off.
+    let mut s = setup(jet(), holding(zorua(), punk_helmet()));
+    s.stadium = Some((jamming_tower(), 1));
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert!(counters(&game).is_empty());
+}
+
+#[test]
+fn spiteful_swirl_adds_a_counter_per_spiritomb() {
+    let swirl = |active: InPlay, bench: Vec<InPlay>, attacker: InPlay| {
+        let mut s = setup(attacker, active);
+        s.players[1].bench = bench;
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Attack(0)).unwrap();
+        game
+    };
+    let mon = |c| InPlay::new(c, 0);
+    // Darkness Active, two Spiritombs on the Bench: 2 counters, put together after the attack.
+    let game = swirl(
+        mon(fezandipiti()),
+        vec![mon(spiritomb()), mon(spiritomb())],
+        jet(),
+    );
+    assert_eq!(counters(&game), vec![(0, Some(dragapult()), 20)]);
+    // The Active Spiritomb counts too (one Active, one Benched), even Knocked Out.
+    let game = swirl(mon(spiritomb()), vec![mon(spiritomb())], blade());
+    assert_eq!(logged(&game, EventKind::KnockOut).len(), 1);
+    assert_eq!(counters(&game), vec![(0, Some(latias()), 20)]);
+    // A non-Darkness Active: nothing.
+    let game = swirl(
+        mon(charmander()),
+        vec![mon(spiritomb()), mon(spiritomb())],
+        jet(),
+    );
+    assert!(counters(&game).is_empty());
+}

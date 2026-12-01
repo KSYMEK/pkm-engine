@@ -1,6 +1,6 @@
 //! Pokémon Tool rules of the effect table. Keys are copied verbatim from data/cards.json.
 
-use super::{Filter, Op, Passive, Table, Target, Trigger, Who, ability, add, passive_rule};
+use super::{Cond, Filter, Op, Passive, Table, Target, Trigger, Who, ability, add, passive_rule};
 use crate::cards::EnergyType;
 
 pub(super) fn add_all(m: &mut Table) {
@@ -39,6 +39,23 @@ pub(super) fn add_all(m: &mut Table) {
             }],
         ),
     );
+    // Punk Helmet
+    add(
+        m,
+        "punk_helmet_hits_back_for_darkness",
+        "If the Darkness Pokémon this card is attached to is in the Active Spot and is damaged by an attack from your opponent's Pokémon (even if this Pokémon is Knocked Out), place 4 damage counters on the Attacking Pokémon.",
+        ability(
+            Trigger::OnDamagedActive,
+            vec![
+                Op::StopUnless(Cond::ActiveOfType(EnergyType::Darkness)),
+                Op::CountersOn {
+                    n: 4,
+                    per: None,
+                    target: Target::Attacker,
+                },
+            ],
+        ),
+    );
     // Prize hooks: `knockout::prizes_for` reads these.
     // Lillie's Pearl
     add(
@@ -53,6 +70,31 @@ pub(super) fn add_all(m: &mut Table) {
         "binding_mochi_adds_forty_while_poisoned",
         "Attacks used by the Poisoned Pokémon this card is attached to do 40 more damage to your opponent's Active Pokémon (before applying Weakness and Resistance).",
         passive_rule(Passive::PoisonedDealsMore(40), vec![]),
+    );
+    // Brave Bangle and Maximum Belt (the hook is `passive::attack_bonus`)
+    add(
+        m,
+        "brave_bangle_and_maximum_belt_hit_ex_actives",
+        "If the Pokémon this card is attached to doesn't have a Rule Box, the attacks it uses do 30 more damage to your opponent's Active Pokémon ex (before applying Weakness and Resistance). (Pokémon ex, Pokémon V, etc. have Rule Boxes.)",
+        passive_rule(
+            Passive::ToolDealsMoreVsEx {
+                n: 30,
+                no_rule_box: true,
+            },
+            vec![],
+        ),
+    );
+    add(
+        m,
+        "brave_bangle_and_maximum_belt_hit_ex_actives",
+        "Attacks used by the Pokémon this card is attached to do 50 more damage to your opponent's Active Pokémon ex (before applying Weakness and Resistance).",
+        passive_rule(
+            Passive::ToolDealsMoreVsEx {
+                n: 50,
+                no_rule_box: false,
+            },
+            vec![],
+        ),
     );
     // Survival Brace
     add(

@@ -3,27 +3,32 @@
 
 use super::effect::{ability_trigger, discard_tool};
 use super::marker::{has, now};
+use rand_chacha::ChaCha8Rng;
+
 use super::passive;
 use crate::cards::card;
-use crate::effects::{Ignore, MarkerKind, Passive, Trigger, rule_effect};
+use crate::effects::{Filter, Ignore, MarkerKind, Passive, Trigger, rule_effect};
 use crate::state::{EventKind, Slot, Source, State, public_event, push_event};
 
 /// The only path for attack damage. Target: player `1 - owner`, `slot`; the attacker is the
 /// owner's Active. Returns the damage dealt. The steps, in the order of the rules:
 /// 1. `base` (printed × times + bonus); 0 stays 0 (no bonus, no event);
 /// 2. only on the Active: the attacker's side (+ Black Belt's Training against an ex, + Binding
-///    Mochi while Poisoned, + its `DealsMore` / `AttackDealsMore` markers, − its `DealsLess`
-///    markers, − the defending Active's "do N less" Abilities, `passive::opp_deals_less`);
+///    Mochi while Poisoned, + Voltaic Energy, + `passive::attack_bonus`: this turn's Gladion's
+///    Final Battle and Premium Power Pro, Brave Bangle and Maximum Belt against an ex, Iron Crown
+///    ex, Lose Cool; + its `DealsMore` / `AttackDealsMore` markers, − its `DealsLess` markers, − the defending Active's "do N less" Abilities, `passive::opp_deals_less`);
 /// 3. only on the Active: Weakness ×2, then Resistance;
 /// 4. the defender's side, all in `passive::damage_taken`: markers, Abilities, Tool, Bench
 ///    shields, Stadium;
 /// 5. a Benched Tera Pokémon takes nothing (so step 4 is not run for it: no Berry is used up);
-/// 6. full HP and Knocked Out: 10 HP left (`passive::survives`, Sturdy, Survival Brace).
+/// 6. Knocked Out: at full HP 10 HP are left (`passive::survives`: Sturdy, Survival Brace), else
+///    Durable Body flips a coin (`rng`), heads leaves 10 HP.
 ///
 /// A used-up Tool (Berry, Survival Brace) is discarded after the Damage event.
 /// `ignore` skips Weakness and/or Resistance (step 3) or the whole defender's side (step 4).
 pub(crate) fn deal_attack_damage(
     state: &mut State,
+    rng: &mut ChaCha8Rng,
     owner: usize,
     slot: Slot,
     base: u16,
@@ -53,6 +58,7 @@ pub(crate) fn deal_attack_damage(
                 d += n;
             }
         }
+        d += passive::attack_bonus(state, owner, defender.has_subtype("ex"));
         // Every "more" adds before any "less" subtracts.
         let mut less = 0;
         for kind in now(atk, turn) {
@@ -88,7 +94,7 @@ pub(crate) fn deal_attack_damage(
     if tera_on_bench {
         d = 0;
     }
-    let (d, brace) = passive::survives(state, opp, slot, d);
+    let (d, brace) = passive::survives(state, rng, opp, slot, d);
     let target = state.players[opp]
         .slot_mut(slot)
         .expect("target is in play");
@@ -141,12 +147,14 @@ pub(crate) fn react(state: &mut State, player: usize) {
     }
     // "Put N damage counters on the Attacking Pokémon" markers react after the attack too
     // (even if this Pokémon is Knocked Out).
-    let n: u16 = now(mon, state.turn)
+    let marked: u16 = now(mon, state.turn)
         .map(|k| match k {
             MarkerKind::Retaliate(n) => n as u16,
             _ => 0,
         })
         .sum();
+    // Spiteful Swirl counters land the same way.
+    let n = marked + passive::team_dark_retaliate(state, player);
     if n > 0 {
         let card = mon.top_card();
         state.queued.push((player, Source::Retaliate(card, n)));
@@ -164,7 +172,7 @@ pub(crate) fn attack_name(state: &State) -> Option<&'static str> {
 /// Is the Pokémon at (`player`, `slot`) shielded from the effects of player `by`'s attack
 /// (`ability == false`) or Ability (`ability == true`)? Damage is not an effect, and Trainers are
 /// never stopped. An attack's effects are stopped by a `PreventEffects` marker, Ability or attached
-/// Special Energy, and on the Bench by Bench shields; an Ability's only by
+/// Special Energy, by a `SafeFromEx` marker (against a Pokémon ex's attack), and on the Bench by Bench shields; an Ability's only by
 /// `PreventEffectsAndAbilities`.
 pub(crate) fn shielded(state: &State, by: usize, player: usize, slot: Slot, ability: bool) -> bool {
     let Some(mon) = state.players[player].slot(slot) else {
@@ -179,6 +187,8 @@ pub(crate) fn shielded(state: &State, by: usize, player: usize, slot: Slot, abil
     }
     !ability
         && (has(mon, state.turn, MarkerKind::PreventEffects)
+            || (has(mon, state.turn, MarkerKind::SafeFromEx)
+                && passive::attacker_fits(state, by, Filter::PokemonEx))
             || passive::has_passive(state, player, slot, Passive::PreventEffects)
             || passive::energy_passives(mon).any(|p| p == Passive::PreventEffects)
             || passive::typed_passives(state, mon)

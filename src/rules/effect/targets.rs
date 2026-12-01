@@ -23,7 +23,12 @@ pub(super) fn target_slots(
         // The damaged ones.
         Target::OppAnyDamaged => (Side::Theirs, 1 - owner, true, true),
         Target::OppBenchDamaged => (Side::Theirs, 1 - owner, false, true),
-        Target::MyAny | Target::MyStage2 | Target::MyBasic => (Side::Mine, owner, true, true),
+        Target::MyAny
+        | Target::MyStage2
+        | Target::MyBasic
+        | Target::MyMegaEx
+        | Target::MyHpAtMost(_)
+        | Target::MyAnyOfType(_) => (Side::Mine, owner, true, true),
         Target::MyActive => (Side::Mine, owner, true, false),
         Target::MyBench
         | Target::MyBenchOfType(_)
@@ -46,8 +51,18 @@ pub(super) fn target_slots(
             && (!matches!(target, Target::OppAnyDamaged | Target::OppBenchDamaged)
                 || mon.damage > 0)
             && (target != Target::MyBasic || passive::plays_as_basic(mon))
+            && (target != Target::MyMegaEx
+                || (mon.top().has_subtype("MEGA") && mon.top().has_subtype("ex")))
             && match target {
-                Target::MyBenchOfType(t) => passive::types(mon).contains(&t),
+                Target::MyHpAtMost(n) => {
+                    passive::max_hp(state, mon).saturating_sub(mon.damage) <= n
+                }
+                _ => true,
+            }
+            && match target {
+                Target::MyBenchOfType(t) | Target::MyAnyOfType(t) => {
+                    passive::types(mon).contains(&t)
+                }
                 Target::MyBenchNamed(prefix) => mon.top().name.starts_with(prefix),
                 Target::MyBenchOfTypeExcept(t, name) => {
                     passive::types(mon).contains(&t) && mon.top().name != name
@@ -56,6 +71,19 @@ pub(super) fn target_slots(
             }
     });
     slots.into_iter().map(|s| (side, s)).collect()
+}
+
+/// The Pokémon `HealChosen` may pick: the ones of `target` with damage, or with `recover` also
+/// a Special Condition.
+pub(super) fn heal_slots(
+    state: &State,
+    owner: usize,
+    target: Target,
+    recover: bool,
+) -> Vec<(Side, Slot)> {
+    target_slots(state, owner, target, |m| {
+        m.damage > 0 || (recover && (m.poisoned || m.burned || m.rotation.is_some()))
+    })
 }
 
 pub(super) fn slot_actions(slots: Vec<(Side, Slot)>) -> Vec<Action> {

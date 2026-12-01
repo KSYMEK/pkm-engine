@@ -1,12 +1,15 @@
 //! Damage counter ops: putting and moving counters, and healing.
 
+use std::mem;
+
 use super::{
-    EffectFrame, attacker_slot, count, counters_blocked, frame, heal, log_counters, next_op,
-    passive, put_counters, reachable_counters, side_player, slot_actions, target_slots, this_slot,
+    EffectFrame, attacker_slot, count, counters_blocked, frame, heal, heal_slots, log_counters,
+    next_op, passive, public_event, push_event, put_counters, reachable_counters, side_player,
+    slot_actions, target_slots, this_slot,
 };
 use crate::actions::{Action, Side};
 use crate::effects::{Count, Op, Target};
-use crate::state::{Slot, State};
+use crate::state::{EventKind, Slot, State};
 
 /// Options of a counters choice op right now.
 pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
@@ -19,6 +22,10 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         Op::Heal { target, .. } if f.count == 0 => {
             slot_actions(target_slots(state, f.owner, target, |m| m.damage > 0))
         }
+        Op::HealChosen {
+            target, recover, ..
+        } if f.count == 0 => slot_actions(heal_slots(state, f.owner, target, recover)),
+        Op::MoveCounters { .. } if passive::counters_cant_move(state) => Vec::new(),
         Op::MoveCounters { max, from, to } => match (f.target, f.target2) {
             (None, _) => slot_actions(target_slots(state, f.owner, from, |m| m.damage > 0)),
             (Some(_), None) => slot_actions(reachable_counters(
@@ -33,6 +40,15 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
                     .collect()
             }
         },
+        // Up to `targets` different Pokémon its effects reach (Battle Cage, shields).
+        Op::MultiplyCounters {
+            targets, target, ..
+        } if f.chosen.len() < targets as usize => {
+            let mut slots =
+                reachable_counters(state, f, target_slots(state, f.owner, target, |_| true));
+            slots.retain(|&(side, slot)| !f.chosen.contains(&(side_player(side, f.owner), slot)));
+            slot_actions(slots)
+        }
         // No counters (a count of 0): nothing to put, like `execute`.
         Op::CountersOn { n, per, target } if counters_of(state, f.owner, n, per) > 0 => {
             slot_actions(reachable_counters(
@@ -110,6 +126,14 @@ pub(super) fn execute(state: &mut State, owner: usize, op: Op) {
                 heal(state, player, slot, amount);
             }
         }
+        Op::CountersOnAttached(n) => {
+            let f = state.effects.last().expect("an effect is running");
+            if let Some((p, slot)) = f.attached
+                && !counters_blocked(state, f, p, slot)
+            {
+                put_counters(state, p, slot, n as u16);
+            }
+        }
         Op::CountersUntilHp { hp, target } => {
             for (side, slot) in counter_slots(state, owner, target) {
                 let p = side_player(side, owner);
@@ -154,6 +178,30 @@ pub(super) fn apply(state: &mut State, owner: usize, op: Op, action: &Action) {
             heal(state, side_player(*side, owner), *slot, amount);
             next_op(state);
         }
+        (
+            Op::HealChosen {
+                amount,
+                recover,
+                energy_to_hand,
+                ..
+            },
+            Action::ChooseSlot { side, slot },
+        ) => {
+            let p = side_player(*side, owner);
+            let healed = heal(state, p, *slot, amount);
+            let mon = state.players[p].slot_mut(*slot).expect("in play");
+            if recover {
+                mon.recover_all();
+            }
+            if energy_to_hand && healed > 0 {
+                let energy = mem::take(&mut mon.energy);
+                for e in energy {
+                    state.players[p].hand.push(e);
+                    push_event(state, public_event(EventKind::ToHand, p, Some(e), 0));
+                }
+            }
+            next_op(state);
+        }
         (Op::MoveCounters { .. }, Action::ChooseSlot { side, slot }) => {
             let chosen = Some((side_player(*side, owner), *slot));
             let f = frame(state);
@@ -189,6 +237,17 @@ pub(super) fn apply(state: &mut State, owner: usize, op: Op, action: &Action) {
             put_counters(state, side_player(*side, owner), *slot, counters);
             next_op(state);
         }
+        (Op::MultiplyCounters { factor, .. }, Action::ChooseSlot { side, slot }) => {
+            // Not damage: no Weakness, Resistance or Tera, only more counters.
+            let p = side_player(*side, owner);
+            let mon = state.players[p].slot_mut(*slot).expect("in play");
+            let more = mon.damage * (factor as u16 - 1);
+            mon.damage += more;
+            if more > 0 {
+                log_counters(state, p, *slot, more as i16);
+            }
+            frame(state).chosen.push((p, *slot));
+        }
         (_, Action::Done) => next_op(state),
         (_, other) => unreachable!("{other:?} is not an option of {op:?}"),
     }
@@ -199,6 +258,7 @@ pub(super) fn prompt(f: &EffectFrame, op: Op) -> (u8, u8) {
     let chosen = |t: Option<(usize, Slot)>| t.is_some() as u8;
     match op {
         Op::PlaceCounters(n, _) => (f.count, n),
+        Op::MultiplyCounters { targets, .. } => (f.chosen.len() as u8, targets),
         // From, to, how many.
         Op::MoveCounters { .. } => (chosen(f.target) + chosen(f.target2), 3),
         _ => (0, 1),

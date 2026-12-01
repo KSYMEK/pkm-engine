@@ -1,8 +1,8 @@
 //! Trainer (Item and Supporter) rules of the effect table. Keys are copied verbatim from data/cards.json.
 
 use super::{
-    Cond, Count, Dest, Filter, Op, Passive, Table, Target, Who, Zone, add, passive_rule, play,
-    search,
+    Cond, Count, Dest, Filter, MarkerKind, Op, Passive, Table, Target, When, Who, Zone, add,
+    passive_rule, play, search,
 };
 use crate::cards::EnergyType;
 use crate::cards::EnergyType::Grass;
@@ -138,6 +138,7 @@ pub(super) fn add_all(m: &mut Table) {
                 targets: 2,
                 filter: Filter::BasicEnergy,
                 target: Target::MyBenchOfType(EnergyType::Colorless),
+                zone: Zone::Discard,
             },
         ]),
     );
@@ -362,6 +363,20 @@ pub(super) fn add_all(m: &mut Table) {
             Op::Draw(Who::Opp, 3),
         ]),
     );
+    // Acerola's Mischief
+    add(
+        m,
+        "acerola_mischief_shields_from_ex",
+        "You can use this card only if your opponent has 2 or fewer Prize cards remaining. Choose 1 of your Pokémon in play. During your opponent's next turn, prevent all damage from and effects of attacks done to that Pokémon by your opponent's Pokémon ex.",
+        play(vec![
+            Op::Require(Cond::OppPrizesAtMost(2)),
+            Op::MarkChosen {
+                target: Target::MyAny,
+                kind: MarkerKind::SafeFromEx,
+                when: When::OppNext,
+            },
+        ]),
+    );
     // N's PP Up
     add(
         m,
@@ -476,6 +491,37 @@ pub(super) fn add_all(m: &mut Table) {
         "During this turn, attacks used by your Pokémon do 40 more damage to your opponent's Active Pokémon ex (before applying Weakness and Resistance).",
         play(vec![Op::ExAttackBonus(40)]),
     );
+    // Gladion's Final Battle (the hook is `passive::attack_bonus`)
+    add(
+        m,
+        "gladion_final_battle_boosts_non_rule_box",
+        "You can use this card only when it is the last card in your hand. During this turn, attacks used by your Pokémon that don't have a Rule Box do 80 more damage to your opponent's Active Pokémon (before applying Weakness and Resistance). (Pokémon ex, Pokémon V, etc. have Rule Boxes.)",
+        play(vec![
+            Op::Require(Cond::CountAtMost(Count::Hand(Who::Me), 1)),
+            Op::TurnAttackBonus(Filter::PokemonNoRuleBox, 80),
+        ]),
+    );
+    // Briar
+    add(
+        m,
+        "briar_takes_one_more_prize_with_tera",
+        "You can use this card only if your opponent has exactly 2 Prize cards remaining. During this turn, if your opponent's Active Pokémon is Knocked Out by damage from an attack used by your Tera Pokémon, take 1 more Prize card.",
+        play(vec![
+            Op::Require(Cond::CountAtLeast(Count::PrizesLeft(Who::Opp), 2)),
+            Op::Require(Cond::CountAtMost(Count::PrizesLeft(Who::Opp), 2)),
+            Op::TeraExtraPrize,
+        ]),
+    );
+    // Premium Power Pro (the hook is `passive::attack_bonus`)
+    add(
+        m,
+        "premium_power_pro_boosts_fighting",
+        "During this turn, attacks used by your Fighting Pokémon do 30 more damage to your opponent's Active Pokémon (before applying Weakness and Resistance).",
+        play(vec![Op::TurnAttackBonus(
+            Filter::PokemonOfType(EnergyType::Fighting),
+            30,
+        )]),
+    );
     // Kieran
     add(
         m,
@@ -559,6 +605,51 @@ pub(super) fn add_all(m: &mut Table) {
             per: 30,
             count: Count::OtherCopiesInDiscard,
         }]),
+    );
+    // Pokémon Center Lady
+    add(
+        m,
+        "pokemon_center_lady_heals_and_recovers",
+        "Heal 60 damage from 1 of your Pokémon, and it recovers from all Special Conditions.",
+        play(vec![
+            Op::Require(Cond::HasHealTarget(Target::MyAny, true)),
+            Op::HealChosen {
+                amount: 60,
+                target: Target::MyAny,
+                recover: true,
+                energy_to_hand: false,
+            },
+        ]),
+    );
+    // Bianca's Devotion
+    add(
+        m,
+        "bianca_devotion_heals_low_hp_only",
+        "Heal all damage from 1 of your Pokémon that has 30 HP or less remaining.",
+        play(vec![
+            Op::Require(Cond::HasHealTarget(Target::MyHpAtMost(30), false)),
+            Op::HealChosen {
+                amount: u16::MAX,
+                target: Target::MyHpAtMost(30),
+                recover: false,
+                energy_to_hand: false,
+            },
+        ]),
+    );
+    // Wally's Compassion
+    add(
+        m,
+        "wally_compassion_heals_mega_and_returns_energy",
+        "Heal all damage from 1 of your Mega Evolution Pokémon ex. If you healed any damage in this way, put all Energy attached to that Pokémon into your hand.",
+        play(vec![
+            Op::Require(Cond::HasHealTarget(Target::MyMegaEx, false)),
+            Op::HealChosen {
+                amount: u16::MAX,
+                target: Target::MyMegaEx,
+                recover: false,
+                energy_to_hand: true,
+            },
+        ]),
     );
     // Antique Cover, Root, Plume, Jaw, Armor, Skull, Sail Fossil
     add(
@@ -730,6 +821,203 @@ pub(super) fn add_all(m: &mut Table) {
         play(vec![
             Op::Require(Cond::InZone(Zone::Discard, Filter::Supporter)),
             search(Zone::Discard, Filter::Supporter, 2, Dest::Hand),
+        ]),
+    );
+    // Adventure Lantern
+    add(
+        m,
+        "adventure_lantern_finds_fire_and_lightning",
+        "Search your deck for a Basic Fire Energy card and a Basic Lightning Energy card, reveal them, and put them into your hand. Then, shuffle your deck.",
+        play(vec![
+            Op::SearchEach(&[
+                Filter::BasicEnergyOfType(EnergyType::Fire),
+                Filter::BasicEnergyOfType(EnergyType::Lightning),
+            ]),
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Fighting Gong
+    add(
+        m,
+        "fighting_gong_finds_energy_or_basic",
+        "Search your deck for a Basic Fighting Energy card or a Basic Fighting Pokémon, reveal it, and put it into your hand. Then, shuffle your deck.",
+        play(vec![
+            search(
+                Zone::Deck,
+                Filter::AnyOf(&[
+                    Filter::BasicEnergyOfType(EnergyType::Fighting),
+                    Filter::BasicPokemonOfType(EnergyType::Fighting),
+                ]),
+                1,
+                Dest::Hand,
+            ),
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Colress's Tenacity
+    add(
+        m,
+        "colress_tenacity_finds_stadium_and_energy",
+        "Search your deck for a Stadium card and an Energy card, reveal them, and put them into your hand. Then, shuffle your deck.",
+        play(vec![
+            Op::SearchEach(&[Filter::Stadium, Filter::Energy]),
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Ethan's Adventure
+    add(
+        m,
+        "ethans_adventure_finds_three",
+        "Search your deck for up to 3 in any combination of Ethan's Pokémon and Basic Fire Energy cards, reveal them, and put them into your hand. Then, shuffle your deck.",
+        play(vec![
+            search(
+                Zone::Deck,
+                Filter::AnyOf(&[
+                    Filter::AllOf(&[Filter::Pokemon, Filter::NamePrefix("Ethan's ")]),
+                    Filter::BasicEnergyOfType(EnergyType::Fire),
+                ]),
+                3,
+                Dest::Hand,
+            ),
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Energy Search
+    add(
+        m,
+        "energy_search_finds_basic_energy",
+        "Search your deck for a Basic Energy card, reveal it, and put it into your hand. Then, shuffle your deck.",
+        play(vec![
+            search(Zone::Deck, Filter::BasicEnergy, 1, Dest::Hand),
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Energy Retrieval
+    add(
+        m,
+        "energy_retrieval_takes_two_from_discard",
+        "Put up to 2 Basic Energy cards from your discard pile into your hand.",
+        play(vec![
+            Op::Require(Cond::InZone(Zone::Discard, Filter::BasicEnergy)),
+            search(Zone::Discard, Filter::BasicEnergy, 2, Dest::Hand),
+        ]),
+    );
+    // Prime Catcher
+    add(
+        m,
+        "prime_catcher_gusts_then_switches",
+        "Switch in 1 of your opponent's Benched Pokémon to the Active Spot. If you do, switch your Active Pokémon with 1 of your Benched Pokémon.",
+        play(vec![
+            Op::Require(Cond::OppHasBench),
+            Op::Gust,
+            Op::StopUnless(Cond::MyHasBench),
+            Op::SwitchMine(Target::MyBench),
+        ]),
+    );
+    // Pokémon Catcher
+    add(
+        m,
+        "pokemon_catcher_gusts_on_heads",
+        "Flip a coin. If heads, switch in 1 of your opponent's Benched Pokémon to the Active Spot.",
+        play(vec![
+            Op::Require(Cond::OppHasBench),
+            Op::FlipOrStop,
+            Op::Gust,
+        ]),
+    );
+    // Surfer
+    add(
+        m,
+        "surfer_switches_then_draws_to_five",
+        "Switch your Active Pokémon with 1 of your Benched Pokémon. If you do, draw cards until you have 5 cards in your hand.",
+        play(vec![
+            Op::Require(Cond::MyHasBench),
+            Op::SwitchMine(Target::MyBench),
+            Op::DrawUntil {
+                hand: 5,
+                may: false,
+            },
+        ]),
+    );
+    // Dusk Ball
+    add(
+        m,
+        "dusk_ball_finds_pokemon_at_the_bottom",
+        "Look at the bottom 7 cards of your deck. You may reveal a Pokémon you find there and put it into your hand. Shuffle the other cards back into your deck.",
+        play(vec![
+            Op::Require(Cond::DeckNotEmpty),
+            Op::LookBottom(7),
+            Op::HeldSearch {
+                filter: Filter::Pokemon,
+                max: 1,
+                dest: Dest::Hand,
+            },
+            Op::HeldIntoDeck,
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Hassel
+    add(
+        m,
+        "hassel_takes_three_of_top_eight",
+        "You can use this card only if any of your Pokémon were Knocked Out during your opponent's last turn. Look at the top 8 cards of your deck and put up to 3 of them into your hand. Shuffle the other cards back into your deck.",
+        play(vec![
+            Op::Require(Cond::KoDuringOppLastTurn),
+            Op::Require(Cond::DeckNotEmpty),
+            Op::LookTop(8),
+            Op::HeldSearch {
+                filter: Filter::Any,
+                max: 3,
+                dest: Dest::Hand,
+            },
+            Op::HeldIntoDeck,
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Janine's Secret Art
+    add(
+        m,
+        "janine_secret_art_attaches_to_two_darkness",
+        "Choose up to 2 of your Darkness Pokémon. For each of those Pokémon, search your deck for a Basic Darkness Energy card and attach it to that Pokémon. Then, shuffle your deck. If you attached Energy to your Active Pokémon in this way, it is now Poisoned.",
+        play(vec![
+            Op::Require(Cond::HasTarget(Target::MyAnyOfType(EnergyType::Darkness))),
+            Op::AttachToEach {
+                targets: 2,
+                filter: Filter::BasicEnergyOfType(EnergyType::Darkness),
+                target: Target::MyAnyOfType(EnergyType::Darkness),
+                zone: Zone::Deck,
+            },
+            Op::ShuffleDeck,
+            Op::StopUnless(Cond::AttachedToActive),
+            Op::Inflict(Special::Poisoned, Target::MyActive),
+        ]),
+    );
+    // Strange Timepiece
+    add(
+        m,
+        "strange_timepiece_devolves_psychic",
+        "Devolve 1 of your evolved Psychic Pokémon by putting any number of Evolution cards on it into your hand. (That Pokémon can't evolve this turn.)",
+        play(vec![
+            Op::Require(Cond::HasEvolved(Filter::PokemonOfType(EnergyType::Psychic))),
+            Op::Devolve(Filter::PokemonOfType(EnergyType::Psychic)),
+        ]),
+    );
+    // Naveen
+    add(
+        m,
+        "naveen_discards_then_draws_to_five",
+        "Draw cards until you have 5 cards in your hand. Before drawing cards, you may discard any number of cards from your hand. (If you can't draw any cards in this way, you can't use this card.)",
+        play(vec![
+            Op::Require(Cond::DeckNotEmpty),
+            Op::DiscardUpTo {
+                max: 60,
+                min: 0,
+                filter: Filter::Any,
+            },
+            Op::DrawUntil {
+                hand: 5,
+                may: false,
+            },
         ]),
     );
 }

@@ -161,6 +161,8 @@ NAME_FIXES = {
 
 # Stage 1 cards upstream gives no `evolvesFrom`, by (set code, number) of a printing.
 EVOLVES_FROM_FIXES = {("30C", "96"): "Zorua"}  # Zoroark 30C 96
+# Adventure Lantern is an Item; upstream lists it as a Pokémon Tool.
+SUBTYPE_FIXES = {("DLR", "90"): ["Item"]}
 
 EXTRA_SUBTYPES = {"Tera"}  # Terapagos ex PRE 92 lacks it upstream
 
@@ -172,7 +174,8 @@ def normalize(cards):
     2. EVOLVES_FROM_FIXES for a card whose `evolves_from` is missing.
     3. Subtypes: printings of one card (same gameplay except the subtype list) must agree. When
        one printing has exactly one more subtype than the others, and that subtype is in
-       EXTRA_SUBTYPES (a mark upstream sometimes omits), the others get it too."""
+       EXTRA_SUBTYPES (a mark upstream sometimes omits), the others get it too.
+    4. SUBTYPE_FIXES replaces the subtypes of a card with one of those printings."""
     for c in cards:
         c["name"] = NAME_FIXES.get(c["name"], c["name"])
         if c["evolves_from"]:
@@ -194,6 +197,10 @@ def normalize(cards):
             missing = set(most) - set(c["subtypes"])
             if missing and missing <= EXTRA_SUBTYPES and set(c["subtypes"]) <= set(most):
                 c["subtypes"] = sorted(c["subtypes"] + sorted(missing))
+    for c in cards:
+        for printing in c["printings"]:
+            if tuple(printing) in SUBTYPE_FIXES:
+                c["subtypes"] = list(SUBTYPE_FIXES[tuple(printing)])
 
 
 def check(cards):

@@ -3,12 +3,14 @@
 use pkm_engine::actions::{Action, Side};
 use pkm_engine::cards::{CardId, EnergyType};
 use pkm_engine::game::Game;
-use pkm_engine::state::{EventKind, InPlay, Slot};
-use pkm_engine::testing::{blank_state, coin_seed, energy, in_main, in_play, logged, print};
+use pkm_engine::state::{EventKind, GameResult, InPlay, Slot};
+use pkm_engine::testing::{
+    blank_state, coin_seed, energy, in_main, in_play, logged, options, print,
+};
 
 use crate::common::{
     ability_base, can_use, charmander, choose_slot, fezandipiti, froakie, kangaskhan, latias,
-    mine_slot, use_ability, water,
+    mine_slot, sorted, use_ability, water,
 };
 
 fn drakloak() -> CardId {
@@ -481,4 +483,304 @@ fn midnight_fluttering_turns_off_the_opposing_active() {
         pl.deck = vec![water(); 10];
     }
     assert!(!can_use(&Game::from_state(theirs, 1), Slot::Active));
+}
+
+#[test]
+fn incarnate_solidarity_ignores_colorless() {
+    let thundurus = print("DLR", "35"); // Thunderous Edge [Lightning, Colorless, Colorless]
+    let tornadus = print("DLR", "85");
+    let landorus = print("DLR", "54");
+    let enamorus = print("DLR", "48"); // Rising Heart [Psychic, Psychic, Colorless, Colorless]
+    let with = |active: CardId, kind: EnergyType, n: usize, bench: &[CardId]| {
+        let mut s = ability_base();
+        s.players[0].active = Some(in_play(active, &vec![energy(kind); n]));
+        s.players[0].bench = bench.iter().map(|&c| InPlay::new(c, 0)).collect();
+        Game::from_state(s, 1)
+            .legal_actions()
+            .contains(&Action::Attack(0))
+    };
+    use EnergyType::{Lightning, Psychic};
+    // All four names in play: only the colored Energy is needed.
+    assert!(with(
+        thundurus,
+        Lightning,
+        1,
+        &[tornadus, landorus, enamorus]
+    ));
+    assert!(with(enamorus, Psychic, 2, &[tornadus, landorus, thundurus]));
+    // A name missing: the Colorless part must be paid.
+    assert!(!with(thundurus, Lightning, 1, &[tornadus, landorus]));
+    assert!(with(thundurus, Lightning, 3, &[tornadus, landorus]));
+    // Another print with the same name counts (names, not Abilities, are checked).
+    let older_tornadus = print("SCR", "120"); // no Ability, same name
+    assert!(with(
+        thundurus,
+        Lightning,
+        1,
+        &[older_tornadus, landorus, enamorus]
+    ));
+}
+
+fn dusknoir() -> CardId {
+    print("SFA", "20")
+}
+
+fn dusclops() -> CardId {
+    print("SFA", "19")
+}
+
+fn psyduck() -> CardId {
+    print("ASC", "39")
+}
+
+/// Player 0 has `blast` Active and a Charmander on the Bench; player 1 has Mega Kangaskhan ex.
+fn blast_base(blast: CardId) -> Game {
+    let mut s = ability_base();
+    s.players[0].active = Some(InPlay::new(blast, 0));
+    s.players[0].bench.push(InPlay::new(charmander(), 0));
+    s.players[1].active = Some(InPlay::new(kangaskhan(), 0));
+    for pl in &mut s.players {
+        pl.prizes = vec![water(); 6];
+    }
+    Game::from_state(s, 1)
+}
+
+#[test]
+fn cursed_blast_places_counters_and_knocks_out_itself() {
+    for (blast, counters) in [(dusknoir(), 13), (dusclops(), 5)] {
+        let mut game = blast_base(blast);
+        game.step(&use_ability(Slot::Active)).unwrap();
+        game.step(&choose_slot(Side::Theirs, Slot::Active)).unwrap();
+        let theirs = game.state.players[1].active.as_ref().unwrap();
+        assert_eq!(theirs.damage, counters * 10);
+        // Knocked Out by an effect: in the discard pile, one Prize card for the opponent.
+        assert!(game.state.players[0].discard.contains(&blast));
+        assert!(game.state.players[0].active.is_none());
+        assert_eq!(game.state.players[1].prizes.len(), 5);
+        assert_eq!(game.legal_actions(), vec![mine_slot(Slot::Bench(0))]);
+    }
+}
+
+#[test]
+fn cursed_blast_self_ko_can_end_the_game() {
+    let mut s = ability_base();
+    s.players[0].active = Some(InPlay::new(dusknoir(), 0));
+    s.players[1].active = Some(InPlay::new(kangaskhan(), 0));
+    s.players[0].prizes = vec![water(); 6];
+    s.players[1].prizes = vec![water()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&use_ability(Slot::Active)).unwrap();
+    game.step(&choose_slot(Side::Theirs, Slot::Active)).unwrap();
+    assert_eq!(game.result(), Some(GameResult::Win(1)));
+}
+
+#[test]
+fn damp_blocks_self_ko_abilities_on_both_sides() {
+    let with_psyduck = |player: usize| {
+        let mut game = blast_base(dusknoir());
+        game.state.players[player]
+            .bench
+            .push(InPlay::new(psyduck(), 0));
+        game
+    };
+    assert!(can_use(&blast_base(dusknoir()), Slot::Active));
+    for player in [0, 1] {
+        let mut game = with_psyduck(player);
+        assert!(!can_use(&game, Slot::Active));
+        // Psyduck leaves play: the Ability is offered again.
+        game.state.players[player]
+            .bench
+            .retain(|m| m.top_card() != psyduck());
+        assert!(can_use(&game, Slot::Active));
+    }
+    // Other Abilities are not affected.
+    let mut game = with_psyduck(1);
+    game.state.players[0].bench.push(InPlay::new(drakloak(), 0));
+    assert!(can_use(&game, Slot::Bench(1)));
+}
+
+fn blaziken() -> CardId {
+    print("JTG", "24")
+}
+
+fn toxtricity() -> CardId {
+    print("PFL", "68")
+}
+
+fn toucannon() -> CardId {
+    print("PBL", "68")
+}
+
+fn iron_leaves() -> CardId {
+    print("TEF", "25")
+}
+
+fn fire_energy() -> CardId {
+    energy(EnergyType::Fire)
+}
+
+#[test]
+fn blaziken_attaches_from_discard() {
+    let mut s = ability_base();
+    s.players[0].bench.push(InPlay::new(blaziken(), 0));
+    s.players[0].discard = vec![charmander()];
+    // No Basic Energy card in the discard pile: the Ability is not offered.
+    assert!(!can_use(&Game::from_state(s.clone(), 1), Slot::Bench(0)));
+
+    s.players[0].discard = vec![fire_energy(), water(), charmander()];
+    let mut game = Game::from_state(s, 1);
+    assert!(can_use(&game, Slot::Bench(0)));
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    // Any Basic Energy card, one of each kind; no Done before one is attached.
+    assert_eq!(
+        game.legal_actions(),
+        sorted(vec![fire_energy(), water()])
+            .into_iter()
+            .map(Action::ChooseCard)
+            .collect::<Vec<_>>()
+    );
+    game.step(&Action::ChooseCard(fire_energy())).unwrap();
+    // Any of the owner's Pokémon, Blaziken ex included.
+    assert_eq!(
+        game.legal_actions(),
+        vec![
+            choose_slot(Side::Mine, Slot::Active),
+            choose_slot(Side::Mine, Slot::Bench(0)),
+        ]
+    );
+    game.step(&choose_slot(Side::Mine, Slot::Active)).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.active.as_ref().unwrap().energy, vec![fire_energy()]);
+    assert_eq!(me.discard, vec![water(), charmander()]);
+    assert_eq!(
+        logged(&game, EventKind::Attach),
+        vec![(0, Some(fire_energy()), 0)]
+    );
+    // Once per turn.
+    assert!(!can_use(&game, Slot::Bench(0)));
+}
+
+#[test]
+fn toxtricity_attaches_and_places_counters() {
+    // Toxtricity is a Darkness Pokémon itself, so it needs another one on the Bench to be
+    // offered from the Active Spot.
+    let mut s = ability_base();
+    s.players[0].active = Some(InPlay::new(toxtricity(), 0));
+    s.players[0].bench.push(InPlay::new(froakie(), 0));
+    s.players[0].deck = vec![water(), dark(), dark()];
+    assert!(!can_use(&Game::from_state(s.clone(), 1), Slot::Active));
+
+    s.players[0].bench.push(InPlay::new(fezandipiti(), 0));
+    let mut game = Game::from_state(s.clone(), 1);
+    assert!(can_use(&game, Slot::Active));
+    game.step(&use_ability(Slot::Active)).unwrap();
+    // The deck is hidden: Done is always offered.
+    assert_eq!(
+        game.legal_actions(),
+        vec![Action::ChooseCard(dark()), Action::Done]
+    );
+    game.step(&Action::ChooseCard(dark())).unwrap();
+    // Only the Benched Darkness Pokémon.
+    assert_eq!(
+        game.legal_actions(),
+        vec![choose_slot(Side::Mine, Slot::Bench(1))]
+    );
+    game.step(&choose_slot(Side::Mine, Slot::Bench(1))).unwrap();
+    // One Energy only; then the deck is shuffled.
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.bench[1].energy, vec![dark()]);
+    assert_eq!(me.bench[1].damage, 20);
+    assert_eq!(me.deck.len(), 2);
+    assert_eq!(logged(&game, EventKind::Shuffle), vec![(0, None, 0)]);
+    assert_eq!(
+        logged(&game, EventKind::Counters),
+        vec![(0, Some(fezandipiti()), 20)]
+    );
+    assert!(!can_use(&game, Slot::Active));
+
+    // Finding nothing: no counters.
+    let mut game = Game::from_state(s, 1);
+    game.step(&use_ability(Slot::Active)).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].bench[1].damage, 0);
+    assert!(game.state.players[0].bench[1].energy.is_empty());
+}
+
+#[test]
+fn aerial_draw_draws_one() {
+    let mut s = ability_base();
+    s.players[0].bench.push(InPlay::new(toucannon(), 0));
+    s.players[0].deck = vec![water(), lillie()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].hand, vec![lillie()]);
+    assert_eq!(game.state.players[0].deck, vec![water()]);
+    assert!(!can_use(&game, Slot::Bench(0)));
+}
+
+#[test]
+fn rapid_vernier_switches_and_moves_energy() {
+    let mut s = ability_base();
+    s.players[0].active.as_mut().unwrap().energy = vec![fire_energy()];
+    let mut froakie_mon = InPlay::new(froakie(), 0);
+    froakie_mon.energy = vec![water(), water()];
+    s.players[0].bench.push(froakie_mon);
+    s.players[0].hand = vec![iron_leaves()];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::PlayBasic(iron_leaves())).unwrap();
+    assert_eq!(game.legal_actions(), vec![Action::Yes, Action::Done]);
+    game.step(&Action::Yes).unwrap();
+    // The Pokémon switched in; the old Active is on the Bench, nothing was retreated.
+    {
+        let me = &game.state.players[0];
+        assert_eq!(me.active.as_ref().unwrap().top_card(), iron_leaves());
+        assert_eq!(me.bench[1].top_card(), charmander());
+        assert_eq!(me.active.as_ref().unwrap().to_active_turn, 3);
+        assert!(!game.state.flags.retreated);
+    }
+    // Energy of the other Pokémon, never of Iron Leaves ex itself; Done any time.
+    assert_eq!(
+        game.legal_actions(),
+        vec![
+            choose_slot(Side::Mine, Slot::Bench(0)),
+            choose_slot(Side::Mine, Slot::Bench(1)),
+            Action::Done,
+        ]
+    );
+    game.step(&choose_slot(Side::Mine, Slot::Bench(0))).unwrap();
+    assert_eq!(options(&game), (vec![water()], true));
+    game.step(&Action::ChooseCard(water())).unwrap();
+    game.step(&choose_slot(Side::Mine, Slot::Bench(1))).unwrap();
+    game.step(&Action::ChooseCard(fire_energy())).unwrap();
+    // Froakie still has one Water; Charmander has nothing left.
+    assert_eq!(
+        game.legal_actions(),
+        vec![choose_slot(Side::Mine, Slot::Bench(0)), Action::Done]
+    );
+    game.step(&Action::Done).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(
+        me.active.as_ref().unwrap().energy,
+        vec![water(), fire_energy()]
+    );
+    assert_eq!(me.bench[0].energy, vec![water()]);
+    assert!(me.bench[1].energy.is_empty());
+    assert_eq!(
+        logged(&game, EventKind::Switch),
+        vec![(0, Some(iron_leaves()), 0)]
+    );
+
+    // Declining keeps everything where it was.
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayBasic(iron_leaves())).unwrap();
+    game.step(&Action::Done).unwrap();
+    let me = &game.state.players[0];
+    assert_eq!(me.active.as_ref().unwrap().top_card(), charmander());
+    assert_eq!(me.bench[1].top_card(), iron_leaves());
+    assert!(in_main(&game));
 }

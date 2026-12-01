@@ -240,3 +240,48 @@ fn energized_steps_attaches_basic_energy_when_evolving_from_the_hand() {
     assert_eq!(me.deck.len(), 3);
     assert_eq!(logged(&game, EventKind::Shuffle), vec![(0, None, 0)]);
 }
+
+fn lunatone() -> CardId {
+    print("MEG", "74")
+}
+
+fn solrock() -> CardId {
+    print("MEG", "75")
+}
+
+fn fighting() -> CardId {
+    energy(EnergyType::Fighting)
+}
+
+#[test]
+fn lunar_cycle_needs_solrock() {
+    let mut s = ability_base();
+    s.players[0].bench.push(InPlay::new(lunatone(), 0));
+    s.players[0].hand = vec![fighting(), fire()];
+    s.players[0].deck = vec![water(); 5];
+    // No Solrock in play.
+    assert!(!can_use(&Game::from_state(s.clone(), 1), Slot::Bench(0)));
+
+    // Solrock, but no Basic Fighting Energy in the hand.
+    let mut no_energy = s.clone();
+    no_energy.players[0].bench.push(InPlay::new(solrock(), 0));
+    no_energy.players[0].hand = vec![fire(), charmander()];
+    assert!(!can_use(&Game::from_state(no_energy, 1), Slot::Bench(0)));
+
+    // A second Lunatone: "Lunar Cycle" can be used only once per turn between them.
+    s.players[0].bench.push(InPlay::new(solrock(), 0));
+    s.players[0].bench.push(InPlay::new(lunatone(), 0));
+    s.players[0].hand = vec![fighting(), fighting(), fire()];
+    let mut game = Game::from_state(s, 1);
+    assert!(can_use(&game, Slot::Bench(0)) && can_use(&game, Slot::Bench(2)));
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    // Only a Basic Fighting Energy card is discarded as the cost.
+    game.step(&Action::ChooseCard(fighting())).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.discard, vec![fighting()]);
+    assert_eq!(me.hand.len(), 2 + 3);
+    assert_eq!(me.deck.len(), 2);
+    assert!(!can_use(&game, Slot::Bench(0)));
+    assert!(!can_use(&game, Slot::Bench(2)));
+}

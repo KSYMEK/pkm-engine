@@ -317,3 +317,109 @@ fn attacking_special_energy_mirror_keeps_invariants() {
     let deck = special_energy();
     fuzz_attacking_with(&deck, &deck, seeds(200, 10000), &needed);
 }
+
+// Talonflame Dusknoir, Mega Lucario, Festival Lead, Dragapult Blaziken and Lopunny Dudunsparce:
+// mirror, against Dragapult and attacking against it.
+
+#[test]
+fn talonflame_dusknoir_mirror_keeps_invariants() {
+    let deck = meta("talonflame-dusknoir");
+    fuzz(&deck, &deck, 300, Mode::Uniform);
+}
+
+#[test]
+fn talonflame_dusknoir_vs_dragapult_keeps_invariants() {
+    fuzz(
+        &meta("talonflame-dusknoir"),
+        &dragapult(),
+        300,
+        Mode::Uniform,
+    );
+}
+
+#[test]
+fn attacking_talonflame_dusknoir_vs_dragapult_keeps_invariants() {
+    fuzz_attacking(
+        &meta("talonflame-dusknoir"),
+        &dragapult(),
+        seeds(200, 10000),
+    );
+}
+
+#[test]
+fn mega_lucario_mirror_keeps_invariants() {
+    let deck = meta("mega-lucario");
+    fuzz(&deck, &deck, 300, Mode::Uniform);
+}
+
+#[test]
+fn mega_lucario_vs_dragapult_keeps_invariants() {
+    fuzz(&meta("mega-lucario"), &dragapult(), 300, Mode::Uniform);
+}
+
+#[test]
+fn attacking_mega_lucario_vs_dragapult_keeps_invariants() {
+    fuzz_attacking(&meta("mega-lucario"), &dragapult(), seeds(200, 10000));
+}
+
+#[test]
+fn festival_lead_mirror_keeps_invariants() {
+    let deck = meta("festival-lead");
+    fuzz(&deck, &deck, 300, Mode::Uniform);
+}
+
+#[test]
+fn festival_lead_vs_dragapult_keeps_invariants() {
+    fuzz(&meta("festival-lead"), &dragapult(), 300, Mode::Uniform);
+}
+
+#[test]
+fn attacking_festival_lead_vs_dragapult_keeps_invariants() {
+    fuzz_attacking(&meta("festival-lead"), &dragapult(), seeds(200, 10000));
+}
+
+#[test]
+fn dragapult_blaziken_mirror_keeps_invariants() {
+    let deck = meta("dragapult-blaziken");
+    fuzz(&deck, &deck, 300, Mode::Uniform);
+}
+
+#[test]
+fn dragapult_blaziken_vs_dragapult_keeps_invariants() {
+    fuzz(
+        &meta("dragapult-blaziken"),
+        &dragapult(),
+        300,
+        Mode::Uniform,
+    );
+}
+
+#[test]
+fn attacking_dragapult_blaziken_vs_dragapult_keeps_invariants() {
+    fuzz_attacking(&meta("dragapult-blaziken"), &dragapult(), seeds(200, 10000));
+}
+
+#[test]
+fn lopunny_dudunsparce_mirror_keeps_invariants() {
+    let deck = meta("lopunny-dudunsparce");
+    fuzz(&deck, &deck, 300, Mode::Uniform);
+}
+
+#[test]
+fn lopunny_dudunsparce_vs_dragapult_keeps_invariants() {
+    fuzz(
+        &meta("lopunny-dudunsparce"),
+        &dragapult(),
+        300,
+        Mode::Uniform,
+    );
+}
+
+#[test]
+fn attacking_lopunny_dudunsparce_vs_dragapult_keeps_invariants() {
+    fuzz_attacking(
+        &meta("lopunny-dudunsparce"),
+        &dragapult(),
+        seeds(200, 10000),
+    );
+}

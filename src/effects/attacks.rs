@@ -1,7 +1,8 @@
 //! Attack programs of the effect table. Keys are copied verbatim from data/cards.json.
 
 use super::{
-    Cond, Count, Dest, Filter, MarkerKind, Op, Table, Target, When, Who, Zone, add, attack, search,
+    Cond, Count, Dest, Filter, Ignore, MarkerKind, Op, Table, Target, When, Who, Zone, add, attack,
+    search,
 };
 use crate::cards::EnergyType;
 use crate::cards::EnergyType::Grass;
@@ -28,6 +29,43 @@ pub(super) fn add_all(m: &mut Table) {
             Op::AttackDamage,
             Op::PlaceCounters(6, Target::OppBench),
         ]),
+    );
+    // Enamorus: Love Resonance
+    add(
+        m,
+        "love_resonance_bonus_on_shared_type",
+        "If any of your Pokémon in play are the same type as any of your opponent's Pokémon in play, this attack does 120 more damage.",
+        attack(vec![
+            Op::BonusDamage(120, Cond::SharedTypeInPlay),
+            Op::AttackDamage,
+        ]),
+    );
+    // Mega Lopunny ex: Gale Thrust
+    add(
+        m,
+        "gale_thrust_needs_a_move_to_active",
+        "If this Pokémon moved from your Bench to the Active Spot this turn, this attack does 170 more damage.",
+        attack(vec![
+            Op::BonusDamage(170, Cond::ThisMovedToActiveThisTurn),
+            Op::AttackDamage,
+        ]),
+    );
+    // Igglybuff: Bouncy Circle
+    add(
+        m,
+        "bouncy_circle_counts_benched_thirty_hp",
+        "This attack does 30 damage for each of your Benched Pokémon that has a maximum HP of 30.",
+        attack(vec![
+            Op::Times(Count::BenchedWithMaxHp(30)),
+            Op::AttackDamage,
+        ]),
+    );
+    // Unown: Mysterious Signal
+    add(
+        m,
+        "unown_takes_one_more_prize",
+        "If your opponent's Pokémon is Knocked Out by damage from this attack, take 1 more Prize card.",
+        attack(vec![Op::AttackDamage, Op::ExtraPrizeThisAttack]),
     );
     // Munkidori: Mind Bend
     add(
@@ -328,6 +366,42 @@ pub(super) fn add_all(m: &mut Table) {
             },
         ]),
     );
+    // Spiritomb PBL 35: Spiritual End
+    add(
+        m,
+        "spiritual_end_quadruples_counters",
+        "If you have 13 or more Pokémon that have the Hide 'n' Sneak Ability in your discard pile, choose 2 of your opponent's Pokémon and quadruple the number of damage counters on each of them.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::StopUnless(Cond::CountAtLeast(HIDERS, 13)),
+            Op::MultiplyCounters {
+                factor: 4,
+                targets: 2,
+                target: Target::OppAny,
+            },
+        ]),
+    );
+    // Arboliva ex DRI 23: Oil Salvo and Aroma Shot
+    add(
+        m,
+        "oil_salvo_spreads_six_hits",
+        "Choose 1 of your opponent's Pokémon 6 times. (You can choose the same Pokémon more than once.) For each time you chose a Pokémon, do 20 damage to it. This damage isn't affected by Weakness or Resistance.",
+        attack(vec![
+            Op::Ignore(Ignore::WeaknessResistance),
+            Op::AttackDamage,
+            Op::DamageRepeat {
+                amount: 20,
+                times: 6,
+                target: Target::OppAny,
+            },
+        ]),
+    );
+    add(
+        m,
+        "aroma_shot_recovers_this",
+        "This Pokémon recovers from all Special Conditions.",
+        attack(vec![Op::AttackDamage, Op::RecoverThis]),
+    );
     // Poltchageist PBL 5
     add(
         m,
@@ -369,6 +443,16 @@ pub(super) fn add_all(m: &mut Table) {
         attack(vec![
             Op::Times(Count::InZone(Who::Me, Zone::Discard, TR_SUPPORTER)),
             Op::AttackDamage,
+        ]),
+    );
+    // Team Rocket's Mimikyu: Gemstone Mimicry
+    add(
+        m,
+        "gemstone_mimicry_copies_tera_attack",
+        "Choose 1 of your opponent's Active Tera Pokémon's attacks and use it as this attack.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::CopyOppActiveAttack(Filter::HasSubtype("Tera")),
         ]),
     );
     add(

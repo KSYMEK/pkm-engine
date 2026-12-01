@@ -316,3 +316,19 @@ fn discard_pile_energy_counts_then_goes_back() {
     assert_eq!(count_events(&game, EventKind::Shuffle), 0);
     assert_eq!(game.state.players[0].deck.len(), 10);
 }
+
+#[test]
+fn bouncy_circle_counts_benched_thirty_hp() {
+    // Igglybuff 30C 120: 30 for each of my Benched Pokémon with a maximum HP of exactly 30.
+    let cape = print("TEF", "152");
+    let mut s = duel(print("30C", "120"), &[]);
+    assert_eq!(hit(&s, 0), None);
+    s.players[0].bench = vec![mon(print("30C", "120")), mon(print("30C", "120"))];
+    // Not 30 HP: a Pokémon with more, and the opponent's Igglybuff.
+    s.players[0].bench.push(mon(charmander()));
+    s.players[1].bench.push(mon(print("30C", "120")));
+    assert_eq!(hit(&s, 0), Some(60));
+    // Hero's Cape raises its maximum HP to 130: it no longer counts.
+    s.players[0].bench[1].tool = Some(cape);
+    assert_eq!(hit(&s, 0), Some(30));
+}

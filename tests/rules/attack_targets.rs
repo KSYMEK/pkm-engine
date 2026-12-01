@@ -476,3 +476,60 @@ fn pinpoint_dive_hits_only_a_benched_ex() {
     assert!(logged(&game, EventKind::Damage).is_empty());
     assert_eq!(game.state.turn, 4);
 }
+
+fn arboliva() -> CardId {
+    print("DRI", "23")
+}
+
+fn spiritomb() -> CardId {
+    print("MEG", "87")
+}
+
+#[test]
+fn oil_salvo_spreads_six_hits() {
+    // Spiritomb is weak to Grass: 6 hits of 20 on one Pokémon are 120, never doubled.
+    let mut s = setup(
+        with_energy(arboliva(), &[EnergyType::Grass]),
+        InPlay::new(spiritomb(), 0),
+    );
+    s.players[1].bench = vec![InPlay::new(charmander(), 0)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(
+        effect_prompt(&game.state).unwrap().kind,
+        PromptKind::DamageTo
+    );
+    let all = vec![
+        choose_slot(Side::Theirs, Slot::Active),
+        choose_slot(Side::Theirs, Slot::Bench(0)),
+    ];
+    for _ in 0..6 {
+        // The same Pokémon may be chosen again, and no damage lands before the last choice.
+        assert_eq!(game.legal_actions(), all);
+        assert!(logged(&game, EventKind::Damage).is_empty());
+        game.step(&choose_slot(Side::Theirs, Slot::Active)).unwrap();
+    }
+    assert_eq!(
+        logged(&game, EventKind::Damage),
+        vec![(1, Some(spiritomb()), 120)]
+    );
+
+    // 3 + 3 on two Pokémon: one hit of 60 each.
+    let mut s = setup(
+        with_energy(arboliva(), &[EnergyType::Grass]),
+        InPlay::new(kangaskhan(), 0),
+    );
+    s.players[1].bench = vec![InPlay::new(charmander(), 0)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    for slot in [Slot::Active, Slot::Bench(0)] {
+        for _ in 0..3 {
+            game.step(&choose_slot(Side::Theirs, slot)).unwrap();
+        }
+    }
+    assert_eq!(
+        logged(&game, EventKind::Damage),
+        vec![(1, Some(kangaskhan()), 60), (1, Some(charmander()), 60)]
+    );
+    assert_eq!(game.state.turn, 4);
+}

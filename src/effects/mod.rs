@@ -80,6 +80,10 @@ pub enum Filter {
     NamePrefix(&'static str),
     /// A Pokémon Tool card or a Special Energy card.
     ToolOrSpecialEnergy,
+    /// A Pokémon card whose printed HP is at most this (Fan Call).
+    PokemonMaxHp(u16),
+    /// A card with this subtype ("Tera").
+    HasSubtype(&'static str),
 }
 
 /// Which Pokémon in play an operation may pick, relative to the effect's owner.
@@ -118,6 +122,12 @@ pub enum Target {
     OppAnyDamaged,
     /// The opponent's Benched Pokémon with damage on them.
     OppBenchDamaged,
+    /// The owner's Mega Evolution Pokémon ex (Active or Bench).
+    MyMegaEx,
+    /// The owner's Pokémon (Active or Bench) with at most this much HP left.
+    MyHpAtMost(u16),
+    /// The owner's Pokémon (Active or Bench) of this type (`passive::types`).
+    MyAnyOfType(EnergyType),
 }
 
 /// What a turn marker on a Pokémon does during the turn it applies (`state::Marker`).
@@ -151,6 +161,9 @@ pub enum MarkerKind {
     /// Attack damage of at most this much, after every modifier (the last check of step 4), is
     /// prevented.
     PreventDamageUpTo(u16),
+    /// Attacks of the opponent's Pokémon ex do no damage to it and have no effect on it
+    /// (`passive::damage_taken`, `damage::shielded`).
+    SafeFromEx,
 }
 
 /// When a marker applies: "during your opponent's next turn" (turn + 1) or "during your next
@@ -215,6 +228,8 @@ pub enum Count {
     WithThisAttack,
     /// Pokémon of the target with at least one attached Energy card passing the filter.
     HasEnergy(Target, Filter),
+    /// The owner's Benched Pokémon whose maximum HP (`passive::max_hp`) is exactly this.
+    BenchedWithMaxHp(u16),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -305,6 +320,27 @@ pub enum Cond {
     // "You may ..." attacks.
     /// The player answered Yes to this frame's `MayFor`.
     MayYes,
+    /// This Pokémon moved from the Bench to the Active Spot this turn (`InPlay::to_active_turn`).
+    ThisMovedToActiveThisTurn,
+    /// Some Pokémon of the owner in play shares a type (`passive::types`) with some Pokémon of the
+    /// opponent in play.
+    SharedTypeInPlay,
+    /// The owner's first turn: turn 1 for the first player, turn 2 for the second.
+    MyFirstTurn,
+    /// The owner's Active Pokémon prints an Ability with this name and its Abilities work
+    /// (`passive::abilities_on`).
+    ActiveHasWorkingAbility(&'static str),
+    /// The owner's Active Pokémon is this type in play (`passive::types`).
+    ActiveOfType(EnergyType),
+    /// One of the owner's evolved Pokémon passes the filter (`Op::Devolve` has a Pokémon to pick).
+    HasEvolved(Filter),
+    /// This frame's attach ops put Energy on the owner's Active Pokémon (`EffectFrame.attached`).
+    AttachedToActive,
+    /// `HealChosen` has a Pokémon of the target to pick (damaged, or with `true` also ill).
+    HasHealTarget(Target, bool),
+    /// One of the owner's Basic Pokémon may evolve now: not the owner's first turn, and not put
+    /// into play this turn.
+    MyBasicMayEvolve,
 }
 
 /// Where found cards go. `Held` keeps them in the effect frame for a later operation.
@@ -410,12 +446,13 @@ pub enum Op {
         filter: Filter,
         target: Target,
     },
-    /// Up to `targets` different Pokémon of `target`, each with one card from the discard pile
-    /// passing `filter`: a Pokémon, then its card; `Done` once one is attached.
+    /// Up to `targets` different Pokémon of `target`, each with one card from `zone` (the discard
+    /// pile, or the hidden deck: `Done` always offered) passing `filter`: a Pokémon, then its card; `Done` once one is attached.
     AttachToEach {
         targets: u8,
         filter: Filter,
         target: Target,
+        zone: Zone,
     },
     /// Choice: the owner discards Benched Pokémon (with everything on them) until the Bench fits
     /// `bench_limit`. Not a Knock Out.
@@ -728,6 +765,74 @@ pub enum Op {
     /// Queued by `damage::react`: puts the counters of the `Retaliate` markers of this
     /// Pokémon on the Attacking Pokémon, even if this one is Knocked Out.
     Retaliate,
+    /// No choice: during this turn, the owner's attacks by Pokémon passing the filter do `n` more
+    /// damage to the opponent's Active Pokémon (`TurnFlags::attack_bonuses`).
+    TurnAttackBonus(Filter, u16),
+    /// No choice: during this turn, the opponent's Active Knocked Out by damage from an attack of
+    /// the owner's Tera Pokémon gives 1 more Prize card (`TurnFlags::tera_extra_prize`).
+    TeraExtraPrize,
+    /// No choice: during this turn, each Pokémon of the opponent Knocked Out by damage from an
+    /// attack gives 1 more Prize card (`TurnFlags::attack_extra_prize`). Stands after `AttackDamage`.
+    ExtraPrizeThisAttack,
+    /// The bottom `n` cards of the owner's deck go to the frame's `held`; the owner alone sees
+    /// them (a private Reveal each). Like `LookTop`, from the other end.
+    LookBottom(u8),
+    /// Damage counters on the Pokémon `AttachAny` / `AttachFromHand` attached to
+    /// (`EffectFrame::attached`) as an effect; nothing when it attached nothing (Toxtricity).
+    CountersOnAttached(u8),
+    /// This Pokémon (an Ability's) switches with the owner's Active; no choice, no Retreat Cost.
+    /// The frame then follows the Pokémon to the Active Spot.
+    SwitchThisToActive,
+    /// Choice: a Pokémon of the owner other than this one, then one of its Energy passing the
+    /// filter, which moves to this Pokémon; repeat, `Done` any time (Rapid Vernier).
+    MoveEnergyAnyToThis(Filter),
+    /// This Pokémon recovers from all Special Conditions (no choice, no event).
+    RecoverThis,
+    /// Choice (`PromptKind::PlaceCounters`): up to `targets` different Pokémon of `target`
+    /// (`OppAny`) that its effects reach; each one's damage counters become `factor` times as many
+    /// (0 stays 0). Not damage: a shield or Battle Cage keeps a Pokémon out of the choice.
+    MultiplyCounters {
+        factor: u8,
+        targets: u8,
+        target: Target,
+    },
+    /// Choice (`PromptKind::DamageTo`): `times` choices among the Pokémon of `target`
+    /// (`OppAny`), the same one allowed again. After the last choice each chosen Pokémon takes
+    /// `amount` times its number of choices as ONE attack damage (`deal_attack_damage`, with the
+    /// frame's `Ignore`). Stands after `AttackDamage`.
+    DamageRepeat {
+        amount: u16,
+        times: u8,
+        target: Target,
+    },
+    /// Choice (`PromptKind::Heal`): a marker on 1 Pokémon of `target` (`MyAny`).
+    MarkChosen {
+        target: Target,
+        kind: MarkerKind,
+        when: When,
+    },
+    /// Choice (`PromptKind::Heal`, then `PromptKind::ChooseMode`): 1 of the owner's evolved
+    /// Pokémon passing the filter, then `ChooseNumber(n)`: its top `n` cards go to the hand. The
+    /// Pokémon keeps damage, Energy and Tool, loses conditions and markers, and counts as put
+    /// into play this turn; it is Knocked Out at the end of the frame if the damage is too much.
+    Devolve(Filter),
+    /// Choice, a deck search: a card that evolves from the Pokémon `EvolveFromDeck(MyBasic)` just
+    /// evolved is put onto it. `Done` always; nothing is asked when it did not evolve.
+    EvolveAgainFromDeck,
+    /// Choice (`PromptKind::ChooseAttack`, answered `Attack(i)`): the Active Pokémon of the
+    /// opponent passes the filter; one of its attacks is used as this attack without paying its
+    /// cost. Attacks that copy an attack themselves are not offered.
+    CopyOppActiveAttack(Filter),
+    /// Choice (`PromptKind::Heal`): heal `amount` damage (`u16::MAX` = all) from 1 Pokémon of
+    /// `target` that has damage, or, with `recover`, a Special Condition. `recover` also clears
+    /// its Special Conditions; `energy_to_hand` puts all its Energy into the hand when any
+    /// damage was healed.
+    HealChosen {
+        amount: u16,
+        target: Target,
+        recover: bool,
+        energy_to_hand: bool,
+    },
 }
 
 /// What an effect decision asks for (`decision[2]` = kind + 1, see docs/interface.md). The order
@@ -824,8 +929,14 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
             target: Target::MyAny,
             ..
         } => PromptKind::Heal,
+        Op::HealChosen { .. } => PromptKind::Heal,
         Op::DiscardEnergyThis { .. } | Op::EnergyToHand => PromptKind::DiscardEnergy,
-        Op::MoveEnergy { .. } => PromptKind::MoveEnergy,
+        Op::MoveEnergy { .. } | Op::MoveEnergyAnyToThis(_) => PromptKind::MoveEnergy,
+        Op::MultiplyCounters { .. } => PromptKind::PlaceCounters,
+        Op::DamageRepeat { .. } => PromptKind::DamageTo,
+        Op::MarkChosen { .. } => PromptKind::Heal,
+        Op::Devolve(_) => PromptKind::Heal,
+        Op::CopyOppActiveAttack(_) => PromptKind::ChooseAttack,
         Op::MayShuffleEnergyThis(_) | Op::MayShuffleThisIntoDeck => PromptKind::UseAbility,
         Op::CopyBenchAttack(_) => PromptKind::ChooseAttack,
         Op::SwapWithDiscard => PromptKind::SwapPokemon,
@@ -834,7 +945,9 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         Op::OppDiscards(_) | Op::OppDiscardsDownTo(_) => PromptKind::OppDiscardsFromHand,
         Op::DiscardDownTo(_) => PromptKind::DiscardFromHand,
         Op::FromOppHand { .. } => PromptKind::ChooseFromOppHand,
-        Op::EvolveFromDeck(_) | Op::EvolveEachFromDeck => PromptKind::Search,
+        Op::EvolveFromDeck(_) | Op::EvolveEachFromDeck | Op::EvolveAgainFromDeck => {
+            PromptKind::Search
+        }
         Op::RareCandy => PromptKind::AttachFromHand,
         Op::ChooseMode(_) => PromptKind::ChooseMode,
         // "You may ...".
@@ -877,12 +990,16 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         | Op::LockThisAttack
         | Op::Ignore(_)
         | Op::ExAttackBonus(_)
+        | Op::TurnAttackBonus(..)
+        | Op::TeraExtraPrize
+        | Op::ExtraPrizeThisAttack
         | Op::ReturnThisToHand
         | Op::ShuffleThisIntoDeck
         | Op::StopUnless(_)
         | Op::DiscardDeckTop
         | Op::HeldToDeckTop
         | Op::LookTop(_)
+        | Op::LookBottom(_)
         | Op::HeldToDeckBottom
         | Op::HeldIntoDeck
         | Op::DiscardStadium
@@ -925,6 +1042,9 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         | Op::Retaliate
         | Op::WinGame
         | Op::DrawTimes(_)
+        | Op::CountersOnAttached(_)
+        | Op::SwitchThisToActive
+        | Op::RecoverThis
         | Op::HeldToDiscard => return None,
     };
     Some(kind)
@@ -1165,6 +1285,34 @@ pub enum Passive {
     /// Flutter Mane Midnight Fluttering: while this Pokémon is Active, the opponent's Active has no
     /// Abilities, except holders of this passive (`passive::abilities_on`).
     OppActiveNoAbilities,
+    /// Tool: the holder's attacks do `n` more damage to the opponent's Active Pokémon ex, only if
+    /// the holder has no Rule Box when `no_rule_box` (Brave Bangle, Maximum Belt; `damage` step 2).
+    ToolDealsMoreVsEx { n: u16, no_rule_box: bool },
+    /// Ability: the owner's Pokémon with the subtype, except those named like this holder, do `n`
+    /// more damage to the opponent's Active Pokémon, per holder (Iron Crown ex; `damage` step 2).
+    TeamSubtypeDealsMore(&'static str, u16),
+    /// Ability: with 2 or more damage counters on it, this Pokémon's attacks do `n` more damage to
+    /// the opponent's Active Pokémon (Annihilape's Lose Cool; `damage` step 2).
+    DamagedDealsMore(u16),
+    /// Ability: attack damage that would Knock this Pokémon Out is stopped on a coin flip of heads,
+    /// leaving 10 HP (Annihilape's Durable Body; `passive::survives`).
+    SurvivesOnHeads,
+    /// Stadium: attacks of every Tera Pokémon in play (both players') cost `n` Colorless more
+    /// (`passive::attack_cost`).
+    TeraAttacksCostMore(u8),
+    /// Ability: with Pokémon named Tornadus, Thundurus, Landorus and Enamorus in play, the owner's
+    /// holder's attacks ignore every Colorless in their cost (`passive::attack_cost`).
+    IgnoreColorlessWithFour,
+    /// Ability: while it works, no Ability anywhere (either player's) that Knocks its own Pokémon
+    /// Out can be used (Psyduck's Damp; `passive::self_ko_blocked`).
+    NoSelfKoAbilities,
+    /// Ability: while it works, damage counters can't be moved from one Pokémon to another
+    /// (Patrat; `passive::counters_cant_move`).
+    CountersCantMove,
+    /// Ability: while it works and the owner's Active is a Darkness Pokémon hit by an attack, 1
+    /// damage counter goes on the Attacking Pokémon per holder in play (Spiteful Swirl;
+    /// `passive::team_dark_retaliate`).
+    TeamDarkRetaliate(u8),
 }
 
 #[derive(Debug)]

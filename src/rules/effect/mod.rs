@@ -50,10 +50,10 @@ mod evolve;
 mod hand;
 mod targets;
 
-use conditions::{count, counted, holds};
+use conditions::{count, counted, evolved_fits, holds};
 use targets::{
-    blocked, counters_blocked, energy_owner, move_source, reachable, reachable_counters,
-    slot_actions, target_slots,
+    blocked, counters_blocked, energy_owner, heal_slots, move_source, reachable,
+    reachable_counters, slot_actions, target_slots,
 };
 
 /// The card text whose program `source` runs.
@@ -188,6 +188,8 @@ pub(super) fn fits(filter: Filter, c: CardId) -> bool {
             d.has_subtype("Pokémon Tool")
                 || (d.supertype == Supertype::Energy && !d.is_basic_energy())
         }
+        Filter::PokemonMaxHp(hp) => pokemon && d.hp <= hp,
+        Filter::HasSubtype(s) => d.has_subtype(s),
     }
 }
 
@@ -279,6 +281,8 @@ pub(crate) fn can_start(state: &State, owner: usize, source: &Source, ops: &[Op]
         match op {
             Op::Require(cond) if !holds(state, owner, source, *cond) => return false,
             Op::Require(_) | Op::FirstTurnSupporter => {}
+            // Patrat: an effect that only moves damage counters can't start.
+            Op::MoveCounters { .. } if passive::counters_cant_move(state) => return false,
             _ => break,
         }
     }
@@ -354,7 +358,8 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         | Op::DiscardTools { .. }
         | Op::MayDiscardStadium
         | Op::MayShuffleThisIntoDeck
-        | Op::DiscardBenchToLimit => board::options(state, f, op),
+        | Op::DiscardBenchToLimit
+        | Op::MarkChosen { .. } => board::options(state, f, op),
         Op::DiscardUpTo { .. }
         | Op::DiscardFromHand { .. }
         | Op::HandToDeckTop
@@ -374,6 +379,7 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         | Op::EnergyToHand
         | Op::MayShuffleEnergyThis(_)
         | Op::MoveEnergy { .. }
+        | Op::MoveEnergyAnyToThis(_)
         | Op::HeldAttachTo(_)
         | Op::DiscardEnergyFrom(..)
         | Op::HeldAttachAny { .. }
@@ -383,16 +389,22 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         | Op::OppEnergyToHand(_) => attach::options(state, f, op),
         Op::PlaceCounters(..)
         | Op::Heal { .. }
+        | Op::HealChosen { .. }
         | Op::MoveCounters { .. }
-        | Op::CountersOn { .. } => counters::options(state, f, op),
+        | Op::CountersOn { .. }
+        | Op::MultiplyCounters { .. } => counters::options(state, f, op),
         Op::DamageTo { .. }
         | Op::MayDiscardEnergyForBonus { .. }
         | Op::CopyBenchAttack(_)
+        | Op::CopyOppActiveAttack(_)
         | Op::CopyAttack
-        | Op::DamageToPer { .. } => attack_damage::options(state, f, op),
-        Op::RareCandy | Op::EvolveFromDeck(_) | Op::EvolveEachFromDeck => {
-            evolve::options(state, f, op)
-        }
+        | Op::DamageToPer { .. }
+        | Op::DamageRepeat { .. } => attack_damage::options(state, f, op),
+        Op::RareCandy
+        | Op::EvolveFromDeck(_)
+        | Op::EvolveEachFromDeck
+        | Op::EvolveAgainFromDeck
+        | Op::Devolve(_) => evolve::options(state, f, op),
         // The modes that can do something: an op without a choice always can, a choice op when
         // it has options.
         Op::ChooseMode(n) => (0..n)
@@ -435,9 +447,14 @@ pub fn deck_search_owner(state: &State) -> Option<usize> {
         | Op::SearchEach(_)
         | Op::EvolveFromDeck(_)
         | Op::EvolveEachFromDeck
+        | Op::EvolveAgainFromDeck
         | Op::AttachAny {
             zone: Zone::Deck, ..
         } => Some(f.owner),
+        // Janine: the Pokémon are chosen from the board; only the deck card choice is private.
+        Op::AttachToEach {
+            zone: Zone::Deck, ..
+        } if f.target.is_some() => Some(f.owner),
         _ => None,
     }
 }
@@ -464,9 +481,15 @@ pub fn effect_prompt(state: &State) -> Option<EffectPrompt> {
     if matches!(op, Op::MayShuffleEnergyThis(_)) && f.count > 0 {
         kind = PromptKind::DiscardEnergy;
     }
+    // Devolve: the Pokémon first, then how many cards.
+    if matches!(op, Op::Devolve(_)) && f.target.is_some() {
+        kind = PromptKind::ChooseMode;
+    }
     // Choices this step took so far, and the most it takes.
     let (count, max) = match op {
-        Op::PlaceCounters(..) | Op::MoveCounters { .. } => counters::prompt(f, op),
+        Op::PlaceCounters(..) | Op::MoveCounters { .. } | Op::MultiplyCounters { .. } => {
+            counters::prompt(f, op)
+        }
         Op::DiscardFromHand { .. }
         | Op::DiscardUpTo { .. }
         | Op::OppDiscards(_)
@@ -485,13 +508,18 @@ pub fn effect_prompt(state: &State) -> Option<EffectPrompt> {
         | Op::DiscardEnergyThis { .. }
         | Op::MayShuffleEnergyThis(_)
         | Op::MoveEnergy { .. }
+        | Op::MoveEnergyAnyToThis(_)
         | Op::AttachAny { .. }
         | Op::OppEnergyToHand(_) => attach::prompt(f, op),
         Op::Search { .. } | Op::SearchEach(_) => deck::prompt(f, op),
-        Op::DamageTo { .. } | Op::DamageToPer { .. } => attack_damage::prompt(f, op),
-        Op::RareCandy | Op::EvolveFromDeck(_) | Op::EvolveEachFromDeck => {
-            evolve::prompt(state, f, op)
+        Op::DamageTo { .. } | Op::DamageToPer { .. } | Op::DamageRepeat { .. } => {
+            attack_damage::prompt(f, op)
         }
+        Op::RareCandy
+        | Op::EvolveFromDeck(_)
+        | Op::EvolveEachFromDeck
+        | Op::EvolveAgainFromDeck
+        | Op::Devolve(_) => evolve::prompt(state, f, op),
         _ => (0, 1),
     };
     Some(EffectPrompt {
@@ -656,6 +684,7 @@ fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
         | Op::MillOpp(_)
         | Op::DiscardDeckTop
         | Op::LookTop(_)
+        | Op::LookBottom(_)
         | Op::HeldToDeckBottom
         | Op::HeldIntoDeck
         | Op::HeldToDeckTop
@@ -678,6 +707,7 @@ fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
         | Op::HealEach { .. }
         | Op::HealPer { .. }
         | Op::HealAttached(_)
+        | Op::CountersOnAttached(_)
         | Op::CountersUntilHp { .. }
         | Op::HealDealt
         | Op::CountersOn { .. } => counters::execute(state, owner, op),
@@ -686,6 +716,9 @@ fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
         | Op::AttackDamage
         | Op::Ignore(_)
         | Op::ExAttackBonus(_)
+        | Op::TurnAttackBonus(..)
+        | Op::TeraExtraPrize
+        | Op::ExtraPrizeThisAttack
         | Op::BonusDamage(..)
         | Op::FlipUntilTailsBonus(_)
         | Op::FlipCoins { .. }
@@ -706,6 +739,8 @@ fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
         | Op::ReturnThisToHand
         | Op::DiscardStadium
         | Op::KnockOut(_)
+        | Op::SwitchThisToActive
+        | Op::RecoverThis
         | Op::BoostThisAttack(_) => board::execute(state, rng, owner, op),
         Op::EndTurn => state.step = TurnStep::Checkup,
         // `WinGame` clears the frames.
@@ -939,7 +974,8 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             | Op::DiscardTools { .. }
             | Op::MayShuffleThisIntoDeck
             | Op::MayDiscardStadium
-            | Op::DiscardToolSpecialOrStadium,
+            | Op::DiscardToolSpecialOrStadium
+            | Op::MarkChosen { .. },
             _,
         ) => board::apply(state, rng, owner, op, action),
         (
@@ -952,6 +988,7 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             | Op::EnergyToHand
             | Op::MayShuffleEnergyThis(_)
             | Op::MoveEnergy { .. }
+            | Op::MoveEnergyAnyToThis(_)
             | Op::HeldAttachAny { .. }
             | Op::MayDiscardEnergyFromMine(_)
             | Op::OppEnergyToHand(_)
@@ -960,9 +997,11 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
         ) => attach::apply(state, rng, owner, op, action),
         (
             Op::Heal { .. }
+            | Op::HealChosen { .. }
             | Op::MoveCounters { .. }
             | Op::PlaceCounters(..)
-            | Op::CountersOn { .. },
+            | Op::CountersOn { .. }
+            | Op::MultiplyCounters { .. },
             _,
         ) => counters::apply(state, owner, op, action),
         (
@@ -970,9 +1009,11 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             | Op::MayDiscardEnergyForBonus { .. }
             | Op::CopyAttack
             | Op::CopyBenchAttack(_)
-            | Op::DamageToPer { .. },
+            | Op::CopyOppActiveAttack(_)
+            | Op::DamageToPer { .. }
+            | Op::DamageRepeat { .. },
             _,
-        ) => attack_damage::apply(state, owner, op, action),
+        ) => attack_damage::apply(state, rng, owner, op, action),
         (Op::MayFor { bonus, .. }, Action::Yes) => {
             let f = frame(state);
             f.bonus += bonus;
@@ -989,9 +1030,14 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             f.mode_end = f.pc + 1 + n;
             f.pc += 1 + i;
         }
-        (Op::RareCandy | Op::EvolveFromDeck(_) | Op::EvolveEachFromDeck, _) => {
-            evolve::apply(state, owner, op, action)
-        }
+        (
+            Op::RareCandy
+            | Op::EvolveFromDeck(_)
+            | Op::EvolveEachFromDeck
+            | Op::EvolveAgainFromDeck
+            | Op::Devolve(_),
+            _,
+        ) => evolve::apply(state, owner, op, action),
         (_, Action::Done) => next_op(state),
         (_, other) => unreachable!("{other:?} is not an option of {op:?}"),
     }

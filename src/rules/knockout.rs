@@ -11,8 +11,9 @@ use crate::state::{
 
 /// Prize cards the Knocked Out Pokémon `mon` (of `player`, at `slot`) gives. The printed value;
 /// then, only when attack damage Knocked it Out, 1 fewer for each different source (its Tool,
-/// the owner's Ability, the Stadium) and 1 more for the attacker's Ability, never below 0; "can't
-/// take any" gives 0.
+/// the owner's Ability, the Stadium) and 1 more for each of: the attacker's Ability, Briar
+/// (`TurnFlags::tera_extra_prize`: the Active, by a Tera attacker) and Unown's Mysterious Signal
+/// (`TurnFlags::attack_extra_prize`), never below 0; "can't take any" gives 0.
 fn prizes_for(state: &State, player: usize, slot: Slot, mon: &InPlay, legacy: bool) -> usize {
     let base = mon.top().prize_value as usize;
     if !mon.hit_by_attack {
@@ -60,7 +61,7 @@ fn prizes_for(state: &State, player: usize, slot: Slot, mon: &InPlay, legacy: bo
     {
         fewer += 1;
     }
-    let more = match attacker {
+    let mut more = match attacker {
         Some((p, s, _))
             if passive::plays_as_basic(mon)
                 && passive::has_passive(state, p, s, Passive::MorePrizesVsBasic) =>
@@ -69,6 +70,17 @@ fn prizes_for(state: &State, player: usize, slot: Slot, mon: &InPlay, legacy: bo
         }
         _ => 0,
     };
+    // The turn's flags belong to the player whose turn it is; the Knocked Out Pokémon is the
+    // opponent's.
+    if state.current != player {
+        let tera_hit = attacker.is_some_and(|(_, _, a)| a.top().has_subtype("Tera"));
+        if state.flags.tera_extra_prize && slot == Slot::Active && tera_hit {
+            more += 1;
+        }
+        if state.flags.attack_extra_prize {
+            more += 1;
+        }
+    }
     (base + more).saturating_sub(fewer)
 }
 
@@ -240,8 +252,10 @@ pub(super) fn apply_promote(state: &mut State, player: usize, action: &Action) {
         slot: Slot::Bench(i),
     } = action
     {
+        let turn = state.turn;
         let p = &mut state.players[player];
-        let mon = p.bench.remove(*i as usize);
+        let mut mon = p.bench.remove(*i as usize);
+        mon.to_active_turn = turn;
         let top = mon.top_card();
         p.active = Some(mon);
         push_event(state, public_event(EventKind::Switch, player, Some(top), 0));

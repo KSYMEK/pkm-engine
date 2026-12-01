@@ -3,12 +3,21 @@
 use std::iter::once;
 
 use super::{
-    PRIZE_COUNT, candy_slots, energy, fits, has_energy, passive, players, removable_cards,
-    target_slots, zone,
+    PRIZE_COUNT, candy_slots, energy, evolve, fits, has_energy, heal_slots, passive, players,
+    removable_cards, target_slots, zone,
 };
-use crate::cards::{Stage, card};
+use crate::cards::{EnergyType, Stage, card};
 use crate::effects::{Cond, Count, Filter, Target};
 use crate::state::{InPlay, PlayerState, Rotation, Slot, Source, Special, State};
+
+/// Is `m` an evolved Pokémon (more than one card) passing `filter` (a type reads `passive::types`)?
+pub(super) fn evolved_fits(filter: Filter, m: &InPlay) -> bool {
+    m.cards.len() > 1
+        && match filter {
+            Filter::PokemonOfType(t) => passive::types(m).contains(&t),
+            _ => fits(filter, m.top_card()),
+        }
+}
 
 fn in_play(p: &PlayerState) -> Vec<&InPlay> {
     p.active.iter().chain(&p.bench).collect()
@@ -31,6 +40,10 @@ pub(super) fn holds(state: &State, owner: usize, source: &Source, cond: Cond) ->
         Cond::KoNamedLastTurn(prefix) => state.ko_cards_last[owner]
             .iter()
             .any(|&c| card(c).name.starts_with(prefix)),
+        Cond::ActiveOfType(t) => me
+            .active
+            .as_ref()
+            .is_some_and(|m| passive::types(m).contains(&t)),
         Cond::ActiveIs(f) => me.active.as_ref().is_some_and(|m| fits(f, m.top_card())),
         Cond::CountAtLeast(c, n) => count(state, owner, source, c) >= n as u16,
         // Checked while the played card is still in hand, so "other" is one fewer.
@@ -98,6 +111,8 @@ pub(super) fn holds(state: &State, owner: usize, source: &Source, cond: Cond) ->
         Cond::MyPokemonHasDamage => in_play(me).iter().any(|m| m.damage > 0),
         Cond::DeckNotEmpty => !me.deck.is_empty(),
         Cond::HasTarget(t) => !target_slots(state, owner, t, |_| true).is_empty(),
+        Cond::MyBasicMayEvolve => evolve::basic_may_evolve(state, owner),
+        Cond::HasHealTarget(t, recover) => !heal_slots(state, owner, t, recover).is_empty(),
         Cond::MyPokemonHasEnergy(f) => in_play(me).iter().any(|m| has_energy(state, owner, m, f)),
         Cond::ThisIsActive => match source {
             Source::Trainer(_) | Source::Retaliate(..) => false,
@@ -113,6 +128,11 @@ pub(super) fn holds(state: &State, owner: usize, source: &Source, cond: Cond) ->
                     .any(|&c| !candy_slots(state, owner, c).is_empty())
         }
         Cond::MayYes => state.effects.last().is_some_and(|f| f.may),
+        Cond::HasEvolved(f) => in_play(me).iter().any(|m| evolved_fits(f, m)),
+        Cond::AttachedToActive => state
+            .effects
+            .last()
+            .is_some_and(|f| f.attached == Some((owner, Slot::Active))),
         Cond::CountAtMost(c, n) => count(state, owner, source, c) <= n as u16,
         Cond::OppActiveFits(f) => opp.active.as_ref().is_some_and(|m| match f {
             Filter::PokemonOfType(t) => passive::types(m).contains(&t),
@@ -139,6 +159,21 @@ pub(super) fn holds(state: &State, owner: usize, source: &Source, cond: Cond) ->
             mine > theirs
         }
         Cond::SameHandSize => state.players[owner].hand.len() == opp.hand.len(),
+        Cond::ThisMovedToActiveThisTurn => {
+            this_pokemon(state, owner, *source).is_some_and(|m| m.to_active_turn == state.turn)
+        }
+        Cond::MyFirstTurn => state.turn == if state.first_player == owner { 1 } else { 2 },
+        Cond::ActiveHasWorkingAbility(name) => {
+            me.active
+                .as_ref()
+                .is_some_and(|m| fits(Filter::AbilityNamed(name), m.top_card()))
+                && passive::abilities_on(state, owner, Slot::Active)
+        }
+        Cond::SharedTypeInPlay => in_play(me).iter().any(|m| {
+            let theirs = in_play(opp);
+            let shared = |t: &EnergyType| theirs.iter().any(|o| passive::types(o).contains(t));
+            passive::types(m).iter().any(shared)
+        }),
     }
 }
 
@@ -230,6 +265,11 @@ pub(super) fn count(state: &State, owner: usize, source: &Source, c: Count) -> u
                     .count()
             })
             .sum(),
+        Count::BenchedWithMaxHp(hp) => state.players[owner]
+            .bench
+            .iter()
+            .filter(|m| passive::max_hp(state, m) == hp)
+            .count(),
         Count::Damaged(_)
         | Count::Pokemon(..)
         | Count::PrizesLeft(_)

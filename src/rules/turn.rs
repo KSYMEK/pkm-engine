@@ -11,7 +11,7 @@ use super::knockout::resolve_knockouts;
 use super::{MAX_TURNS, attack, bench, energy, marker, passive, setup::remove_from_hand};
 use crate::actions::Action;
 use crate::cards::{CardId, EnergyType, Stage, Supertype, card};
-use crate::effects::{Filter, MarkerKind, Op, Passive, Trigger, rule_effect};
+use crate::effects::{Filter, MarkerKind, Op, Passive, Target, Trigger, rule_effect};
 use crate::state::{
     Decision, EventKind, GameResult, InPlay, Pending, Rotation, Slot, Source, State, TurnFlags,
     TurnStep, public_event, push_event,
@@ -113,7 +113,7 @@ pub(crate) fn evolves_onto(c: CardId, mon: &InPlay) -> bool {
 /// The one path for evolving (the Evolve action, Rare Candy, effects that evolve from the deck):
 /// `c` goes on top of the Pokémon at (`player`, `slot`), which keeps its damage, Energy and Tool,
 /// counts as put into play this turn, has fresh Abilities and loses its Special Conditions and
-/// markers; an Evolve event. `from_hand` offers the `OnEvolveFromHand` Abilities of `c` (unless
+/// attack effects (`InPlay::end_attack_effects`); an Evolve event. `from_hand` offers the `OnEvolveFromHand` Abilities of `c` (unless
 /// the lower HP knocks it out). Knockouts are the caller's: the Evolve action resolves them at
 /// once, an effect at the end of its frame.
 pub(crate) fn evolve(state: &mut State, player: usize, slot: Slot, c: CardId, from_hand: bool) {
@@ -125,7 +125,7 @@ pub(crate) fn evolve(state: &mut State, player: usize, slot: Slot, c: CardId, fr
     mon.turn_played = turn;
     // A new card: its Abilities have not been used yet this turn.
     mon.ability_used_turn = [0; 2];
-    mon.clear_conditions();
+    mon.end_attack_effects();
     push_event(state, public_event(EventKind::Evolve, player, Some(c), 0));
     let mon = state.players[player].slot(slot).expect("just evolved");
     if from_hand && !passive::knocked_out(state, mon) {
@@ -483,6 +483,11 @@ fn ability_actions(state: &State, out: &mut Vec<Action>) {
             let free =
                 name_limit.is_none_or(|n| !state.flags.ability_names_used.iter().any(|u| u == n));
             let ops = program(&source).expect("an Activated Ability has a program");
+            // Damp: an Ability that Knocks its own Pokémon Out is off.
+            let self_ko = ops.contains(&Op::KnockOut(Target::This));
+            if self_ko && passive::self_ko_blocked(state) {
+                continue;
+            }
             if fresh && free && can_start(state, state.current, &source, ops) {
                 out.push(Action::UseAbility { slot, index });
             }
@@ -575,12 +580,15 @@ fn discard_energy(state: &mut State, which: Option<CardId>) {
     }
 }
 
-/// Swaps the player's Active with Bench `to`; the one going to the Bench loses its conditions.
+/// Swaps the player's Active with Bench `to`; the one going to the Bench loses its conditions and
+/// attack effects (`InPlay::end_attack_effects`).
 pub(super) fn swap_active(state: &mut State, player: usize, to: u8) {
+    let turn = state.turn;
     let p = &mut state.players[player];
     let mut old = p.active.take().expect("active exists");
-    old.clear_conditions();
-    let new = replace(&mut p.bench[to as usize], old);
+    old.end_attack_effects();
+    let mut new = replace(&mut p.bench[to as usize], old);
+    new.to_active_turn = turn;
     p.active = Some(new);
 }
 

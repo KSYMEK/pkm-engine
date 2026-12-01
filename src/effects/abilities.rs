@@ -4,7 +4,7 @@ use super::{
     ACT, Cond, Dest, Filter, Op, Passive, Table, Target, Trigger, Who, Zone, ability, add, search,
 };
 use crate::cards::EnergyType;
-use crate::cards::EnergyType::{Fire, Grass, Metal};
+use crate::cards::EnergyType::{Colorless, Darkness, Fighting, Fire, Grass, Metal};
 use crate::state::Special;
 
 /// "Has Team Rocket in its name": every current card uses the "Team Rocket's " prefix.
@@ -118,6 +118,13 @@ pub(super) fn add_all(m: &mut Table) {
         "ace_nullifier_blocks_ace_spec_cards",
         "If this Pokémon has a Pokémon Tool attached, your opponent can't play any ACE SPEC cards from their hand.",
         ability(Trigger::Passive(Passive::OppNoAceSpec), vec![]),
+    );
+    // Tornadus, Thundurus, Landorus, Enamorus: Incarnate Solidarity (the hook is `passive::attack_cost`)
+    add(
+        m,
+        "incarnate_solidarity_ignores_colorless",
+        "If you have Tornadus, Thundurus, Landorus, and Enamorus in play, ignore all Colorless Energy in the costs of attacks used by this Pokémon.",
+        ability(Trigger::Passive(Passive::IgnoreColorlessWithFour), vec![]),
     );
     // Bloodmoon Ursaluna ex: Seasoned Skill (the hook is `passive::attack_cost`)
     add(
@@ -511,6 +518,37 @@ pub(super) fn add_all(m: &mut Table) {
         "If this Pokémon has full HP and would be Knocked Out by damage from an attack, it is not Knocked Out, and its remaining HP becomes 10.",
         ability(Trigger::Passive(Passive::SurvivesAtFullHp), vec![]),
     );
+    // Annihilape PBL 41: Durable Body (the hook is `passive::survives`)
+    add(
+        m,
+        "durable_body_survives_on_heads",
+        "If this Pokémon would be Knocked Out by damage from an attack, flip a coin. If heads, this Pokémon is not Knocked Out, and its remaining HP becomes 10.",
+        ability(Trigger::Passive(Passive::SurvivesOnHeads), vec![]),
+    );
+    // Annihilape DRI 92: Lose Cool (the hook is `passive::attack_bonus`)
+    add(
+        m,
+        "lose_cool_needs_two_counters",
+        "If this Pokémon has 2 or more damage counters on it, attacks used by this Pokémon do 120 more damage to your opponent's Active Pokémon (before applying Weakness and Resistance).",
+        ability(Trigger::Passive(Passive::DamagedDealsMore(120)), vec![]),
+    );
+    // Spiritomb MEG 87: Spiteful Swirl (the hook is `damage::react`)
+    add(
+        m,
+        "spiteful_swirl_adds_a_counter_per_spiritomb",
+        "If your Active Darkness Pokémon is damaged by an attack from your opponent's Pokémon (even if your Active Darkness Pokémon is Knocked Out), place 1 damage counter on the Attacking Pokémon.",
+        ability(Trigger::Passive(Passive::TeamDarkRetaliate(1)), vec![]),
+    );
+    // Iron Crown ex: Cobalt Command (the hook is `passive::attack_bonus`)
+    add(
+        m,
+        "iron_crown_boosts_other_future_pokemon",
+        "Attacks used by your Future Pokémon, except any Iron Crown ex, do 20 more damage to your opponent's Active Pokémon (before applying Weakness and Resistance).",
+        ability(
+            Trigger::Passive(Passive::TeamSubtypeDealsMore("Future", 20)),
+            vec![],
+        ),
+    );
     add(
         m,
         "ripening_charge_attaches_grass_and_heals_that_pokemon",
@@ -698,6 +736,201 @@ pub(super) fn add_all(m: &mut Table) {
                 Filter::NamePrefix(TR),
             ]))),
             vec![],
+        ),
+    );
+    // Dusclops: Cursed Blast
+    add(
+        m,
+        "cursed_blast_places_counters_and_knocks_out_itself",
+        "Once during your turn, you may put 5 damage counters on 1 of your opponent's Pokémon. If you use this Ability, this Pokémon is Knocked Out.",
+        ability(
+            Trigger::Activated {
+                once_per_turn: true,
+                name_limit: None,
+            },
+            vec![
+                Op::CountersOn {
+                    n: 5,
+                    per: None,
+                    target: Target::OppAny,
+                },
+                Op::KnockOut(Target::This),
+            ],
+        ),
+    );
+    // Dusknoir: Cursed Blast
+    add(
+        m,
+        "cursed_blast_places_counters_and_knocks_out_itself",
+        "Once during your turn, you may put 13 damage counters on 1 of your opponent's Pokémon. If you use this Ability, this Pokémon is Knocked Out.",
+        ability(
+            Trigger::Activated {
+                once_per_turn: true,
+                name_limit: None,
+            },
+            vec![
+                Op::CountersOn {
+                    n: 13,
+                    per: None,
+                    target: Target::OppAny,
+                },
+                Op::KnockOut(Target::This),
+            ],
+        ),
+    );
+    // Psyduck: Damp
+    add(
+        m,
+        "damp_blocks_self_ko_abilities_on_both_sides",
+        "Pokémon in play (both yours and your opponent's) lose any Ability that requires the Pokémon using it to Knock Out itself.",
+        ability(Trigger::Passive(Passive::NoSelfKoAbilities), vec![]),
+    );
+    // Patrat: Watchful Eye
+    add(
+        m,
+        "patrat_stops_counter_moves",
+        "Damage counters on each Pokémon (both yours and your opponent's) can't be moved to other Pokémon.",
+        ability(Trigger::Passive(Passive::CountersCantMove), vec![]),
+    );
+
+    // Blaziken ex: Seething Spirit
+    add(
+        m,
+        "blaziken_attaches_from_discard",
+        "Once during your turn, you may attach a Basic Energy card from your discard pile to 1 of your Pokémon.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::InZone(Zone::Discard, Filter::BasicEnergy)),
+                Op::AttachAny {
+                    zone: Zone::Discard,
+                    max: 1,
+                    min: 1,
+                    filter: Filter::BasicEnergy,
+                    target: Target::MyAny,
+                },
+            ],
+        ),
+    );
+    // Toxtricity: Sinister Surge
+    add(
+        m,
+        "toxtricity_attaches_and_places_counters",
+        "Once during your turn, you may use this Ability. Search your deck for a Basic Darkness Energy card and attach it to 1 of your Benched Darkness Pokémon. Then, shuffle your deck. If you attached Energy to a Pokémon in this way, place 2 damage counters on that Pokémon.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::HasTarget(Target::MyBenchOfType(Darkness))),
+                Op::AttachAny {
+                    zone: Zone::Deck,
+                    max: 1,
+                    min: 0,
+                    filter: Filter::BasicEnergyOfType(Darkness),
+                    target: Target::MyBenchOfType(Darkness),
+                },
+                Op::ShuffleDeck,
+                Op::CountersOnAttached(2),
+            ],
+        ),
+    );
+    // Thwackey: Boom Boom Groove
+    add(
+        m,
+        "thwackey_searches_with_festival_lead_active",
+        "Once during your turn, if your Active Pokémon has the Festival Lead Ability, you may search your deck for a card and put it into your hand. Then, shuffle your deck.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::ActiveHasWorkingAbility("Festival Lead")),
+                Op::Require(Cond::DeckNotEmpty),
+                search(Zone::Deck, Filter::Any, 1, Dest::Hand),
+                Op::ShuffleDeck,
+            ],
+        ),
+    );
+    // Toucannon: Aerial Draw
+    add(
+        m,
+        "aerial_draw_draws_one",
+        "Once during your turn, you may use this Ability. Draw a card.",
+        ability(
+            ACT,
+            vec![Op::Require(Cond::DeckNotEmpty), Op::Draw(Who::Me, 1)],
+        ),
+    );
+    // Lunatone: Lunar Cycle
+    add(
+        m,
+        "lunar_cycle_needs_solrock",
+        "Once during your turn, if you have Solrock in play, you may discard a Basic Fighting Energy card from your hand in order to use this Ability. Draw 3 cards. You can't use more than 1 Lunar Cycle Ability each turn.",
+        ability(
+            Trigger::Activated {
+                once_per_turn: true,
+                name_limit: Some("Lunar Cycle"),
+            },
+            vec![
+                Op::Require(Cond::InPlay(Filter::NamePrefix("Solrock"))),
+                Op::Require(Cond::InZone(
+                    Zone::Hand,
+                    Filter::BasicEnergyOfType(Fighting),
+                )),
+                Op::DiscardFromHand {
+                    count: 1,
+                    filter: Filter::BasicEnergyOfType(Fighting),
+                },
+                Op::Draw(Who::Me, 3),
+            ],
+        ),
+    );
+    // Fan Rotom: Fan Call
+    add(
+        m,
+        "fan_call_only_on_first_turn",
+        "Once during your first turn, you may search your deck for up to 3 Colorless Pokémon with 100 HP or less, reveal them, and put them into your hand. Then, shuffle your deck. You can't use more than 1 Fan Call Ability during your turn.",
+        ability(
+            Trigger::Activated {
+                once_per_turn: true,
+                name_limit: Some("Fan Call"),
+            },
+            vec![
+                Op::Require(Cond::MyFirstTurn),
+                Op::Require(Cond::DeckNotEmpty),
+                search(
+                    Zone::Deck,
+                    Filter::AllOf(&[Filter::PokemonOfType(Colorless), Filter::PokemonMaxHp(100)]),
+                    3,
+                    Dest::Hand,
+                ),
+                Op::ShuffleDeck,
+            ],
+        ),
+    );
+    // Noctowl: Jewel Seeker
+    add(
+        m,
+        "jewel_seeker_needs_tera",
+        "Once during your turn, when you play this Pokémon from your hand to evolve 1 of your Pokémon, if you have any Tera Pokémon in play, you may search your deck for up to 2 Trainer cards, reveal them, and put them into your hand. Then, shuffle your deck.",
+        ability(
+            Trigger::OnEvolveFromHand { name_limit: None },
+            vec![
+                Op::Require(Cond::MyTeraInPlay),
+                Op::Require(Cond::DeckNotEmpty),
+                search(Zone::Deck, Filter::Trainer, 2, Dest::Hand),
+                Op::ShuffleDeck,
+            ],
+        ),
+    );
+    // Iron Leaves ex: Rapid Vernier
+    add(
+        m,
+        "rapid_vernier_switches_and_moves_energy",
+        "When you play this Pokémon from your hand onto your Bench during your turn, you may switch it with your Active Pokémon. If you do, you may move any amount of Energy from your other Pokémon to this Pokémon.",
+        ability(
+            Trigger::OnBenchFromHand { name_limit: None },
+            vec![
+                Op::SwitchThisToActive,
+                Op::MoveEnergyAnyToThis(Filter::Energy),
+            ],
         ),
     );
 }

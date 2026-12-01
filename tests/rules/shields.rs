@@ -8,7 +8,7 @@ use pkm_engine::cards::EnergyType::{Darkness, Fire, Metal, Psychic, Water};
 use pkm_engine::effects::MarkerKind;
 use pkm_engine::game::Game;
 use pkm_engine::state::{EventKind, InPlay, Marker, Rotation, Slot, State};
-use pkm_engine::testing::{coin_seed, energy, logged, print};
+use pkm_engine::testing::{blank_state, coin_seed, energy, logged, print};
 
 fn turtwig() -> CardId {
     print("TEF", "10")
@@ -328,6 +328,11 @@ fn ignore_defender_effects_skips_every_defender_source() {
     let game = attack(shred, 0, holding(charmander(), haban()), None);
     assert_eq!(hits(&game, 1), vec![(Some(charmander()), 70)]);
     assert_eq!(their_tool(&game), Some(haban()));
+    // Acerola's Mischief: the marker stops Pokémon ex, so it is a defender-side source too.
+    let mut safe = InPlay::new(charmander(), 0);
+    safe.markers.push(marker(MarkerKind::SafeFromEx));
+    let game = attack(drill(), 1, safe, None);
+    assert_eq!(hits(&game, 1), vec![(Some(charmander()), 150)]);
     // Markers: `damage_mods_ignore_resistance_weakness_or_defender_effects` (markers.rs).
     // Special Energy: Mist Energy stops attack effects, not damage, so it has no case here.
 }
@@ -637,4 +642,136 @@ fn shields_stop_bounce_back_and_energy_discard_of_attacks() {
         game.state.players[1].active.as_ref().unwrap().energy.len(),
         1
     );
+}
+
+fn acerolas_mischief() -> CardId {
+    print("MEG", "113")
+}
+
+#[test]
+fn acerola_mischief_protection_stays_on_the_bench() {
+    let mut s = blank_state(2, 1);
+    s.players[0].active = Some(dive());
+    s.players[0].hand = vec![print("MEG", "114")];
+    s.players[1].active = Some(InPlay::new(charmander(), 0));
+    s.players[1].bench = vec![InPlay::new(kangaskhan(), 0)];
+    s.players[1].hand = vec![acerolas_mischief()];
+    s.players[0].prizes = vec![water(); 2];
+    s.players[1].prizes = vec![water(); 6];
+    for pl in &mut s.players {
+        pl.deck = vec![water(); 10];
+    }
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(acerolas_mischief()))
+        .unwrap();
+    game.step(&mine(Slot::Active)).unwrap();
+    game.step(&Action::EndTurn).unwrap();
+    // Their Boss's Orders moves the protected Charmander to the Bench.
+    game.step(&Action::PlayTrainer(print("MEG", "114")))
+        .unwrap();
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    assert_eq!(game.state.players[1].bench[0].cards, vec![charmander()]);
+    // Phantom Dive (ex) puts no counters on it.
+    game.step(&Action::Attack(1)).unwrap();
+    // No counters to place: the attack is over and the turn has passed.
+    assert_eq!(game.state.turn, 4);
+    assert!(logged(&game, EventKind::Counters).is_empty());
+    assert_eq!(game.state.players[1].bench[0].damage, 0);
+}
+
+/// Not an attack effect: evolving keeps the protection (only attack effects and Special
+/// Conditions end on evolving).
+#[test]
+fn acerola_mischief_protection_stays_through_evolution() {
+    let charmeleon = print("ASC", "21");
+    let mut s = blank_state(4, 1);
+    s.players[0].active = Some(jet());
+    s.players[1].active = Some(InPlay::new(charmander(), 0));
+    s.players[1].hand = vec![acerolas_mischief(), charmeleon];
+    s.players[0].prizes = vec![water(); 2];
+    s.players[1].prizes = vec![water(); 6];
+    for pl in &mut s.players {
+        pl.deck = vec![water(); 10];
+    }
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(acerolas_mischief()))
+        .unwrap();
+    game.step(&mine(Slot::Active)).unwrap();
+    game.step(&Action::Evolve {
+        card: charmeleon,
+        target: Slot::Active,
+    })
+    .unwrap();
+    game.step(&Action::EndTurn).unwrap();
+    // Jet Headbutt (Dragapult ex) does nothing to the evolved Charmeleon.
+    game.step(&Action::Attack(0)).unwrap();
+    assert!(hits(&game, 1).is_empty());
+}
+
+#[test]
+fn acerola_mischief_shields_from_ex() {
+    // Player 1's turn 2: Acerola's Mischief needs the opponent (player 0) at 2 or fewer Prizes.
+    let turn_two = |prizes: usize| {
+        let mut s = blank_state(2, 1);
+        s.players[0].active = Some(jet());
+        s.players[1].active = Some(InPlay::new(charmander(), 0));
+        s.players[1].bench = vec![InPlay::new(froakie(), 0)];
+        s.players[1].hand = vec![acerolas_mischief()];
+        s.players[0].prizes = vec![water(); prizes];
+        s.players[1].prizes = vec![water(); 6];
+        for pl in &mut s.players {
+            pl.deck = vec![water(); 10];
+        }
+        Game::from_state(s, 1)
+    };
+    assert!(!can_play(&turn_two(3), acerolas_mischief()));
+    let mut game = turn_two(2);
+    assert!(can_play(&game, acerolas_mischief()));
+    game.step(&Action::PlayTrainer(acerolas_mischief()))
+        .unwrap();
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine(Slot::Active), mine(Slot::Bench(0))]
+    );
+    game.step(&mine(Slot::Active)).unwrap();
+    game.step(&Action::EndTurn).unwrap();
+    // Their turn 3: Jet Headbutt (Dragapult ex) does nothing to the marked Active.
+    assert_eq!(game.state.turn, 3);
+    game.step(&Action::Attack(0)).unwrap();
+    assert!(hits(&game, 1).is_empty());
+    // The marker ends with that turn.
+    assert_eq!(game.state.turn, 4);
+    assert!(
+        game.state.players[1]
+            .active
+            .as_ref()
+            .unwrap()
+            .markers
+            .is_empty()
+    );
+
+    // Turn 3 with the marker on the Active or the Bench (what the card places).
+    let safe = |mon: InPlay| {
+        let mut m = mon;
+        m.markers.push(marker(MarkerKind::SafeFromEx));
+        m
+    };
+    // A Pokémon that is not ex still hurts: Fire Claws (30).
+    let game = attack(claws(), 0, safe(InPlay::new(charmander(), 0)), None);
+    assert_eq!(hits(&game, 1), vec![(Some(charmander()), 30)]);
+    // Cruel Arrow (ex) on the marked Benched Pokémon: nothing.
+    let mut s = setup(arrow(), InPlay::new(charmander(), 0));
+    s.players[1].bench = vec![safe(InPlay::new(froakie(), 0))];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    assert!(hits(&game, 1).is_empty());
+    // Phantom Dive (ex): the Active takes 200, the marked Bench gets no counters (an effect).
+    let mut s = setup(dive(), InPlay::new(kangaskhan(), 0));
+    s.players[1].bench = vec![safe(InPlay::new(froakie(), 0))];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 200)]);
+    assert!(logged(&game, EventKind::Counters).is_empty());
+    assert_eq!(game.state.players[1].bench[0].damage, 0);
 }

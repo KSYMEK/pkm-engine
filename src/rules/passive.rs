@@ -8,6 +8,9 @@
 use std::borrow::Cow;
 use std::sync::LazyLock;
 
+use rand_chacha::ChaCha8Rng;
+
+use super::checkup::flip_coin;
 use super::effect::fits;
 use super::energy;
 use super::marker::now;
@@ -278,9 +281,7 @@ pub(crate) fn recover_immune(state: &mut State) {
             && condition_immune(state, player, Slot::Active)
         {
             let mon = state.players[player].active.as_mut().expect("is Active");
-            mon.poisoned = false;
-            mon.burned = false;
-            mon.rotation = None;
+            mon.recover_all();
         }
     }
 }
@@ -337,6 +338,17 @@ pub(crate) fn any_in_play(state: &State, player: usize, p: Passive) -> bool {
     let pl = &state.players[player];
     let active = pl.active.is_some() && has_passive(state, player, Slot::Active, p);
     active || (0..pl.bench.len()).any(|i| has_passive(state, player, Slot::Bench(i as u8), p))
+}
+
+/// Does a working Psyduck (Damp) of either player turn off Abilities that Knock their own
+/// Pokémon Out?
+pub(crate) fn self_ko_blocked(state: &State) -> bool {
+    (0..2).any(|p| any_in_play(state, p, Passive::NoSelfKoAbilities))
+}
+
+/// Does a working Patrat of either player stop damage counters from being moved?
+pub(crate) fn counters_cant_move(state: &State) -> bool {
+    (0..2).any(|p| any_in_play(state, p, Passive::CountersCantMove))
 }
 
 /// Does `player` have a Tera Pokémon in play?
@@ -563,7 +575,7 @@ pub fn knocked_out(state: &State, mon: &InPlay) -> bool {
 
 /// Does the attacking Pokémon (the Active of player `attacker`) pass `f`? "Pokémon that have an
 /// Ability" counts only while its Abilities work.
-fn attacker_fits(state: &State, attacker: usize, f: Filter) -> bool {
+pub(crate) fn attacker_fits(state: &State, attacker: usize, f: Filter) -> bool {
     let Some(a) = &state.players[attacker].active else {
         return false;
     };
@@ -678,6 +690,9 @@ pub(crate) fn damage_taken(
             MarkerKind::PreventDamage(Some(f)) if attacker_fits(state, attacker, f) => {
                 return (0, false);
             }
+            MarkerKind::SafeFromEx if attacker_fits(state, attacker, Filter::PokemonEx) => {
+                return (0, false);
+            }
             _ => {}
         }
     }
@@ -745,27 +760,119 @@ pub(crate) fn damage_taken(
     (d, used)
 }
 
-/// Step 6: a Pokémon at full HP that attack damage `d` would Knock Out keeps 10 HP instead, by its
-/// Ability (Sturdy) or else its Tool (Survival Brace). Returns the damage and whether the Tool
-/// was used up.
-pub(crate) fn survives(state: &State, player: usize, slot: Slot, d: u16) -> (u16, bool) {
+/// Spiteful Swirl: how many damage counters the working `TeamDarkRetaliate` Abilities of
+/// `player`'s Pokémon put on the Attacking Pokémon, when `player`'s Active (hit by an attack) is
+/// a Darkness Pokémon. Any of their Pokémon in play may hold the Ability.
+pub(crate) fn team_dark_retaliate(state: &State, player: usize) -> u16 {
+    let pl = &state.players[player];
+    let dark = pl
+        .active
+        .as_ref()
+        .is_some_and(|m| types(m).contains(&EnergyType::Darkness));
+    if !dark {
+        return 0;
+    }
+    let mut n = 0;
+    for (i, holder) in pl.active.iter().chain(&pl.bench).enumerate() {
+        let slot = if i == 0 {
+            Slot::Active
+        } else {
+            Slot::Bench(i as u8 - 1)
+        };
+        for &p in passives(holder) {
+            if let Passive::TeamDarkRetaliate(k) = p
+                && abilities_on(state, player, slot)
+            {
+                n += k as u16;
+            }
+        }
+    }
+    n
+}
+
+/// Step 6: attack damage `d` that would Knock the Pokémon at (`player`, `slot`) Out. At full HP it
+/// keeps 10 HP instead, by its Ability (Sturdy) or else its Tool (Survival Brace). Otherwise
+/// Durable Body flips a coin (the holder's player flips; heads: 10 HP left). Only one of them
+/// applies, the full-HP ones first. Returns the damage and whether the Tool was used up.
+pub(crate) fn survives(
+    state: &mut State,
+    rng: &mut ChaCha8Rng,
+    player: usize,
+    slot: Slot,
+    d: u16,
+) -> (u16, bool) {
     let Some(mon) = state.players[player].slot(slot) else {
         return (d, false);
     };
-    if mon.damage > 0 {
+    let left = max_hp(state, mon).saturating_sub(mon.damage);
+    if d == 0 || d < left {
         return (d, false);
     }
-    let hp = max_hp(state, mon);
-    if d < hp {
-        return (d, false);
+    if mon.damage == 0 {
+        if has_passive(state, player, slot, Passive::SurvivesAtFullHp) {
+            return (left.saturating_sub(10), false);
+        }
+        if tool_passive(state, mon) == Some(Passive::SurvivesAtFullHp) {
+            return (left.saturating_sub(10), true);
+        }
     }
-    if has_passive(state, player, slot, Passive::SurvivesAtFullHp) {
-        (hp.saturating_sub(10), false)
-    } else if tool_passive(state, mon) == Some(Passive::SurvivesAtFullHp) {
-        (hp.saturating_sub(10), true)
-    } else {
-        (d, false)
+    if has_passive(state, player, slot, Passive::SurvivesOnHeads) && flip_coin(state, rng, player) {
+        return (left.saturating_sub(10), false);
     }
+    (d, false)
+}
+
+/// Step 2: the extra damage the Active of player `owner` does to the opponent's Active (an ex when
+/// `vs_ex`): this turn's cards (`TurnFlags::attack_bonuses`, by the attacker's types in play), its
+/// Tool (Brave Bangle, Maximum Belt), the owner's working team Abilities (Iron Crown ex, not for
+/// Pokémon named like the holder) and its own Lose Cool.
+pub(crate) fn attack_bonus(state: &State, owner: usize, vs_ex: bool) -> u16 {
+    let pl = &state.players[owner];
+    let Some(atk) = &pl.active else {
+        return 0;
+    };
+    let mut n = 0;
+    if state.current == owner {
+        for &(f, more) in &state.flags.attack_bonuses {
+            if fits_mon(f, atk) {
+                n += more;
+            }
+        }
+    }
+    if vs_ex
+        && let Some(Passive::ToolDealsMoreVsEx {
+            n: more,
+            no_rule_box,
+        }) = tool_passive(state, atk)
+        && (!no_rule_box || fits_mon(Filter::PokemonNoRuleBox, atk))
+    {
+        n += more;
+    }
+    let holders = pl.active.iter().chain(&pl.bench).enumerate();
+    for (i, holder) in holders {
+        let slot = if i == 0 {
+            Slot::Active
+        } else {
+            Slot::Bench(i as u8 - 1)
+        };
+        for &p in passives(holder) {
+            if let Passive::TeamSubtypeDealsMore(subtype, more) = p
+                && atk.top().has_subtype(subtype)
+                && atk.top().name != holder.top().name
+                && abilities_on(state, owner, slot)
+            {
+                n += more;
+            }
+        }
+    }
+    if atk.damage >= 20 && abilities_on(state, owner, Slot::Active) {
+        for &p in passives(atk) {
+            if let Passive::DamagedDealsMore(more) = p {
+                n += more;
+            }
+        }
+    }
+    n
 }
 
 /// Step 2: how much less the attacks of player `attacker`'s Active do to the opponent's Active,
@@ -789,6 +896,49 @@ pub(crate) fn opp_deals_less(state: &State, attacker: usize) -> u16 {
 
 /// Cost of attack `index` of `text_card`, used by the Active Pokémon of `player`.
 pub(crate) fn attack_cost(
+    state: &State,
+    player: usize,
+    text_card: CardId,
+    index: u8,
+) -> Cow<'static, [EnergyType]> {
+    let mut cost = ability_cost(state, player, text_card, index);
+    let Some(attacker) = &state.players[player].active else {
+        return cost;
+    };
+    // Only the attacker's own top card counts ("this Pokémon").
+    if text_card != attacker.top_card() {
+        return cost;
+    }
+    // Nighttime Mine first, so that the Colorless it adds can be ignored too.
+    if let Some(Passive::TeraAttacksCostMore(n)) = stadium_passive(state)
+        && attacker.top().has_subtype("Tera")
+    {
+        cost.to_mut().extend((0..n).map(|_| EnergyType::Colorless));
+    }
+    if passives(attacker).contains(&Passive::IgnoreColorlessWithFour)
+        && abilities_on(state, player, Slot::Active)
+        && has_all_four(state, player)
+    {
+        cost.to_mut().retain(|&e| e != EnergyType::Colorless);
+    }
+    cost
+}
+
+/// The owner has Pokémon named exactly Tornadus, Thundurus, Landorus and Enamorus in play.
+fn has_all_four(state: &State, player: usize) -> bool {
+    let p = &state.players[player];
+    ["Tornadus", "Thundurus", "Landorus", "Enamorus"]
+        .iter()
+        .all(|name| {
+            p.active
+                .iter()
+                .chain(&p.bench)
+                .any(|m| m.top().name == *name)
+        })
+}
+
+/// The attack's cost after the attacker's cost-changing Abilities.
+fn ability_cost(
     state: &State,
     player: usize,
     text_card: CardId,

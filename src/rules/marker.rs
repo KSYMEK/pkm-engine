@@ -59,6 +59,9 @@ pub(crate) fn column(kind: MarkerKind) -> i16 {
         MarkerKind::AttackFlip => 8,
         // Column 24 (deals more) and column 28 (other markers).
         MarkerKind::DealsMore(_) | MarkerKind::AttackDealsMore(..) => 5,
-        MarkerKind::TakesMore(_) | MarkerKind::Retaliate(_) | MarkerKind::PreventDamageUpTo(_) => 9,
+        MarkerKind::TakesMore(_)
+        | MarkerKind::Retaliate(_)
+        | MarkerKind::PreventDamageUpTo(_)
+        | MarkerKind::SafeFromEx => 9,
     }
 }
