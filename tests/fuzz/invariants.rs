@@ -87,6 +87,10 @@ pub fn check_invariants(game: &Game, decks: &[Vec<CardId>; 2]) {
         for m in pl.active.iter().chain(&pl.bench) {
             assert!(m.attacked_turn <= s.turn, "attacked_turn in the future");
         }
+        assert!(
+            pl.known_top as usize <= pl.deck.len(),
+            "known deck top past the deck"
+        );
     }
     assert!(s.flags.attacks <= 2, "more than two attacks in a turn");
     // Energy rules, once nothing is open: Team Rocket's Energy only on Team Rocket's

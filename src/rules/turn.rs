@@ -43,7 +43,7 @@ pub(crate) fn start_turn(state: &mut State) {
     state.actions_this_turn = 0;
     state.step = TurnStep::Main;
     let me = state.current;
-    match state.players[me].deck.pop() {
+    match state.players[me].take_top() {
         Some(c) => {
             state.players[me].hand.push(c);
             push_event(state, public_event(EventKind::Draw, me, None, 1));

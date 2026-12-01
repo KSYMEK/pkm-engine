@@ -114,9 +114,55 @@ pub struct PlayerState {
     pub active: Option<InPlay>,
     pub bench: Vec<InPlay>,
     pub mulligans: u8,
+    /// How many cards on top of the deck this player knows, in deck order (Academy at Night,
+    /// Ciphermaniac's Codebreaking). The observation shows the top two (`deck_top`, `deck_top_2`).
+    pub known_top: u8,
 }
 
 impl PlayerState {
+    /// Takes the top card of the deck; the next known card, if any, is now on top.
+    pub fn take_top(&mut self) -> Option<CardId> {
+        let c = self.deck.pop();
+        if c.is_some() {
+            self.known_top = self.known_top.saturating_sub(1);
+        }
+        c
+    }
+
+    /// Takes the top `n` cards (fewer when the deck is smaller), in deck order.
+    pub fn take_top_n(&mut self, n: usize) -> Vec<CardId> {
+        let n = n.min(self.deck.len());
+        self.known_top = self.known_top.saturating_sub(n as u8);
+        self.deck.split_off(self.deck.len() - n)
+    }
+
+    /// Puts `c` on top of the deck where its owner saw it go.
+    pub fn put_known_on_top(&mut self, c: CardId) {
+        self.deck.push(c);
+        self.known_top = self.known_top.saturating_add(1);
+    }
+
+    /// The deck was shuffled, or an unseen card went on top: its top is unknown.
+    pub fn forget_top(&mut self) {
+        self.known_top = 0;
+    }
+
+    /// Removes the deck card at `pos`; a known card above it stays known.
+    pub fn take_from_deck(&mut self, pos: usize) -> CardId {
+        if pos >= self.deck.len().saturating_sub(self.known_top as usize) {
+            self.known_top -= 1;
+        }
+        self.deck.remove(pos)
+    }
+
+    /// The `i`-th known card from the top (0 = the top card), if this player knows it.
+    pub fn known_top_card(&self, i: usize) -> Option<CardId> {
+        if i < self.known_top as usize {
+            self.deck.get(self.deck.len().checked_sub(i + 1)?).copied()
+        } else {
+            None
+        }
+    }
     pub fn slot(&self, s: Slot) -> Option<&InPlay> {
         match s {
             Slot::Active => self.active.as_ref(),

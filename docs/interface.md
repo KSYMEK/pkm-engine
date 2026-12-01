@@ -2,7 +2,7 @@
 
 This page specifies what an agent sees and what it can do: the observation returned by
 `Game.observe(player)` and by `VecEnv`, the fixed action space, and the Python API around them.
-It describes encoding version 5 (`pkm_engine.ENCODING_VERSION == 5`).
+It describes encoding version 6 (`pkm_engine.ENCODING_VERSION == 6`).
 
 - [Versions and card tokens](#versions-and-card-tokens)
 - [Observation](#observation)
@@ -17,7 +17,8 @@ It describes encoding version 5 (`pkm_engine.ENCODING_VERSION == 5`).
 - `ENCODING_VERSION` goes up whenever the layout of the observation or of the action space
   changes. A new card that reuses an existing place (an existing decision kind, event kind or
   action range) does not change it.
-- Python exposes `ENCODING_VERSION` (5), `ACTION_SPACE_SIZE` (1951) and `NUM_CARD_TOKENS`.
+- Python exposes `ENCODING_VERSION` (6), `ACTION_SPACE_SIZE` (1951) and `NUM_CARD_TOKENS`.
+- Version 6 added the keys `deck_top` and `deck_top_2` at the end; no other key changed shape.
 - Every card has a stable `id` in `data/cards.json`. The file only grows: `scripts/fetch_cards.py`
   keeps the id of every card it already knows (matched by its gameplay fields), numbers new cards
   after the old ones (by release date, set and number), and keeps cards that left the format with
@@ -45,6 +46,8 @@ with a leading batch dimension. Values are raw (HP in points); scaling them is u
 | `decision` | int32 | (3,) | what is being decided, [see below](#decision) |
 | `choices` | int32 | (64,) | the `ChooseCard` options of the current decision (effect candidates too), sorted; **all zeros when the opponent decides** |
 | `events` | int32 | (32, 4) | the newest 32 events I may see, oldest first, packed at the end (unused rows at the start are zeros); a row is [kind + 1, 0 me / 1 opponent, card token or 0, value]; see [Events](#events) |
+| `deck_top` | int32 | (1,) | the top card of my own deck when I know it (I put it there with Academy at Night or Ciphermaniac's Codebreaking), else 0 |
+| `deck_top_2` | int32 | (1,) | the second card from the top of my own deck when I know it, else 0. Two keys, so the order stays. Taking the top card reveals the next known one; any shuffle of my deck clears both; cards put under the deck change nothing. The opponent's deck top is never shown. |
 
 ### `pokemon_feats`
 
@@ -223,7 +226,7 @@ replay):
 - the Bench setup in turn 0 and a look at the top of the deck (Recon Directive) are seen only by
   the player whose cards they are;
 - a deck top that a player arranged themselves (Ciphermaniac, Academy at Night) is known only to
-  them, through a private `Reveal`;
+  them, through a private `Reveal` and their own `deck_top` / `deck_top_2`;
 - a card found by an effect that says "reveal" (Ultra Ball, Poké Pad) is public;
 - drawn cards, shuffles and the new hand after Judge are not revealed;
 - events 15–23 are public (a card taken with Recon Directive gives no `ToHand` and stays private).

@@ -45,7 +45,7 @@ fn base() -> State {
 #[test]
 fn layout_is_fixed() {
     // The layout of docs/interface.md; any change to it raises ENCODING_VERSION.
-    assert_eq!(ENCODING_VERSION, 5);
+    assert_eq!(ENCODING_VERSION, 6);
     assert_eq!(ACTION_SPACE, 1951);
     let starts = [
         DONE,

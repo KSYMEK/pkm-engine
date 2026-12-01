@@ -74,7 +74,7 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
         Op::MillOpp(n) => {
             let opp = 1 - owner;
             for _ in 0..n {
-                let Some(c) = state.players[opp].deck.pop() else {
+                let Some(c) = state.players[opp].take_top() else {
                     break;
                 };
                 state.players[opp].discard.push(c);
@@ -82,7 +82,7 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
             }
         }
         Op::DiscardDeckTop => {
-            let top = state.players[owner].deck.pop();
+            let top = state.players[owner].take_top();
             if let Some(c) = top {
                 state.players[owner].discard.push(c);
                 push_event(state, public_event(EventKind::Discard, owner, Some(c), 0));
@@ -90,8 +90,7 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
             frame(state).discarded = top;
         }
         Op::LookTop(n) => {
-            let deck = &mut state.players[owner].deck;
-            let looked = deck.split_off(deck.len().saturating_sub(n as usize));
+            let looked = state.players[owner].take_top_n(n as usize);
             // Only the owner sees the cards looked at.
             for &c in &looked {
                 push_event(state, private_event(owner, c));
@@ -99,8 +98,9 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
             frame(state).held.extend(looked);
         }
         Op::LookBottom(n) => {
-            let deck = &mut state.players[owner].deck;
-            let looked: Vec<CardId> = deck.drain(..(n as usize).min(deck.len())).collect();
+            let me = &mut state.players[owner];
+            let looked: Vec<CardId> = me.deck.drain(..(n as usize).min(me.deck.len())).collect();
+            me.known_top = me.known_top.min(me.deck.len() as u8);
             for &c in &looked {
                 push_event(state, private_event(owner, c));
             }
@@ -114,11 +114,12 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
         Op::HeldIntoDeck => {
             let held = mem::take(&mut frame(state).held);
             state.players[owner].deck.extend(held);
+            state.players[owner].forget_top();
         }
         Op::HeldToDeckTop => {
             // Pick order: the last card picked ends on top (the deck's last card).
             for c in mem::take(&mut frame(state).held) {
-                state.players[owner].deck.push(c);
+                state.players[owner].put_known_on_top(c);
                 push_event(state, private_event(owner, c));
             }
         }
@@ -212,8 +213,8 @@ pub(super) fn apply(state: &mut State, owner: usize, source: Source, op: Op, act
             }
         }
         (Op::LookTopTakeOne(n), Action::ChooseCard(c)) => {
+            let mut looked = state.players[owner].take_top_n(n as usize);
             let deck = &mut state.players[owner].deck;
-            let mut looked = deck.split_off(deck.len().saturating_sub(n as usize));
             let pos = looked.iter().position(|x| x == c).expect("card is on top");
             let taken = looked.remove(pos);
             // The rest goes to the bottom (index 0).

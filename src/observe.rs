@@ -54,6 +54,10 @@ pub struct Observation {
     pub decision: [i32; DECISION_FEATS],
     pub choices: [i32; MAX_CHOICES],
     pub events: [[i32; EVENT_FEATS]; EVENT_ROWS],
+    /// The top card of my own deck when I know it (0 = unknown); never the opponent's.
+    pub deck_top: i32,
+    /// The second card from the top of my own deck when I know it (0 = unknown).
+    pub deck_top_2: i32,
 }
 
 impl Observation {
@@ -72,6 +76,8 @@ impl Observation {
             decision: [0; DECISION_FEATS],
             choices: [0; MAX_CHOICES],
             events: [[0; EVENT_FEATS]; EVENT_ROWS],
+            deck_top: 0,
+            deck_top_2: 0,
         }
     }
 }
@@ -271,6 +277,8 @@ pub(crate) fn observe_into(state: &State, player: usize, legal: &[Action], obs: 
     if deck_search_owner(state) == Some(player) {
         put_sorted(&mut obs.deck_cards, &me.deck, "deck");
     }
+    obs.deck_top = me.known_top_card(0).map_or(0, token);
+    obs.deck_top_2 = me.known_top_card(1).map_or(0, token);
 
     // In turn 0 the opponent's setup placement is face down.
     for (side, who) in [(0, player), (1, opp)] {
@@ -360,6 +368,8 @@ pub struct FlatObs {
     pub decision: Vec<i32>,
     pub choices: Vec<i32>,
     pub events: Vec<i32>,
+    pub deck_top: Vec<i32>,
+    pub deck_top_2: Vec<i32>,
 }
 
 /// One buffer of `obs.len() * row_len` values, written row by row by `copy_row`.
@@ -404,6 +414,8 @@ pub fn flatten(obs: &[Observation]) -> FlatObs {
         events: fill(obs, EVENT_ROWS * EVENT_FEATS, |o, row| {
             row.copy_from_slice(o.events.as_flattened())
         }),
+        deck_top: fill(obs, 1, |o, row| row[0] = o.deck_top),
+        deck_top_2: fill(obs, 1, |o, row| row[0] = o.deck_top_2),
     }
 }
 
@@ -525,6 +537,10 @@ mod tests {
             assert_eq!(flat.decision[r * 3..(r + 1) * 3], o.decision);
             assert_eq!(flat.choices[r * 64..(r + 1) * 64], o.choices);
             assert_eq!(flat.events[r * 128..(r + 1) * 128], o.events.concat());
+            assert_eq!(
+                (flat.deck_top[r], flat.deck_top_2[r]),
+                (o.deck_top, o.deck_top_2)
+            );
         }
         assert_eq!(flat.choices.len(), 37 * 64);
         assert_eq!(flat.events.len(), 37 * 128);

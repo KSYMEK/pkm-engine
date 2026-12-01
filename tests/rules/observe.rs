@@ -6,9 +6,9 @@ use pkm_engine::effects::{EffectPrompt, MarkerKind, PromptKind};
 use pkm_engine::game::Game;
 use pkm_engine::observe::{effect_prompt, token};
 use pkm_engine::state::{Event, EventKind, GameResult, InPlay, Marker, public_event};
-use pkm_engine::testing::{blank_state, energy, print};
+use pkm_engine::testing::{blank_state, energy, logged, print};
 
-use crate::common::{charmander, froakie, observe_base};
+use crate::common::{charmander, froakie, observe_base, trainer_base, water, with_energy};
 
 fn charmeleon() -> CardId {
     print("PFL", "12")
@@ -335,4 +335,136 @@ fn heal_and_marker_events_have_v5_codes() {
     assert_eq!(EventKind::Marker as i32 + 1, 23);
     assert!(has(&game, 0, [23, 1, token(charmander()), 2]));
     assert!(has(&game, 1, [23, 0, token(charmander()), 2]));
+}
+
+fn academy() -> CardId {
+    print("SFA", "54")
+}
+
+fn ciphermaniac() -> CardId {
+    print("TEF", "145")
+}
+
+fn ultra_ball() -> CardId {
+    print("MEG", "131")
+}
+
+/// Kyurem (Trifrost): no Rule Box, so Seek Inspiration may copy it.
+fn kyurem() -> CardId {
+    print("SFA", "47")
+}
+
+/// Slowking: Seek Inspiration discards the top card of its owner's deck.
+fn slowking() -> CardId {
+    print("SCR", "58")
+}
+
+/// Slowpoke, a Basic Pokémon.
+fn slowpoke() -> CardId {
+    print("SCR", "57")
+}
+
+/// (`deck_top`, `deck_top_2`) of `player`'s observation.
+fn known_top(game: &Game, player: usize) -> (i32, i32) {
+    let o = game.observe(player);
+    (o.deck_top, o.deck_top_2)
+}
+
+/// Player 0 plays Ciphermaniac's Codebreaking and picks `x`, then `y` (so `y` ends on top).
+fn codebreaking(x: CardId, y: CardId) -> Game {
+    let mut s = trainer_base(3);
+    s.stadium = Some((academy(), 1));
+    s.players[0].hand = vec![ciphermaniac(), charmander()];
+    s.players[0].deck = vec![water(), water(), x, y, water()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(ciphermaniac())).unwrap();
+    game.step(&Action::ChooseCard(x)).unwrap();
+    game.step(&Action::ChooseCard(y)).unwrap();
+    game
+}
+
+/// Ends player 0's turn and the opponent's, so player 0 draws the top card of their deck.
+fn draw_next_turn(game: &mut Game) {
+    game.step(&Action::EndTurn).unwrap();
+    game.step(&Action::EndTurn).unwrap();
+    assert_eq!(game.state.current, 0);
+}
+
+#[test]
+fn deck_top_shows_the_card_academy_put_on_top() {
+    let mut s = trainer_base(3);
+    s.stadium = Some((academy(), 1));
+    s.players[0].hand = vec![charmander(), water()];
+    let mut game = Game::from_state(s, 1);
+    assert_eq!(known_top(&game, 0), (0, 0));
+    game.step(&Action::UseStadium).unwrap();
+    game.step(&Action::ChooseCard(charmander())).unwrap();
+    assert_eq!(known_top(&game, 0), (token(charmander()), 0));
+    // The opponent learns nothing: their own deck top is unknown, and ours is never shown.
+    assert_eq!(known_top(&game, 1), (0, 0));
+}
+
+#[test]
+fn deck_top_follows_codebreaking_then_draws() {
+    let mut game = codebreaking(ultra_ball(), slowpoke());
+    assert_eq!(
+        known_top(&game, 0),
+        (token(slowpoke()), token(ultra_ball()))
+    );
+    assert_eq!(known_top(&game, 1), (0, 0));
+    draw_next_turn(&mut game);
+    assert_eq!(known_top(&game, 0), (token(ultra_ball()), 0));
+    draw_next_turn(&mut game);
+    assert_eq!(known_top(&game, 0), (0, 0));
+}
+
+#[test]
+fn deck_top_after_codebreaking_then_academy() {
+    let mut game = codebreaking(ultra_ball(), slowpoke());
+    game.step(&Action::UseStadium).unwrap();
+    game.step(&Action::ChooseCard(charmander())).unwrap();
+    assert_eq!(
+        known_top(&game, 0),
+        (token(charmander()), token(slowpoke()))
+    );
+    draw_next_turn(&mut game);
+    assert_eq!(
+        known_top(&game, 0),
+        (token(slowpoke()), token(ultra_ball()))
+    );
+}
+
+#[test]
+fn a_shuffle_clears_the_known_deck_top() {
+    let mut s = trainer_base(3);
+    s.stadium = Some((academy(), 1));
+    s.players[0].hand = vec![charmander(), ultra_ball(), water(), water()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::UseStadium).unwrap();
+    game.step(&Action::ChooseCard(charmander())).unwrap();
+    assert_eq!(known_top(&game, 0), (token(charmander()), 0));
+    game.step(&Action::PlayTrainer(ultra_ball())).unwrap();
+    game.step(&Action::ChooseCard(water())).unwrap();
+    game.step(&Action::ChooseCard(water())).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    assert_eq!(known_top(&game, 0), (0, 0));
+}
+
+#[test]
+fn seek_inspiration_discards_the_known_top_card() {
+    let mut s = trainer_base(3);
+    s.stadium = Some((academy(), 1));
+    s.players[0].active = Some(with_energy(
+        slowking(),
+        &[EnergyType::Psychic, EnergyType::Water],
+    ));
+    s.players[0].hand = vec![kyurem()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::UseStadium).unwrap();
+    game.step(&Action::ChooseCard(kyurem())).unwrap();
+    assert_eq!(known_top(&game, 0), (token(kyurem()), 0));
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.state.players[0].discard, vec![kyurem()]);
+    assert_eq!(known_top(&game, 0), (0, 0));
 }

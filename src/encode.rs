@@ -8,7 +8,7 @@ use crate::observe::{MAX_CHOICES, MAX_HAND, SLOTS, choice_cards, choices_from, s
 use crate::rules::{self, MAX_BENCH_SLOTS, effect_prompt};
 use crate::state::{Slot, State};
 
-pub const ENCODING_VERSION: u32 = 5;
+pub const ENCODING_VERSION: u32 = 6;
 pub const ACTION_SPACE: usize = 1951;
 pub const GO_FIRST: usize = 0;
 pub const GO_SECOND: usize = 1;

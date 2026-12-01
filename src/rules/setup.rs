@@ -40,7 +40,7 @@ pub(super) fn legal_actions(state: &State, player: usize, decision: Decision) ->
 pub(super) fn draw(state: &mut State, player: usize, n: usize) {
     let p = &mut state.players[player];
     for _ in 0..n {
-        if let Some(c) = p.deck.pop() {
+        if let Some(c) = p.take_top() {
             p.hand.push(c);
         }
     }
@@ -77,6 +77,7 @@ fn deal(state: &mut State, rng: &mut ChaCha8Rng) {
             pl.mulligans = pl.mulligans.saturating_add(1);
             pl.deck.append(&mut pl.hand);
             shuffle(rng, &mut pl.deck);
+            pl.forget_top();
             draw(state, p, OPENING_HAND);
         }
     }
@@ -148,7 +149,7 @@ pub(super) fn apply(
 pub(super) fn finish(state: &mut State) {
     for p in &mut state.players {
         for _ in 0..PRIZE_COUNT {
-            if let Some(c) = p.deck.pop() {
+            if let Some(c) = p.take_top() {
                 p.prizes.push(c);
             }
         }

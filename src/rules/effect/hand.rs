@@ -219,7 +219,7 @@ pub(super) fn apply(state: &mut State, owner: usize, op: Op, action: &Action) {
         (Op::HandToDeckTop, Action::ChooseCard(c)) => {
             remove_from_hand(state, owner, *c);
             // The last card of the deck is its top.
-            state.players[owner].deck.push(*c);
+            state.players[owner].put_known_on_top(*c);
             push_event(state, private_event(owner, *c));
             frame(state).count += 1;
         }

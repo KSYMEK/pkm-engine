@@ -78,6 +78,8 @@ pub fn obs_to_dict<'py>(
     put_i32(&dict, "choices", flat.choices, s(&[observe::MAX_CHOICES]))?;
     let events = s(&[observe::EVENT_ROWS, observe::EVENT_FEATS]);
     put_i32(&dict, "events", flat.events, events)?;
+    put_i32(&dict, "deck_top", flat.deck_top, s(&[1]))?;
+    put_i32(&dict, "deck_top_2", flat.deck_top_2, s(&[1]))?;
     Ok(dict)
 }
 

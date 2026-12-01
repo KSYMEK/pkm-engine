@@ -344,6 +344,8 @@ mod tests {
             decision: r(&f.decision, 3),
             choices: r(&f.choices, 64),
             events: r(&f.events, 128),
+            deck_top: r(&f.deck_top, 1),
+            deck_top_2: r(&f.deck_top_2, 1),
         }
     }
 

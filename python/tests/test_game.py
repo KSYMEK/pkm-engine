@@ -12,7 +12,7 @@ TRAINERS = open("tests/fixtures/fire-trainers.txt", encoding="utf-8").read()
 
 
 def test_constants():
-    assert pkm_engine.ENCODING_VERSION == 5 and pkm_engine.ACTION_SPACE_SIZE == 1951 and pkm_engine.NUM_CARD_TOKENS > 2000
+    assert pkm_engine.ENCODING_VERSION == 6 and pkm_engine.ACTION_SPACE_SIZE == 1951 and pkm_engine.NUM_CARD_TOKENS > 2000
 
 
 def test_full_random_game():
@@ -28,16 +28,17 @@ def test_full_random_game():
     assert g.result() in (0, 1, -1) and steps > 10
 
 
-V5_SHAPES = {"hand": ((60,), np.int32), "discard": ((2, 60), np.int32), "decklist": ((60,), np.int32),
+V6_SHAPES = {"hand": ((60,), np.int32), "discard": ((2, 60), np.int32), "decklist": ((60,), np.int32),
              "deck_cards": ((60,), np.int32), "pokemon": ((2, 9, 4), np.int32),
              "energy": ((2, 9, 16), np.int32), "pokemon_feats": ((2, 9, 29), np.float32),
              "global": ((25,), np.float32), "stadium": ((1,), np.int32), "decision": ((3,), np.int32),
-             "choices": ((64,), np.int32), "events": ((32, 4), np.int32)}
+             "choices": ((64,), np.int32), "events": ((32, 4), np.int32),
+             "deck_top": ((1,), np.int32), "deck_top_2": ((1,), np.int32)}
 
 
 def test_observation_shapes():
     o = pkm_engine.Game(FIRE, WATER, seed=2).observe(0)
-    assert {k: (v.shape, v.dtype) for k, v in o.items()} == V5_SHAPES
+    assert {k: (v.shape, v.dtype) for k, v in o.items()} == V6_SHAPES
 
 
 def sorted_tokens(deck_text):

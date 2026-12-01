@@ -236,7 +236,11 @@ fn take(state: &mut State, player: usize, z: Zone, c: CardId) {
         .iter()
         .position(|&x| x == c)
         .expect("card is in the zone");
-    cards.remove(pos);
+    if z == Zone::Deck {
+        p.take_from_deck(pos);
+    } else {
+        cards.remove(pos);
+    }
 }
 
 /// Distinct cards that pass `keep`, ascending by id (so the deck order stays hidden).
@@ -573,6 +577,7 @@ fn discard_card(state: &mut State, player: usize, c: CardId) {
 
 fn shuffle_deck(state: &mut State, rng: &mut ChaCha8Rng, player: usize) {
     shuffle(rng, &mut state.players[player].deck);
+    state.players[player].forget_top();
     push_event(state, public_event(EventKind::Shuffle, player, None, 0));
 }
 
