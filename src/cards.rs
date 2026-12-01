@@ -128,6 +128,21 @@ static DB: LazyLock<Vec<CardDef>> = LazyLock::new(|| {
     file.cards
 });
 
+/// `data/cards.json` for agents, with every card's `provides` as the rules see it (`provides`):
+/// the file lists it only for Basic Energy, a Special Energy's type comes from its program.
+pub fn card_data_json() -> &'static str {
+    static JSON: LazyLock<String> = LazyLock::new(|| {
+        let mut data: serde_json::Value =
+            serde_json::from_str(CARDS_JSON).expect("data/cards.json must be valid");
+        let cards = data["cards"].as_array_mut().expect("a card list");
+        for (id, c) in cards.iter_mut().enumerate() {
+            c["provides"] = serde_json::json!(provides(id as CardId));
+        }
+        serde_json::to_string(&data).expect("card data serializes")
+    });
+    &JSON
+}
+
 // Lookup only, never iterated.
 static PRINTS: LazyLock<HashMap<(String, String), CardId>> = LazyLock::new(|| {
     let mut map = HashMap::new();
@@ -394,6 +409,24 @@ mod tests {
             assert_eq!(c.prize_value, want, "{}", c.name);
         }
         assert!(!is_implemented(find_print("PBL", "42").unwrap())); // Mankey: no stage in data
+    }
+
+    #[test]
+    fn exported_card_data_fills_special_energy_provides() {
+        let data: serde_json::Value = serde_json::from_str(card_data_json()).unwrap();
+        let provides = |set: &str, number: &str| {
+            let id = find_print(set, number).unwrap() as usize;
+            data["cards"][id]["provides"].clone()
+        };
+        // Telepathic Psychic Energy and Team Rocket's Energy, empty in data/cards.json.
+        assert_eq!(provides("POR", "88"), serde_json::json!(["Psychic"]));
+        assert_eq!(
+            provides("DRI", "182"),
+            serde_json::json!(["Psychic", "Darkness"])
+        );
+        // A Basic Energy keeps its printed type; a Pokémon provides nothing.
+        assert_eq!(provides("SVE", "2"), serde_json::json!(["Fire"]));
+        assert_eq!(provides("PFL", "12"), serde_json::json!([]));
     }
 
     #[test]

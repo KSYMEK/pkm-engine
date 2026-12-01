@@ -8,7 +8,7 @@ use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
 use crate::actions::Action;
-use crate::cards::{CARDS_JSON, CardId, all_cards};
+use crate::cards::{self, CardId, all_cards};
 use crate::deck::Deck;
 use crate::encode;
 use crate::game::Game;
@@ -338,10 +338,10 @@ fn deck_cards(text: &str) -> PyResult<Vec<CardId>> {
     Ok(parse_deck("list", text)?.cards)
 }
 
-/// The compiled-in `data/cards.json`.
+/// The compiled-in `data/cards.json`, with Special Energy `provides` filled (`cards::card_data_json`).
 #[pyfunction]
 fn card_data_json() -> &'static str {
-    CARDS_JSON
+    cards::card_data_json()
 }
 
 #[pymodule]

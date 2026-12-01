@@ -129,21 +129,79 @@ fn copied_attack_uses_the_attackers_type() {
     );
 }
 
+/// Rulings Compendium #2352: Slowking copying Metallic Hammer without Metal Energy may still do
+/// 150 more (a compound action needs only one of its parts to be possible).
 #[test]
-fn copied_metallic_hammer_offers_no_discard_without_metal() {
+fn copied_metallic_hammer_adds_150_without_metal() {
     let mut game = Game::from_state(seek(metagross(), InPlay::new(kangaskhan(), 0)), 1);
     game.step(&Action::Attack(0)).unwrap();
-    // MMMC not paid and no Metal to discard: no Yes / Done, the attack just hits.
+    // MMMC not paid and no Metal to discard: Yes still adds the 150.
     game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(game.legal_actions(), vec![Action::Yes, Action::Done]);
+    game.step(&Action::Yes).unwrap();
     assert_eq!(
         logged(&game, EventKind::Damage),
-        vec![(1, Some(kangaskhan()), 150)]
+        vec![(1, Some(kangaskhan()), 300)]
+    );
+    // Nothing to discard: Slowking keeps its 2 Energy.
+    assert_eq!(
+        game.state.players[0].active.as_ref().unwrap().energy.len(),
+        2
+    );
+    // 300 Knocks Out the 300-HP Mega Kangaskhan ex, the opponent's only Pokémon.
+    assert!(game.is_over());
+}
+
+/// Compendium #2352: with some Metal Energy attached, Yes discards as much as it can (up to 3) and
+/// still adds 150; Done keeps the Energy and adds nothing.
+#[test]
+fn copied_metallic_hammer_discards_the_metal_it_has() {
+    let make = || {
+        let mut s = setup(
+            with_energy(slowking(), &[EnergyType::Psychic, EnergyType::Metal]),
+            InPlay::new(dragapult(), 0),
+        );
+        s.players[0].deck.push(metagross());
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Attack(0)).unwrap();
+        game.step(&Action::Attack(1)).unwrap();
+        game
+    };
+    let mut game = make();
+    game.step(&Action::Yes).unwrap();
+    assert_eq!(
+        logged(&game, EventKind::Damage),
+        vec![(1, Some(dragapult()), 300)]
+    );
+    let slowking_energy = &game.state.players[0].active.as_ref().unwrap().energy;
+    assert_eq!(slowking_energy, &vec![energy(EnergyType::Psychic)]);
+
+    let mut game = make();
+    game.step(&Action::Done).unwrap();
+    assert_eq!(
+        logged(&game, EventKind::Damage),
+        vec![(1, Some(dragapult()), 150)]
     );
     assert_eq!(
         game.state.players[0].active.as_ref().unwrap().energy.len(),
         2
     );
-    assert_eq!(game.state.turn, 4);
+}
+
+/// Lillie's Clefairy ex's Fairy Zone makes the opponent's Dragon Pokémon weak to Psychic: the copied
+/// Metallic Hammer with its bonus (300) doubles to 600 against Dragapult ex.
+#[test]
+fn copied_metallic_hammer_bonus_comes_before_weakness() {
+    let mut s = seek(metagross(), InPlay::new(dragapult(), 0));
+    s.players[0].bench = vec![InPlay::new(print("JTG", "56"), 0)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&Action::Attack(1)).unwrap();
+    game.step(&Action::Yes).unwrap();
+    assert_eq!(
+        logged(&game, EventKind::Damage),
+        vec![(1, Some(dragapult()), 600)]
+    );
 }
 
 #[test]

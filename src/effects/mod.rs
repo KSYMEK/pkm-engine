@@ -540,8 +540,11 @@ pub enum Op {
     },
     /// Discard every Energy from the owner's Active Pokémon.
     DiscardAllEnergyThis,
-    /// Bonus op: may discard `count` Energy providing `energy` from this Pokémon (the first ones
-    /// attached) for `bonus` more attack damage. Choice Yes / Done.
+    /// Bonus op: "you may discard `count` <type> Energy from this Pokémon and have this attack do
+    /// `bonus` more damage". Choice Yes / Done, always asked: Yes discards as many as there are, up
+    /// to `count` (the first ones attached), and adds `bonus` even when none could be discarded (a
+    /// compound action needs only one part to be possible; Rulings Compendium #2352, Slowking
+    /// copying Metagross's Metallic Hammer).
     MayDiscardEnergyForBonus {
         energy: EnergyType,
         count: u8,

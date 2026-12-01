@@ -287,7 +287,7 @@ env.set_decks(decks); env.num_envs
 pe.ENCODING_VERSION, pe.ACTION_SPACE_SIZE, pe.NUM_CARD_TOKENS   # 5, 1951, vocabulary size
 pe.card_names()                         # name of every token
 pe.deck_cards(deck_text)                # card ids of a deck list
-pe.card_data_json()                     # the data/cards.json compiled into the module
+pe.card_data_json()                     # data/cards.json compiled in; Special Energy `provides` filled from the rules
 ```
 
 `pe.deck_cards(text)` and the observation key `deck_cards` share a name but are unrelated.
