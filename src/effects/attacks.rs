@@ -815,6 +815,139 @@ pub(super) fn add_all(m: &mut Table) {
             Op::AttackDamage,
         ]),
     );
+    // Team Rocket's Wobbuffet: Rocket Mirror
+    add(
+        m,
+        "rocket_mirror_moves_all_counters_from_a_benched_team_rocket_pokemon",
+        "Move all damage counters from 1 of your Benched Team Rocket's Pokémon to your opponent's Active Pokémon.",
+        attack(vec![
+            Op::AttackDamage,
+            // `max: u8::MAX` without `repeat` moves all of them.
+            Op::MoveCounters {
+                max: u8::MAX,
+                from: Target::MyBenchNamed("Team Rocket's "),
+                to: Target::OppActive,
+                repeat: false,
+            },
+        ]),
+    );
+    // Stunfisk: Paralyzing Crackle
+    add(
+        m,
+        "stunfisk_paralyzes_and_discards_an_energy_on_heads",
+        "Flip a coin. If heads, your opponent's Active Pokémon is now Paralyzed, and discard an Energy from that Pokémon.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::FlipOrStop,
+            Op::Inflict(Special::Paralyzed, Target::OppActive),
+            Op::DiscardEnergyFrom(Target::OppActive, Filter::Energy),
+        ]),
+    );
+    // Stunfisk: Pouncing Trap
+    add(
+        m,
+        "pouncing_trap_binds_now_and_adds_100_next_turn",
+        "During your opponent's next turn, the Defending Pokémon can't retreat. During your next turn, the Defending Pokémon takes 100 more damage from attacks (after applying Weakness and Resistance).",
+        attack(vec![
+            Op::AttackDamage,
+            Op::Mark {
+                target: Target::OppActive,
+                kind: MarkerKind::CantRetreat,
+                when: When::OppNext,
+            },
+            Op::Mark {
+                target: Target::OppActive,
+                kind: MarkerKind::TakesMore(100),
+                when: When::MyNext,
+            },
+        ]),
+    );
+    // Pinsir: Slow Crunch
+    add(
+        m,
+        "slow_crunch_knocks_out_the_defender_at_the_end_of_their_next_turn",
+        "Discard all Energy from this Pokémon. At the end of your opponent's next turn, the Defending Pokémon will be Knocked Out.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::DiscardAllEnergyThis,
+            Op::Mark {
+                target: Target::OppActive,
+                kind: MarkerKind::KnockOutAtEnd,
+                when: When::OppNext,
+            },
+        ]),
+    );
+    // Mega Zygarde ex: Nullifying Zero
+    add(
+        m,
+        "nullifying_zero_flips_a_coin_for_each_of_their_pokemon",
+        "For each of your opponent's Pokémon, flip a coin. If heads, this attack does 150 damage to that Pokémon. (Don't apply Weakness and Resistance for Benched Pokémon.)",
+        attack(vec![Op::AttackDamage, Op::DamageFlipEach(150)]),
+    );
+    // Lilligant: Bemusing Aroma
+    add(
+        m,
+        "bemusing_aroma_paralyzes_and_poisons_on_heads_confuses_on_tails",
+        "Flip a coin. If heads, your opponent's Active Pokémon is now Paralyzed and Poisoned. If tails, your opponent's Active Pokémon is now Confused.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::FlipBranch { heads: 1, tails: 1 },
+            Op::InflictTwo(Special::Paralyzed, Special::Poisoned),
+            Op::Inflict(Special::Confused, Target::OppActive),
+        ]),
+    );
+    // Paldean Tauros: Upthrusting Horns
+    add(
+        m,
+        "upthrusting_horns_may_put_2_energy_of_a_stage_2_into_their_hand",
+        "You may put 2 Energy attached to your opponent's Active Stage 2 Pokémon into their hand.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::StopUnless(Cond::OppActiveFits(Filter::Stage2)),
+            Op::MayFor { bonus: 0, ops: 1 },
+            Op::OppEnergyToHand(2),
+        ]),
+    );
+    // Paldean Tauros: Blocking Stomp
+    add(
+        m,
+        "blocking_stomp_stops_a_basic_defender_from_attacking",
+        "If the Defending Pokémon is a Basic Pokémon, it can't attack during your opponent's next turn.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::StopUnless(Cond::OppActiveFits(Filter::BasicPokemon)),
+            Op::Mark {
+                target: Target::OppActive,
+                kind: MarkerKind::CantAttack,
+                when: When::OppNext,
+            },
+        ]),
+    );
+    // Tauros: Target Together
+    add(
+        m,
+        "target_together_flips_a_coin_for_each_tauros_in_play",
+        "Choose 1 of your opponent's Pokémon and flip a coin for each of your Pokémon in play that has \"Tauros\" in its name. This attack does 50 damage to the chosen Pokémon for each heads. (Don't apply Weakness and Resistance for Benched Pokémon.)",
+        attack(vec![
+            Op::AttackDamage,
+            Op::DamageToFlips {
+                amount: 50,
+                per: Count::InPlayNamed("Tauros"),
+            },
+        ]),
+    );
+    // Great Tusk: Land Collapse
+    add(
+        m,
+        "land_collapse_discards_more_after_an_ancient_supporter",
+        "Discard the top card of your opponent's deck. If you played an Ancient Supporter card from your hand during this turn, discard 3 more cards in this way.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::MillOpp(1),
+            Op::StopUnless(Cond::SupporterPlayedSubtype("Ancient")),
+            Op::MillOpp(3),
+        ]),
+    );
     // Paldean Tauros: Raging Charge
     add(
         m,

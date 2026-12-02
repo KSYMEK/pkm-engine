@@ -317,6 +317,13 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
                 inflict(state, player, slot, special);
             }
         }
+        Op::InflictTwo(first, second) => {
+            let f = state.effects.last().expect("an effect is running");
+            if !blocked(state, f, 1 - owner, Slot::Active) {
+                inflict(state, 1 - owner, Slot::Active, first);
+                inflict(state, 1 - owner, Slot::Active, second);
+            }
+        }
         Op::LockItemsNextTurn => {
             let (opp, turn) = (1 - owner, state.turn + 1);
             state.item_lock_turn[opp] = turn;

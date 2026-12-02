@@ -119,6 +119,12 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         Op::DamageToByCounters(_) if f.chosen.is_empty() => {
             slot_actions(target_slots(state, f.owner, Target::OppAny, |_| true))
         }
+        Op::DamageToFlips { per, .. } => {
+            if !f.chosen.is_empty() || total(state, f.owner, &f.source, per) == 0 {
+                return Vec::new();
+            }
+            slot_actions(target_slots(state, f.owner, Target::OppAny, |_| true))
+        }
         Op::DamageToPer { per, target, .. } => {
             // A snipe per count: the one target, unless the count is 0.
             if !f.chosen.is_empty() || total(state, f.owner, &f.source, per) == 0 {
@@ -226,6 +232,20 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
                 other => panic!("{other:?} is not hurt by DamageEach"),
             }
         }
+        Op::DamageFlipEach(amount) => {
+            let ignore = frame(state).ignore;
+            let theirs = &state.players[1 - owner];
+            let mut slots = Vec::new();
+            if theirs.active.is_some() {
+                slots.push(Slot::Active);
+            }
+            slots.extend((0..theirs.bench.len() as u8).map(Slot::Bench));
+            for slot in slots {
+                if flip_coin(state, rng, owner) {
+                    deal_attack_damage(state, rng, owner, slot, amount, ignore);
+                }
+            }
+        }
         Op::Times(c) => {
             let source = frame(state).source;
             let n = count(state, owner, &source, c);
@@ -286,6 +306,15 @@ pub(super) fn apply(
             let (ignore, source) = (f.ignore, f.source);
             let damage = amount * total(state, owner, &source, per);
             deal_attack_damage(state, rng, owner, *slot, damage, ignore);
+            frame(state).chosen.push((1 - owner, *slot));
+        }
+        (Op::DamageToFlips { amount, per }, Action::ChooseSlot { slot, .. }) => {
+            let owner = frame(state).owner;
+            let f = frame(state);
+            let (ignore, source) = (f.ignore, f.source);
+            let coins = total(state, owner, &source, per).min(u8::MAX as u16) as u8;
+            let heads = flip_coins(state, rng, owner, coins);
+            deal_attack_damage(state, rng, owner, *slot, amount * heads, ignore);
             frame(state).chosen.push((1 - owner, *slot));
         }
         (Op::DamageToByCounters(amount), Action::ChooseSlot { slot, .. }) => {
@@ -386,7 +415,9 @@ pub(super) fn apply(
 pub(super) fn prompt(f: &EffectFrame, op: Op) -> (u8, u8) {
     match op {
         Op::DamageTo { targets, .. } => (f.chosen.len() as u8, targets),
-        Op::DamageToPer { .. } | Op::DamageToByCounters(_) => (f.chosen.len() as u8, 1),
+        Op::DamageToPer { .. } | Op::DamageToFlips { .. } | Op::DamageToByCounters(_) => {
+            (f.chosen.len() as u8, 1)
+        }
         Op::DamageRepeat { times, .. } => (f.chosen.len() as u8, times),
         _ => (0, 1),
     }

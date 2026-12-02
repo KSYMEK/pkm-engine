@@ -55,6 +55,10 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             (Some(source), None) => slot_actions(move_targets(state, f, to, Some(source))),
             (Some((p, s)), Some(_)) => {
                 let counters = state.players[p].slot(s).expect("source is in play").damage / 10;
+                // `max: u8::MAX` without `repeat`: all of them (Rocket Mirror).
+                if max == u8::MAX && !repeat {
+                    return vec![Action::ChooseNumber(counters as u8)];
+                }
                 (1..=counters.min(max as u16) as u8)
                     .map(Action::ChooseNumber)
                     .collect()

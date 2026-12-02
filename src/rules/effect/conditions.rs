@@ -93,6 +93,10 @@ pub(super) fn holds(state: &State, owner: usize, source: &Source, cond: Cond) ->
             let played = state.flags.supporter;
             state.current == owner && played.is_some_and(|c| card(c).name.contains(name))
         }
+        Cond::SupporterPlayedSubtype(subtype) => {
+            let played = state.flags.supporter;
+            state.current == owner && played.is_some_and(|c| card(c).has_subtype(subtype))
+        }
         Cond::ExtraEnergy(n) => match (source, this_pokemon(state, owner, *source)) {
             (Source::Attack { card, index }, Some(mon)) => {
                 let cost = passive::attack_cost(state, owner, *card, *index).len();
@@ -303,6 +307,7 @@ pub(super) fn count(state: &State, owner: usize, source: &Source, c: Count) -> u
         | Count::OppPrizesTakenLastTurn
         | Count::DamageTakenLastTurn
         | Count::DamagedNamed(_)
+        | Count::InPlayNamed(_)
         | Count::HasEnergy(..) => count_more(state, owner, source, c) as usize,
     };
     n as u16
@@ -388,6 +393,11 @@ fn count_more(state: &State, owner: usize, source: &Source, c: Count) -> u16 {
         Count::DamagedNamed(name) => {
             let mons = counted(state, owner, *source, Target::MyAny);
             let has = |&&(_, m): &&(usize, &InPlay)| m.damage > 0 && m.top().name.contains(name);
+            mons.iter().filter(has).count() as u16
+        }
+        Count::InPlayNamed(name) => {
+            let mons = counted(state, owner, *source, Target::MyAny);
+            let has = |&&(_, m): &&(usize, &InPlay)| m.top().name.contains(name);
             mons.iter().filter(has).count() as u16
         }
         Count::PrizesLeft(who) => players(who, owner)

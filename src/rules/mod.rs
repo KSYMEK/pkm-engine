@@ -124,6 +124,7 @@ fn advance_steps(state: &mut State, rng: &mut ChaCha8Rng) {
                         continue;
                     }
                 }
+                marker::knock_out_at_end(state);
                 turn::close_turn(state);
                 energy::end_of_turn(state);
                 pokemon_checkup(state, rng);

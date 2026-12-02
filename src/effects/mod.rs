@@ -178,6 +178,9 @@ pub enum MarkerKind {
     AttackAndRetreatCostMore(u8),
     /// It has no Weakness (`passive::weakness`).
     NoWeakness,
+    /// It is Knocked Out at the end of the turn the marker applies to (Pinsir's Slow Crunch;
+    /// `effect::end_of_turn_knock_outs`).
+    KnockOutAtEnd,
 }
 
 /// When a marker applies: "during your opponent's next turn" (turn + 1) or "during your next
@@ -253,6 +256,8 @@ pub enum Count {
     DamageTakenLastTurn,
     /// The owner's Pokémon in play with damage counters and this text in their name ("Tauros").
     DamagedNamed(&'static str),
+    /// The owner's Pokémon in play with this text in their name ("Tauros").
+    InPlayNamed(&'static str),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -375,6 +380,8 @@ pub enum Cond {
     KoNamedByAttackLastTurn(&'static str),
     /// The effect's Pokémon had damage healed during this turn (`InPlay::healed_turn`).
     ThisHealedThisTurn,
+    /// The Supporter the current player played from the hand this turn has this subtype ("Ancient").
+    SupporterPlayedSubtype(&'static str),
 }
 
 /// Where found cards go. `Held` keeps them in the effect frame for a later operation.
@@ -985,6 +992,19 @@ pub enum Op {
     /// Choice (`PromptKind::DiscardEnergy`): 1 Pokémon of the opponent with a Tool or Special
     /// Energy; its Tool is discarded, then 1 Special Energy of it (Ruffian).
     DiscardToolAndSpecialChosen,
+    /// No choice: the opponent's Active gets both Special Conditions (Lilligant's Bemusing Aroma).
+    InflictTwo(Special, Special),
+    /// No choice: a coin for each Pokémon of the opponent (Active first, then the Bench in order);
+    /// heads: `amount` attack damage to it (Weakness and Resistance only for the Active).
+    /// Stands after `AttackDamage` (Mega Zygarde ex's Nullifying Zero).
+    DamageFlipEach(u16),
+    /// Choice (`PromptKind::DamageTo`): 1 Pokémon of the opponent; then a coin for each card of
+    /// `per`, `amount` attack damage per heads (Tauros's Target Together). Nothing is asked
+    /// when `per` counts 0.
+    DamageToFlips {
+        amount: u16,
+        per: Count,
+    },
 }
 
 /// What an effect decision asks for (`decision[2]` = kind + 1, see docs/interface.md). The order
@@ -1068,7 +1088,10 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         Op::SwitchMine(_) | Op::MaySwitchMine | Op::OppChoosesNewActive => PromptKind::SwitchMine,
         Op::DiscardEnergyFrom(..) => PromptKind::DiscardEnergy,
         Op::LookTopTakeOne(_) => PromptKind::LookTop,
-        Op::DamageTo { .. } | Op::DamageToPer { .. } | Op::DamageToByCounters(_) => {
+        Op::DamageTo { .. }
+        | Op::DamageToPer { .. }
+        | Op::DamageToFlips { .. }
+        | Op::DamageToByCounters(_) => {
             PromptKind::DamageTo
         }
         Op::MayDiscardEnergyFromMine(_) | Op::MayDiscardBenchEnergy { .. } => {
@@ -1225,6 +1248,8 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         | Op::SwitchThisToActive
         | Op::RecoverThis
         | Op::InflictActives { .. }
+        | Op::InflictTwo(..)
+        | Op::DamageFlipEach(_)
         | Op::FlipBranch { .. }
         | Op::CountersOnAttackerThenDiscardTool(_)
         | Op::DrawEach { .. }

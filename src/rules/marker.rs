@@ -3,6 +3,7 @@
 //! turn (`expire`), or earlier when the Pokémon leaves the Active Spot or evolves
 //! (`InPlay::clear_conditions`).
 
+use super::passive;
 use crate::effects::MarkerKind;
 use crate::state::{EventKind, InPlay, Marker, Slot, State, public_event, push_event};
 
@@ -35,6 +36,23 @@ pub(crate) fn has(mon: &InPlay, turn: u16, kind: MarkerKind) -> bool {
     now(mon, turn).any(|k| k == kind)
 }
 
+/// At the end of the current player's turn: their Active with a `KnockOutAtEnd` marker for this
+/// turn takes damage equal to its HP; the Checkup resolves the Knock Out (Pinsir's Slow Crunch).
+pub(crate) fn knock_out_at_end(state: &mut State) {
+    let player = state.current;
+    let Some(mon) = state.players[player].active.as_ref() else {
+        return;
+    };
+    if has(mon, state.turn, MarkerKind::KnockOutAtEnd) {
+        let hp = passive::max_hp(state, mon);
+        state.players[player]
+            .active
+            .as_mut()
+            .expect("in play")
+            .damage = hp;
+    }
+}
+
 /// At the start of turn `state.turn`: drops the markers of earlier turns.
 pub(crate) fn expire(state: &mut State) {
     let turn = state.turn;
@@ -65,6 +83,7 @@ pub(crate) fn column(kind: MarkerKind) -> i16 {
         | MarkerKind::SafeFromEx
         | MarkerKind::TakesLessFrom(..)
         | MarkerKind::AttackAndRetreatCostMore(_)
-        | MarkerKind::NoWeakness => 9,
+        | MarkerKind::NoWeakness
+        | MarkerKind::KnockOutAtEnd => 9,
     }
 }

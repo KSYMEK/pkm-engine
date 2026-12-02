@@ -4,6 +4,7 @@
 use crate::common::*;
 use pkm_engine::actions::Action;
 use pkm_engine::cards::{CardId, EnergyType, all_cards, card};
+use pkm_engine::effects::MarkerKind;
 use pkm_engine::game::Game;
 use pkm_engine::observe::token;
 use pkm_engine::state::{EventKind, InPlay, Rotation, Slot, State};
@@ -743,4 +744,265 @@ fn brighten_and_burn_looks_at_the_top_card_and_may_discard_it() {
     let mut game = Game::from_state(s, 1);
     game.step(&Action::Attack(0)).unwrap();
     assert_eq!(game.state.turn, 4);
+}
+
+/// A game from `s` after player 0 attacks with `index` and then answers with `answers`, using
+/// the first seed whose coins land as `heads` (every CoinFlip of the attack, in order).
+fn flipped_as(s: &State, index: u8, answers: &[Action], heads: &[bool]) -> Game {
+    for seed in 0..4096 {
+        let mut game = Game::from_state(s.clone(), seed);
+        game.step(&Action::Attack(index)).unwrap();
+        for a in answers {
+            game.step(a).unwrap();
+        }
+        let flips: Vec<bool> = logged(&game, EventKind::CoinFlip)
+            .iter()
+            .map(|c| c.2 == 1)
+            .collect();
+        if flips == heads {
+            return game;
+        }
+    }
+    panic!("no seed flips {heads:?}");
+}
+
+/// Plays `action` from `s` with a seed whose first coin lands on `heads`.
+fn flipped(s: &State, action: &Action, heads: bool) -> Game {
+    let mut game = Game::from_state(s.clone(), coin_seed(s, action, heads));
+    game.step(action).unwrap();
+    game
+}
+
+fn marker_kinds(game: &Game, player: usize) -> Vec<MarkerKind> {
+    let mon = game.state.players[player].active.as_ref().unwrap();
+    mon.markers.iter().map(|m| m.kind).collect()
+}
+
+#[test]
+fn rocket_mirror_moves_all_counters_from_a_benched_team_rocket_pokemon() {
+    // Team Rocket's Wobbuffet DRI 82 Rocket Mirror: Murkrow (Team Rocket's) 30 damage -> their Active.
+    let wobbuffet = with_energy(
+        print("DRI", "82"),
+        &[EnergyType::Psychic, EnergyType::Darkness],
+    );
+    let mut s = setup(wobbuffet, InPlay::new(dragapult(), 0));
+    let mut murkrow = InPlay::new(print("DRI", "127"), 0);
+    murkrow.damage = 30;
+    let mut other = InPlay::new(charmander(), 0);
+    other.damage = 20;
+    s.players[0].bench = vec![murkrow, other.clone()];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    // Only the damaged Team Rocket's Pokémon is offered.
+    assert_eq!(game.legal_actions(), vec![mine(Slot::Bench(0))]);
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    game.step(&theirs(Slot::Active)).unwrap();
+    // All of them move: no choice of an amount.
+    assert_eq!(game.legal_actions(), vec![Action::ChooseNumber(3)]);
+    game.step(&Action::ChooseNumber(3)).unwrap();
+    assert_eq!(game.state.players[0].bench[0].damage, 0);
+    assert_eq!(game.state.players[0].bench[1].damage, 20);
+    assert_eq!(game.state.players[1].active.as_ref().unwrap().damage, 30);
+    assert_eq!(game.state.turn, 4);
+    // No damaged Team Rocket's Pokémon on the Bench: nothing happens.
+    s.players[0].bench = vec![other];
+    let game = go(s, 0);
+    assert_eq!(game.state.turn, 4);
+    assert_eq!(game.state.players[1].active.as_ref().unwrap().damage, 0);
+}
+
+#[test]
+fn stunfisk_paralyzes_and_discards_an_energy_on_heads() {
+    // Stunfisk SSP 64 Paralyzing Crackle (50).
+    let stunfisk = with_energy(print("SSP", "64"), &[EnergyType::Lightning; 2]);
+    let defender = with_energy(dragapult(), &[EnergyType::Fire, EnergyType::Psychic]);
+    let s = setup(stunfisk, defender);
+    let mut game = flipped(&s, &Action::Attack(0), true);
+    let both = sorted(vec![energy(EnergyType::Fire), energy(EnergyType::Psychic)]);
+    assert_eq!(options(&game), (both, false));
+    pick(&mut game, energy(EnergyType::Fire));
+    let them = game.state.players[1].active.as_ref().unwrap();
+    assert_eq!(them.energy, vec![energy(EnergyType::Psychic)]);
+    assert!(matches!(them.rotation, Some(Rotation::Paralyzed { .. })));
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 50)]);
+    let game = flipped(&s, &Action::Attack(0), false);
+    let them = game.state.players[1].active.as_ref().unwrap();
+    assert_eq!(them.energy.len(), 2);
+    assert_eq!(them.rotation, None);
+    assert_eq!(game.state.turn, 4);
+}
+
+#[test]
+fn pouncing_trap_binds_now_and_adds_100_next_turn() {
+    // Stunfisk ASC 62 Pouncing Trap (30).
+    let stunfisk = with_energy(print("ASC", "62"), &[EnergyType::Lightning]);
+    let defender = with_energy(dragapult(), &[EnergyType::Fire, EnergyType::Psychic]);
+    let mut s = setup(stunfisk, defender);
+    s.players[1].bench = vec![InPlay::new(charmander(), 0)];
+    let mut game = go(s, 0);
+    assert_eq!(
+        marker_kinds(&game, 1),
+        vec![MarkerKind::CantRetreat, MarkerKind::TakesMore(100)]
+    );
+    assert!(
+        !game
+            .legal_actions()
+            .iter()
+            .any(|a| matches!(a, Action::Retreat { .. }))
+    );
+    game.step(&Action::EndTurn).unwrap();
+    assert_eq!(game.state.turn, 5);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(
+        hits(&game, 1),
+        vec![(Some(dragapult()), 30), (Some(dragapult()), 130)]
+    );
+}
+
+#[test]
+fn slow_crunch_knocks_out_the_defender_at_the_end_of_their_next_turn() {
+    // Pinsir TWM 3 Slow Crunch (0): discards its Energy; the Defending Pokémon is Knocked Out.
+    let pinsir = with_energy(print("TWM", "3"), &[EnergyType::Grass, EnergyType::Fire]);
+    let defender = with_energy(dragapult(), &[EnergyType::Fire]);
+    let mut s = setup(pinsir, defender);
+    s.players[1].bench = vec![InPlay::new(charmander(), 0)];
+    let mut game = go(s.clone(), 0);
+    assert!(
+        game.state.players[0]
+            .active
+            .as_ref()
+            .unwrap()
+            .energy
+            .is_empty()
+    );
+    assert_eq!(marker_kinds(&game, 1), vec![MarkerKind::KnockOutAtEnd]);
+    // Still alive during their turn; Knocked Out when it ends, 2 Prize cards for Pinsir's owner.
+    assert!(logged(&game, EventKind::KnockOut).is_empty());
+    game.step(&Action::EndTurn).unwrap();
+    assert_eq!(logged(&game, EventKind::KnockOut).len(), 1);
+    assert_eq!(game.state.players[0].prizes.len(), 4);
+    assert!(game.state.players[1].discard.contains(&dragapult()));
+
+    // The Defending Pokémon retreated: it is not Knocked Out.
+    let mut game = go(s, 0);
+    game.step(&Action::Retreat { to: 0 }).unwrap();
+    assert!(game.state.players[1].bench[0].markers.is_empty());
+    game.step(&Action::EndTurn).unwrap();
+    assert!(logged(&game, EventKind::KnockOut).is_empty());
+    assert_eq!(game.state.players[0].prizes.len(), 6);
+}
+
+#[test]
+fn nullifying_zero_flips_a_coin_for_each_of_their_pokemon() {
+    // Mega Zygarde ex POR 47 Nullifying Zero: 150 to each Pokémon with heads; no Weakness for
+    // the Benched (Kangaskhan is weak to Fighting).
+    let zygarde = with_energy(print("POR", "47"), &[EnergyType::Fighting; 5]);
+    let mut s = setup(zygarde, InPlay::new(dragapult(), 0));
+    s.players[1].bench = vec![InPlay::new(kangaskhan(), 0), InPlay::new(latias(), 0)];
+    let game = flipped_as(&s, 1, &[], &[true, true, false]);
+    let mut damage = vec![game.state.players[1].active.as_ref().unwrap().damage];
+    damage.extend(game.state.players[1].bench.iter().map(|m| m.damage));
+    assert_eq!(damage, vec![150, 150, 0]);
+    let game = flipped_as(&s, 1, &[], &[false, false, true]);
+    assert_eq!(game.state.players[1].active.as_ref().unwrap().damage, 0);
+    assert_eq!(game.state.players[1].bench[1].damage, 150);
+    assert_eq!(game.state.turn, 4);
+}
+
+#[test]
+fn bemusing_aroma_paralyzes_and_poisons_on_heads_confuses_on_tails() {
+    // Lilligant BLK 7 Bemusing Aroma (30).
+    let s = setup(
+        with_energy(print("BLK", "7"), &[EnergyType::Grass]),
+        InPlay::new(dragapult(), 0),
+    );
+    let game = flipped(&s, &Action::Attack(0), true);
+    let (poisoned, _, rotation) = specials(&game, 1);
+    assert!(poisoned && matches!(rotation, Some(Rotation::Paralyzed { .. })));
+    let game = flipped(&s, &Action::Attack(0), false);
+    assert_eq!(specials(&game, 1), (false, false, Some(Rotation::Confused)));
+}
+
+#[test]
+fn upthrusting_horns_may_put_2_energy_of_a_stage_2_into_their_hand() {
+    // Paldean Tauros SSP 39 Upthrusting Horns (30).
+    let tauros = with_energy(print("SSP", "39"), &[EnergyType::Fighting; 2]);
+    let defender = with_energy(
+        dragapult(),
+        &[EnergyType::Fire, EnergyType::Psychic, EnergyType::Water],
+    );
+    let s = setup(tauros.clone(), defender);
+    let mut game = go(s.clone(), 0);
+    assert_eq!(game.legal_actions(), vec![Action::Yes, Action::Done]);
+    game.step(&Action::Yes).unwrap();
+    pick(&mut game, energy(EnergyType::Fire));
+    pick(&mut game, energy(EnergyType::Water));
+    // (The opponent also drew for their turn.)
+    assert_eq!(
+        game.state.players[1].hand[..2],
+        [energy(EnergyType::Fire), energy(EnergyType::Water)]
+    );
+    assert_eq!(
+        game.state.players[1].active.as_ref().unwrap().energy,
+        vec![energy(EnergyType::Psychic)]
+    );
+    // Declined: nothing moves.
+    let mut game = go(s, 0);
+    game.step(&Action::Done).unwrap();
+    assert_eq!(game.state.players[1].hand.len(), 1);
+    // A Basic Pokémon: no question.
+    let s = setup(tauros, with_energy(latias(), &[EnergyType::Fire]));
+    let game = go(s, 0);
+    assert_eq!(game.state.turn, 4);
+}
+
+#[test]
+fn blocking_stomp_stops_a_basic_defender_from_attacking() {
+    // Paldean Tauros SSP 101 Blocking Stomp (index 1, 90).
+    let tauros = with_energy(print("SSP", "101"), &[EnergyType::Fighting; 3]);
+    let game = go(setup(tauros.clone(), InPlay::new(latias(), 0)), 1);
+    assert_eq!(marker_kinds(&game, 1), vec![MarkerKind::CantAttack]);
+    let game = go(setup(tauros, InPlay::new(dragapult(), 0)), 1);
+    assert!(marker_kinds(&game, 1).is_empty());
+}
+
+#[test]
+fn target_together_flips_a_coin_for_each_tauros_in_play() {
+    // Tauros CRI 69 Target Together: 50 per heads to the chosen Pokémon, 2 Tauros in play.
+    let tauros = with_energy(print("CRI", "69"), &[EnergyType::Fire; 2]);
+    let mut s = setup(tauros, InPlay::new(dragapult(), 0));
+    s.players[0].bench = vec![
+        InPlay::new(print("SSP", "39"), 0),
+        InPlay::new(charmander(), 0),
+    ];
+    s.players[1].bench = vec![InPlay::new(kangaskhan(), 0)];
+    let choose = [theirs(Slot::Bench(0))];
+    let game = flipped_as(&s, 0, &choose, &[true, true]);
+    assert_eq!(game.state.players[1].bench[0].damage, 100);
+    let game = flipped_as(&s, 0, &choose, &[true, false]);
+    assert_eq!(game.state.players[1].bench[0].damage, 50);
+    let game = flipped_as(&s, 0, &[theirs(Slot::Active)], &[false, false]);
+    assert_eq!(game.state.players[1].active.as_ref().unwrap().damage, 0);
+    assert_eq!(game.state.turn, 4);
+}
+
+#[test]
+fn land_collapse_discards_more_after_an_ancient_supporter() {
+    // Great Tusk TEF 97 Land Collapse (0): 1 card, 4 with an Ancient Supporter played.
+    let tusk = with_energy(print("TEF", "97"), &[EnergyType::Fighting; 2]);
+    let mut s = setup(tusk, InPlay::new(dragapult(), 0));
+    s.players[1].deck = vec![water(); 10];
+    let game = go(s.clone(), 0);
+    // The opponent also drew for their turn.
+    assert_eq!(game.state.players[1].deck.len(), 8);
+    assert_eq!(game.state.players[1].discard.len(), 1);
+    // Explorer's Guidance TEF 147 (Ancient).
+    s.flags.supporter = Some(print("TEF", "147"));
+    let game = go(s.clone(), 0);
+    assert_eq!(game.state.players[1].deck.len(), 5);
+    assert_eq!(game.state.players[1].discard.len(), 4);
+    // An ordinary Supporter does not count.
+    s.flags.supporter = Some(boss());
+    let game = go(s, 0);
+    assert_eq!(game.state.players[1].discard.len(), 1);
 }

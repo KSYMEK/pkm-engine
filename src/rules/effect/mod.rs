@@ -427,6 +427,7 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         | Op::CopyOppActiveAttack(_)
         | Op::CopyAttack
         | Op::DamageToPer { .. }
+        | Op::DamageToFlips { .. }
         | Op::DamageToByCounters(_)
         | Op::DamageRepeat { .. } => attack_damage::options(state, f, op),
         Op::RareCandy
@@ -555,6 +556,7 @@ pub fn effect_prompt(state: &State) -> Option<EffectPrompt> {
         Op::Search { .. } | Op::SearchEach(_) => deck::prompt(f, op),
         Op::DamageTo { .. }
         | Op::DamageToPer { .. }
+        | Op::DamageToFlips { .. }
         | Op::DamageToByCounters(_)
         | Op::DamageRepeat { .. } => attack_damage::prompt(f, op),
         Op::RareCandy
@@ -789,6 +791,7 @@ fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
         | Op::FlipCoinsTimes(_)
         | Op::FlipUntilTailsTimes
         | Op::DamageEach { .. }
+        | Op::DamageFlipEach(_)
         | Op::Times(_)
         | Op::BonusPer(..)
         | Op::AddDamage(_)
@@ -798,6 +801,7 @@ fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
         Op::Mark { .. }
         | Op::LockThisAttack
         | Op::Inflict(..)
+        | Op::InflictTwo(..)
         | Op::LockItemsNextTurn
         | Op::LockStadiumsNextTurn
         | Op::LockEvolveNextTurn
@@ -1121,6 +1125,7 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             | Op::CopyBenchAttack(_)
             | Op::CopyOppActiveAttack(_)
             | Op::DamageToPer { .. }
+            | Op::DamageToFlips { .. }
             | Op::DamageToByCounters(_)
             | Op::DamageRepeat { .. },
             _,
