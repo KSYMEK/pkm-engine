@@ -536,3 +536,22 @@ fn wally_compassion_needs_a_hurt_mega_ex() {
     let game = Game::from_state(s, 1);
     assert!(!can_play(&game, wallys_compassion()));
 }
+
+fn legendary_trench() -> CardId {
+    print("DLR", "98")
+}
+
+#[test]
+fn legendary_trench_doubles_healing() {
+    // Pokémon Center Lady heals 120 instead of 60, and never more than the damage there is.
+    for (damage, left) in [(150, 30), (100, 0)] {
+        let mut s = trainer_base(3);
+        s.stadium = Some((legendary_trench(), 1));
+        s.players[0].hand = vec![center_lady()];
+        s.players[0].active.as_mut().unwrap().damage = damage;
+        let mut game = Game::from_state(s, 1);
+        play_trainer(&mut game, center_lady());
+        game.step(&choose_slot(Side::Mine, Slot::Active)).unwrap();
+        assert_eq!(damage_of(&game, 0, Slot::Active), left);
+    }
+}

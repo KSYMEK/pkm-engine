@@ -80,6 +80,18 @@ pub struct CardDef {
     /// Small image URL of the earliest printing; empty for cards gone from the source.
     #[serde(default)]
     pub image: String,
+    /// One half of a two-half Legendary Stadium (`None` for every other card).
+    #[serde(default)]
+    pub half: Option<Half>,
+}
+
+/// The halves of a Legendary Stadium are two cards with the same name, played together from the
+/// hand as one Stadium (`other_half`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Half {
+    Left,
+    Right,
 }
 
 impl CardDef {
@@ -157,6 +169,21 @@ static PRINTS: LazyLock<HashMap<(String, String), CardId>> = LazyLock::new(|| {
 /// Panics on a bad id.
 pub fn card(id: CardId) -> &'static CardDef {
     &DB[id as usize]
+}
+
+/// The other half of a two-half Legendary Stadium (same name, the other side); `None` otherwise.
+pub fn other_half(id: CardId) -> Option<CardId> {
+    static OTHER: LazyLock<Vec<Option<CardId>>> = LazyLock::new(|| {
+        DB.iter()
+            .map(|c| {
+                let half = c.half?;
+                DB.iter()
+                    .find(|o| o.name == c.name && o.half.is_some_and(|h| h != half))
+                    .map(|o| o.id)
+            })
+            .collect()
+    });
+    OTHER[id as usize]
 }
 
 pub fn all_cards() -> &'static [CardDef] {

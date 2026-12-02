@@ -1,6 +1,6 @@
 //! The complete, hashable game state.
 
-use crate::cards::{CardDef, CardId, card};
+use crate::cards::{CardDef, CardId, card, other_half};
 use crate::effects::{Filter, Ignore, MarkerKind};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -508,7 +508,9 @@ impl State {
         if let Some((c, owner)) = self.stadium
             && owner == player
         {
+            // A Legendary Stadium is in play as both of its halves.
             out.push(c);
+            out.extend(other_half(c));
         }
         out
     }

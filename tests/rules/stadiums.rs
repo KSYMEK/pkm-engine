@@ -468,3 +468,61 @@ fn spikemuth_gym_finds_a_marnies_pokemon() {
     // Once per turn.
     assert!(!game.legal_actions().contains(&Action::UseStadium));
 }
+
+/// The two halves of Legendary Pyroduct (DLR 94 left, DLR 95 right) and Summit's right half.
+fn pyroduct_left() -> CardId {
+    print("DLR", "94")
+}
+
+fn pyroduct_right() -> CardId {
+    print("DLR", "95")
+}
+
+fn summit_right() -> CardId {
+    print("DLR", "97")
+}
+
+#[test]
+fn legendary_stadium_halves_play_together() {
+    let with_hand = |hand: Vec<CardId>| {
+        let mut s = trainer_base(3);
+        s.players[0].hand = hand;
+        Game::from_state(s, 1)
+    };
+    // Two different cards: a half alone, two left halves, or halves of two Stadiums can't be played.
+    assert_ne!(pyroduct_left(), pyroduct_right());
+    assert!(!can_play(
+        &with_hand(vec![pyroduct_left()]),
+        pyroduct_left()
+    ));
+    assert!(!can_play(
+        &with_hand(vec![pyroduct_right()]),
+        pyroduct_right()
+    ));
+    let two_lefts = with_hand(vec![pyroduct_left(), pyroduct_left()]);
+    assert!(!can_play(&two_lefts, pyroduct_left()));
+    let mixed = with_hand(vec![pyroduct_left(), summit_right()]);
+    assert!(!can_play(&mixed, pyroduct_left()));
+    // Left and right together: one Stadium, played from the left half.
+    let mut game = with_hand(vec![pyroduct_left(), pyroduct_right(), water()]);
+    let before = game.state.cards_of(0).len();
+    assert!(can_play(&game, pyroduct_left()));
+    assert!(!can_play(&game, pyroduct_right()));
+    game.step(&Action::PlayTrainer(pyroduct_left())).unwrap();
+    assert_eq!(game.state.stadium, Some((pyroduct_left(), 0)));
+    assert_eq!(game.state.players[0].hand, vec![water()]);
+    assert_eq!(game.state.cards_of(0).len(), before);
+    assert_eq!(logged(&game, EventKind::PlayTrainer).len(), 2);
+    // Replaced by another Stadium: both halves go to the discard pile together.
+    let mut s = trainer_base(3);
+    s.stadium = Some((pyroduct_left(), 1));
+    s.players[0].hand = vec![academy()];
+    let mut game = Game::from_state(s, 1);
+    let theirs = game.state.cards_of(1).len();
+    game.step(&Action::PlayTrainer(academy())).unwrap();
+    assert_eq!(
+        sorted(game.state.players[1].discard.clone()),
+        sorted(vec![pyroduct_left(), pyroduct_right()])
+    );
+    assert_eq!(game.state.cards_of(1).len(), theirs);
+}

@@ -27,7 +27,7 @@ use super::knockout::resolve_knockouts;
 use super::marker::{self, now};
 use super::passive;
 use super::setup::{draw, remove_from_hand};
-use super::turn::{evolve, evolves_onto, put_on_bench, swap_active};
+use super::turn::{evolve, evolves_onto, put_on_bench, stadium_to_discard, swap_active};
 use super::{PRIZE_COUNT, bench, shuffle};
 use crate::actions::{Action, Side};
 use crate::cards::{CardId, Stage, Supertype, basics_of, card, provides};
@@ -622,6 +622,12 @@ fn discard_attacker_energy(state: &mut State, owner: usize, e: CardId) {
 /// The one path for healing: removes up to `amount` damage (never below 0) and logs a Heal event
 /// when something was healed. Special Conditions stay. Returns the HP healed.
 pub(crate) fn heal(state: &mut State, player: usize, slot: Slot, amount: u16) -> u16 {
+    // Legendary Trench: twice as much (never more than the damage there is).
+    let amount = if passive::stadium_passive(state) == Some(Passive::HealsDouble) {
+        amount.saturating_mul(2)
+    } else {
+        amount
+    };
     let Some(mon) = state.players[player].slot_mut(slot) else {
         return 0;
     };

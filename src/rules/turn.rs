@@ -1,5 +1,6 @@
 //! Main phase: draw at turn start, bench, Trainers, energy, evolution, retreat, end of turn.
 
+use std::iter;
 use std::mem::{replace, take};
 
 use rand_chacha::ChaCha8Rng;
@@ -10,7 +11,7 @@ use super::effect::{
 use super::knockout::resolve_knockouts;
 use super::{MAX_TURNS, attack, bench, energy, marker, passive, setup::remove_from_hand};
 use crate::actions::Action;
-use crate::cards::{CardId, EnergyType, Stage, Supertype, card};
+use crate::cards::{CardId, EnergyType, Half, Stage, Supertype, card, other_half};
 use crate::effects::{Filter, MarkerKind, Op, Passive, Target, Trigger, rule_effect};
 use crate::state::{
     Decision, EventKind, GameResult, InPlay, Pending, Rotation, Slot, Source, State, TurnFlags,
@@ -178,7 +179,15 @@ fn can_play_trainer(state: &State, c: CardId) -> bool {
             && state.flags.supporter.is_none()
             && (state.turn != 1 || e.ops.first() == Some(&Op::FirstTurnSupporter))
     } else if d.has_subtype("Stadium") {
-        !state.flags.stadium_played && state.stadium.is_none_or(|(s, _)| card(s).name != d.name)
+        // A Legendary Stadium is played from its left half, together with a right half in hand.
+        let halves = match d.half {
+            None => true,
+            Some(Half::Left) => other_half(c).is_some_and(|r| state.players[me].hand.contains(&r)),
+            Some(Half::Right) => false,
+        };
+        halves
+            && !state.flags.stadium_played
+            && state.stadium.is_none_or(|(s, _)| card(s).name != d.name)
     } else {
         false
     };
@@ -495,16 +504,33 @@ fn ability_actions(state: &State, out: &mut Vec<Action>) {
     }
 }
 
+/// The Stadium `c` of `owner` leaves play: it goes to their discard pile with its other half, if it
+/// has one (a Legendary Stadium), a Discard event each.
+pub(crate) fn stadium_to_discard(state: &mut State, c: CardId, owner: usize) {
+    for half in iter::once(c).chain(other_half(c)) {
+        state.players[owner].discard.push(half);
+        push_event(
+            state,
+            public_event(EventKind::Discard, owner, Some(half), 0),
+        );
+    }
+}
+
 /// Items and Supporters go to the discard at once, a Stadium replaces the one in play.
 fn play_trainer(state: &mut State, rng: &mut ChaCha8Rng, c: CardId) {
     let cur = state.current;
-    remove_from_hand(state, cur, c);
-    push_event(state, public_event(EventKind::PlayTrainer, cur, Some(c), 0));
+    // A Legendary Stadium's left half brings its right half from the hand.
+    for half in iter::once(c).chain(other_half(c)) {
+        remove_from_hand(state, cur, half);
+        push_event(
+            state,
+            public_event(EventKind::PlayTrainer, cur, Some(half), 0),
+        );
+    }
     let mut old_owner = None;
     if card(c).has_subtype("Stadium") {
         old_owner = state.stadium.take().map(|(old, owner)| {
-            state.players[owner].discard.push(old);
-            push_event(state, public_event(EventKind::Discard, owner, Some(old), 0));
+            stadium_to_discard(state, old, owner);
             owner
         });
         state.stadium = Some((c, cur));

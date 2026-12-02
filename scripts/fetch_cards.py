@@ -148,7 +148,10 @@ def gameplay_key(e):
         return json.dumps(["Basic Energy", e["provides"][0]], ensure_ascii=False)
     f = ["name", "supertype", "subtypes", "hp", "types", "evolves_from", "attacks",
          "abilities", "rules", "weakness", "resistance", "retreat"]
-    return json.dumps([e[k] for k in f], ensure_ascii=False)
+    vals = [e[k] for k in f]
+    if e.get("half"):  # the two halves of a Legendary Stadium are different cards
+        vals.append(e["half"])
+    return json.dumps(vals, ensure_ascii=False)
 
 
 # Upstream spelling fixes, applied to `name` and `evolves_from` of every card (output form).
@@ -163,6 +166,30 @@ NAME_FIXES = {
 EVOLVES_FROM_FIXES = {("30C", "96"): "Zorua"}  # Zoroark 30C 96
 # Adventure Lantern is an Item; upstream lists it as a Pokémon Tool.
 SUBTYPE_FIXES = {("DLR", "90"): ["Item"]}
+
+# Two-half Legendary Stadiums (Delta Reign): each half is its own card, played together as one
+# Stadium. Upstream prints the same text on both, so they merge into one entry: split by printing.
+HALVES = {
+    ("DLR", "94"): "left", ("DLR", "95"): "right",  # Legendary Pyroduct
+    ("DLR", "96"): "left", ("DLR", "97"): "right",  # Legendary Summit
+    ("DLR", "98"): "left", ("DLR", "99"): "right",  # Legendary Trench
+}
+
+
+def split_half(e):
+    """A merged two-half Stadium: `e` keeps the left half's printings and the returned copy holds
+    the right half's (`half` marks both). None when `e` is not such a card or is split already."""
+    halves = {HALVES.get(tuple(p)) for p in e["printings"]}
+    if e.get("half") or not {"left", "right"} <= halves:
+        return None
+    left = [p for p in e["printings"] if HALVES.get(tuple(p)) == "left"]
+    right = [p for p in e["printings"] if HALVES.get(tuple(p)) == "right"]
+    other = dict(e, printings=right, half="right")
+    if e.get("image"):
+        other["image"] = e["image"].replace(f"-{left[0][1]}/", f"-{right[0][1]}/")
+    e["printings"], e["half"] = left, "left"
+    return other
+
 
 EXTRA_SUBTYPES = {"Tera"}  # Terapagos ex PRE 92 lacks it upstream
 
@@ -220,11 +247,20 @@ def check(cards):
 
 
 def renormalize():
-    """Offline: apply normalize() to the existing data/cards.json (no download, same ids)."""
+    """Offline: apply normalize() to the existing data/cards.json (no download). Ids stay; a split
+    two-half Stadium keeps its id for the left half, the right half gets the next free id."""
     with open(OUT, encoding="utf-8") as f:
         data = json.load(f)
-    normalize(data["cards"])
-    save(data["cards"])
+    cards = data["cards"]
+    normalize(cards)
+    next_id = max(c["id"] for c in cards) + 1
+    for c in list(cards):
+        other = split_half(c)
+        if other:
+            other["id"] = next_id
+            next_id += 1
+            cards.append(other)
+    save(cards)
 
 
 def save(cards):
@@ -273,6 +309,10 @@ def main():
         e["legal"] = legal
         built.append((pr[0][:3], e, legal))
     normalize([e for _, e, _ in built])
+    for order, e, legal in list(built):
+        other = split_half(e)
+        if other:
+            built.append((order, other, legal))
     fresh = []  # (order, entry); entries keep an old id when their key is known
     for order, e, legal in built:
         ids = old_ids.get(gameplay_key(e))

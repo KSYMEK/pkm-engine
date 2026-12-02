@@ -1336,6 +1336,8 @@ pub enum Passive {
     /// with a working Ability, both players', except ones named like the holder (Froslass's
     /// Freezing Shroud; `checkup::pokemon_checkup`).
     CheckupCountersOnAbilities,
+    /// Stadium: every heal (both players') heals twice as much (Legendary Trench; `effect::heal`).
+    HealsDouble,
 }
 
 #[derive(Debug)]

@@ -55,6 +55,13 @@ pub(super) fn add_all(m: &mut Table) {
         "Attacks used by each Tera Pokémon in play (both yours and your opponent's) cost Colorless more.",
         passive_rule(Passive::TeraAttacksCostMore(1), vec![]),
     );
+    // Legendary Trench (the hook is `effect::heal`)
+    add(
+        m,
+        "legendary_trench_doubles_healing",
+        "Whenever a Pokémon (yours or your opponent's) is healed, double the amount of damage healed.",
+        passive_rule(Passive::HealsDouble, vec![]),
+    );
     // Legendary Pyroduct
     add(
         m,

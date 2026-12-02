@@ -262,6 +262,10 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   a fossil whose Ability has no program must not play (`fossil_abilities_must_have_programs`).
   Types of a Pokémon in play come from `passive::types`, never `top().types`.
 - **Printed data quirks** are fixed in `scripts/fetch_cards.py`, never in `data/cards.json`.
+- **Two-half Legendary Stadiums.** Each half is its own card (`CardDef.half`, split by printing in
+  `scripts/fetch_cards.py`). Only the left half is played, with a right half of the same Stadium from the hand
+  (`cards::other_half`); the Stadium in play is the left half, and `turn::stadium_to_discard` sends both halves to
+  the discard pile.
 
 ## 12. Templates, op families and counts
 

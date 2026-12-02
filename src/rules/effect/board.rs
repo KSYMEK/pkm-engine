@@ -7,7 +7,8 @@ use rand_chacha::ChaCha8Rng;
 use super::{
     EffectFrame, attack_name, attacker_slot, bench, blocked, choose, discard_tool, distinct, fits,
     frame, heal, marker, next_op, passive, public_event, push_event, reachable, removable_cards,
-    shuffle_deck, side_player, slot_actions, swap_active, take, target_slots, this_slot,
+    shuffle_deck, side_player, slot_actions, stadium_to_discard, swap_active, take, target_slots,
+    this_slot,
 };
 use crate::actions::{Action, Side};
 use crate::cards::card;
@@ -121,8 +122,7 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
 /// The Stadium in play goes to its owner's discard pile (a Discard event). Returns its owner.
 fn take_stadium(state: &mut State) -> Option<usize> {
     let (c, owner) = state.stadium.take()?;
-    state.players[owner].discard.push(c);
-    push_event(state, public_event(EventKind::Discard, owner, Some(c), 0));
+    stadium_to_discard(state, c, owner);
     Some(owner)
 }
 
@@ -430,9 +430,7 @@ pub(super) fn apply(
                 None => {
                     // The Stadium: its owner may have to fit their Bench to the new limit.
                     let (_, stadium_owner) = state.stadium.take().expect("a Stadium is in play");
-                    state.players[stadium_owner].discard.push(*c);
-                    let event = public_event(EventKind::Discard, stadium_owner, Some(*c), 0);
-                    push_event(state, event);
+                    stadium_to_discard(state, *c, stadium_owner);
                     next_op(state);
                     bench::enforce_bench_limits(state, stadium_owner);
                 }

@@ -102646,10 +102646,6 @@
     [
      "DLR",
      "94"
-    ],
-    [
-     "DLR",
-     "95"
     ]
    ],
    "hp": 0,
@@ -102666,7 +102662,8 @@
    ],
    "provides": [],
    "image": "https://images.scrydex.com/pokemon/me6-94/small",
-   "legal": true
+   "legal": true,
+   "half": "left"
   },
   {
    "id": 2148,
@@ -102680,10 +102677,6 @@
     [
      "DLR",
      "96"
-    ],
-    [
-     "DLR",
-     "97"
     ]
    ],
    "hp": 0,
@@ -102700,7 +102693,8 @@
    ],
    "provides": [],
    "image": "https://images.scrydex.com/pokemon/me6-96/small",
-   "legal": true
+   "legal": true,
+   "half": "left"
   },
   {
    "id": 2149,
@@ -102714,10 +102708,6 @@
     [
      "DLR",
      "98"
-    ],
-    [
-     "DLR",
-     "99"
     ]
    ],
    "hp": 0,
@@ -102734,7 +102724,8 @@
    ],
    "provides": [],
    "image": "https://images.scrydex.com/pokemon/me6-98/small",
-   "legal": true
+   "legal": true,
+   "half": "left"
   },
   {
    "id": 2150,
@@ -102879,6 +102870,99 @@
    "provides": [],
    "image": "https://images.scrydex.com/pokemon/me6-103/small",
    "legal": true
+  },
+  {
+   "id": 2154,
+   "name": "Legendary Pyroduct",
+   "supertype": "Trainer",
+   "subtypes": [
+    "Stadium"
+   ],
+   "regulation_mark": "J",
+   "printings": [
+    [
+     "DLR",
+     "95"
+    ]
+   ],
+   "hp": 0,
+   "types": [],
+   "evolves_from": null,
+   "attacks": [],
+   "abilities": [],
+   "weakness": null,
+   "resistance": null,
+   "retreat": 0,
+   "prize_value": 1,
+   "rules": [
+    "Evolution Pokémon in play (both yours and your opponent's) have no Abilities."
+   ],
+   "provides": [],
+   "image": "https://images.scrydex.com/pokemon/me6-95/small",
+   "legal": true,
+   "half": "right"
+  },
+  {
+   "id": 2155,
+   "name": "Legendary Summit",
+   "supertype": "Trainer",
+   "subtypes": [
+    "Stadium"
+   ],
+   "regulation_mark": "J",
+   "printings": [
+    [
+     "DLR",
+     "97"
+    ]
+   ],
+   "hp": 0,
+   "types": [],
+   "evolves_from": null,
+   "attacks": [],
+   "abilities": [],
+   "weakness": null,
+   "resistance": null,
+   "retreat": 0,
+   "prize_value": 1,
+   "rules": [
+    "Whenever a Colorless Pokémon (yours or your opponent's) is Knocked Out by damage from an attack from the opponent's Pokémon, that player takes 1 fewer Prize card."
+   ],
+   "provides": [],
+   "image": "https://images.scrydex.com/pokemon/me6-97/small",
+   "legal": true,
+   "half": "right"
+  },
+  {
+   "id": 2156,
+   "name": "Legendary Trench",
+   "supertype": "Trainer",
+   "subtypes": [
+    "Stadium"
+   ],
+   "regulation_mark": "J",
+   "printings": [
+    [
+     "DLR",
+     "99"
+    ]
+   ],
+   "hp": 0,
+   "types": [],
+   "evolves_from": null,
+   "attacks": [],
+   "abilities": [],
+   "weakness": null,
+   "resistance": null,
+   "retreat": 0,
+   "prize_value": 1,
+   "rules": [
+    "Whenever a Pokémon (yours or your opponent's) is healed, double the amount of damage healed."
+   ],
+   "provides": [],
+   "image": "https://images.scrydex.com/pokemon/me6-99/small",
+   "legal": true,
+   "half": "right"
   }
  ]
 }

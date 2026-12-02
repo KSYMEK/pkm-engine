@@ -3,7 +3,7 @@
 **A fast rules engine for the paper Pokémon Trading Card Game (Standard format), written in Rust,
 with Python bindings for building game-playing agents.**
 
-![Cards implemented: 1465 / 2154](https://img.shields.io/badge/cards_implemented-1465_%2F_2154-blue)
+![Cards implemented: 1532 / 2157](https://img.shields.io/badge/cards_implemented-1532_%2F_2157-blue)
 
 pkm-engine plays complete games of the current Standard format, card effects included, and gives
 agents a fixed observation and action encoding through a batched Python environment. It is meant
