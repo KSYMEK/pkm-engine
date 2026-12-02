@@ -102,7 +102,9 @@ fn counter_attacks_pick_one_target() {
     let mut game = go(s, 0);
     assert_eq!(game.legal_actions(), vec![theirs(Slot::Bench(0))]);
     game.step(&theirs(Slot::Bench(0))).unwrap();
-    assert_eq!(counters(&game), vec![(1, Some(charmander()), 60)]);
+    // Then Pokémon Checkup: the Poisoned Active gets its counter.
+    let poison = (1, Some(kangaskhan()), 10);
+    assert_eq!(counters(&game), vec![(1, Some(charmander()), 60), poison]);
 
     // Sinistcha ex TWM 210 Re-Brew: 2 counters per Basic Grass Energy in my discard pile.
     let (grass, wet) = (energy(Grass), energy(Water));

@@ -46,6 +46,31 @@ fn poison_and_burn_between_turns() {
 }
 
 #[test]
+fn checkup_damage_is_logged_as_counters() {
+    // Poisoned: 10 for player 1's Active. Poisoned and Burned: 10, then 20 for player 0's.
+    let mut s = base(3, 0);
+    s.players[1].active.as_mut().unwrap().poisoned = true;
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::EndTurn).unwrap();
+    assert_eq!(
+        logged(&game, EventKind::Counters),
+        vec![(1, Some(charmander()), 10)]
+    );
+
+    let mut s = base(3, 0);
+    let mon = s.players[0].active.as_mut().unwrap();
+    mon.poisoned = true;
+    mon.burned = true;
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::EndTurn).unwrap();
+    let c = Some(charmander());
+    assert_eq!(
+        logged(&game, EventKind::Counters),
+        vec![(0, c, 10), (0, c, 20)]
+    );
+}
+
+#[test]
 fn asleep_blocks_attack_and_retreat() {
     let mut s = base(3, 0);
     let mut mon = InPlay::new(charmander(), 0);

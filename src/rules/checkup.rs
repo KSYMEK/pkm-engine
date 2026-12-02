@@ -26,15 +26,12 @@ pub(crate) fn pokemon_checkup(state: &mut State, rng: &mut ChaCha8Rng) {
     // Festival Grounds: a Pokémon that became immune first recovers, so it takes no poison or burn.
     recover_immune(state);
     let (current, turn) = (state.current, state.turn);
-    // The extras first: Magmortar reads `burned` before the burn coin can clear it.
+    // The extras first: Magmortar reads `burned` before the burn coin can clear it. Every damage
+    // of the checkup is logged as a Counters event (extras are whole damage counters).
     for owner in [current, 1 - current] {
         let extra = checkup_extra(state, owner);
         if extra > 0 {
-            state.players[owner]
-                .active
-                .as_mut()
-                .expect("has extras")
-                .damage += extra;
+            put_counters(state, owner, Slot::Active, extra / 10);
         }
     }
     freezing_shroud(state);
@@ -42,15 +39,18 @@ pub(crate) fn pokemon_checkup(state: &mut State, rng: &mut ChaCha8Rng) {
         let Some(mon) = &state.players[owner].active else {
             continue;
         };
-        let (burned, asleep) = (mon.burned, mon.rotation == Some(Rotation::Asleep));
+        let (poisoned, burned) = (mon.poisoned, mon.burned);
+        let asleep = mon.rotation == Some(Rotation::Asleep);
         let burn_ends = burned && flip_coin(state, rng, owner);
         let wakes_up = asleep && flip_coin(state, rng, owner);
-        let mon = state.players[owner].active.as_mut().expect("checked above");
-        if mon.poisoned {
-            mon.damage += 10;
+        if poisoned {
+            put_counters(state, owner, Slot::Active, 1);
         }
         if burned {
-            mon.damage += 20;
+            put_counters(state, owner, Slot::Active, 2);
+        }
+        let mon = state.players[owner].active.as_mut().expect("checked above");
+        if burned {
             mon.burned = !burn_ends;
         }
         match mon.rotation {

@@ -154,7 +154,7 @@ kinds are only added at the end.
 | 14 | Shuffle | the deck's player | 0 | 0 |
 | 15 | Switch | the player whose Active Pokémon changed (Boss's Orders, Switch, every promotion to the Active Spot) | the new Active Pokémon | 0 |
 | 16 | Damage | the target's player | the target (top card) | damage from an attack after Weakness and Resistance, also from `DamageTo` (Cruel Arrow); no event for 0 damage |
-| 17 | Counters | the target's player | the target | damage counters in HP: +10 per counter (Phantom Dive); a move of counters (Adrena-Brain) gives two rows, the source with -10·n and the target with +10·n |
+| 17 | Counters | the target's player | the target | damage counters in HP: +10 per counter (Phantom Dive); a move of counters (Adrena-Brain) gives two rows, the source with -10·n and the target with +10·n. Pokémon Checkup logs its damage here too, in this order: each Active's extras in one row (Pecharunt ex, Magmortar, Perilous Jungle), Freezing Shroud, then after the checkup coins 10 for Poison and 20 for Burn |
 | 18 | Condition | the target's player | the target | 0 Poisoned, 1 Burned, 2 Asleep, 3 Confused, 4 Paralyzed |
 | 19 | ItemLock | the locked player | 0 | the turn in which they can't play Item cards |
 | 20 | ToHand | the card's player | the card | 0; only for cards from public places: the discard pile (Night Stretcher), revealed cards (Crispin), a Pokémon in play (Tuck Tail: all of its cards) |
