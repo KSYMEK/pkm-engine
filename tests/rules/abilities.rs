@@ -2,8 +2,9 @@
 
 use pkm_engine::actions::{Action, Side};
 use pkm_engine::cards::{CardId, EnergyType};
+use pkm_engine::effects::MarkerKind;
 use pkm_engine::game::Game;
-use pkm_engine::state::{Decision, EventKind, GameResult, InPlay, Pending, Rotation, Slot};
+use pkm_engine::state::{Decision, EventKind, GameResult, InPlay, Marker, Pending, Rotation, Slot};
 use pkm_engine::testing::{
     blank_state, coin_seed, energy, in_main, in_play, logged, options, print,
 };
@@ -1026,4 +1027,38 @@ fn memory_dive_uses_previous_evolutions_attacks() {
     // Attack(2) is Scorbunny's Wild Kick (30), paid with the Fire Energy.
     game.step(&Action::Attack(2)).unwrap();
     assert_eq!(hits(&game, 1), vec![(Some(charmander()), 30)]);
+}
+
+#[test]
+fn inherited_attacks_use_the_attackers_cost_modifiers() {
+    let relicanth = print("TEF", "84");
+    let stack = [print("MEG", "26"), print("MEG", "27"), print("MEG", "28")];
+    let fire = energy(EnergyType::Fire);
+    let wild_kick_legal = |mon: InPlay, behind_in_prizes: bool| {
+        let mut s = setup(mon, InPlay::new(charmander(), 0));
+        s.players[0].bench = vec![InPlay::new(relicanth, 0)];
+        if behind_in_prizes {
+            s.players[0].prizes = vec![water(); 6];
+            s.players[1].prizes = vec![water(); 3];
+        }
+        Game::from_state(s, 1)
+            .legal_actions()
+            .contains(&Action::Attack(2))
+    };
+    // Wild Kick (Scorbunny) costs [Colorless]: 1 Energy pays it.
+    assert!(wild_kick_legal(evolved(&stack, &[fire]), false));
+    // Rillaboom's Drum Beating: 1 Colorless more, so 1 Energy no longer pays it.
+    let mut hit = evolved(&stack, &[fire]);
+    hit.markers.push(Marker {
+        kind: MarkerKind::AttackAndRetreatCostMore(1),
+        turn: 3,
+    });
+    assert!(!wild_kick_legal(hit.clone(), false));
+    hit.energy.push(fire);
+    assert!(wild_kick_legal(hit, false));
+    // Counter Gain, behind in Prize cards: the Colorless leaves the cost, no Energy needed.
+    let mut held = evolved(&stack, &[]);
+    held.tool = Some(print("SSP", "169"));
+    assert!(!wild_kick_legal(held.clone(), false));
+    assert!(wild_kick_legal(held, true));
 }

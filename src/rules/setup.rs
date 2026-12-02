@@ -12,7 +12,9 @@ use crate::state::{
 };
 
 /// May `c` start as the Active Pokémon: a Basic Pokémon, or one with Cinderace's Explosiveness
-/// (put face down; it also saves its owner a mulligan).
+/// (put face down). It is offered only next to a Basic: the mulligan check needs a real Basic.
+// ponytail: the Ability is optional, so a hand with only Cinderace may start with it or mulligan;
+// the mulligan loop in `deal` runs before any decision, so that choice would need a rework of it.
 fn can_start(c: CardId) -> bool {
     card(c).is_basic_pokemon() || card_passives(c).contains(&Passive::StartActiveFromHand)
 }
@@ -55,7 +57,10 @@ pub(super) fn draw(state: &mut State, player: usize, n: usize) {
 }
 
 fn has_basic(state: &State, player: usize) -> bool {
-    state.players[player].hand.iter().any(|&c| can_start(c))
+    state.players[player]
+        .hand
+        .iter()
+        .any(|&c| card(c).is_basic_pokemon())
 }
 
 pub(super) fn remove_from_hand(state: &mut State, player: usize, c: CardId) {

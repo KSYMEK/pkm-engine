@@ -1126,8 +1126,9 @@ pub(crate) fn attack_cost(
     let Some(attacker) = &state.players[player].active else {
         return cost;
     };
-    // Only the attacker's own top card counts ("this Pokémon").
-    if text_card != attacker.top_card() {
+    // Only the attacker's own cards count ("this Pokémon"): its top card or, with Relicanth, a
+    // previous Evolution; a Benched Pokémon's attack (Memory Helix) is not its own.
+    if !attacker.cards.contains(&text_card) {
         return cost;
     }
     // Rillaboom's Drum Beating on this Pokémon.
@@ -1200,8 +1201,8 @@ fn ability_cost(
     let Some(attacker) = &state.players[player].active else {
         return Cow::Borrowed(&attack.cost);
     };
-    // Only the attacker's own top card counts ("this Pokémon").
-    if text_card != attacker.top_card()
+    // Only the attacker's own cards count ("this Pokémon").
+    if !attacker.cards.contains(&text_card)
         || passives(attacker).is_empty()
         || !abilities_on(state, player, Slot::Active)
     {

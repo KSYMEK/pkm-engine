@@ -2,11 +2,12 @@
 
 use pkm_engine::PRIZE_COUNT;
 use pkm_engine::actions::Action;
+use pkm_engine::cards::card;
 use pkm_engine::deck::Deck;
 use pkm_engine::encode::encode_action;
 use pkm_engine::game::Game;
 use pkm_engine::state::{Decision, EventKind, Pending};
-use pkm_engine::testing::finish_setup;
+use pkm_engine::testing::{finish_setup, print};
 use std::fs;
 
 fn decks() -> (Deck, Deck) {
@@ -146,4 +147,34 @@ fn setup_bench_events_are_private() {
         }
     }
     assert!(seen > 0);
+}
+
+#[test]
+fn cinderace_never_replaces_the_basic_for_the_mulligan() {
+    let cinderace = print("MEG", "28");
+    let deck =
+        Deck::parse("1 Charmander ASC 20\n1 Cinderace MEG 28\n58 Basic Fire Energy SVE 2").unwrap();
+    let (_, water) = decks();
+    let mut saw_both = false;
+    for seed in 0..60 {
+        let mut game = Game::new(&deck, &water, seed).unwrap();
+        game.step(&Action::GoFirst).unwrap();
+        // After the mulligans every opening hand has a real Basic Pokémon.
+        let hand = &game.state.players[0].hand;
+        let basic = hand.iter().any(|&c| card(c).is_basic_pokemon());
+        assert!(basic, "seed {seed}: opening hand without a Basic");
+        saw_both |= hand.contains(&cinderace);
+        // Every player's first decision offers Cinderace only when it is in hand.
+        while game.state.turn == 0 {
+            let acts = game.legal_actions();
+            if game.decision_player() == 0
+                && acts.contains(&Action::ChooseCard(cinderace))
+                && !game.state.players[0].hand.contains(&cinderace)
+            {
+                panic!("Cinderace offered but not in hand");
+            }
+            game.step(&acts[0]).unwrap();
+        }
+    }
+    assert!(saw_both);
 }
