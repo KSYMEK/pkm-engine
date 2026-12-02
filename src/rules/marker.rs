@@ -3,6 +3,7 @@
 //! turn (`expire`), or earlier when the Pokémon leaves the Active Spot or evolves
 //! (`InPlay::clear_conditions`).
 
+use super::effect::put_counters;
 use super::passive;
 use crate::effects::MarkerKind;
 use crate::state::{EventKind, InPlay, Marker, Slot, State, public_event, push_event};
@@ -37,19 +38,19 @@ pub(crate) fn has(mon: &InPlay, turn: u16, kind: MarkerKind) -> bool {
 }
 
 /// At the end of the current player's turn: their Active with a `KnockOutAtEnd` marker for this
-/// turn takes damage equal to its HP; the Checkup resolves the Knock Out (Pinsir's Slow Crunch).
+/// turn gets damage counters up to its HP (a Counters event, so replays see it); the Checkup
+/// resolves the Knock Out (Pinsir's Slow Crunch). Not an attack Knock Out: no `hit_by_attack`, not
+/// in `ko_last_turn`, so Maractus does not react (the same as a Checkup Knock Out).
 pub(crate) fn knock_out_at_end(state: &mut State) {
     let player = state.current;
     let Some(mon) = state.players[player].active.as_ref() else {
         return;
     };
     if has(mon, state.turn, MarkerKind::KnockOutAtEnd) {
-        let hp = passive::max_hp(state, mon);
-        state.players[player]
-            .active
-            .as_mut()
-            .expect("in play")
-            .damage = hp;
+        let left = passive::max_hp(state, mon).saturating_sub(mon.damage);
+        if left > 0 {
+            put_counters(state, player, Slot::Active, left / 10);
+        }
     }
 }
 

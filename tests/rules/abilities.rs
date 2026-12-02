@@ -1266,9 +1266,8 @@ fn flashing_draw_discards_lightning_from_itself_and_draws_to_six() {
     s.players[0].bench[0].energy = vec![lightning, water()];
     let mut game = Game::from_state(s, 1);
     game.step(&use_ability(Slot::Bench(0))).unwrap();
-    if !in_main(&game) {
-        game.step(&Action::ChooseCard(lightning)).unwrap();
-    }
+    assert!(!in_main(&game));
+    game.step(&Action::ChooseCard(lightning)).unwrap();
     assert!(in_main(&game));
     let me = &game.state.players[0];
     assert_eq!(me.bench[0].energy, vec![water()]);
@@ -1333,4 +1332,78 @@ fn final_chain_searches_for_any_card_when_knocked_out_by_an_attack() {
     game.step(&Action::Attack(0)).unwrap();
     assert!(in_main(&game));
     assert_eq!(game.state.players[1].hand, vec![water()]);
+}
+
+#[test]
+fn wonder_kiss_edges() {
+    let attack = Action::Attack(0);
+    let togekiss = || InPlay::new(print("SSP", "72"), 0);
+    // A Knock Out of the holder's own Active Pokémon (Poison at the Checkup): no coin for them.
+    let mut s = wonder_kiss_state(2);
+    s.players[0].active.as_mut().unwrap().damage = 70;
+    s.players[0].active.as_mut().unwrap().poisoned = true;
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::EndTurn).unwrap();
+    assert!(logged(&game, EventKind::CoinFlip).is_empty());
+    assert_eq!(game.state.players[0].prizes.len(), 6);
+    // A Benched Pokémon Knocked Out: no coin (Fezandipiti ex, Cruel Arrow: 100 to 1 Pokémon).
+    let mut s = setup(
+        with_energy(fezandipiti(), &[EnergyType::Water; 3]),
+        InPlay::new(charmander(), 0),
+    );
+    s.players[0].bench = vec![togekiss()];
+    s.players[1].bench = vec![InPlay::new(charmander(), 0)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&attack).unwrap();
+    game.step(&choose_slot(Side::Theirs, Slot::Bench(0)))
+        .unwrap();
+    assert_eq!(game.state.players[0].prizes.len(), 5);
+    assert!(logged(&game, EventKind::CoinFlip).is_empty());
+    // Its Ability is off (Midnight Fluttering on their Active): no coin.
+    let mut s = wonder_kiss_state(1);
+    s.players[1].active = Some(InPlay::new(flutter_mane(), 0));
+    s.players[1].active.as_mut().unwrap().damage = 80;
+    let mut game = Game::from_state(s, 1);
+    game.step(&attack).unwrap();
+    assert_eq!(game.state.players[0].prizes.len(), 5);
+    assert!(logged(&game, EventKind::CoinFlip).is_empty());
+    // Their Active Knocked Out at the Checkup does flip: heads takes 1 more.
+    let mut s = wonder_kiss_state(2);
+    s.players[1].active.as_mut().unwrap().damage = 70;
+    s.players[1].active.as_mut().unwrap().poisoned = true;
+    let heads = coin_seed(&s, &Action::EndTurn, true);
+    let mut game = Game::from_state(s, heads);
+    game.step(&Action::EndTurn).unwrap();
+    assert_eq!(logged(&game, EventKind::CoinFlip).len(), 1);
+    assert_eq!(game.state.players[0].prizes.len(), 4);
+}
+
+#[test]
+fn exploding_needles_edges() {
+    let maractus = || InPlay::new(print("JTG", "8"), 0);
+    // On the Bench: Knocked Out by an attack, nothing happens (Fezandipiti ex, Cruel Arrow).
+    let mut s = setup(
+        with_energy(fezandipiti(), &[EnergyType::Water; 3]),
+        InPlay::new(charmander(), 0),
+    );
+    let mut benched = maractus();
+    benched.damage = 50;
+    s.players[1].bench = vec![benched];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&choose_slot(Side::Theirs, Slot::Bench(0)))
+        .unwrap();
+    assert!(game.state.players[1].bench.is_empty());
+    assert_eq!(damage_on(&game, 0, Slot::Active), 0);
+    // Knocked Out at the Checkup (Poison), not by an attack: nothing happens.
+    let mut dying = maractus();
+    dying.damage = 290;
+    dying.poisoned = true;
+    let mut s = setup(with_energy(dragapult(), &[EnergyType::Water]), dying);
+    s.players[1].bench = vec![InPlay::new(charmander(), 0)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::EndTurn).unwrap();
+    game.step(&mine_slot(Slot::Bench(0))).unwrap();
+    assert_eq!(game.state.players[0].prizes.len(), 5);
+    assert_eq!(damage_on(&game, 0, Slot::Active), 0);
 }

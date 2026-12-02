@@ -955,12 +955,18 @@ fn overflowing_wishes_attaches_a_psychic_energy_to_each_benched_pokemon() {
     assert_eq!(me.deck.len(), 3);
     assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
     assert_eq!((game.state.turn, game.state.current), (4, 1));
-    // `Done` stops the search; the deck is shuffled.
+    // `Done` skips only the first Benched Pokémon; the second still gets one, then one shuffle.
     let mut game = Game::from_state(s.clone(), 1);
     game.step(&Action::Attack(0)).unwrap();
     game.step(&Action::Done).unwrap();
-    assert_eq!(game.state.players[0].deck.len(), 5);
+    assert_eq!(options(&game), (vec![psychic], true));
+    game.step(&Action::ChooseCard(psychic)).unwrap();
+    let me = &game.state.players[0];
+    assert!(me.bench[0].energy.is_empty());
+    assert_eq!(me.bench[1].energy, vec![psychic]);
+    assert_eq!(me.deck.len(), 4);
     assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    assert_eq!((game.state.turn, game.state.current), (4, 1));
     // The other print has the same text. No Bench: nothing happens, no shuffle.
     s.players[0].bench.clear();
     s.players[0].active = Some(with_energy(print("ASC", "89"), &[Psychic]));

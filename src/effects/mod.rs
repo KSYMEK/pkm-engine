@@ -254,7 +254,8 @@ pub enum Count {
     /// Damage the effect's Pokémon took from attacks during the opponent's last turn
     /// (`InPlay::attack_damage_turn`).
     DamageTakenLastTurn,
-    /// The owner's Pokémon in play with damage counters and this text in their name ("Tauros").
+    /// The owner's Pokémon in play with damage counters and this text in their name (`contains` is
+    /// deliberate: "has Tauros in its name" counts Paldean Tauros too).
     DamagedNamed(&'static str),
     /// The owner's Pokémon in play with this text in their name ("Tauros").
     InPlayNamed(&'static str),
@@ -595,7 +596,8 @@ pub enum Op {
     },
     PlaceCounters(u8, Target),
     /// Choice: damage counters move from one Pokémon to another one. `repeat`: any number of
-    /// moves, `Done` any time between them (Alakazam's Strange Hacking).
+    /// moves, `Done` any time between them (Alakazam's Strange Hacking). `max: u8::MAX` with
+    /// `repeat: false` moves all the counters of the source (Team Rocket's Wobbuffet).
     MoveCounters {
         max: u8,
         from: Target,

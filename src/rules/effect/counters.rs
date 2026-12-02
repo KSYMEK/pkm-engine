@@ -32,7 +32,7 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             to,
             repeat,
         } => match (f.target, f.target2) {
-            (None, _) if repeat => {
+            (None, _) => {
                 // Only a Pokémon its effects reach, with another one to move the counters to.
                 let sources = reachable(
                     state,
@@ -46,12 +46,11 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
                         out.push(Action::ChooseSlot { side, slot });
                     }
                 }
-                if !out.is_empty() {
+                if repeat && !out.is_empty() {
                     out.push(Action::Done);
                 }
                 out
             }
-            (None, _) => slot_actions(target_slots(state, f.owner, from, |m| m.damage > 0)),
             (Some(source), None) => slot_actions(move_targets(state, f, to, Some(source))),
             (Some((p, s)), Some(_)) => {
                 let counters = state.players[p].slot(s).expect("source is in play").damage / 10;

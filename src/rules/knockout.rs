@@ -308,7 +308,9 @@ pub(crate) fn resolve_knockouts(state: &mut State) {
         return;
     }
 
-    // Maractus and Pecharunt answer once the Knocked Out Pokémon are gone.
+    // Maractus and Pecharunt answer once the Knocked Out Pokémon are gone. The current player's
+    // frames are pushed last, so they resolve first (the same priority as the promotions below).
+    reactions.sort_by_key(|(owner, _)| *owner == state.current);
     for (owner, source) in reactions {
         push_frame(state, owner, source);
     }

@@ -105,7 +105,7 @@ fn plain(f: &EffectFrame, op: Op) -> Op {
 pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
     let me = &state.players[f.owner];
     match plain(f, op) {
-        // The next Benched Pokémon in turn gets a card; `Done` ends the search.
+        // The next Benched Pokémon in turn gets a card; `Done` skips only that Pokémon.
         Op::AttachToEachBenchedFromDeck(filter) => match me.bench.get(f.count as usize) {
             Some(_) => choose_or_done(distinct(&me.deck, |c| fits(filter, c)), !me.deck.is_empty()),
             None => Vec::new(),
@@ -434,6 +434,8 @@ pub(super) fn apply(
             let slot = Slot::Bench(frame(state).count);
             attach(state, Zone::Deck, *c, owner, slot);
         }
+        // This Benched Pokémon gets nothing; the next one is asked.
+        (Op::AttachToEachBenchedFromDeck(_), Action::Done) => frame(state).count += 1,
         (Op::AttachFromHand { .. }, Action::ChooseSlot { slot, .. }) => {
             frame(state).target = Some((owner, *slot));
         }

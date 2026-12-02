@@ -21,6 +21,8 @@ use crate::state::{
 /// The turn ends (before the Pokémon Checkup, a phase of its own): its Knock Outs are what "during
 /// your opponent's last turn" means for the next player.
 pub(crate) fn close_turn(state: &mut State) {
+    // Ruling: Prizes taken at the Pokémon Checkup (after this) are not "during the turn": they
+    // count for neither `prizes_taken_last` (Okidogi's Settle the Score) nor `ko_last_turn`.
     state.ko_last_turn = state.ko_this_turn;
     state.ko_cards_last = take(&mut state.ko_cards);
     state.ko_by_attack_last = state.ko_by_attack;

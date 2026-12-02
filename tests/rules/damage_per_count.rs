@@ -367,6 +367,26 @@ fn settle_the_score_counts_prizes_taken_last_turn() {
     let mut game = Game::from_state(s, 1);
     game.step(&Action::Attack(1)).unwrap();
     assert_eq!(hits(&game, 1)[0].1, 80);
+    // Ruling: a Prize card taken at the Pokémon Checkup (their Active dies of Poison after their
+    // turn ended) was not taken "during their turn": it does not count.
+    let mut s = blank_state(2, 1);
+    s.players[1].active = Some(with_energy(dragapult(), &[Water]));
+    let mut poisoned = mon(charmander());
+    poisoned.damage = 70;
+    poisoned.poisoned = true;
+    s.players[0].active = Some(poisoned);
+    s.players[0].bench = vec![okidogi()];
+    for pl in &mut s.players {
+        pl.deck = vec![water(); 10];
+        pl.prizes = vec![water(); 6];
+    }
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::EndTurn).unwrap();
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert_eq!(game.state.players[1].prizes.len(), 5);
+    assert_eq!((game.state.turn, game.state.current), (3, 0));
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(hits(&game, 1)[0].1, 80);
 }
 
 #[test]
@@ -418,7 +438,7 @@ fn buddy_blast_counts_ethans_adventure_in_the_discard_pile() {
     };
     assert_eq!(dealt(vec![]), Some(40));
     assert_eq!(dealt(vec![adventure]), Some(100));
-    // Other print, other cards: only Ethan's Adventure counts.
+    // Another print of Ethan's Adventure (DRI 221) counts too; other cards do not.
     let other = print("DRI", "221");
     assert_eq!(
         dealt(vec![adventure, other, water(), charmander()]),

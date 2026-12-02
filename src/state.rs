@@ -492,7 +492,11 @@ pub struct State {
     /// Triggered effects (owner, source) waiting for the attack to end, oldest first.
     pub queued: Vec<(usize, Source)>,
     /// By player: a Wonder Kiss coin for a Knocked Out Active Pokémon is still to be flipped
-    /// (`knockout::coin_prizes`); never seen between two decisions.
+    /// (`knockout::coin_prizes`); never seen between two decisions. Ruling: the coin is flipped at
+    /// the top of the advance loop, i.e. after any `OnKnockedOut` reaction frame (Maractus,
+    /// Pecharunt) and its second Knock Out pass.
+    // ponytail: a bool, so two Active Knock Outs before one flip would collapse into one coin;
+    // impossible with the current cards, make it a count if one can happen.
     pub coin_prizes: [bool; 2],
     /// The game ended as a Tie because of the turn or action limit.
     pub truncated: bool,

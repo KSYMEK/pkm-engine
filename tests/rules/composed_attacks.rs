@@ -806,9 +806,17 @@ fn rocket_mirror_moves_all_counters_from_a_benched_team_rocket_pokemon() {
     assert_eq!(game.state.turn, 4);
     // No damaged Team Rocket's Pokémon on the Bench: nothing happens.
     s.players[0].bench = vec![other];
-    let game = go(s, 0);
+    let game = go(s.clone(), 0);
     assert_eq!(game.state.turn, 4);
     assert_eq!(game.state.players[1].active.as_ref().unwrap().damage, 0);
+    // Their Active is shielded (Mist Energy): no Pokémon has a destination, nothing is asked.
+    let mut murkrow = InPlay::new(print("DRI", "127"), 0);
+    murkrow.damage = 30;
+    s.players[0].bench = vec![murkrow];
+    s.players[1].active.as_mut().unwrap().energy = vec![print("TEF", "161")];
+    let game = go(s, 0);
+    assert_eq!(game.state.turn, 4);
+    assert_eq!(game.state.players[0].bench[0].damage, 30);
 }
 
 #[test]
@@ -1005,4 +1013,38 @@ fn land_collapse_discards_more_after_an_ancient_supporter() {
     s.flags.supporter = Some(boss());
     let game = go(s, 0);
     assert_eq!(game.state.players[1].discard.len(), 1);
+}
+
+#[test]
+fn slow_crunch_knock_out_is_logged_as_counters_and_is_not_an_attack_knock_out() {
+    // The end-of-turn Knock Out is like a Checkup one: Maractus (JTG 8, Exploding Needles) does
+    // not react (no attack Knocked it Out), and the counters are in the log.
+    let pinsir = with_energy(print("TWM", "3"), &[EnergyType::Grass, EnergyType::Fire]);
+    let mut s = setup(pinsir, InPlay::new(print("JTG", "8"), 0));
+    s.players[1].bench = vec![InPlay::new(charmander(), 0)];
+    let mut game = go(s, 0);
+    game.step(&Action::EndTurn).unwrap();
+    assert_eq!(logged(&game, EventKind::KnockOut).len(), 1);
+    assert!(
+        logged(&game, EventKind::Counters)
+            .iter()
+            .any(|c| c.0 == 1 && c.2 > 0)
+    );
+    assert_eq!(game.state.players[0].active.as_ref().unwrap().damage, 0);
+}
+
+#[test]
+fn pouncing_trap_markers_end_when_the_defending_pokemon_leaves_the_active_spot() {
+    let stunfisk = with_energy(print("ASC", "62"), &[EnergyType::Lightning]);
+    let mut s = setup(stunfisk, InPlay::new(dragapult(), 0));
+    s.players[1].bench = vec![InPlay::new(charmander(), 0)];
+    s.players[1].hand = vec![print("MEG", "130")];
+    let mut game = go(s, 0);
+    assert_eq!(marker_kinds(&game, 1).len(), 2);
+    // A Switch moves it to the Bench: both markers are gone with it.
+    game.step(&Action::PlayTrainer(print("MEG", "130")))
+        .unwrap();
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert!(game.state.players[1].bench[0].markers.is_empty());
+    assert!(marker_kinds(&game, 1).is_empty());
 }

@@ -80,7 +80,7 @@ leaves the Active Spot or evolves. The value of a `Marker` event is the column m
 | 25 | damage is prevented | 1 / 0 (also when it only applies to some attackers) |
 | 26 | effects are prevented | 1 / 0 |
 | 27 | must flip before attacking | 1 / 0 (tails: the attack does not happen) |
-| 28 | other markers | 1 when the Pokémon has a `TakesMore`, `Retaliate` or `PreventDamageUpTo` marker |
+| 28 | other markers | 1 when the Pokémon has any other marker: `TakesMore`, `Retaliate`, `PreventDamageUpTo`, `SafeFromEx`, `TakesLessFrom`, `AttackAndRetreatCostMore`, `NoWeakness` or `KnockOutAtEnd` |
 
 Two limits of column 20:
 
