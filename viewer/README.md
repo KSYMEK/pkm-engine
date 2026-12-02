@@ -6,10 +6,18 @@ Plain HTML + ES modules + CSS, no build step and no libraries. Two pages share o
 - `index.html` + `replay.js`: step through a recorded replay file.
 - `board.js`: `renderBoard(root, step, cards, opts)` draws one game state; it knows nothing about
   servers or replay files. `markBoard(root, marks, choosing)` lights objects without a rebuild.
-- `text.js`: pure text helpers (`eventText`, `actionSentence`, `logRows`, `playedCards`, `playerName`), no DOM.
+- `text.js`: pure text helpers (`eventText`, `actionSentence`, `logRows`, `describeAction`, `eventWhy`,
+  `playedCards`, `playerName`), no DOM.
 - `log.js`: `renderLog()` draws the log rail for both pages: turn dividers, one row per action with its
   card, a sentence and its events. A hidden pick is headed by what it visibly did ("Agent discarded
-  Dragapult ex"), "Done" joins the row before it, repeated empty rows merge ("×3").
+  Dragapult ex"), "Done" joins the row before it, repeated empty rows merge ("×3"). Sentences name
+  the Pokémon in a place ("attached Fire Energy to Dragapult ex", not "to Bench 2"), a choice names
+  the card that asked ("Powerglass: Agent said yes"), a step that was the only legal action says
+  "only option", and each turn's first draw gets its own row under that turn. Events say why when
+  the step tells: "Poisoned: Dreepy got 1 damage counter", "Burned: …", "Freezing Shroud: …",
+  "Pokémon Checkup: …" (coins and Knock Outs of a plain End turn). Nothing is guessed: damage the
+  page can't explain stays a plain "got 2 damage counters". The cards cleared away by a Knock Out are
+  not listed as discards.
 - `style.css`: the "Sleeve & Mat" look (tokens at the top of the file).
 
 ## The table
@@ -61,17 +69,46 @@ unreachable.
 
 In your main phase the band lists every attack of your Active you can't use now, with the engine's
 reason (`attack_notes` in `/api/state`, from `Game.attack_blockers`): not enough Energy, a cost an
-effect changed, a lock, a Special Condition, the first turn. A Knock Out among the new log entries
+effect changed, a lock, a Special Condition, the first turn. The same reasons sit where the attacks
+are: your Active's menu lists them under the attacks you can use (so with a blocked attack the Active
+opens a menu instead of attacking at once), and when no attack is usable a click on the Active (not
+lit) still opens them. A click on the Stadium shows its rules text (`rules` in `cards`, sent for
+Stadiums), with "Use …" above it when you can use it. A Knock Out among the new log entries
 puts a banner over the prompt ("Agent's Mega Kangaskhan ex was Knocked Out — You took 3 Prize
 cards") until your next action, and its rows stand out in the log. A search of your own deck shows
 the deck even when no card fits ("No card in your deck fits this search — press Done to go on").
 
-After your move the server answers with a `recap` of the agent's actions since then (each with the
-events it caused and your view after it; the agent's card picks stay hidden). The page plays it back
-on the table, about 0.85 s per action: the played card lifts out of the band with a one-line caption,
-and the places it changed get a dashed rust marker. Click, Space or Enter skips to the end; the
-circular arrow in the band replays it. With reduced motion the turn is shown as a short list instead.
-The log groups the events under the action that caused them, with turn dividers.
+### The agent's turn
+
+After your move the server answers with a `recap` of the agent's steps since then (each with the
+events it caused and your view after it; the agent's card picks stay hidden). The page groups it
+into actions (a step and the choices that follow it: Ultra Ball, its discards, its search) and plays
+it back on the table, about 1.1 s per action. The action's card lifts out of the band with one
+sentence and its consequences: "Agent played Cyrano — took Meowth ex and Ethan's Ho-Oh ex ×2",
+"Agent's Dragapult ex used Phantom Dive — 200 damage to Meowth ex · 6 damage counters: 3 on
+Fezandipiti ex, 3 on Mega Kangaskhan ex", and a Knock Out on a red line of its own ("Your Meowth ex was
+Knocked Out — Agent took 2 Prize cards"). The rows of that action are highlighted in the log.
+
+Step through it with ← / → or the arrows in the band (that stops the playback); Escape, Enter, Space,
+"Back" or a click on the table returns to the game. Afterwards ← (or the circular arrow in the band)
+opens the turn again at its last action, until your next move. With reduced motion there is no
+playback: the turn is shown as a short list of the same sentences.
+
+### What changed since your last move
+
+During the recap and afterwards, until your next move, the places the agent changed keep a dashed
+rust ring and a short note on the card: the damage just taken ("−200"), "New", "Evolved", "Now
+Active", "+1 Energy", "New Tool"; a Prize pile shows "took 2", a new Stadium "New". Amber still wins
+where you can act. The notes are `opts.notes` of `renderBoard`.
+
+### Server data for the log
+
+Each log entry is `{turn, player, name, events, before}`: `before` is the Pokémon in play before the
+step, per player `[[top card, Special Conditions] | null (empty Active), ...Bench]`. Optional keys:
+`prompt` (the decision it answered, its text names the card), `forced` (it was the only legal
+action) and `ended` (the turn ended during it: its last events are the end of the turn and the next
+turn's first draw). Pokémon Checkup logs its damage as `Counters` events (Poison 10, Burn 20, the
+extras, Freezing Shroud), so the log can show it.
 
 Start the server with `python -m pkm_engine.play --deck-a decks/meta/dragapult.txt --deck-b decks/meta/dragapult.txt [--agent module:attr] [--port 8766] [--open]`
 (after `maturin develop`), then open `http://127.0.0.1:8766/`. It only accepts requests addressed to

@@ -3,9 +3,11 @@
 // Click a lit card: one action happens at once (or lights its targets); several open a small menu.
 // Only actions without a card (End turn, Yes/Done, ...) are band buttons, and "All actions" always
 // lists every legal action by name.
-// After your move the agent's turn plays back on the table (the server's `recap`), one action at a time.
+// After your move the agent's turn plays back on the table (the server's `recap`), one action at a
+// time; you can step through it (← / →) during the playback and afterwards. Until your next move
+// the table marks what changed since your last one.
 import { renderBoard, markBoard, placeNear, icon, cardInfo, cardEl, enableZoom } from "./board.js";
-import { eventText, actionSentence, plural, possessive, logRows, shownCard, playedCards } from "./text.js";
+import { eventText, plural, possessive, logRows, shownCard, playedCards, actionGroups, describeAction, eventWhy } from "./text.js";
 import { renderLog as drawLog } from "./log.js";
 
 const $ = (id) => document.getElementById(id);
@@ -23,9 +25,9 @@ let tickFrom = null; // view before the latest state: its changed numbers tick o
 let shownLog = []; // log entries (JSON) shown before, to mark the new ones
 let koNotes = []; // Knock Outs among the new log entries, with the Prize cards taken (the band banner)
 let logItems = []; // [row, element] of the log rail, to follow the recap
-let recap = null; // {i, timer} while the agent's turn plays back on the table
+let recap = null; // {groups, i, timer} while the table shows the agent's turn (timer null: stepping by hand)
 let recapList = false; // reduced motion: the agent's turn as a list above the band
-const RECAP_MS = 850;
+const RECAP_MS = 1100; // per action of the playback
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 let menuClosed = { key: null, at: 0 }; // the object whose menu just closed (a second click closes it)
 
@@ -88,7 +90,7 @@ async function update(method, path, body) {
   sel = null;
   if (els.menu.matches(":popover-open")) els.menu.hidePopover();
   if (!stale) renderLog();
-  if (!stale && path === "/api/act" && state.recap.length) return startRecap();
+  if (!stale && path === "/api/act" && state.recap.length) return startRecap(true);
   render();
   if (hadFocus) focusFirst();
 }
@@ -240,23 +242,44 @@ function promptText(p) {
 
 // ---------- marks: what is lit, selected and dimmed ----------
 
+// The view right after your last move, when the agent moved since: the table marks what changed.
+const since = () => (state.recap.length && !stale ? state.recap_start : null);
+
 function marksNow() {
-  const marks = {};
+  const marks = since() ? changes(since(), state.view) : {};
+  const add = (k, flag) => { marks[k] = marks[k] ? `${marks[k]} ${flag}` : flag; };
   if (!plan || busy || stale || state.result) return { marks, choosing: false };
   const { view, human, cards } = state;
   if (sel) {
-    marks[sel.key] = "selected";
-    for (const k of sel.option?.targets?.keys() || []) marks[k] = "lit";
+    add(sel.key, "selected");
+    for (const k of sel.option?.targets?.keys() || []) add(k, "lit");
     return { marks, choosing: true };
   }
   view.players[human].hand.forEach((id, i) => {
     const name = cardInfo(cards, id).name;
-    if (plan.hand.has(name) || plan.handPicks.has(name)) marks[`${human}:hand:${i}`] = "lit";
+    if (plan.hand.has(name) || plan.handPicks.has(name)) add(`${human}:hand:${i}`, "lit");
   });
-  for (const k of plan.mons.keys()) marks[k] = "lit";
-  for (const k of plan.picks.keys()) marks[k] = "lit";
+  for (const k of plan.mons.keys()) add(k, "lit");
+  for (const k of plan.picks.keys()) add(k, "lit");
+  // Nothing to do there, but a click explains: the Stadium's rules, why your attacks can't be used.
+  for (const k of ["stadium", `${human}:active:0`]) if (!plan.mons.has(k) && notesFor(k).length) add(k, "open");
   const choosing = view.pending != null && plan.picks.size + plan.handPicks.size + plan.tray.length > 0;
   return { marks, choosing };
+}
+
+// Lines that explain an object, shown in its menu: the Stadium's name and rules, and each attack
+// of your Active that can't be used now with the engine's reason.
+function notesFor(key) {
+  const { view, human, cards } = state;
+  if (key === "stadium" && view.stadium) {
+    const info = cardInfo(cards, view.stadium.card);
+    const owner = view.stadium.owner === human ? "your" : "the agent's";
+    return [{ label: `${info.name}: ${owner} Stadium`, head: true }, ...(info.rules?.length ? info.rules : ["No rules text."]).map((label) => ({ label }))];
+  }
+  if (key === `${human}:active:0` && !view.pending) {
+    return state.attack_notes.filter((n) => n.reason).map((n) => ({ label: `${n.name}: ${n.reason}` }));
+  }
+  return [];
 }
 
 // Selection changed: re-light the table (no rebuild, so lifts and rings animate) and redo the band.
@@ -281,30 +304,40 @@ function choose(o) {
   const name = o.dataset.zone === "hand" ? cardInfo(state.cards, o.dataset.card).name : null;
   if (name && plan.handPicks.has(name)) return act(plan.handPicks.get(name).index);
   const options = name ? plan.hand.get(name) : plan.mons.get(key);
-  if (!options) return cancel();
-  // One action: one click does it (a targeted one first lights its targets). Several: a menu.
-  if (options.length === 1 && !options[0].targets) return act(options[0].action.index);
+  const notes = name ? [] : notesFor(key);
+  if (!options) return notes.length ? openMenu(o, notes, key) : cancel();
+  // One action: one click does it (a targeted one first lights its targets). Several, or an action
+  // with something to explain (an attack you can't use, the Stadium's rules): a menu.
+  if (options.length === 1 && !options[0].targets && !notes.length) return act(options[0].action.index);
   sel = { key, option: null };
-  if (options.length === 1) {
+  if (options.length === 1 && !notes.length) {
     sel.option = options[0];
     return refresh();
   }
   refresh();
-  openMenu(o, options.map((opt) => ({
+  openMenu(o, [...options.map((opt) => ({
     label: opt.label,
     run: () => {
       if (!opt.targets) return act(opt.action.index);
       sel = { key, option: opt };
       refresh();
     },
-  })));
+  })), ...notes]);
 }
 
 // ---------- the small anchored menu (popover: escapes the table, closes on Escape / outside click) ----------
 
-function openMenu(anchor, items) {
+// items: {label, run, title} buttons, or {label, head} lines without `run` that only explain.
+function openMenu(anchor, items, key = sel?.key ?? null) {
   els.menu.replaceChildren();
   for (const it of items) {
+    if (!it.run) {
+      const line = node("div", it.head ? "why head" : "why", it.label);
+      line.setAttribute("role", "menuitem");
+      line.setAttribute("aria-disabled", "true");
+      els.menu.append(line);
+      continue;
+    }
     const b = node("button", "", it.label);
     b.type = "button";
     b.setAttribute("role", "menuitem");
@@ -315,7 +348,7 @@ function openMenu(anchor, items) {
     });
     els.menu.append(b);
   }
-  els.menu._key = sel?.key ?? null;
+  els.menu._key = key;
   els.menu.showPopover();
   placeNear(els.menu, anchor);
   els.menu.querySelector("button")?.focus();
@@ -430,12 +463,12 @@ function allActionsButton() {
 
 function replayButton() {
   const b = button("", (e) => {
-    e.stopPropagation(); // the table's own click handler would skip it right away
-    startRecap();
+    e.stopPropagation(); // the table's own click handler would close it right away
+    startRecap(false);
   }, "quiet small icon-only");
   b.append(icon("replay"));
-  b.title = "Replay the agent's turn";
-  b.setAttribute("aria-label", "Replay the agent's turn");
+  b.title = "Step through the agent's turn (←)";
+  b.setAttribute("aria-label", "Step through the agent's turn");
   return b;
 }
 
@@ -507,12 +540,6 @@ function names() {
   return labels;
 }
 
-function heading(entry, mon) {
-  if (entry.player == null) return entry.name;
-  const labels = names();
-  return actionSentence(entry.name, labels[entry.player], labels[1 - entry.player], mon);
-}
-
 // Length of the longest end of `old` that is also the start of `now` (capped lists that slide).
 function overlap(old, now) {
   let k = Math.min(old.length, now.length);
@@ -542,13 +569,14 @@ function knockOuts(entries) {
   const labels = names();
   const out = [];
   for (const entry of entries) {
-    for (const e of entry.events) {
+    entry.events.forEach((e, k) => {
       if (e.kind === "KnockOut") {
-        out.push(`${possessive(labels[e.player])} ${cardInfo(state.cards, e.card).name} was Knocked Out`);
+        const why = eventWhy(entry, k, state.cards);
+        out.push(`${why ? `${why}: ` : ""}${possessive(labels[e.player])} ${cardInfo(state.cards, e.card).name} was Knocked Out`);
       } else if (e.kind === "Prizes" && out.length) {
         out[out.length - 1] += ` — ${eventText(e, state.cards, labels, true)}`;
       }
-    }
+    });
   }
   return out;
 }
@@ -596,41 +624,71 @@ function changes(a, b) {
   return marks;
 }
 
-// Events that say what an action did; the heading already says what was played.
-const WEIGHT = { Switch: 0, KnockOut: 0, Prizes: 1, Damage: 1, Counters: 1, Condition: 2, ItemLock: 2 };
-
-// [heading, result] of one agent action; `before` = the view before it (names the Pokémon).
-// A hidden card pick is headed by what it visibly did ("Agent discarded Dragapult ex").
-function caption(entry, before) {
-  const mon = (mine, slot) => {
-    const pl = before?.players[mine ? entry.player : 1 - entry.player];
-    const m = slot === "Active" ? pl?.active : pl?.bench[Number(slot.slice(5)) - 1];
-    return m ? cardInfo(state.cards, m.cards[m.cards.length - 1]).name : null;
-  };
-  let events = entry.events;
-  let head = heading(entry, mon);
-  if (entry.name.startsWith("ChooseCard") && events[0]?.card != null) {
-    head = eventText(events[0], state.cards, names(), true);
-    events = events.slice(1);
+// Short notes on what changed between two views, for the places changes() marks: damage taken
+// ("−200"), "New", "Evolved", "Now Active", Energy and Tools, Prize cards taken, a new Stadium.
+function changeNotes(a, b) {
+  const notes = {};
+  if (!a) return notes;
+  for (const p of [0, 1]) {
+    const old = [a.players[p].active, ...a.players[p].bench];
+    const now = [b.players[p].active, ...b.players[p].bench];
+    now.forEach((m, i) => {
+      if (!m) return;
+      // The same Pokémon: same place and first card, else the only one with that first card.
+      const twins = old.filter((o) => o?.cards[0] === m.cards[0]);
+      const was = old[i]?.cards[0] === m.cards[0] ? old[i] : twins.length === 1 ? twins[0] : null;
+      if (!was && twins.length > 1) return; // can't tell which one it was
+      const text = [];
+      if (!was) text.push("New");
+      else {
+        if (i === 0 && was !== old[0]) text.push("Now Active");
+        if (m.cards.length > was.cards.length) text.push("Evolved");
+        const e = m.energy.length - was.energy.length;
+        if (e) text.push(`${e > 0 ? "+" : "−"}${Math.abs(e)} Energy`);
+        if (m.tool != null && m.tool !== was.tool) text.push("New Tool");
+      }
+      const hit = m.damage - (was?.damage ?? 0);
+      if (hit || text.length) notes[i ? `${p}:bench:${i - 1}` : `${p}:active:0`] = { hit, text };
+    });
+    const took = a.players[p].prizes - b.players[p].prizes;
+    if (took > 0) notes[`${p}:prizes:0`] = { text: [`took ${took}`] };
   }
-  const result = events
-    .filter((e) => WEIGHT[e.kind] !== undefined)
-    .sort((x, y) => WEIGHT[x.kind] - WEIGHT[y.kind])
-    .slice(0, 2)
-    .map((e) => eventText(e, state.cards, names(), true));
-  return [head, result.join(" · ")];
+  if (b.stadium && b.stadium.card !== a.stadium?.card) notes.stadium = { text: ["New"] };
+  return notes;
 }
 
-function startRecap() {
+// The name of the Pokémon an Attach event went to: the place of `player` whose Energy (or Tool)
+// holds one more of that card after the step than before. null when none does.
+function attachTarget(before, after, player, card) {
+  const n = (m) => (m ? m.energy.filter((c) => c === card).length + (m.tool === card ? 1 : 0) : 0);
+  const old = [before.players[player].active, ...before.players[player].bench];
+  const now = [after.players[player].active, ...after.players[player].bench];
+  const m = now.find((x, i) => x && n(x) > n(old[i]));
+  return m ? cardInfo(state.cards, m.cards[m.cards.length - 1]).name : null;
+}
+
+// The view before recap entry k.
+const viewBefore = (k) => (k ? state.recap[k - 1].view : state.recap_start);
+
+// One action of the agent's turn in words (text.js describeAction).
+function describe(group) {
+  const steps = group.map((k) => state.recap[k]);
+  const target = (s, e) => attachTarget(viewBefore(group[s]), state.recap[group[s]].view, e.player, e.card);
+  return describeAction(steps, state.cards, names(), target);
+}
+
+// auto: play the turn back (one action every RECAP_MS); else step through it by hand from action `at`.
+function startRecap(auto, at = 0) {
   sel = null;
   if (els.menu.matches(":popover-open")) els.menu.hidePopover();
-  if (calm.matches) {
+  if (auto && calm.matches) {
     recapList = true; // reduced motion: no playback, the whole turn as a short list
     render();
     return;
   }
-  recap = { i: 0, timer: null };
-  showRecapStep();
+  const groups = actionGroups(state.recap);
+  recap = { groups, i: Math.max(0, Math.min(at, groups.length - 1)), timer: null };
+  showRecapStep(auto);
 }
 
 function stopRecap() {
@@ -641,7 +699,7 @@ function stopRecap() {
   return true;
 }
 
-// Skip (or reach) the end of the playback: the real table comes back.
+// Leave the agent's turn: the real table comes back.
 function skipRecap() {
   if (!stopRecap()) return;
   tickFrom = state.recap[state.recap.length - 1].view;
@@ -649,45 +707,75 @@ function skipRecap() {
   focusFirst();
 }
 
-function showRecapStep() {
+// Step by hand (the playback stops); past the last action the real table comes back.
+function stepRecap(d) {
+  clearTimeout(recap.timer);
+  recap.timer = null;
+  const i = recap.i + d;
+  if (i >= recap.groups.length) return skipRecap();
+  if (i < 0) return;
+  const focused = document.activeElement?.dataset?.recap; // keep the focus on the same control
+  recap.i = i;
+  showRecapStep(false);
+  if (focused) (els.board.querySelector(`[data-recap=${focused}]:not(:disabled)`) || els.board.querySelector("[data-recap=next]")).focus();
+}
+
+function showRecapStep(auto) {
+  const { groups, i } = recap;
+  const group = groups[i];
   const list = state.recap;
-  const entry = list[recap.i];
-  const before = recap.i ? list[recap.i - 1].view : state.recap_start;
+  const before = viewBefore(group[0]);
+  const after = list[group[group.length - 1]].view;
   const { cards, human, log } = state;
   const hide = [0, 1].map((p) => p !== human);
-  const at = log.length - list.length + recap.i; // the recap is the end of the log
-  renderBoard(els.board, entry.view, cards, {
+  const at = log.length - list.length; // the recap is the end of the log
+  els.newGame.disabled = busy;
+  renderBoard(els.board, after, cards, {
     labels: names(), hideHands: hide, hideSetup: hide, top: 1 - human, prev: before,
-    marks: changes(before, entry.view), played: playedCards(log.slice(0, at + 1), entry.view.turn),
+    marks: changes(before, after), notes: changeNotes(before, after),
+    played: playedCards(log.slice(0, at + group[group.length - 1] + 1), after.turn),
   });
   const main = els.board.querySelector("[data-band=main]");
   const side = els.board.querySelector("[data-band=side]");
-  const [head, result] = caption(entry, before);
-  const box = node("div", "acted recap");
-  const id = shownCard(list, recap.i); // a choice shows the card it answers (Boss's Orders)
+  const { head, parts, kos } = describe(group);
+  const box = node("div", `acted recap${kos.length ? " has-ko" : ""}`);
+  const id = shownCard(list, group[0]); // a choice shows the card it answers (Boss's Orders)
   if (id != null) box.append(cardEl(cardInfo(cards, id), "lifted sleeve-top"));
   const text = node("div", "acted-text");
   text.append(node("div", "prompt", head));
-  if (result) text.append(node("div", "consequence", `→ ${result}`));
+  if (parts.length) text.append(node("div", "consequence", parts.join(" · ")));
+  for (const ko of kos) text.append(node("div", "ko-line", ko));
   box.append(text);
   main.replaceChildren(box);
-  main.title = result ? `${head} → ${result}` : head;
-  els.status.textContent = main.title;
-  const skip = button("Skip", skipRecap, "quiet small");
-  skip.title = "Skip to the end (click, Space or Enter)";
-  side.replaceChildren(node("span", "sub", `Agent's turn · ${recap.i + 1} / ${list.length}`), skip);
+  main.title = [head, ...parts, ...kos].join("\n");
+  els.status.textContent = `Agent's turn, ${i + 1} of ${groups.length}: ${[head, ...parts, ...kos].join(". ")}`;
+  const arrow = (dir, name, label) => {
+    const b = button("", () => stepRecap(dir), "quiet small icon-only");
+    b.dataset.recap = name;
+    b.append(icon(name));
+    b.title = label;
+    b.setAttribute("aria-label", label);
+    return b;
+  };
+  const prev = arrow(-1, "prev", "Previous action (←)");
+  prev.disabled = i === 0;
+  const count = node("span", "sub", `${i + 1} / ${groups.length}`);
+  count.title = "The agent's turn";
+  const back = button("Back", skipRecap, "small");
+  back.title = "Back to the game (Escape)";
+  side.replaceChildren(prev, count, arrow(1, "next", "Next action (→)"), back);
   // Follow along in the log.
   for (const [, li] of logItems) li.classList.remove("current");
-  const li = logItems.find(([row]) => row.steps.includes(at))?.[1];
-  if (li) {
-    li.classList.add("current");
-    els.log.scrollTop = li.offsetTop - els.log.offsetTop - els.log.clientHeight / 2;
+  const rows = logItems.filter(([row]) => group.some((k) => row.steps.includes(at + k)));
+  for (const [, li] of rows) li.classList.add("current");
+  if (rows.length) els.log.scrollTop = rows[0][1].offsetTop - els.log.offsetTop - els.log.clientHeight / 3;
+  if (auto) {
+    recap.timer = setTimeout(() => {
+      if (recap.i + 1 >= groups.length) return skipRecap();
+      recap.i += 1;
+      showRecapStep(true);
+    }, RECAP_MS);
   }
-  recap.timer = setTimeout(() => {
-    recap.i += 1;
-    if (recap.i < list.length) showRecapStep();
-    else skipRecap();
-  }, RECAP_MS);
 }
 
 // Reduced motion: the agent's turn as a numbered list above the band.
@@ -702,12 +790,13 @@ function recapPanel() {
     focusFirst();
   }, "quiet small"));
   const ol = node("ol");
-  state.recap.forEach((entry, i) => {
-    const [h, result] = caption(entry, i ? state.recap[i - 1].view : state.recap_start);
+  for (const group of actionGroups(state.recap)) {
+    const { head: h, parts, kos } = describe(group);
     const li = node("li", "", h);
-    if (result) li.append(node("span", "consequence", ` → ${result}`));
+    if (parts.length) li.append(node("span", "consequence", ` → ${parts.join(" · ")}`));
+    for (const ko of kos) li.append(node("div", "ko-line", ko));
     ol.append(li);
-  });
+  }
   panel.append(head, ol);
   return panel;
 }
@@ -733,13 +822,17 @@ function render() {
   renderBoard(els.board, view, cards, {
     labels: names(), hideHands: hide, hideSetup: hide, top: 1 - human, prev: tickFrom,
     interactive: true, marks, choosing, benchSlots, played: playedCards(state.log, view.turn),
+    notes: changeNotes(since(), view),
   });
   tickFrom = null;
   renderBand();
 }
 
 els.board.addEventListener("click", (e) => {
-  if (recap) return skipRecap(); // a click anywhere on the table skips the agent's turn
+  if (recap) { // a click anywhere on the table but the recap's buttons goes back to the game
+    if (!e.target.closest("[data-band=side] button")) skipRecap();
+    return;
+  }
   if (!state || busy) return;
   const o = e.target.closest("[data-key]");
   if (o?.dataset.zone === "discard") return;
@@ -752,9 +845,20 @@ els.board.addEventListener("click", (e) => {
 });
 
 document.addEventListener("keydown", (e) => {
-  if (recap && [" ", "Enter", "Escape"].includes(e.key)) {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (recap) {
+    // ← / → step through the agent's turn; Escape, Enter or Space go back to the game (Enter and
+    // Space on a focused button press that button).
+    if ((e.key === "Enter" || e.key === " ") && e.target.closest?.("button")) return;
+    const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (!d && !["Escape", "Enter", " "].includes(e.key)) return;
     e.preventDefault();
-    return skipRecap();
+    return d ? stepRecap(d) : skipRecap();
+  }
+  // ← on the table opens the agent's last turn at its last action.
+  if (e.key === "ArrowLeft" && state?.recap.length && !busy && !sel && !els.menu.matches(":popover-open")) {
+    e.preventDefault();
+    return startRecap(false, Infinity);
   }
   if (e.key !== "Escape" || !sel || els.menu.matches(":popover-open")) return;
   const key = sel.key;

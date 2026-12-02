@@ -11,7 +11,9 @@
 //     hideSetup:   [false, true]     a missing Active is drawn face down (turn-0 placement)
 //     prev:        step              the step before: numbers that changed since then tick once
 //     interactive: true              table objects are <button>s (the page handles clicks)
-//     marks:       {key: "lit" | "selected" | "agent"}, choosing: bool   see markBoard
+//     marks:       {key: "lit" | "selected" | "agent" | "open" (several: "lit agent")}, choosing: bool   see markBoard
+//     notes:       {key: {hit, text: [...]}}  what just changed there: damage taken (hit, < 0 = healed)
+//                                     and short words ("Evolved"), on Pokémon, Prizes and the Stadium
 //     benchSlots:  [5, 5]            at least this many Bench places per player
 //     played:      {now, cards: [{card, player}]}  cards played this (or last) turn, shown in
 //                                     the band next to the Stadium (text.js playedCards)
@@ -127,6 +129,17 @@ function num(value, before) {
   return n;
 }
 
+// What just changed on an object: damage taken ("−200"), then short words ("Evolved", "+1 Energy").
+function noteEl(note, extra = "") {
+  const n = el("span", `notes ${extra}`);
+  if (note.hit) n.append(el("span", "hit", note.hit > 0 ? `−${note.hit}` : `+${-note.hit}`));
+  for (const t of note.text || []) n.append(el("span", "change", t));
+  return n;
+}
+
+const noteLabel = (note) => [note.hit > 0 ? `took ${note.hit} damage` : note.hit < 0 ? `healed ${-note.hit}` : null, ...(note.text || [])]
+  .filter(Boolean).join(", ");
+
 // ---------- Pokémon in play ----------
 
 function monLabel(p, cards, where) {
@@ -161,7 +174,9 @@ function energyFan(p, cards) {
 function pokemon(p, cards, player, zone, index, where, opts, before) {
   const topId = p.cards[p.cards.length - 1];
   const same = before && before.cards[before.cards.length - 1] === topId;
-  const o = obj(opts, `mon ${zone}`, player, zone, index, monLabel(p, cards, where));
+  const note = opts.notes?.[`${player}:${zone}:${index}`];
+  const label = monLabel(p, cards, where) + (note ? ` · just now: ${noteLabel(note)}` : "");
+  const o = obj(opts, `mon ${zone}`, player, zone, index, label);
   o.dataset.card = topId;
 
   const holder = el("div", "holder");
@@ -178,6 +193,7 @@ function pokemon(p, cards, player, zone, index, where, opts, before) {
   }
   if (p.energy.length) card.append(energyFan(p, cards));
   if (p.tool != null) card.append(cardEl(cardInfo(cards, p.tool), "mini tool"));
+  if (note) card.append(noteEl(note));
   holder.append(card);
   o.append(holder);
 
@@ -226,14 +242,16 @@ function caption(count, before, text) {
 }
 
 // Prizes: six places in a 2×3 grid, face down while the Prize card is still there.
-function prizes(player, count, before, owner) {
+function prizes(player, count, before, owner, note) {
   const p = el("div", "obj prizes");
   p.dataset.key = `${player}:prizes:0`;
   p.setAttribute("role", "img");
-  p.setAttribute("aria-label", `${possessive(owner)} Prizes: ${count} left`);
+  p.setAttribute("aria-label", `${possessive(owner)} Prizes: ${count} left${note ? ` (${noteLabel(note)})` : ""}`);
   const grid = el("div", "prize-grid");
   for (let i = 0; i < Math.max(6, count); i++) grid.append(i < count ? backEl() : el("div", "card empty"));
-  p.append(grid, caption(count, before, "Prizes"));
+  const cap = caption(count, before, "Prizes");
+  if (note) cap.append(noteEl(note, "inline"));
+  p.append(grid, cap);
   return p;
 }
 
@@ -364,7 +382,7 @@ function side(root, p, pos, step, cards, opts) {
   const row = el("div", "active-row");
   const left = el("div", "piles left");
   const name = el("span", "side-name", owner);
-  left.append(name, prizes(p, pl.prizes, before?.prizes, owner));
+  left.append(name, prizes(p, pl.prizes, before?.prizes, owner, opts.notes?.[`${p}:prizes:0`]));
   const centre = el("div", "active-place");
   const where = `${possessive(owner)} Active`;
   if (pl.active) {
@@ -400,9 +418,12 @@ function band(step, cards, opts) {
     o.dataset.key = "stadium";
     o.dataset.zone = "stadium";
     o.dataset.card = step.stadium.card;
-    o.setAttribute("aria-label", `Stadium: ${info.name} (${owner})`);
+    const note = opts.notes?.stadium;
+    o.setAttribute("aria-label", `Stadium: ${info.name} (${owner})${note ? `, just now: ${noteLabel(note)}` : ""}`);
     o.title = `Stadium: ${info.name} (${owner})`;
-    o.append(cardEl(info));
+    const c = cardEl(info);
+    if (note) c.append(noteEl(note));
+    o.append(c);
     st.append(o);
   } else {
     st.append(el("div", "card empty", "Stadium"));
@@ -447,19 +468,21 @@ export function renderBoard(root, step, cards, opts = {}) {
 }
 
 // Light objects without rebuilding the table (so the lift and the rings can animate).
-// marks: {key: "lit" | "selected" | "agent"}; "agent" = the agent just changed this (recap).
-// choosing = dim everything that is not lit or selected.
-// Unmarked buttons do nothing: they get aria-disabled and leave the tab order.
+// marks: {key: flags}, flags space-separated: "lit" (you can act on it), "selected", "agent" (the
+// agent just changed this), "open" (it opens information, not lit). choosing = dim everything that
+// is not lit or selected. Buttons that are not lit, selected or open do nothing: they get
+// aria-disabled and leave the tab order.
 export function markBoard(root, marks = {}, choosing = false) {
   root.classList.toggle("choosing", Boolean(choosing));
   for (const e of root.querySelectorAll("[data-key]")) {
-    const m = marks?.[e.dataset.key];
-    e.classList.toggle("lit", m === "lit");
-    e.classList.toggle("selected", m === "selected");
-    e.classList.toggle("agent", m === "agent");
+    const m = (marks?.[e.dataset.key] || "").split(" ");
+    e.classList.toggle("lit", m.includes("lit"));
+    e.classList.toggle("selected", m.includes("selected"));
+    e.classList.toggle("agent", m.includes("agent"));
     if (e.tagName === "BUTTON" && e.dataset.zone !== "discard") { // the discard pile always opens
-      e.setAttribute("aria-disabled", String(!m));
-      e.tabIndex = m ? 0 : -1;
+      const on = m.includes("lit") || m.includes("selected") || m.includes("open");
+      e.setAttribute("aria-disabled", String(!on));
+      e.tabIndex = on ? 0 : -1;
     }
   }
 }

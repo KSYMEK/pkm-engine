@@ -1,6 +1,6 @@
 // Replay loading, playback controls and the step log. Drawing the table is board.js's job.
 import { renderBoard, icon, enableZoom, cardEl, cardInfo } from "./board.js";
-import { playerName as textName, logRows, shownCard, playedCards } from "./text.js";
+import { playerName as textName, logRows, shownCard, playedCards, boardOf } from "./text.js";
 import { renderLog } from "./log.js";
 
 const $ = (id) => document.getElementById(id);
@@ -114,11 +114,14 @@ function buildEntries() {
   entries = replay.steps.map((step, i) => {
     if (step.action == null) return { turn: 0, player: null, name: "Start of the game", events: step.events };
     const secret = hide && step.actor !== persp && step.action.startsWith("ChooseCard(");
+    const turn = i ? replay.steps[i - 1].turn : 0; // the turn the action was taken in
     return {
-      turn: i ? replay.steps[i - 1].turn : 0, // the turn the action was taken in
+      turn,
       player: step.actor,
       name: secret ? "ChooseCard" : step.action,
       events: step.events.filter((e) => !(hide && e.private_to != null && e.private_to !== persp)),
+      before: boardOf(replay.steps[i - 1]),
+      ended: step.turn > turn,
     };
   });
 }
@@ -136,7 +139,7 @@ function buildLog() {
     onPick: (row) => { stop(); go(row.steps[row.steps.length - 1]); },
   });
   rowEls = [];
-  rows.forEach((row, k) => { for (const i of row.steps) rowEls[i] = items[k]; });
+  rows.forEach((row, k) => { if (!row.auto) for (const i of row.steps) rowEls[i] = items[k]; }); // a turn's first draw rides on the step before
 }
 
 // ---------- showing a step ----------
@@ -205,7 +208,6 @@ function stop() {
   clearTimeout(timer);
   timer = null;
   setPlayButton(false);
-enableZoom();
 }
 
 function tick() {

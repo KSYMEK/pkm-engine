@@ -263,6 +263,14 @@ def test_new_events_and_public_name():
     assert play.public_name("PlayTrainer(Ultra Ball)") == "PlayTrainer(Ultra Ball)"
 
 
+def test_stadiums_carry_their_rules_text():
+    read = lambda p: open(p, encoding="utf-8").read()  # noqa: E731
+    cards = play.card_table(pkm_engine.Game(read("decks/meta/dragapult.txt"), read("decks/meta/mega-rayquaza.txt"), record=True))
+    stadiums = [c for c in cards.values() if "Stadium" in c["subtypes"]]
+    assert stadiums and all(c["rules"] for c in stadiums)
+    assert all("rules" not in c for c in cards.values() if "Stadium" not in c["subtypes"])
+
+
 def test_log_and_recap_follow_the_game():
     # Meta decks: the agent searches and picks cards, so hidden picks must stay hidden.
     server = play.make_server(
@@ -293,6 +301,10 @@ def test_log_and_recap_follow_the_game():
             for r in recap:
                 assert r["view"]["players"][1]["hand"] == []
                 saw_recap = True
+            # Every step knows the board before it; `ended` marks the steps after which the turn changed.
+            for i, e in enumerate(log[1:-1], 1):
+                assert len(e["before"]) == 2
+                assert e.get("ended", False) == (log[i + 1]["turn"] > e["turn"])
             # Every visible event sits under the step that caused it.
             flat = [e for entry in log for e in entry["events"]]
             if len(log) < play.LOG_SIZE:

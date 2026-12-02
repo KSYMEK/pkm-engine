@@ -102,7 +102,7 @@ Restrained and role-driven: graphite neutrals, two sleeve hues, one amber signal
 - **Raised Graphite** (`raised`): popovers, choice tray, recap list.
 - **Text / Muted** (`text`, `muted`): primary and secondary copy, both at least 4.5:1 on their surfaces.
 - **Damage Red** (`damage`): the damage chip only. **Error Salmon** (`error`): error prompts only.
-- **Agent Mark** (`agent-mark`): dashed ring on whatever the agent just changed (turn recap).
+- **Agent Mark** (`agent-mark`): dashed ring on whatever the agent just changed (turn recap, and on the table until your next move), and the fill of the short change notes on those cards ("Evolved", "took 2"). The damage just taken ("−200") is a dark chip with a Damage Red border.
 
 ### Named Rules
 **The Amber Means Act Rule.** Amber marks only what you can click now. It is never decoration, status, or branding.

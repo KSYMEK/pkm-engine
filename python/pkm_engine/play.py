@@ -14,7 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable
 
-from pkm_engine import Game, deck_cards
+from pkm_engine import Game, card_data_json, deck_cards
 from pkm_engine.agents import Agent, load_agent
 
 DEFAULT_VIEWER_DIR = Path(__file__).resolve().parents[2] / "viewer"
@@ -46,6 +46,26 @@ def public_name(name: str) -> str:
     return "ChooseCard" if name.startswith("ChooseCard(") else name
 
 
+def board(view: dict[str, Any]) -> list[list[Any]]:
+    """Per player, the Pokémon in play as [top card, Special Conditions]: the Active first (None
+    when empty), then the Bench. The page names the places an action names ("Bench2") with it."""
+
+    def mon(m: dict[str, Any] | None) -> list[Any] | None:
+        return None if m is None else [m["cards"][-1], m["conditions"]]
+
+    return [[mon(p["active"])] + [mon(m) for m in p["bench"]] for p in view["players"]]
+
+
+def card_table(game: Game) -> dict[str, Any]:
+    """The cards of both decks for the page; a Stadium also gets its rules text."""
+    cards = json.loads(game.cards_json())
+    data = {c["id"]: c for c in json.loads(card_data_json())["cards"]}
+    for cid, c in cards.items():
+        if "Stadium" in c["subtypes"]:
+            c["rules"] = data[int(cid)]["rules"]
+    return cards
+
+
 class AgentError(Exception):
     """The agent raised or returned an illegal action."""
 
@@ -68,6 +88,7 @@ class PlaySession:
         self.human = human
         self.lock = threading.Lock()
         self.game = Game(deck_a, deck_b, seed=seed, record=True)
+        self.cards = card_table(self.game)  # the same decks in every new game
         self.version = 0  # +1 on every applied step and new game: lets the page detect a stale view
         # The human's own decklist is public to them (the page deduces Prize cards from it).
         counts = collections.Counter(deck_cards(self.decks[human]))
@@ -78,9 +99,12 @@ class PlaySession:
         return json.loads(self.game.view_json(self.human))
 
     def reset_log(self) -> None:
-        """Every step is logged as {turn, player, name, events}: the events it caused that the human
-        can see. `recap` holds the agent's steps since the human's last one, each with the human's
-        view after it (`recap_start` = the view before the first)."""
+        """Every step is logged as {turn, player, name, events, before}: the events it caused that
+        the human can see and the Pokémon in play before it (`board`). Optional keys: `prompt` (the
+        decision it answered), `forced` (it was the only legal action) and `ended` (the turn ended
+        during it, so its last events are the end of the turn and the next turn's draw). `recap`
+        holds the agent's steps since the human's last one, each with the human's view after it
+        (`recap_start` = the view before the first)."""
         self.last_view = self.view()
         self.log: list[dict[str, Any]] = [
             {"turn": 0, "player": None, "name": "Start of the game", "events": self.last_view["events"]}
@@ -96,13 +120,22 @@ class PlaySession:
     def step(self, index: int) -> None:
         game = self.game
         player, turn, name = game.decision_player(), game.turn(), game.action_name(index)
+        # The decision being answered: its text names the card (public, unlike the agent's picks).
+        prompt = json.loads(game.view_json(player))["pending"]
+        forced = len(game.legal_actions()) == 1
         game.step(index)
         self.version += 1
         before, self.last_view = self.last_view, self.view()
         if player != self.human:
             name = public_name(name)
         events = new_events(before["events"], self.last_view["events"])
-        entry = {"turn": turn, "player": player, "name": name, "events": events}
+        entry = {"turn": turn, "player": player, "name": name, "events": events, "before": board(before)}
+        if prompt:
+            entry["prompt"] = prompt
+        if forced:
+            entry["forced"] = True
+        if game.turn() > turn:
+            entry["ended"] = True
         self.log = (self.log + [entry])[-LOG_SIZE:]
         if player == self.human:
             self.recap, self.recap_start = [], None
@@ -134,7 +167,7 @@ class PlaySession:
         result = json.loads(game.replay_json())["result"] if game.is_over() else None
         return {
             "view": json.loads(game.view_json(self.human)),
-            "cards": json.loads(game.cards_json()),
+            "cards": self.cards,
             "human": self.human,
             "actions": [{"index": i, "name": n} for i, n in names],
             "result": result,

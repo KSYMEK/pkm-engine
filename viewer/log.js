@@ -25,7 +25,7 @@ export function renderLog(ol, rows, cards, labels, plain, opts = {}) {
       items.push(node("li", "turn", turn ? `Turn ${turn}` : "Setup"));
     }
     const who = row.player == null ? "" : opts.side?.(row.player) || "";
-    const li = node("li", `entry ${who}${opts.fresh?.(row) ? " fresh" : ""}`);
+    const li = node("li", `entry ${who}${opts.fresh?.(row) ? " fresh" : ""}${row.auto ? " auto" : ""}`);
     if (row.card != null) {
       const info = cardInfo(cards, row.card);
       const thumb = cardEl(info, "thumb");
@@ -36,6 +36,7 @@ export function renderLog(ol, rows, cards, labels, plain, opts = {}) {
     }
     const head = node("div", "head", row.count > 1 ? `${row.heading} ×${row.count}` : row.heading);
     if (opts.num) head.prepend(node("span", "n", opts.num(row)));
+    if (row.forced) head.append(node("span", "forced", " · only option"));
     li.append(head);
     if (row.events.length) {
       const ul = node("ul");
@@ -46,7 +47,7 @@ export function renderLog(ol, rows, cards, labels, plain, opts = {}) {
           ev.append(icon("lock"));
           ev.title = lock;
         }
-        ev.append(eventText(e, cards, labels, plain));
+        ev.append(e.why ? `${e.why}: ${eventText(e, cards, labels, plain)}` : eventText(e, cards, labels, plain));
         ul.append(ev);
       }
       li.append(ul);
