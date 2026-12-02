@@ -179,7 +179,7 @@ pub enum MarkerKind {
     /// It has no Weakness (`passive::weakness`).
     NoWeakness,
     /// It is Knocked Out at the end of the turn the marker applies to (Pinsir's Slow Crunch;
-    /// `effect::end_of_turn_knock_outs`).
+    /// `marker::knock_out_at_end`).
     KnockOutAtEnd,
 }
 

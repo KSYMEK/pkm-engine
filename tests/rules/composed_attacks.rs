@@ -1048,3 +1048,34 @@ fn pouncing_trap_markers_end_when_the_defending_pokemon_leaves_the_active_spot()
     assert!(game.state.players[1].bench[0].markers.is_empty());
     assert!(marker_kinds(&game, 1).is_empty());
 }
+
+#[test]
+fn slow_crunch_knock_out_is_not_healed_away_by_a_sleeping_snorlax() {
+    // Snorlax 30C 119 (Good Sleep) heals all damage in the Checkup while Asleep, but Slow Crunch's
+    // Knock Out still happens.
+    let asleep = |g: &Game| {
+        g.state.players[1].active.as_ref().map(|m| m.rotation) == Some(Some(Rotation::Asleep))
+    };
+    let mut tested = 0;
+    for seed in 0..60 {
+        let pinsir = with_energy(print("TWM", "3"), &[EnergyType::Grass, EnergyType::Fire]);
+        let mut snorlax = InPlay::new(print("30C", "119"), 0);
+        snorlax.rotation = Some(Rotation::Asleep);
+        let mut s = setup(pinsir, snorlax);
+        s.players[1].bench = vec![InPlay::new(charmander(), 0)];
+        let mut game = Game::from_state(s, seed);
+        game.step(&Action::Attack(0)).unwrap();
+        if !asleep(&game) {
+            continue;
+        }
+        game.step(&Action::EndTurn).unwrap();
+        // Only the seeds where Snorlax stays Asleep through its own Checkup count.
+        let koed = !logged(&game, EventKind::KnockOut).is_empty();
+        if !koed && !asleep(&game) {
+            continue;
+        }
+        tested += 1;
+        assert!(koed, "seed {seed}");
+    }
+    assert!(tested > 0);
+}

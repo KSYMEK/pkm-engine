@@ -582,8 +582,14 @@ fn has_ex_in_play(state: &State, player: usize) -> bool {
 }
 
 /// Weakness of `mon` (a Pokémon of `owner`): Psychic for a Dragon under Fairy Zone.
-pub(crate) fn weakness(state: &State, owner: usize, mon: &InPlay) -> Option<EnergyType> {
-    if now(mon, state.turn).any(|kind| kind == MarkerKind::NoWeakness) {
+/// `markers` false: a marker on `mon` (Metal Defender) is a defender effect and does not count.
+pub(crate) fn weakness(
+    state: &State,
+    owner: usize,
+    mon: &InPlay,
+    markers: bool,
+) -> Option<EnergyType> {
+    if markers && now(mon, state.turn).any(|kind| kind == MarkerKind::NoWeakness) {
         return None;
     }
     if types(mon).contains(&EnergyType::Dragon)
@@ -597,6 +603,8 @@ pub(crate) fn weakness(state: &State, owner: usize, mon: &InPlay) -> Option<Ener
 
 /// HP of `mon`: printed, plus a Tool like Hero's Cape or an Energy like Growing Grass, minus Gravity Mountain for a Stage 2.
 /// Read on every observation of every Pokémon: the `State::absent` kinds cost nothing.
+/// `mon` must point into `state`: Ability sources (Conkeldurr, Okidogi, Brambleghast) find its place by
+/// address, so a clone gets none of them.
 pub fn max_hp(state: &State, mon: &InPlay) -> u16 {
     let mut hp = mon.printed_hp();
     if !state.absent.fossils
@@ -664,6 +672,7 @@ pub fn max_hp(state: &State, mon: &InPlay) -> u16 {
 
 /// Its damage reached its HP. No Pokémon in play has 0 HP (fossils have 60, a Stage 2 under
 /// Gravity Mountain keeps some), so an undamaged one is never Knocked Out: no `max_hp` needed.
+/// `mon` must point into `state` (see `max_hp`).
 pub fn knocked_out(state: &State, mon: &InPlay) -> bool {
     debug_assert!(
         max_hp(state, mon) > 0,
@@ -1075,10 +1084,10 @@ pub(crate) fn attack_bonus(state: &State, owner: usize, vs_ex: bool) -> u16 {
             match p {
                 Passive::DamagedDealsMore(more) if atk.damage >= 20 => n += more,
                 Passive::DealsMoreVsAbility(more)
-                    if state.players[1 - owner]
-                        .active
-                        .as_ref()
-                        .is_some_and(|d| fits_mon(Filter::PokemonWithAbility, d)) =>
+                    if state.players[1 - owner].active.as_ref().is_some_and(|d| {
+                        fits_mon(Filter::PokemonWithAbility, d)
+                            && abilities_on(state, 1 - owner, Slot::Active)
+                    }) =>
                 {
                     n += more;
                 }

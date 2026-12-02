@@ -5,7 +5,7 @@ use crate::common::*;
 use pkm_engine::actions::Action;
 use pkm_engine::cards::EnergyType::{Darkness, Fire, Metal, Psychic, Water};
 use pkm_engine::cards::{CardId, EnergyType};
-use pkm_engine::effects::MarkerKind;
+use pkm_engine::effects::{Filter, MarkerKind};
 use pkm_engine::game::Game;
 use pkm_engine::state::{EventKind, InPlay, Marker, Rotation, Slot, State};
 use pkm_engine::testing::{blank_state, coin_seed, energy, logged, print};
@@ -345,6 +345,20 @@ fn ignore_defender_effects_skips_every_defender_source() {
     let mut safe = InPlay::new(charmander(), 0);
     safe.markers.push(marker(MarkerKind::SafeFromEx));
     let game = attack(drill(), 1, safe, None);
+    assert_eq!(hits(&game, 1), vec![(Some(charmander()), 150)]);
+    // Archaludon ex's no-Weakness marker and Bronzong's Metal Block marker are defender effects too.
+    let veluza = || with_energy(print("SCR", "45"), &[Water; 4]);
+    let mut weak = InPlay::new(charmander(), 0);
+    let game = attack(veluza(), 0, weak.clone(), None);
+    assert_eq!(hits(&game, 1), vec![(Some(charmander()), 220)]);
+    weak.markers.push(marker(MarkerKind::NoWeakness));
+    let game = attack(veluza(), 0, weak, None);
+    assert_eq!(hits(&game, 1), vec![(Some(charmander()), 220)]);
+    let mut blocked = InPlay::new(charmander(), 0);
+    blocked
+        .markers
+        .push(marker(MarkerKind::TakesLessFrom(100, Filter::Evolution)));
+    let game = attack(drill(), 1, blocked, None);
     assert_eq!(hits(&game, 1), vec![(Some(charmander()), 150)]);
     // Markers: `damage_mods_ignore_resistance_weakness_or_defender_effects` (markers.rs).
     // Special Energy: Mist Energy stops attack effects, not damage, so it has no case here.

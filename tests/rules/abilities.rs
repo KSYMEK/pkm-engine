@@ -978,6 +978,16 @@ fn compound_eyes_adds_fifty_against_an_ability() {
     let mut game = Game::from_state(setup(galvantula(), InPlay::new(latias(), 0)), 1);
     game.step(&Action::Attack(0)).unwrap();
     assert_eq!(hits(&game, 1), vec![(Some(latias()), 100)]);
+    // A printed Ability that does not work (Team Rocket's Watchtower) is not "an Ability".
+    let bouffalant = print("SCR", "119");
+    let mut s = setup(galvantula(), InPlay::new(bouffalant, 0));
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(bouffalant), 100)]);
+    s.stadium = Some((print("DRI", "180"), 1));
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(bouffalant), 50)]);
 }
 
 #[test]
@@ -1406,4 +1416,21 @@ fn exploding_needles_edges() {
     game.step(&mine_slot(Slot::Bench(0))).unwrap();
     assert_eq!(game.state.players[0].prizes.len(), 5);
     assert_eq!(damage_on(&game, 0, Slot::Active), 0);
+}
+
+#[test]
+fn wonder_kiss_coin_flips_before_the_promotion_and_before_maractus_reacts() {
+    let mut maractus = InPlay::new(print("JTG", "8"), 0);
+    maractus.damage = 50;
+    let mut s = setup(with_energy(dragapult(), &[EnergyType::Water]), maractus);
+    s.players[0].bench = vec![InPlay::new(print("SSP", "72"), 0)];
+    s.players[1].bench = vec![InPlay::new(charmander(), 0)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    // The attacker's Togekiss coin is already flipped; Exploding Needles waits for the promotion.
+    assert_eq!(logged(&game, EventKind::CoinFlip).len(), 1);
+    assert_eq!(damage_on(&game, 0, Slot::Active), 0);
+    assert!(!game.state.pending.is_empty());
+    game.step(&mine_slot(Slot::Bench(0))).unwrap();
+    assert_eq!(damage_on(&game, 0, Slot::Active), 60);
 }

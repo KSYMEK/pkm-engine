@@ -4,10 +4,11 @@ use rand::RngExt;
 use rand_chacha::ChaCha8Rng;
 
 use super::effect::{heal, put_counters};
+use super::marker::has;
 use super::passive::{
     abilities_on, bench_counters_blocked, checkup_extra, has_passive, passives, recover_immune,
 };
-use crate::effects::Passive;
+use crate::effects::{MarkerKind, Passive};
 use crate::state::{EventKind, Rotation, Slot, State, public_event, push_event};
 
 /// One coin from the game RNG, logged as a CoinFlip event by `owner`; true = heads. Every coin
@@ -68,7 +69,15 @@ pub(crate) fn pokemon_checkup(state: &mut State, rng: &mut ChaCha8Rng) {
                 .active
                 .as_ref()
                 .is_some_and(|m| m.rotation == Some(Rotation::Asleep));
-            if asleep && has_passive(state, owner, Slot::Active, Passive::HealAllIfAsleep) {
+            // Not one that Slow Crunch will Knock Out: it is not healed away.
+            let doomed = state.players[owner]
+                .active
+                .as_ref()
+                .is_some_and(|m| has(m, state.turn, MarkerKind::KnockOutAtEnd));
+            if asleep
+                && !doomed
+                && has_passive(state, owner, Slot::Active, Passive::HealAllIfAsleep)
+            {
                 heal(state, owner, Slot::Active, u16::MAX);
             }
         }

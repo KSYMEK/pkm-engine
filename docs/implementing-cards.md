@@ -185,6 +185,9 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   Abilities, and the turn flags `TurnFlags.tera_extra_prize` (Briar) and `attack_extra_prize` (Unown, set by
   `Op::ExtraPrizeThisAttack` after `AttackDamage`)). Prizes of all simultaneous KOs are counted before any
   Pokémon leaves play.
+  `knockout::take_prize` is the only path that takes a Prize card (Okidogi's count reads it).
+  `Trigger::OnKnockedOut` reactions (Maractus, Pecharunt) are frames pushed by `resolve_knockouts`; the Wonder
+  Kiss coin (Togekiss) is flipped at the top of `advance_steps`, before the promotion and before those frames.
 - **Coin-flip survival.** A "flip a coin to stay at 10 HP" Ability (Annihilape's Durable Body) lives in
   `survives` (step 6), after Sturdy and Survival Brace; the coin is a public event from the game RNG, so
   `deal_attack_damage` and `survives` take `rng` and flip only when the hit would be a Knock Out.
@@ -216,6 +219,12 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
 
 ## 10. Attacks, Retreat and Pokémon Checkup (one path each)
 
+- **Which attack.** In the Main phase `Attack(n)` indexes `attack::attack_list` (the Active's own attacks plus
+  borrowed ones such as Relicanth's), not just the top card's list.
+  Evolving is allowed only through `passive::evolve_window`. A healing source that must not work on the
+  Active (Yveltal's Life-Locked) is a block inside `effect::heal`; Checkup heals (Snorlax) go through it too.
+  `MarkerKind::KnockOutAtEnd` (Slow Crunch) is applied by `marker::knock_out_at_end` at the end of the turn;
+  the Checkup heal skips a Pokémon that carries it.
 - **Ending an attack and attacking again.** Every attack ends in `attack::end_attack`; Festival Lead's second
   attack is `attack::attack_again`, which offers a second Main decision only if an attack is legal
   (never a Main decision with only `EndTurn`). `TurnFlags.attacks` is 0..=2; there is no Checkup between attacks.
