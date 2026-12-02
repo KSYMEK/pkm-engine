@@ -6,6 +6,7 @@
 //! knows a Pokémon's HP is `max_hp`.
 
 use std::borrow::Cow;
+use std::ptr;
 use std::sync::LazyLock;
 
 use rand_chacha::ChaCha8Rng;
@@ -135,11 +136,38 @@ pub(crate) fn passives(mon: &InPlay) -> &'static [Passive] {
     &info(mon).passives
 }
 
+/// Where `mon`, a reference into `state`, is: its owner and slot. `None` for a Pokémon outside it.
+fn locate(state: &State, mon: &InPlay) -> Option<(usize, Slot)> {
+    for (owner, pl) in state.players.iter().enumerate() {
+        if pl.active.as_ref().is_some_and(|m| ptr::eq(m, mon)) {
+            return Some((owner, Slot::Active));
+        }
+        if let Some(i) = pl.bench.iter().position(|m| ptr::eq(m, mon)) {
+            return Some((owner, Slot::Bench(i as u8)));
+        }
+    }
+    None
+}
+
+/// Does `mon` have a working Eevee Ability (`EvolveFirstTurnOrPlayed`, only in the Active Spot)?
+fn evolves_early(state: &State, mon: &InPlay) -> bool {
+    passives(mon).contains(&Passive::EvolveFirstTurnOrPlayed)
+        && locate(state, mon)
+            .is_some_and(|(owner, slot)| slot == Slot::Active && abilities_on(state, owner, slot))
+}
+
+/// The turn limit of evolving: not in a player's first turn (turns 1 and 2), unless `mon` has a
+/// working Eevee Ability. The one gate of the Evolve action and of evolving from the deck.
+pub(crate) fn evolve_window(state: &State, mon: &InPlay) -> bool {
+    state.turn > 2 || evolves_early(state, mon)
+}
+
 /// May card `c` evolve `mon` now as far as "put into play this turn" goes: it was put into play
-/// (or evolved) in an earlier turn, or an `EvolveSameTurn(t)` Stadium is in play with `t` among
-/// the types of `mon` and of `c`. The first-turn limit is the caller's.
+/// (or evolved) in an earlier turn, `mon` has a working Eevee Ability, or an `EvolveSameTurn(t)`
+/// Stadium is in play with `t` among the types of `mon` and of `c`. The first-turn limit is
+/// `evolve_window`.
 pub(crate) fn may_evolve_now(state: &State, mon: &InPlay, c: CardId) -> bool {
-    if mon.turn_played < state.turn {
+    if mon.turn_played < state.turn || evolves_early(state, mon) {
         return true;
     }
     match stadium_passive(state) {
@@ -548,6 +576,30 @@ pub fn max_hp(state: &State, mon: &InPlay) -> u16 {
         Some(Passive::NamedExtraHp(prefix, n)) if mon.top().name.starts_with(prefix) => hp += n,
         _ => {}
     }
+    let hp_ability = |p: &Passive| {
+        matches!(
+            p,
+            Passive::HpPerEnergy(..) | Passive::HpAndDamageWithEnergy(..)
+        )
+    };
+    if passives(mon).iter().any(hp_ability)
+        && let Some((owner, slot)) = locate(state, mon)
+        && abilities_on(state, owner, slot)
+    {
+        for &p in passives(mon) {
+            match p {
+                Passive::HpPerEnergy(t, n) => {
+                    hp += n * energy::count(state, owner, mon, Filter::EnergyOfType(t));
+                }
+                Passive::HpAndDamageWithEnergy(t, n, _)
+                    if energy::count(state, owner, mon, Filter::EnergyOfType(t)) > 0 =>
+                {
+                    hp += n;
+                }
+                _ => {}
+            }
+        }
+    }
     if !state.absent.type_hp_energy {
         for p in energy_passives(mon) {
             if let Passive::TypeExtraHp(t, n) = p
@@ -730,6 +782,22 @@ pub(crate) fn damage_taken(
             }
         }
     }
+    // Bronzong: every working holder among the owner's Pokémon, once each.
+    let pl = &state.players[player];
+    for (i, holder) in pl.active.iter().chain(&pl.bench).enumerate() {
+        let at = if i == 0 {
+            Slot::Active
+        } else {
+            Slot::Bench(i as u8 - 1)
+        };
+        for &p in passives(holder) {
+            if let Passive::TeamTakesLess(n) = p
+                && abilities_on(state, player, at)
+            {
+                d = d.saturating_sub(n);
+            }
+        }
+    }
     if matches!(slot, Slot::Bench(_))
         && (bench_safe(state, player, slot)
             || (fits(Filter::PokemonNoRuleBox, defender)
@@ -801,6 +869,19 @@ pub(crate) fn team_dark_retaliate(state: &State, player: usize) -> u16 {
         }
     }
     n
+}
+
+/// Fezandipiti: does the Pokémon at (`player`, `slot`) have a working Ability that stops attack
+/// damage to it on a coin flip of heads (it has Energy of the type attached)? The caller flips.
+pub(crate) fn coin_prevents(state: &State, player: usize, slot: Slot) -> bool {
+    let Some(mon) = state.players[player].slot(slot) else {
+        return false;
+    };
+    let works = |p: &Passive| {
+        matches!(p, Passive::HeadsPreventsDamageWithEnergy(t)
+            if energy::count(state, player, mon, Filter::EnergyOfType(*t)) > 0)
+    };
+    passives(mon).iter().any(works) && abilities_on(state, player, slot)
 }
 
 /// Step 6: attack damage `d` that would Knock the Pokémon at (`player`, `slot`) Out. At full HP it
@@ -882,12 +963,24 @@ pub(crate) fn attack_bonus(state: &State, owner: usize, vs_ex: bool) -> u16 {
             {
                 n += more;
             }
+            if let Passive::TeamNamedDealsMore(prefix, more) = p
+                && atk.top().name.starts_with(prefix)
+                && abilities_on(state, owner, slot)
+            {
+                n += more;
+            }
         }
     }
-    if atk.damage >= 20 && abilities_on(state, owner, Slot::Active) {
+    if abilities_on(state, owner, Slot::Active) {
         for &p in passives(atk) {
-            if let Passive::DamagedDealsMore(more) = p {
-                n += more;
+            match p {
+                Passive::DamagedDealsMore(more) if atk.damage >= 20 => n += more,
+                Passive::HpAndDamageWithEnergy(t, _, more)
+                    if energy::count(state, owner, atk, Filter::EnergyOfType(t)) > 0 =>
+                {
+                    n += more;
+                }
+                _ => {}
             }
         }
     }
@@ -986,6 +1079,20 @@ fn ability_cost(
                     .any(|&c| card(c).name.contains(part)) =>
             {
                 return Cow::Borrowed(&[EnergyType::Colorless]);
+            }
+            Passive::ColorlessLessPerDiscard(prefix) => {
+                let kofus = state.players[player]
+                    .discard
+                    .iter()
+                    .filter(|&&c| card(c).name.starts_with(prefix))
+                    .count();
+                let mut cost = attack.cost.clone();
+                for _ in 0..kofus {
+                    if let Some(pos) = cost.iter().position(|&e| e == EnergyType::Colorless) {
+                        cost.remove(pos);
+                    }
+                }
+                return Cow::Owned(cost);
             }
             Passive::ColorlessLessPerOppPrize { attack: name } if attack.name == name => {
                 // Colorless leaves the cost, one per Prize card the opponent has taken.

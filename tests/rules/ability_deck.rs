@@ -550,3 +550,51 @@ fn grimmsnarl_attaches_darkness_to_marnies() {
     assert_eq!(sorted(p.deck.clone()), sorted(vec![water(), dark]));
     assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
 }
+
+#[test]
+fn champions_call_finds_a_cynthias_pokemon() {
+    // Cynthia's Gabite DRI 103; Cynthia's Gible DRI 102, Cynthia's Garchomp ex DRI 104.
+    let (gabite, gible, garchomp) = (
+        print("DRI", "103"),
+        print("DRI", "102"),
+        print("DRI", "104"),
+    );
+    let mut s = ability_base();
+    s.players[0].bench.push(InPlay::new(gabite, 0));
+    // A Cynthia's Trainer is not a Pokémon.
+    let cynthia = print("DRI", "119");
+    s.players[0].deck = vec![gible, garchomp, charmander(), cynthia];
+    let mut game = Game::from_state(s, 1);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    assert_eq!(options(&game), (sorted(vec![gible, garchomp]), true));
+    game.step(&Action::ChooseCard(garchomp)).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.hand, vec![garchomp]);
+    assert_eq!(me.deck.len(), 3);
+    assert_eq!(logged(&game, EventKind::Shuffle), vec![(0, None, 0)]);
+    // "reveal it": public.
+    assert!(game.state.events.iter().any(|e| e.kind == EventKind::Reveal
+        && e.private_to.is_none()
+        && e.card == Some(garchomp)));
+    assert!(!can_use(&game, Slot::Bench(0)));
+}
+
+#[test]
+fn bonded_by_the_journey_finds_ethans_adventure() {
+    // Ethan's Quilava DRI 33; Ethan's Adventure DRI 165, Ethan's Cyndaquil is not a card of that name.
+    let (quilava, adventure) = (print("DRI", "33"), print("DRI", "165"));
+    let mut s = ability_base();
+    s.players[0].active = Some(InPlay::new(quilava, 0));
+    s.players[0].deck = vec![adventure, adventure, charmander(), lillie()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&use_ability(Slot::Active)).unwrap();
+    assert_eq!(options(&game), (vec![adventure], true));
+    game.step(&Action::ChooseCard(adventure)).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.hand, vec![adventure]);
+    assert_eq!(me.deck.len(), 3);
+    assert_eq!(logged(&game, EventKind::Shuffle), vec![(0, None, 0)]);
+    assert!(!can_use(&game, Slot::Active));
+}

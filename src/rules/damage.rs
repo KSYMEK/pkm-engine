@@ -5,6 +5,7 @@ use super::effect::{ability_trigger, discard_tool};
 use super::marker::{has, now};
 use rand_chacha::ChaCha8Rng;
 
+use super::checkup::flip_coin;
 use super::passive;
 use crate::cards::card;
 use crate::effects::{Filter, Ignore, MarkerKind, Passive, Trigger, rule_effect};
@@ -90,6 +91,9 @@ pub(crate) fn deal_attack_damage(
     let mut used = false;
     if !tera_on_bench && !matches!(ignore, Some(Ignore::DefenderEffects | Ignore::All)) {
         (d, used) = passive::damage_taken(state, owner, opp, slot, d);
+        if d > 0 && passive::coin_prevents(state, opp, slot) && flip_coin(state, rng, opp) {
+            d = 0;
+        }
     }
     if tera_on_bench {
         d = 0;

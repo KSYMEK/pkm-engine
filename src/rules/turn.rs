@@ -290,16 +290,17 @@ pub(super) fn legal_actions(state: &State) -> Vec<Action> {
             }
         }
     }
-    if state.turn > 2 {
-        let evolutions = unique_in_hand(state, |c| {
-            matches!(card(c).stage(), Some(Stage::Stage1 | Stage::Stage2))
-        });
-        for c in evolutions {
-            for target in in_play_slots(state) {
-                let mon = me.slot(target).expect("slot is in play");
-                if evolves_onto(c, mon) && passive::may_evolve_now(state, mon, c) {
-                    out.push(Action::Evolve { card: c, target });
-                }
+    let evolutions = unique_in_hand(state, |c| {
+        matches!(card(c).stage(), Some(Stage::Stage1 | Stage::Stage2))
+    });
+    for c in evolutions {
+        for target in in_play_slots(state) {
+            let mon = me.slot(target).expect("slot is in play");
+            if passive::evolve_window(state, mon)
+                && evolves_onto(c, mon)
+                && passive::may_evolve_now(state, mon, c)
+            {
+                out.push(Action::Evolve { card: c, target });
             }
         }
     }

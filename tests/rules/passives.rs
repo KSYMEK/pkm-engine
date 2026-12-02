@@ -4,7 +4,7 @@ use pkm_engine::actions::Action;
 use pkm_engine::cards::{CardId, EnergyType};
 use pkm_engine::game::Game;
 use pkm_engine::state::{EventKind, InPlay, Slot, State};
-use pkm_engine::testing::{blank_state, logged, print};
+use pkm_engine::testing::{blank_state, energy, logged, print};
 use pkm_engine::{knocked_out, max_hp};
 
 use crate::common::{
@@ -348,4 +348,180 @@ fn lose_cool_needs_two_counters() {
     assert_eq!(dealt(0), 160);
     assert_eq!(dealt(10), 160);
     assert_eq!(dealt(20), 280);
+}
+
+fn conkeldurr() -> CardId {
+    print("BLK", "49")
+}
+
+fn fighting() -> CardId {
+    energy(EnergyType::Fighting)
+}
+
+#[test]
+fn conkeldurr_gets_hp_per_fighting_energy() {
+    // BLK 49: 140 HP, +40 per Fighting Energy attached.
+    let hp = |s: State| {
+        let game = Game::from_state(s, 1);
+        let mon = game.state.players[0].active.as_ref().unwrap();
+        (max_hp(&game.state, mon), knocked_out(&game.state, mon))
+    };
+    let mut s = board(3, 0);
+    s.players[0].active = Some(with_energy(conkeldurr(), &[EnergyType::Fighting; 2]));
+    assert_eq!(hp(s.clone()), (220, false));
+    // Other Energy adds nothing.
+    let mon = s.players[0].active.as_mut().unwrap();
+    mon.energy.push(water());
+    assert_eq!(hp(s.clone()), (220, false));
+    // 150 damage would Knock it Out at 140 HP, not at 180.
+    let mon = s.players[0].active.as_mut().unwrap();
+    mon.energy = vec![fighting()];
+    mon.damage = 150;
+    assert_eq!(hp(s.clone()), (180, false));
+    // Its Ability off (Legendary Pyroduct, Evolution Pokémon): printed HP.
+    s.stadium = Some((pyroduct(), 1));
+    assert_eq!(hp(s), (140, true));
+}
+
+fn okidogi() -> CardId {
+    print("TWM", "111")
+}
+
+#[test]
+fn okidogi_gets_hp_and_damage_with_darkness_energy() {
+    // TWM 111: 130 HP, Good Punch 70 for [F, F]; with Darkness attached +100 HP, +100 damage.
+    let dark = EnergyType::Darkness;
+    let fight = EnergyType::Fighting;
+    let attacked = |energy: &[EnergyType]| {
+        let mut game = Game::from_state(
+            setup(with_energy(okidogi(), energy), InPlay::new(dragapult(), 0)),
+            1,
+        );
+        let hp = max_hp(&game.state, game.state.players[0].active.as_ref().unwrap());
+        game.step(&Action::Attack(0)).unwrap();
+        (hp, hits(&game, 1)[0].1)
+    };
+    assert_eq!(attacked(&[fight, fight]), (130, 70));
+    assert_eq!(attacked(&[fight, fight, dark]), (230, 170));
+    let mut s = setup(
+        with_energy(okidogi(), &[fight, fight, dark]),
+        InPlay::new(dragapult(), 0),
+    );
+    s.stadium = Some((pyroduct(), 1));
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    // Okidogi is a Basic: Pyroduct does not turn its Ability off.
+    assert_eq!(hits(&game, 1)[0].1, 170);
+}
+
+fn eevee() -> CardId {
+    print("SSP", "143")
+}
+
+fn vaporeon_ex() -> CardId {
+    print("PRE", "23")
+}
+
+#[test]
+fn eevee_evolves_on_the_first_turn_and_the_turn_it_is_played() {
+    let evolve = |target| Action::Evolve {
+        card: vaporeon_ex(),
+        target,
+    };
+    let can = |s: State, target| {
+        Game::from_state(s, 1)
+            .legal_actions()
+            .contains(&evolve(target))
+    };
+    // Player 0's first turn (turn 1): the Active Eevee evolves; a plain Eevee does not.
+    let mut s = board(1, 0);
+    s.players[0].hand = vec![vaporeon_ex()];
+    s.players[0].active = Some(InPlay::new(eevee(), 0));
+    assert!(can(s.clone(), Slot::Active));
+    s.players[0].active = Some(InPlay::new(print("TWM", "135"), 0));
+    assert!(!can(s.clone(), Slot::Active));
+    // The turn it was played (turn 5), in the Active Spot only.
+    let mut s = board(5, 0);
+    s.players[0].hand = vec![vaporeon_ex()];
+    s.players[0].active = Some(InPlay::new(eevee(), 5));
+    s.players[0].bench = vec![InPlay::new(eevee(), 5)];
+    assert!(can(s.clone(), Slot::Active));
+    assert!(!can(s.clone(), Slot::Bench(0)));
+    // Its Ability off (Flutter Mane's Midnight Fluttering on the opposing Active): no.
+    s.players[1].active = Some(InPlay::new(print("TEF", "78"), 0));
+    s.players[0].active = Some(InPlay::new(eevee(), 5));
+    assert!(!can(s, Slot::Active));
+}
+
+fn kofu() -> CardId {
+    print("SCR", "138")
+}
+
+fn crabominable() -> CardId {
+    print("SCR", "42")
+}
+
+#[test]
+fn crabominable_attacks_cost_colorless_less_per_kofu() {
+    // Haymaker costs [W, C, C, C, C]; 3 Water Energy attached.
+    let can_haymaker = |kofus: usize| {
+        let mut s = setup(
+            with_energy(crabominable(), &[EnergyType::Water; 3]),
+            InPlay::new(dragapult(), 0),
+        );
+        s.players[0].discard = vec![kofu(); kofus];
+        // Other cards in the discard pile do not count.
+        s.players[0].discard.push(water());
+        Game::from_state(s, 1)
+            .legal_actions()
+            .contains(&Action::Attack(0))
+    };
+    assert!(!can_haymaker(0));
+    assert!(!can_haymaker(1));
+    assert!(can_haymaker(2));
+    assert!(can_haymaker(4));
+    // The Water in the cost stays: 1 Water Energy never pays for it with 4 Kofu.
+    let mut s = setup(
+        with_energy(crabominable(), &[EnergyType::Fire]),
+        InPlay::new(dragapult(), 0),
+    );
+    s.players[0].discard = vec![kofu(); 6];
+    assert!(
+        !Game::from_state(s, 1)
+            .legal_actions()
+            .contains(&Action::Attack(0))
+    );
+}
+
+fn roserade() -> CardId {
+    print("DRI", "8")
+}
+
+#[test]
+fn cynthias_roserade_adds_30_for_each_cynthias_attacker() {
+    // Cynthia's Gible DRI 102 Rock Hurl 20 for [F].
+    let gible = print("DRI", "102");
+    let dealt = |attacker: InPlay, bench: Vec<InPlay>| {
+        let mut s = setup(attacker, InPlay::new(dragapult(), 0));
+        s.players[0].bench = bench;
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Attack(0)).unwrap();
+        hits(&game, 1)[0].1
+    };
+    let gible_ready = || with_energy(gible, &[EnergyType::Fighting]);
+    assert_eq!(dealt(gible_ready(), vec![]), 20);
+    assert_eq!(dealt(gible_ready(), vec![InPlay::new(roserade(), 0)]), 50);
+    // Each working Roserade adds its own 30.
+    let two = vec![InPlay::new(roserade(), 0), InPlay::new(roserade(), 0)];
+    assert_eq!(dealt(gible_ready(), two), 80);
+    // Not a Cynthia's Pokémon: no bonus.
+    let fire = with_energy(charmander(), &[EnergyType::Fire; 2]);
+    assert_eq!(dealt(fire, vec![InPlay::new(roserade(), 0)]), 30);
+    // Its Ability off (Legendary Pyroduct: Roserade is a Stage 1): no bonus.
+    let mut s = setup(gible_ready(), InPlay::new(dragapult(), 0));
+    s.players[0].bench = vec![InPlay::new(roserade(), 0)];
+    s.stadium = Some((pyroduct(), 1));
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(hits(&game, 1)[0].1, 20);
 }

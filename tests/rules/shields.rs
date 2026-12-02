@@ -3,8 +3,8 @@
 
 use crate::common::*;
 use pkm_engine::actions::Action;
-use pkm_engine::cards::CardId;
 use pkm_engine::cards::EnergyType::{Darkness, Fire, Metal, Psychic, Water};
+use pkm_engine::cards::{CardId, EnergyType};
 use pkm_engine::effects::MarkerKind;
 use pkm_engine::game::Game;
 use pkm_engine::state::{EventKind, InPlay, Marker, Rotation, Slot, State};
@@ -774,4 +774,93 @@ fn acerola_mischief_shields_from_ex() {
     assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 200)]);
     assert!(logged(&game, EventKind::Counters).is_empty());
     assert_eq!(game.state.players[1].bench[0].damage, 0);
+}
+
+fn bronzong() -> CardId {
+    print("PRE", "67")
+}
+
+#[test]
+fn bronzong_takes_10_less_for_all_of_its_owners_pokemon() {
+    // Dragapult ex Jet Headbutt (70) on player 1's Active; Bronzong Benched or Active.
+    let bench = |n: usize| {
+        let mut s = setup(jet(), InPlay::new(charmander(), 0));
+        s.players[1].bench = vec![InPlay::new(bronzong(), 0); n];
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Attack(0)).unwrap();
+        hits(&game, 1)
+    };
+    assert_eq!(bench(0), vec![(Some(charmander()), 70)]);
+    assert_eq!(bench(1), vec![(Some(charmander()), 60)]);
+    // Each Bronzong's Ability applies.
+    assert_eq!(bench(2), vec![(Some(charmander()), 50)]);
+    // Bronzong itself, Active: Metal, weak to Fire not Dragon.
+    let game = attack(jet(), 0, InPlay::new(bronzong(), 0), None);
+    assert_eq!(hits(&game, 1), vec![(Some(bronzong()), 60)]);
+    // The attacker's own team is not shielded.
+    let mut s = setup(jet(), InPlay::new(charmander(), 0));
+    s.players[0].bench = vec![InPlay::new(bronzong(), 0)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(charmander()), 70)]);
+    // Legendary Pyroduct turns the Ability of the Stage 1 off.
+    let mut s = setup(jet(), InPlay::new(charmander(), 0));
+    s.players[1].bench = vec![InPlay::new(bronzong(), 0)];
+    s.stadium = Some((print("DLR", "94"), 0));
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(charmander()), 70)]);
+}
+
+#[test]
+fn bronzong_is_a_defender_side_source_ignore_defender_effects_skips() {
+    // Dudunsparce ex JTG 121 Destructive Drill (150) isn't affected by any effects on the Active.
+    let drill = with_energy(print("JTG", "121"), &[Water; 3]);
+    let mut s = setup(drill, InPlay::new(charmander(), 0));
+    s.players[1].bench = vec![InPlay::new(bronzong(), 0)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(charmander()), 150)]);
+}
+
+/// Fezandipiti TWM 96 (Psychic, 120 HP): Adrena-Pheromone.
+fn fezandipiti_twm() -> CardId {
+    print("TWM", "96")
+}
+
+#[test]
+fn adrena_pheromone_flips_a_coin_to_prevent_damage() {
+    let jet_attack = Action::Attack(0);
+    let defender = |energy: &[EnergyType]| with_energy(fezandipiti_twm(), energy);
+    let s = setup(jet(), defender(&[Darkness]));
+    for (heads, dealt) in [(true, 0), (false, 70)] {
+        let mut game = Game::from_state(s.clone(), coin_seed(&s, &jet_attack, heads));
+        game.step(&jet_attack).unwrap();
+        assert_eq!(logged(&game, EventKind::CoinFlip).len(), 1);
+        let total: i16 = hits(&game, 1).iter().map(|h| h.1).sum();
+        assert_eq!(total, dealt);
+    }
+    // No Darkness Energy: no coin, the damage lands.
+    let game = attack(jet(), 0, defender(&[Water]), None);
+    assert!(logged(&game, EventKind::CoinFlip).is_empty());
+    assert_eq!(hits(&game, 1), vec![(Some(fezandipiti_twm()), 70)]);
+    // Bronzong's 10 less comes first; a fully absorbed hit needs no coin.
+    let mut s = setup(
+        with_energy(charmander(), &[Fire, Fire]),
+        defender(&[Darkness]),
+    );
+    s.players[1].bench = vec![InPlay::new(bronzong(), 0)];
+    s.players[1].bench.push(InPlay::new(bronzong(), 0));
+    s.players[1].bench.push(InPlay::new(bronzong(), 0));
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert!(logged(&game, EventKind::CoinFlip).is_empty());
+}
+
+#[test]
+fn adrena_pheromone_is_skipped_by_ignore_defender_effects() {
+    let drill = with_energy(print("JTG", "121"), &[Water; 3]);
+    let game = attack(drill, 1, with_energy(fezandipiti_twm(), &[Darkness]), None);
+    assert!(logged(&game, EventKind::CoinFlip).is_empty());
+    assert_eq!(hits(&game, 1), vec![(Some(fezandipiti_twm()), 150)]);
 }

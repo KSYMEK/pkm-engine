@@ -963,4 +963,145 @@ pub(super) fn add_all(m: &mut Table) {
             ],
         ),
     );
+
+    // Conkeldurr (the hook is `passive::max_hp`)
+    add(
+        m,
+        "conkeldurr_gets_hp_per_fighting_energy",
+        "This Pokémon gets +40 HP for each Fighting Energy attached to it.",
+        ability(Trigger::Passive(Passive::HpPerEnergy(Fighting, 40)), vec![]),
+    );
+    // Okidogi (the hooks are `passive::max_hp` and `passive::attack_bonus`)
+    add(
+        m,
+        "okidogi_gets_hp_and_damage_with_darkness_energy",
+        "If this Pokémon has any Darkness Energy attached, it gets +100 HP, and the attacks it uses do 100 more damage to your opponent's Active Pokémon (before applying Weakness and Resistance).",
+        ability(
+            Trigger::Passive(Passive::HpAndDamageWithEnergy(Darkness, 100, 100)),
+            vec![],
+        ),
+    );
+    // Crabominable: Food Prep (the hook is `passive::attack_cost`)
+    add(
+        m,
+        "crabominable_attacks_cost_colorless_less_per_kofu",
+        "Attacks used by this Pokémon cost Colorless less for each Kofu card in your discard pile.",
+        ability(
+            Trigger::Passive(Passive::ColorlessLessPerDiscard("Kofu")),
+            vec![],
+        ),
+    );
+    // Bronzong: Protective Bell (the hook is `passive::damage_taken`)
+    add(
+        m,
+        "bronzong_takes_10_less_for_all_of_its_owners_pokemon",
+        "All of your Pokémon take 10 less damage from attacks from your opponent's Pokémon (after applying Weakness and Resistance).",
+        ability(Trigger::Passive(Passive::TeamTakesLess(10)), vec![]),
+    );
+    // Eevee: Boosted Evolution (the hooks are `passive::evolve_window` and `passive::may_evolve_now`)
+    add(
+        m,
+        "eevee_evolves_on_the_first_turn_and_the_turn_it_is_played",
+        "As long as this Pokémon is in the Active Spot, it can evolve during your first turn or the turn you play it.",
+        ability(Trigger::Passive(Passive::EvolveFirstTurnOrPlayed), vec![]),
+    );
+    // Fezandipiti: Adrena-Pheromone (the hook is `damage::deal_attack_damage`)
+    add(
+        m,
+        "adrena_pheromone_flips_a_coin_to_prevent_damage",
+        "If this Pokémon has any Darkness Energy attached and is damaged by an attack, flip a coin. If heads, prevent that damage.",
+        ability(
+            Trigger::Passive(Passive::HeadsPreventsDamageWithEnergy(Darkness)),
+            vec![],
+        ),
+    );
+    // Cynthia's Roserade: Cheer On to Glory (the hook is `passive::attack_bonus`)
+    add(
+        m,
+        "cynthias_roserade_adds_30_for_each_cynthias_attacker",
+        "Attacks used by your Cynthia's Pokémon do 30 more damage to your opponent's Active Pokémon (before applying Weakness and Resistance).",
+        ability(
+            Trigger::Passive(Passive::TeamNamedDealsMore("Cynthia's ", 30)),
+            vec![],
+        ),
+    );
+    // Cynthia's Gabite: Champion's Call
+    add(
+        m,
+        "champions_call_finds_a_cynthias_pokemon",
+        "Once during your turn, you may search your deck for a Cynthia's Pokémon, reveal it, and put it into your hand. Then, shuffle your deck.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::DeckNotEmpty),
+                search(
+                    Zone::Deck,
+                    Filter::AllOf(&[Filter::Pokemon, Filter::NamePrefix("Cynthia's ")]),
+                    1,
+                    Dest::Hand,
+                ),
+                Op::ShuffleDeck,
+            ],
+        ),
+    );
+    // Ethan's Quilava: Bonded by the Journey
+    add(
+        m,
+        "bonded_by_the_journey_finds_ethans_adventure",
+        "Once during your turn, you may search your deck for an Ethan's Adventure card, reveal it, and put it into your hand. Then, shuffle your deck.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::DeckNotEmpty),
+                search(
+                    Zone::Deck,
+                    Filter::NamePrefix("Ethan's Adventure"),
+                    1,
+                    Dest::Hand,
+                ),
+                Op::ShuffleDeck,
+            ],
+        ),
+    );
+    // Moltres: Fiery Flapping
+    add(
+        m,
+        "fiery_flapping_needs_articuno_and_zapdos_in_play",
+        "Once during your turn, if you have Articuno and Zapdos in play, you may use this Ability. Attach a Basic Fire Energy card from your hand to this Pokémon.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::InPlay(Filter::NamePrefix("Articuno"))),
+                Op::Require(Cond::InPlay(Filter::NamePrefix("Zapdos"))),
+                Op::Require(Cond::InZone(Zone::Hand, Filter::BasicEnergyOfType(Fire))),
+                Op::AttachFromHand {
+                    max: 1,
+                    min: 1,
+                    filter: Filter::BasicEnergyOfType(Fire),
+                    target: Target::This,
+                },
+            ],
+        ),
+    );
+    // Barbaracle: Stone Arms
+    add(
+        m,
+        "stone_arms_attaches_fighting_energy_to_a_fighting_pokemon",
+        "Once during your turn, you may use this Ability. Attach a Basic Fighting Energy card from your hand to 1 of your Fighting Pokémon.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::InZone(
+                    Zone::Hand,
+                    Filter::BasicEnergyOfType(Fighting),
+                )),
+                Op::AttachFromHand {
+                    max: 1,
+                    min: 1,
+                    filter: Filter::BasicEnergyOfType(Fighting),
+                    target: Target::MyAnyOfType(Fighting),
+                },
+            ],
+        ),
+    );
 }

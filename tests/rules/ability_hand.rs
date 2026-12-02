@@ -285,3 +285,73 @@ fn lunar_cycle_needs_solrock() {
     assert!(!can_use(&game, Slot::Bench(0)));
     assert!(!can_use(&game, Slot::Bench(2)));
 }
+
+#[test]
+fn fiery_flapping_needs_articuno_and_zapdos_in_play() {
+    // Moltres 30C 11, Articuno 30C 18, Zapdos 30C 55.
+    let moltres = print("30C", "11");
+    let (articuno, zapdos) = (print("30C", "18"), print("30C", "55"));
+    let mut s = ability_base();
+    s.players[0].active = Some(InPlay::new(moltres, 0));
+    s.players[0].hand = vec![fire(), grass()];
+    // Neither, or only one of them: not offered.
+    assert!(!can_use(&Game::from_state(s.clone(), 1), Slot::Active));
+    s.players[0].bench = vec![InPlay::new(articuno, 0)];
+    assert!(!can_use(&Game::from_state(s.clone(), 1), Slot::Active));
+    s.players[0].bench.push(InPlay::new(zapdos, 0));
+    let mut game = Game::from_state(s.clone(), 1);
+    assert!(can_use(&game, Slot::Active));
+    game.step(&use_ability(Slot::Active)).unwrap();
+    // Only the Basic Fire Energy is offered, and it goes onto Moltres at once.
+    assert!(in_main(&game) || options(&game).0 == vec![fire()]);
+    if !in_main(&game) {
+        game.step(&Action::ChooseCard(fire())).unwrap();
+    }
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.active.as_ref().unwrap().energy, vec![fire()]);
+    assert_eq!(me.hand, vec![grass()]);
+    // Not the turn's attachment; once per turn.
+    assert!(!game.state.flags.energy_attached);
+    assert!(!can_use(&game, Slot::Active));
+    // No Basic Fire Energy in hand: not offered.
+    s.players[0].hand = vec![grass()];
+    assert!(!can_use(&Game::from_state(s, 1), Slot::Active));
+}
+
+#[test]
+fn stone_arms_attaches_fighting_energy_to_a_fighting_pokemon() {
+    // Barbaracle POR 43 (Fighting); Cynthia's Gible DRI 102 (Fighting) on the Bench.
+    let (barbaracle, gible) = (print("POR", "43"), print("DRI", "102"));
+    let fighting = energy(EnergyType::Fighting);
+    let mut s = ability_base();
+    s.players[0].active = Some(InPlay::new(charmander(), 0));
+    s.players[0].bench = vec![InPlay::new(barbaracle, 0), InPlay::new(gible, 0)];
+    s.players[0].hand = vec![fighting, fire()];
+    let mut game = Game::from_state(s.clone(), 1);
+    assert!(can_use(&game, Slot::Bench(0)));
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    // The Fire Pokémon is not a target.
+    let targets: Vec<Action> = game
+        .legal_actions()
+        .into_iter()
+        .filter(|a| matches!(a, Action::ChooseSlot { .. }))
+        .collect();
+    assert_eq!(
+        targets,
+        vec![mine_slot(Slot::Bench(0)), mine_slot(Slot::Bench(1))]
+    );
+    game.step(&mine_slot(Slot::Bench(1))).unwrap();
+    if !in_main(&game) {
+        game.step(&Action::ChooseCard(fighting)).unwrap();
+    }
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.bench[1].energy, vec![fighting]);
+    assert_eq!(me.hand, vec![fire()]);
+    assert!(!game.state.flags.energy_attached);
+    assert!(!can_use(&game, Slot::Bench(0)));
+    // No Basic Fighting Energy in hand: not offered.
+    s.players[0].hand = vec![fire()];
+    assert!(!can_use(&Game::from_state(s, 1), Slot::Bench(0)));
+}

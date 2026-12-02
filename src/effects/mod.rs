@@ -1381,6 +1381,27 @@ pub enum Passive {
     /// Tool: the holder takes `n` less attack damage from an attacker with a working Ability,
     /// after Weakness and Resistance (Sacred Charm; `passive::damage_taken`).
     TakesLessFromAbility(u16),
+    /// Ability: this Pokémon gets `n` more HP per unit of Energy of the type attached (Conkeldurr;
+    /// `passive::max_hp`).
+    HpPerEnergy(EnergyType, u16),
+    /// Ability: with any Energy of the type attached this Pokémon gets +HP, and its attacks do
+    /// more damage to the opponent's Active (Okidogi; `passive::max_hp`, `passive::attack_bonus`).
+    HpAndDamageWithEnergy(EnergyType, u16, u16),
+    /// Ability: this Pokémon's attacks cost Colorless less for each card in the owner's discard
+    /// pile whose name starts with the text (Crabominable; `passive::attack_cost`).
+    ColorlessLessPerDiscard(&'static str),
+    /// Ability: all of the owner's Pokémon take `n` less attack damage, per working holder in play
+    /// (Bronzong; `passive::damage_taken`).
+    TeamTakesLess(u16),
+    /// Ability: while this Pokémon is Active, it can evolve in its owner's first turn and the turn
+    /// it was put into play (Eevee; `passive::evolve_window`, `passive::may_evolve_now`).
+    EvolveFirstTurnOrPlayed,
+    /// Ability: with any Energy of the type attached, attack damage to this Pokémon is stopped on
+    /// a coin flip of heads (Fezandipiti; `passive::coin_prevents`, `damage::deal_attack_damage`).
+    HeadsPreventsDamageWithEnergy(EnergyType),
+    /// Ability: attacks of the owner's Pokémon whose name starts with the text do `n` more damage
+    /// to the opponent's Active, per working holder (Cynthia's Roserade; `passive::attack_bonus`).
+    TeamNamedDealsMore(&'static str, u16),
 }
 
 #[derive(Debug)]
