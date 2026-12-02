@@ -19,7 +19,9 @@ pub(super) fn target_slots(
         }
         Target::OppActive => (Side::Theirs, 1 - owner, true, false),
         Target::OppAny => (Side::Theirs, 1 - owner, true, true),
-        Target::OppBench | Target::OppBenchEx => (Side::Theirs, 1 - owner, false, true),
+        Target::OppBench | Target::OppBenchEx | Target::OppBenchBasic => {
+            (Side::Theirs, 1 - owner, false, true)
+        }
         // The damaged ones.
         Target::OppAnyDamaged => (Side::Theirs, 1 - owner, true, true),
         Target::OppBenchDamaged => (Side::Theirs, 1 - owner, false, true),
@@ -49,6 +51,7 @@ pub(super) fn target_slots(
         keep(mon)
             && (target != Target::MyStage2 || mon.top().stage() == Some(Stage::Stage2))
             && (target != Target::OppBenchEx || mon.top().has_subtype("ex"))
+            && (target != Target::OppBenchBasic || passive::plays_as_basic(mon))
             && (!matches!(target, Target::OppAnyDamaged | Target::OppBenchDamaged)
                 || mon.damage > 0)
             && (target != Target::MyBasic || passive::plays_as_basic(mon))

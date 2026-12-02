@@ -4,7 +4,7 @@
 use crate::common::*;
 use pkm_engine::actions::Action;
 use pkm_engine::cards::CardId;
-use pkm_engine::cards::EnergyType::{Fire, Grass, Metal, Psychic, Water};
+use pkm_engine::cards::EnergyType::{Fire, Grass, Lightning, Metal, Psychic, Water};
 use pkm_engine::effects::PromptKind;
 use pkm_engine::game::Game;
 use pkm_engine::max_hp;
@@ -742,4 +742,130 @@ fn powerglass_attaches_at_the_end_of_turn() {
     let mut game = Game::from_state(s, 1);
     game.step(&Action::EndTurn).unwrap();
     assert_eq!(game.state.turn, 4);
+}
+
+fn power_weight() -> CardId {
+    print("DRI", "162")
+}
+fn light_ball() -> CardId {
+    print("ASC", "191")
+}
+fn sacred_charm() -> CardId {
+    print("PFL", "93")
+}
+fn deluxe_bomb() -> CardId {
+    print("SCR", "134")
+}
+fn pikachu_ex() -> CardId {
+    print("PR-SV", "106")
+}
+fn latias_ex() -> CardId {
+    print("SSP", "76")
+}
+
+#[test]
+fn cynthias_power_weight_adds_hp() {
+    let gible = print("DRI", "102");
+    let s = setup(InPlay::new(charmander(), 0), InPlay::new(charmander(), 0));
+    // Cynthia's Gible has 70 HP; the Weight makes it 140. Another Pokémon gets nothing.
+    assert_eq!(max_hp(&s, &InPlay::new(gible, 0)), 70);
+    let weighted = holding(InPlay::new(gible, 0), power_weight());
+    assert_eq!(max_hp(&s, &weighted), 140);
+    let other = holding(InPlay::new(charmander(), 0), power_weight());
+    assert_eq!(max_hp(&s, &other), 80);
+    // Off under Jamming Tower.
+    let mut jammed = s;
+    jammed.stadium = Some((tower(), 1));
+    assert_eq!(max_hp(&jammed, &weighted), 70);
+
+    // 70 damage Knocks Out a plain Gible, not one with the Weight.
+    for (tool, ko) in [(None, true), (Some(power_weight()), false)] {
+        let mut defender = InPlay::new(gible, 0);
+        defender.tool = tool;
+        defender.damage = 40;
+        let game = attack_with(board(claws(), defender), 0);
+        assert_eq!(!logged(&game, EventKind::KnockOut).is_empty(), ko);
+    }
+}
+
+#[test]
+fn light_ball_boosts_pikachu_ex_against_ex() {
+    // Thunderbolt (120) by a Pikachu ex into Mega Kangaskhan ex or a Charmander.
+    let dealt = |tool: Option<CardId>, defender: CardId, jamming: bool| {
+        let mut mon = with_energy(pikachu_ex(), &[Lightning, Lightning, Lightning]);
+        mon.tool = tool;
+        let mut s = setup(mon, InPlay::new(defender, 0));
+        s.stadium = jamming.then_some((tower(), 1));
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Attack(0)).unwrap();
+        hits(&game, 1)[0].1
+    };
+    assert_eq!(dealt(None, kangaskhan(), false), 120);
+    assert_eq!(dealt(Some(light_ball()), kangaskhan(), false), 170);
+    assert_eq!(dealt(Some(light_ball()), charmander(), false), 120);
+    assert_eq!(dealt(Some(light_ball()), kangaskhan(), true), 120);
+    // Another Pokémon with the Tool gets nothing (Latias ex: Eon Blade 200).
+    let mut mon = with_energy(latias_ex(), &[Psychic, Psychic, Psychic]);
+    mon.tool = Some(light_ball());
+    let mut game = Game::from_state(setup(mon, InPlay::new(kangaskhan(), 0)), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(hits(&game, 1)[0].1, 200);
+}
+
+#[test]
+fn sacred_charm_cuts_damage_from_ability_attackers() {
+    // Latias ex has an Ability (Skyliner, Eon Blade 200); Charmander has none (Fire Claws 30).
+    let dealt = |attacker: InPlay, charm: bool, jamming: bool| {
+        let mut defender = InPlay::new(kangaskhan(), 0);
+        defender.tool = charm.then(sacred_charm);
+        let mut s = setup(attacker, defender);
+        s.stadium = jamming.then_some((tower(), 1));
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Attack(0)).unwrap();
+        (hits(&game, 1)[0].1, game)
+    };
+    let latias = || with_energy(latias_ex(), &[Psychic, Psychic, Psychic]);
+    assert_eq!(dealt(latias(), false, false).0, 200);
+    let (cut, game) = dealt(latias(), true, false);
+    assert_eq!(cut, 170);
+    // The Charm is not used up.
+    let tool = game.state.players[1].active.as_ref().unwrap().tool;
+    assert_eq!(tool, Some(sacred_charm()));
+    assert_eq!(dealt(latias(), true, true).0, 200);
+    // An attacker without an Ability: no cut.
+    assert_eq!(dealt(claws(), true, false).0, 30);
+}
+
+#[test]
+fn deluxe_bomb_puts_twelve_counters_then_goes() {
+    // Dragapult ex (320 HP) hits a Froakie holding the Bomb for 70: Knocked Out, yet the reaction
+    // puts 12 counters on the attacker and the Bomb is discarded.
+    let game = attack_with(
+        board(
+            with_energy(dragapult(), &[Fire]),
+            froakie_with(deluxe_bomb()),
+        ),
+        0,
+    );
+    assert_eq!(game.state.players[0].active.as_ref().unwrap().damage, 120);
+    assert!(game.state.players[1].discard.contains(&deluxe_bomb()));
+    assert!(!logged(&game, EventKind::KnockOut).is_empty());
+    assert_eq!(
+        logged(&game, EventKind::Counters),
+        vec![(0, Some(dragapult()), 120)]
+    );
+
+    // A Benched holder does not react, nor does the Active one under Jamming Tower.
+    for (jamming, active_holds) in [(false, false), (true, true)] {
+        let attacker = with_energy(dragapult(), &[Fire]);
+        let mut s = board(attacker, InPlay::new(charmander(), 0));
+        if active_holds {
+            s.players[1].active.as_mut().unwrap().tool = Some(deluxe_bomb());
+        } else {
+            s.players[1].bench = vec![froakie_with(deluxe_bomb())];
+        }
+        s.stadium = jamming.then_some((tower(), 1));
+        let game = attack_with(s, 0);
+        assert_eq!(game.state.players[0].active.as_ref().unwrap().damage, 0);
+    }
 }

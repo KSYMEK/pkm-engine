@@ -4,7 +4,7 @@ use std::iter::once;
 
 use super::{
     PRIZE_COUNT, candy_slots, energy, evolve, fits, has_energy, heal_slots, passive, players,
-    removable_cards, target_slots, zone,
+    recoverable, removable_cards, target_slots, zone,
 };
 use crate::cards::{EnergyType, Stage, card};
 use crate::effects::{Cond, Count, Filter, Target};
@@ -48,7 +48,9 @@ pub(super) fn holds(state: &State, owner: usize, source: &Source, cond: Cond) ->
         Cond::CountAtLeast(c, n) => count(state, owner, source, c) >= n as u16,
         // Checked while the played card is still in hand, so "other" is one fewer.
         Cond::OtherCardsInHand(n) => me.hand.len() > n as usize,
-        Cond::InZone(z, f) => zone(state, owner, z).iter().any(|&c| fits(f, c)),
+        Cond::InZone(z, f) => zone(state, owner, z)
+            .iter()
+            .any(|&c| fits(f, c) && recoverable(z, c)),
         Cond::OppHasBench => !opp.bench.is_empty(),
         Cond::MyHasBench => !me.bench.is_empty(),
         Cond::MyBenchSpace => me.bench.len() < passive::bench_limit(state, owner),

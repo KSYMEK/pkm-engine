@@ -4,10 +4,12 @@
 use pkm_engine::actions::Action;
 use pkm_engine::cards::{CardId, EnergyType};
 use pkm_engine::game::Game;
-use pkm_engine::state::EventKind;
-use pkm_engine::testing::{energy, in_main, logged, print};
+use pkm_engine::state::{EventKind, InPlay};
+use pkm_engine::testing::{coin_seed, energy, in_main, logged, print};
 
-use crate::common::{can_play, charmander, froakie, sorted, trainer_base, trainer_options, water};
+use crate::common::{
+    can_play, charmander, froakie, play_trainer, sorted, trainer_base, trainer_options, water,
+};
 
 fn ultra_ball() -> CardId {
     print("MEG", "131")
@@ -368,4 +370,54 @@ fn naveen_discards_then_draws_to_five() {
         sorted(vec![naveen(), charmander(), froakie()])
     );
     assert_eq!(p.deck.len(), 8);
+}
+
+fn mortys_conviction() -> CardId {
+    print("TEF", "155")
+}
+
+fn harlequin() -> CardId {
+    print("WHT", "83")
+}
+
+#[test]
+fn mortys_conviction_discards_then_draws_per_benched() {
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![mortys_conviction(), charmander()];
+    s.players[1].bench = vec![InPlay::new(froakie(), 0), InPlay::new(froakie(), 0)];
+    let mut game = Game::from_state(s.clone(), 1);
+    play_trainer(&mut game, mortys_conviction());
+    assert_eq!(trainer_options(&game), (vec![charmander()], false));
+    game.step(&Action::ChooseCard(charmander())).unwrap();
+    assert!(in_main(&game));
+    // Discarded 1, drew 2 (their Bench).
+    assert_eq!(game.state.players[0].hand, vec![water(), water()]);
+    assert_eq!(
+        game.state.players[0].discard,
+        vec![mortys_conviction(), charmander()]
+    );
+
+    // No other card to discard: it can't be played.
+    s.players[0].hand = vec![mortys_conviction()];
+    assert!(!can_play(&Game::from_state(s, 1), mortys_conviction()));
+}
+
+#[test]
+fn harlequin_draws_five_and_three_by_the_coin() {
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![harlequin(), charmander(), charmander()];
+    s.players[1].hand = vec![froakie(); 4];
+    let play = Action::PlayTrainer(harlequin());
+    // Heads: I draw 5, they draw 3. Tails: the other way round.
+    for (heads, mine, theirs) in [(true, 5, 3), (false, 3, 5)] {
+        let mut game = Game::from_state(s.clone(), coin_seed(&s, &play, heads));
+        game.step(&play).unwrap();
+        assert!(in_main(&game));
+        assert_eq!(game.state.players[0].hand.len(), mine);
+        assert_eq!(game.state.players[1].hand.len(), theirs);
+        // Both hands went into the decks first: 10 + 2 and 10 + 4 cards, minus the draws.
+        assert_eq!(game.state.players[0].deck.len(), 12 - mine);
+        assert_eq!(game.state.players[1].deck.len(), 14 - theirs);
+        assert_eq!(logged(&game, EventKind::CoinFlip).len(), 1);
+    }
 }

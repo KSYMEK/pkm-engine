@@ -8,6 +8,27 @@ use crate::cards::EnergyType;
 use crate::cards::EnergyType::{Darkness, Grass};
 
 pub(super) fn add_all(m: &mut Table) {
+    // Community Center
+    add(
+        m,
+        "community_center_heals_after_a_supporter",
+        "Once during each player's turn, if they played a Supporter card from their hand this turn, they may heal 10 damage from each of their Pokémon.",
+        stadium_action(vec![
+            Op::Require(Cond::SupporterPlayed("")),
+            Op::Require(Cond::MyPokemonHasDamage),
+            Op::HealEach {
+                amount: 10,
+                target: Target::MyAny,
+            },
+        ]),
+    );
+    // Lively Stadium (the hook is `passive::max_hp`)
+    add(
+        m,
+        "lively_stadium_adds_hp_to_basics",
+        "Each Basic Pokémon in play (both yours and your opponent's) gets +30 HP.",
+        passive_rule(Passive::BasicHpPlus(30), vec![]),
+    );
     // Spikemuth Gym
     add(
         m,

@@ -6,8 +6,8 @@ use rand_chacha::ChaCha8Rng;
 
 use super::{
     EffectFrame, choose, choose_or_done, discard_card, distinct, fits, frame, next_op, passive,
-    provides, public_event, push_event, put_on_bench, reveals, shuffle, shuffle_deck, take,
-    this_slot, top_cards, zone,
+    provides, public_event, push_event, put_on_bench, recoverable, reveals, shuffle, shuffle_deck,
+    take, this_slot, top_cards, zone,
 };
 use crate::actions::Action;
 use crate::cards::CardId;
@@ -36,7 +36,7 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             }
             let new_type = |c: CardId| !f.held.iter().any(|&h| provides(h) == provides(c));
             let found = distinct(zone(state, f.owner, z), |c| {
-                fits(filter, c) && (!distinct_types || new_type(c))
+                fits(filter, c) && recoverable(z, c) && (!distinct_types || new_type(c))
             });
             // A deck search may fail (hidden zone); a card in the public discard must be taken,
             // but "up to" with more than one lets the player stop after the first.
@@ -127,7 +127,7 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
             let me = &mut state.players[owner];
             let mut moved = false;
             for c in mem::take(&mut me.discard) {
-                if fits(filter, c) {
+                if fits(filter, c) && recoverable(Zone::Discard, c) {
                     me.deck.push(c);
                     moved = true;
                 } else {

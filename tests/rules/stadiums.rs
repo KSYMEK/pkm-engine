@@ -4,7 +4,8 @@ use pkm_engine::actions::Action;
 use pkm_engine::cards::{CardId, EnergyType};
 use pkm_engine::deck::Deck;
 use pkm_engine::game::Game;
-use pkm_engine::state::{EventKind, InPlay, Rotation, Slot};
+use pkm_engine::max_hp;
+use pkm_engine::state::{EventKind, InPlay, Rotation, Slot, State};
 use pkm_engine::testing::{energy, finish_setup, in_main, logged, print};
 use std::fs;
 
@@ -525,4 +526,75 @@ fn legendary_stadium_halves_play_together() {
         sorted(vec![pyroduct_left(), pyroduct_right()])
     );
     assert_eq!(game.state.cards_of(1).len(), theirs);
+}
+
+fn community_center() -> CardId {
+    print("TWM", "146")
+}
+
+#[test]
+fn community_center_heals_after_a_supporter() {
+    let mut s = trainer_base(3);
+    s.stadium = Some((community_center(), 1));
+    s.players[0].hand = vec![judge()];
+    let mut hurt = InPlay::new(charmander(), 0);
+    hurt.damage = 30;
+    s.players[0].active.as_mut().unwrap().damage = 20;
+    s.players[0].bench = vec![hurt, InPlay::new(froakie(), 0)];
+    s.players[1].active.as_mut().unwrap().damage = 40;
+    let use_stadium = |game: &Game| game.legal_actions().contains(&Action::UseStadium);
+
+    // No Supporter yet this turn: nothing to use.
+    let game = Game::from_state(s.clone(), 1);
+    assert!(!use_stadium(&game));
+
+    // After Judge: 10 off each of my Pokémon, once; theirs stay.
+    let mut game = Game::from_state(s.clone(), 1);
+    play_trainer(&mut game, judge());
+    assert!(use_stadium(&game));
+    game.step(&Action::UseStadium).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.active.as_ref().unwrap().damage, 10);
+    assert_eq!(me.bench[0].damage, 20);
+    assert_eq!(me.bench[1].damage, 0);
+    assert_eq!(logged(&game, EventKind::Heal).len(), 2);
+    assert_eq!(game.state.players[1].active.as_ref().unwrap().damage, 40);
+    assert!(!use_stadium(&game));
+
+    // Nothing damaged on my side: not offered even after a Supporter.
+    s.players[0].active.as_mut().unwrap().damage = 0;
+    s.players[0].bench[0].damage = 0;
+    let mut game = Game::from_state(s, 1);
+    play_trainer(&mut game, judge());
+    assert!(!use_stadium(&game));
+}
+
+#[test]
+fn lively_stadium_adds_hp_to_basics() {
+    let mut s = trainer_base(3);
+    s.stadium = Some((lively_stadium(), 0));
+    s.players[0].bench = vec![InPlay::new(froakie(), 0)];
+    let stage1 = InPlay::new(print("PFL", "12"), 0);
+    let mut evolved = InPlay::new(charmander(), 0);
+    evolved.cards.push(stage1.top_card());
+    s.players[1].bench = vec![evolved];
+    let hp = |s: &State, p: usize, slot: Slot| max_hp(s, s.players[p].slot(slot).unwrap());
+    // Charmander 80 and Froakie 60, both players'; Charmeleon (Stage 1) 110 gets nothing.
+    assert_eq!(hp(&s, 0, Slot::Active), 110);
+    assert_eq!(hp(&s, 0, Slot::Bench(0)), 90);
+    assert_eq!(hp(&s, 1, Slot::Active), 110);
+    assert_eq!(hp(&s, 1, Slot::Bench(0)), 110);
+    s.stadium = None;
+    assert_eq!(hp(&s, 0, Slot::Active), 80);
+
+    // The extra HP counts: 100 damage does not Knock Out a Charmander under the Stadium.
+    let mut s = trainer_base(3);
+    s.stadium = Some((lively_stadium(), 0));
+    s.players[1].active.as_mut().unwrap().damage = 70;
+    s.players[0].active.as_mut().unwrap().energy = vec![energy(EnergyType::Fire); 2];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert!(logged(&game, EventKind::KnockOut).is_empty());
+    assert_eq!(game.state.players[1].active.as_ref().unwrap().damage, 100);
 }

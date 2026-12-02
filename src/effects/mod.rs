@@ -84,6 +84,8 @@ pub enum Filter {
     PokemonMaxHp(u16),
     /// A card with this subtype ("Tera").
     HasSubtype(&'static str),
+    /// A Pokémon card that prints no Ability (Salvatore).
+    PokemonNoAbility,
 }
 
 /// Which Pokémon in play an operation may pick, relative to the effect's owner.
@@ -130,6 +132,8 @@ pub enum Target {
     MyAnyOfType(EnergyType),
     /// The owner's Pokémon (Active or Bench) whose name starts with this prefix ("Marnie's ").
     MyNamed(&'static str),
+    /// The opponent's Benched Basic Pokémon (Lisia's Appeal).
+    OppBenchBasic,
 }
 
 /// What a turn marker on a Pokémon does during the turn it applies (`state::Marker`).
@@ -847,6 +851,29 @@ pub enum Op {
         special: Special,
         except: EnergyType,
     },
+    /// Choice (`PromptKind::Gust`): like `Gust`, only a Benched Basic Pokémon may be chosen.
+    GustBasic,
+    /// Flips a coin; heads runs the next `heads` ops, tails the `tails` ops after them, then the
+    /// program goes on after both blocks (uses the `mode_end` jump of `ChooseMode`, so each block
+    /// is exactly ONE op: `heads` and `tails` are 1).
+    FlipBranch {
+        heads: u8,
+        tails: u8,
+    },
+    /// Choice (`PromptKind::MoveEnergy`): up to `n` times, a Benched Pokémon and one of its Energy
+    /// cards, which move to this Pokémon (a Trainer's: the Active); `Done` any time (N's Plan).
+    MoveEnergyToActive(u8),
+    /// Choice, a deck search: like `EvolveFromDeck(MyAny)`, only for a card passing the filter,
+    /// with no turn or first-turn limit (Salvatore).
+    EvolveFromDeckWith(Filter),
+    /// Puts `n` damage counters on the Attacking Pokémon; if any were placed, the Tool of the
+    /// owner's Active is discarded (Deluxe Bomb).
+    CountersOnAttackerThenDiscardTool(u8),
+    /// The owner draws `me` cards and their opponent draws `opp` cards (Harlequin).
+    DrawEach {
+        me: u8,
+        opp: u8,
+    },
 }
 
 /// What an effect decision asks for (`decision[2]` = kind + 1, see docs/interface.md). The order
@@ -960,9 +987,12 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         Op::OppDiscards(_) | Op::OppDiscardsDownTo(_) => PromptKind::OppDiscardsFromHand,
         Op::DiscardDownTo(_) => PromptKind::DiscardFromHand,
         Op::FromOppHand { .. } => PromptKind::ChooseFromOppHand,
-        Op::EvolveFromDeck(_) | Op::EvolveEachFromDeck | Op::EvolveAgainFromDeck => {
-            PromptKind::Search
-        }
+        Op::EvolveFromDeck(_)
+        | Op::EvolveFromDeckWith(_)
+        | Op::EvolveEachFromDeck
+        | Op::EvolveAgainFromDeck => PromptKind::Search,
+        Op::GustBasic => PromptKind::Gust,
+        Op::MoveEnergyToActive(_) => PromptKind::MoveEnergy,
         Op::RareCandy => PromptKind::AttachFromHand,
         Op::ChooseMode(_) => PromptKind::ChooseMode,
         // "You may ...".
@@ -1061,6 +1091,9 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         | Op::SwitchThisToActive
         | Op::RecoverThis
         | Op::InflictActives { .. }
+        | Op::FlipBranch { .. }
+        | Op::CountersOnAttackerThenDiscardTool(_)
+        | Op::DrawEach { .. }
         | Op::HeldToDiscard => return None,
     };
     Some(kind)
@@ -1338,6 +1371,16 @@ pub enum Passive {
     CheckupCountersOnAbilities,
     /// Stadium: every heal (both players') heals twice as much (Legendary Trench; `effect::heal`).
     HealsDouble,
+    /// Lively Stadium: every Basic Pokémon in play (both players') gets +HP (`passive::max_hp`).
+    BasicHpPlus(u16),
+    /// Tool: the holder, named with the prefix, gets +HP (Cynthia's Power Weight; `passive::max_hp`).
+    NamedExtraHp(&'static str, u16),
+    /// Tool: attacks of the holder, named exactly this, do `n` more damage to the opponent's
+    /// Active Pokémon ex (Light Ball; `passive::attack_bonus`).
+    NamedDealsMoreVsEx(&'static str, u16),
+    /// Tool: the holder takes `n` less attack damage from an attacker with a working Ability,
+    /// after Weakness and Resistance (Sacred Charm; `passive::damage_taken`).
+    TakesLessFromAbility(u16),
 }
 
 #[derive(Debug)]

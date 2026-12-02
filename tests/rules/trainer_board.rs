@@ -587,3 +587,156 @@ fn dark_bell_confuses_non_darkness_actives() {
     assert_eq!(rotation(&game, 0), Some(Rotation::Confused));
     assert_eq!(rotation(&game, 1), None);
 }
+
+fn cook() -> CardId {
+    print("TWM", "147")
+}
+
+fn jacinthe() -> CardId {
+    print("POR", "75")
+}
+
+fn poke_vital_a() -> CardId {
+    print("SFA", "62")
+}
+
+fn venture_bomb() -> CardId {
+    print("DRI", "179")
+}
+
+fn lisias_appeal() -> CardId {
+    print("SSP", "179")
+}
+
+fn latias_ex() -> CardId {
+    print("SSP", "76")
+}
+
+fn hurt(card: CardId, damage: u16) -> InPlay {
+    let mut mon = InPlay::new(card, 0);
+    mon.damage = damage;
+    mon
+}
+
+#[test]
+fn cook_heals_the_active() {
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![cook()];
+    s.players[0].active = Some(hurt(kangaskhan(), 100));
+    s.players[0].bench = vec![hurt(charmander(), 30)];
+    let mut game = Game::from_state(s.clone(), 1);
+    assert!(can_play(&game, cook()));
+    play_trainer(&mut game, cook());
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].active.as_ref().unwrap().damage, 30);
+    assert_eq!(game.state.players[0].bench[0].damage, 30);
+    assert_eq!(
+        logged(&game, EventKind::Heal),
+        vec![(0, Some(kangaskhan()), 70)]
+    );
+
+    // Only a Benched Pokémon is damaged: nothing to heal, Cook can't be played.
+    s.players[0].active = Some(InPlay::new(kangaskhan(), 0));
+    assert!(!can_play(&Game::from_state(s, 1), cook()));
+}
+
+#[test]
+fn jacinthe_heals_a_psychic_pokemon() {
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![jacinthe()];
+    s.players[0].active = Some(hurt(charmander(), 50));
+    s.players[0].bench = vec![hurt(latias_ex(), 160), hurt(froakie(), 20)];
+    let mut game = Game::from_state(s.clone(), 1);
+    play_trainer(&mut game, jacinthe());
+    // Only the damaged Psychic Pokémon is offered.
+    assert_eq!(game.legal_actions(), vec![mine(Slot::Bench(0))]);
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].bench[0].damage, 10);
+    assert_eq!(game.state.players[0].active.as_ref().unwrap().damage, 50);
+
+    // No damaged Psychic Pokémon: not playable.
+    s.players[0].bench = vec![hurt(froakie(), 20)];
+    assert!(!can_play(&Game::from_state(s, 1), jacinthe()));
+}
+
+#[test]
+fn poke_vital_a_heals_and_never_leaves_the_discard_pile() {
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![poke_vital_a()];
+    s.players[0].active = Some(hurt(kangaskhan(), 200));
+    s.players[0].bench = vec![hurt(charmander(), 30)];
+    let mut game = Game::from_state(s, 1);
+    play_trainer(&mut game, poke_vital_a());
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine(Slot::Active), mine(Slot::Bench(0))]
+    );
+    game.step(&mine(Slot::Active)).unwrap();
+    assert_eq!(game.state.players[0].active.as_ref().unwrap().damage, 50);
+    assert!(game.state.players[0].discard.contains(&poke_vital_a()));
+
+    // Dedenne's Electromagnetic Sonar takes a Trainer from the discard pile: not Poké Vital A.
+    let dedenne = print("SSP", "87");
+    let mut s = trainer_base(3);
+    let mut mon = InPlay::new(dedenne, 0);
+    mon.energy = vec![water()];
+    s.players[0].active = Some(mon);
+    s.players[0].discard = vec![poke_vital_a(), boss_orders()];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(trainer_options(&game), (vec![boss_orders()], false));
+    // With only Poké Vital A there it is not even a decision.
+    s.players[0].discard = vec![poke_vital_a()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert!(game.state.players[0].hand.is_empty());
+}
+
+#[test]
+fn venture_bomb_puts_counters_by_the_coin() {
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![venture_bomb()];
+    s.players[1].bench = vec![InPlay::new(froakie(), 0)];
+    let play = Action::PlayTrainer(venture_bomb());
+
+    // Heads: 2 counters on 1 of their Pokémon, chosen.
+    let mut game = Game::from_state(s.clone(), coin_seed(&s, &play, true));
+    game.step(&play).unwrap();
+    assert_eq!(
+        game.legal_actions(),
+        vec![theirs(Slot::Active), theirs(Slot::Bench(0))]
+    );
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[1].bench[0].damage, 20);
+    assert_eq!(game.state.players[0].active.as_ref().unwrap().damage, 0);
+
+    // Tails: 2 counters on my Active, no choice.
+    let mut game = Game::from_state(s.clone(), coin_seed(&s, &play, false));
+    game.step(&play).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].active.as_ref().unwrap().damage, 20);
+    assert_eq!(game.state.players[1].bench[0].damage, 0);
+    assert_eq!(game.state.players[1].active.as_ref().unwrap().damage, 0);
+}
+
+#[test]
+fn lisias_appeal_gusts_a_basic_and_confuses_it() {
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![lisias_appeal()];
+    s.players[1].bench = vec![InPlay::new(charmeleon(), 0), InPlay::new(froakie(), 0)];
+    let mut game = Game::from_state(s.clone(), 1);
+    play_trainer(&mut game, lisias_appeal());
+    // The Stage 1 is not offered.
+    assert_eq!(game.legal_actions(), vec![theirs(Slot::Bench(1))]);
+    game.step(&theirs(Slot::Bench(1))).unwrap();
+    assert!(in_main(&game));
+    let active = game.state.players[1].active.as_ref().unwrap();
+    assert_eq!(active.top_card(), froakie());
+    assert_eq!(active.rotation, Some(Rotation::Confused));
+
+    // Only a Stage 1 on the Bench: not playable.
+    s.players[1].bench = vec![InPlay::new(charmeleon(), 0)];
+    assert!(!can_play(&Game::from_state(s, 1), lisias_appeal()));
+}

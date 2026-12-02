@@ -97,7 +97,7 @@ fn status_counts_do_not_drop() {
         .parse()
         .unwrap();
     // The implemented count when this floor was last raised; it must only grow.
-    assert!(count >= 1532, "{summary}");
+    assert!(count >= 1549, "{summary}");
 }
 
 #[test]

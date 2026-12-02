@@ -12,7 +12,159 @@ use crate::state::Special;
 const TR: &str = "Team Rocket's ";
 const TR_SUPPORTER: Filter = Filter::AllOf(&[Filter::Supporter, Filter::NamePrefix(TR)]);
 
+/// Tarragon: Fighting Pokémon and Basic Fighting Energy cards.
+const TARRAGON: Filter = Filter::AnyOf(&[
+    Filter::PokemonOfType(EnergyType::Fighting),
+    Filter::BasicEnergyOfType(EnergyType::Fighting),
+]);
+
 pub(super) fn add_all(m: &mut Table) {
+    // Cook
+    add(
+        m,
+        "cook_heals_the_active",
+        "Heal 70 damage from your Active Pokémon.",
+        play(vec![
+            Op::Require(Cond::HasHealTarget(Target::MyActive, false)),
+            Op::Heal {
+                amount: 70,
+                target: Target::MyActive,
+            },
+        ]),
+    );
+    // Jacinthe
+    add(
+        m,
+        "jacinthe_heals_a_psychic_pokemon",
+        "Heal 150 damage from 1 of your Psychic Pokémon.",
+        play(vec![
+            Op::Require(Cond::HasHealTarget(
+                Target::MyAnyOfType(EnergyType::Psychic),
+                false,
+            )),
+            Op::HealChosen {
+                amount: 150,
+                target: Target::MyAnyOfType(EnergyType::Psychic),
+                recover: false,
+                energy_to_hand: false,
+            },
+        ]),
+    );
+    // Poké Vital A (the discard pile never offers it: `effect::recoverable`)
+    add(
+        m,
+        "poke_vital_a_heals_and_never_leaves_the_discard_pile",
+        "Heal 150 damage from 1 of your Pokémon. This card can't be put into your hand or deck from the discard pile.",
+        play(vec![
+            Op::Require(Cond::HasHealTarget(Target::MyAny, false)),
+            Op::HealChosen {
+                amount: 150,
+                target: Target::MyAny,
+                recover: false,
+                energy_to_hand: false,
+            },
+        ]),
+    );
+    // Morty's Conviction
+    add(
+        m,
+        "mortys_conviction_discards_then_draws_per_benched",
+        "You can use this card only if you discard another card from your hand. Draw a card for each of your opponent's Benched Pokémon.",
+        play(vec![
+            Op::Require(Cond::OtherCardsInHand(1)),
+            Op::DiscardFromHand {
+                count: 1,
+                filter: Filter::Any,
+            },
+            Op::DrawPer(Count::Benched(Who::Opp)),
+        ]),
+    );
+    // Team Rocket's Venture Bomb
+    add(
+        m,
+        "venture_bomb_puts_counters_by_the_coin",
+        "Flip a coin. If heads, put 2 damage counters on 1 of your opponent's Pokémon. If tails, put 2 damage counters on your Active Pokémon.",
+        play(vec![
+            Op::FlipBranch { heads: 1, tails: 1 },
+            Op::CountersOn {
+                n: 2,
+                per: None,
+                target: Target::OppAny,
+            },
+            Op::CountersOn {
+                n: 2,
+                per: None,
+                target: Target::MyActive,
+            },
+        ]),
+    );
+    // Tera Orb
+    add(
+        m,
+        "tera_orb_finds_a_tera_pokemon",
+        "Search your deck for a Tera Pokémon, reveal it, and put it into your hand. Then, shuffle your deck.",
+        play(vec![
+            search(Zone::Deck, Filter::HasSubtype("Tera"), 1, Dest::Hand),
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Tarragon
+    add(
+        m,
+        "tarragon_takes_four_fighting_cards",
+        "Put up to 4 in any combination of Fighting Pokémon and Basic Fighting Energy cards from your discard pile into your hand.",
+        play(vec![
+            Op::Require(Cond::InZone(Zone::Discard, TARRAGON)),
+            search(Zone::Discard, TARRAGON, 4, Dest::Hand),
+        ]),
+    );
+    // Harlequin
+    add(
+        m,
+        "harlequin_draws_five_and_three_by_the_coin",
+        "Each player shuffles their hand into their deck. Then, flip a coin. If heads, you draw 5 cards, and your opponent draws 3 cards. If tails, you draw 3 cards, and your opponent draws 5 cards.",
+        play(vec![
+            Op::ShuffleHandIntoDeck(Who::Both),
+            Op::FlipBranch { heads: 1, tails: 1 },
+            Op::DrawEach { me: 5, opp: 3 },
+            Op::DrawEach { me: 3, opp: 5 },
+        ]),
+    );
+    // N's Plan
+    add(
+        m,
+        "ns_plan_moves_up_to_two_energy_to_the_active",
+        "Move up to 2 Energy from your Benched Pokémon to your Active Pokémon.",
+        play(vec![
+            Op::Require(Cond::CountAtLeast(
+                Count::HasEnergy(Target::MyBench, Filter::Energy),
+                1,
+            )),
+            Op::MoveEnergyToActive(2),
+        ]),
+    );
+    // Lisia's Appeal
+    add(
+        m,
+        "lisias_appeal_gusts_a_basic_and_confuses_it",
+        "Switch in 1 of your opponent's Benched Basic Pokémon to the Active Spot. If you do, the new Active Pokémon is now Confused.",
+        play(vec![
+            Op::Require(Cond::HasTarget(Target::OppBenchBasic)),
+            Op::GustBasic,
+            Op::Inflict(Special::Confused, Target::OppActive),
+        ]),
+    );
+    // Salvatore
+    add(
+        m,
+        "salvatore_evolves_with_a_card_without_abilities",
+        "Search your deck for a card that has no Abilities and evolves from 1 of your Pokémon, and put it onto that Pokémon to evolve it. Then, shuffle your deck. You can use this card on a Pokémon you put down when you were setting up to play or on a Pokémon that was put into play this turn.",
+        play(vec![
+            Op::Require(Cond::DeckNotEmpty),
+            Op::EvolveFromDeckWith(Filter::PokemonNoAbility),
+            Op::ShuffleDeck,
+        ]),
+    );
     // AZ's Tranquility
     add(
         m,

@@ -545,6 +545,7 @@ pub fn max_hp(state: &State, mon: &InPlay) -> u16 {
     match tool_passive(state, mon) {
         Some(Passive::ExtraHp(n)) => hp += n,
         Some(Passive::SubtypeHpNoConditions(sub, n)) if mon.top().has_subtype(sub) => hp += n,
+        Some(Passive::NamedExtraHp(prefix, n)) if mon.top().name.starts_with(prefix) => hp += n,
         _ => {}
     }
     if !state.absent.type_hp_energy {
@@ -560,6 +561,11 @@ pub fn max_hp(state: &State, mon: &InPlay) -> u16 {
         && mon.top().stage() == Some(Stage::Stage2)
     {
         hp = hp.saturating_sub(n);
+    }
+    if let Some(Passive::BasicHpPlus(n)) = stadium_passive(state)
+        && plays_as_basic(mon)
+    {
+        hp += n;
     }
     hp
 }
@@ -749,6 +755,12 @@ pub(crate) fn damage_taken(
         d = d.saturating_sub(n);
         used = true;
     }
+    if d > 0
+        && let Some(Passive::TakesLessFromAbility(n)) = tool_passive(state, target)
+        && attacker_fits(state, attacker, Filter::PokemonWithAbility)
+    {
+        d = d.saturating_sub(n);
+    }
     // Harden ("if that damage is N or less") compares the final damage, after every
     // modifier. A prevention, so no Berry is used up.
     for kind in now(target, state.turn) {
@@ -846,6 +858,12 @@ pub(crate) fn attack_bonus(state: &State, owner: usize, vs_ex: bool) -> u16 {
             no_rule_box,
         }) = tool_passive(state, atk)
         && (!no_rule_box || fits_mon(Filter::PokemonNoRuleBox, atk))
+    {
+        n += more;
+    }
+    if vs_ex
+        && let Some(Passive::NamedDealsMoreVsEx(name, more)) = tool_passive(state, atk)
+        && atk.top().name == name
     {
         n += more;
     }

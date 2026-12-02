@@ -3,9 +3,9 @@
 use std::mem;
 
 use super::{
-    EffectFrame, attacker_slot, count, counters_blocked, frame, heal, heal_slots, log_counters,
-    next_op, passive, public_event, push_event, put_counters, reachable_counters, side_player,
-    slot_actions, target_slots, this_slot,
+    EffectFrame, attacker_slot, count, counters_blocked, discard_tool, frame, heal, heal_slots,
+    log_counters, next_op, passive, public_event, push_event, put_counters, reachable_counters,
+    side_player, slot_actions, target_slots, this_slot,
 };
 use crate::actions::{Action, Side};
 use crate::effects::{Count, Op, Target};
@@ -148,10 +148,21 @@ pub(super) fn execute(state: &mut State, owner: usize, op: Op) {
             let (slot, dealt) = (this_slot(frame(state)), frame(state).dealt);
             heal(state, owner, slot, dealt);
         }
+        Op::CountersOnAttackerThenDiscardTool(n) => {
+            let found = attacker_slot(state, owner);
+            let f = state.effects.last().expect("an effect is running");
+            if let Some((p, slot)) = found
+                && !counters_blocked(state, f, p, slot)
+            {
+                put_counters(state, p, slot, n as u16);
+                discard_tool(state, owner, Slot::Active);
+            }
+        }
         Op::CountersOn { n, per, target } => {
             let found = match target {
                 Target::OppActive => Some((1 - owner, Slot::Active)),
                 Target::Attacker => attacker_slot(state, owner),
+                Target::MyActive => Some((owner, Slot::Active)),
                 _ => panic!("{target:?} is not a counters target"),
             };
             let counters = counters_of(state, owner, n, per);

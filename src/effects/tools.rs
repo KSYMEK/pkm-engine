@@ -6,6 +6,37 @@ use super::{
 use crate::cards::EnergyType;
 
 pub(super) fn add_all(m: &mut Table) {
+    // Cynthia's Power Weight (the hook is `passive::max_hp`)
+    add(
+        m,
+        "cynthias_power_weight_adds_hp",
+        "The Cynthia's Pokémon this card is attached to gets +70 HP.",
+        passive_rule(Passive::NamedExtraHp("Cynthia's ", 70), vec![]),
+    );
+    // Light Ball (the hook is `passive::attack_bonus`)
+    add(
+        m,
+        "light_ball_boosts_pikachu_ex_against_ex",
+        "Attacks used by the Pikachu ex this card is attached to do 50 more damage to your opponent's Active Pokémon ex (before applying Weakness and Resistance).",
+        passive_rule(Passive::NamedDealsMoreVsEx("Pikachu ex", 50), vec![]),
+    );
+    // Sacred Charm (the hook is `passive::damage_taken`)
+    add(
+        m,
+        "sacred_charm_cuts_damage_from_ability_attackers",
+        "The Pokémon this card is attached to takes 30 less damage from attacks from your opponent's Pokémon that have an Ability (after applying Weakness and Resistance).",
+        passive_rule(Passive::TakesLessFromAbility(30), vec![]),
+    );
+    // Deluxe Bomb
+    add(
+        m,
+        "deluxe_bomb_puts_twelve_counters_then_goes",
+        "If the Pokémon this card is attached to is in the Active Spot and is damaged by an attack from your opponent's Pokémon (even if this Pokémon is Knocked Out), put 12 damage counters on the Attacking Pokémon. If you placed any damage counters in this way, discard this card.",
+        ability(
+            Trigger::OnDamagedActive,
+            vec![Op::CountersOnAttackerThenDiscardTool(12)],
+        ),
+    );
     // Powerglass (the hook is `effect::end_of_turn_tool`)
     add(
         m,

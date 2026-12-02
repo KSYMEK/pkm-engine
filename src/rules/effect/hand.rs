@@ -89,6 +89,10 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
                 draw_cards(state, p, n);
             }
         }
+        Op::DrawEach { me, opp } => {
+            draw_cards(state, owner, me);
+            draw_cards(state, 1 - owner, opp);
+        }
         Op::DrawPer(c) => {
             let source = frame(state).source;
             let n = count(state, owner, &source, c);

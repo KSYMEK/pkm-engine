@@ -156,7 +156,15 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         }
         // A Pokémon other than this one with a matching Energy, then one of its cards; `Done`
         // any time. Nothing to move: no decision.
-        Op::MoveEnergyAnyToThis(filter) => {
+        Op::MoveEnergyAnyToThis(_) | Op::MoveEnergyToActive(_) => {
+            let (filter, max) = match op {
+                Op::MoveEnergyToActive(n) => (Filter::Energy, n),
+                Op::MoveEnergyAnyToThis(filter) => (filter, u8::MAX),
+                _ => unreachable!("matched above"),
+            };
+            if f.count >= max {
+                return Vec::new();
+            }
             let this = this_slot(f);
             match f.target {
                 Some((p, s)) => {
@@ -532,10 +540,13 @@ pub(super) fn apply(
             f.held.push(*e);
             f.held_owner = p;
         }
-        (Op::MoveEnergyAnyToThis(_), Action::ChooseSlot { slot, .. }) => {
+        (
+            Op::MoveEnergyAnyToThis(_) | Op::MoveEnergyToActive(_),
+            Action::ChooseSlot { slot, .. },
+        ) => {
             frame(state).target = Some((owner, *slot));
         }
-        (Op::MoveEnergyAnyToThis(_), Action::ChooseCard(e)) => {
+        (Op::MoveEnergyAnyToThis(_) | Op::MoveEnergyToActive(_), Action::ChooseCard(e)) => {
             let (_, from) = frame(state).target.expect("a Pokémon was chosen");
             let to = this_slot(frame(state));
             let mon = state.players[owner].slot_mut(from).expect("in play");
@@ -548,7 +559,9 @@ pub(super) fn apply(
                 .push(*e);
             push_event(state, public_event(EventKind::Attach, owner, Some(*e), 0));
             // The next pair starts with a new Pokémon.
-            frame(state).target = None;
+            let f = frame(state);
+            f.target = None;
+            f.count += 1;
         }
         (Op::HeldAttachAny { .. }, Action::ChooseCard(c)) => frame(state).discarded = Some(*c),
         (Op::HeldAttachAny { .. }, Action::ChooseSlot { side, slot }) => {
@@ -653,7 +666,7 @@ pub(super) fn prompt(f: &EffectFrame, op: Op) -> (u8, u8) {
             ..
         } => (f.count, max),
         Op::AttachAny { max, .. } => (2 * f.count + f.discarded.is_some() as u8, 2 * max),
-        Op::MoveEnergyAnyToThis(_) => (chosen(f.target), 2),
+        Op::MoveEnergyAnyToThis(_) | Op::MoveEnergyToActive(_) => (chosen(f.target), 2),
         Op::OppEnergyToHand(n) => (f.count, n),
         _ => (0, 1),
     }

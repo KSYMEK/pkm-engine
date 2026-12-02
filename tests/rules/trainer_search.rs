@@ -5,13 +5,13 @@ use pkm_engine::actions::Action;
 use pkm_engine::cards::{CardId, EnergyType};
 use pkm_engine::deck::Deck;
 use pkm_engine::game::Game;
-use pkm_engine::state::{EventKind, InPlay};
+use pkm_engine::state::{EventKind, InPlay, Slot};
 use pkm_engine::testing::{energy, finish_setup, in_main, logged, print};
 use std::fs;
 
 use crate::common::{
-    can_play, charmander, froakie, last_kind, play_trainer, sorted, trainer_base, trainer_options,
-    water,
+    can_play, charmander, froakie, kangaskhan, last_kind, mine, play_trainer, sorted, trainer_base,
+    trainer_options, water,
 };
 
 fn ultra_ball() -> CardId {
@@ -658,4 +658,120 @@ fn energy_retrieval_takes_two_from_discard() {
         sorted(game.state.players[0].hand.clone()),
         sorted(vec![fire, water()])
     );
+}
+
+fn tera_orb() -> CardId {
+    print("SSP", "189")
+}
+
+fn tarragon() -> CardId {
+    print("POR", "85")
+}
+
+fn salvatore() -> CardId {
+    print("TEF", "160")
+}
+
+#[test]
+fn tera_orb_finds_a_tera_pokemon() {
+    let lapras = print("PR-SV", "164");
+    let dragapult = print("TWM", "130");
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![tera_orb()];
+    s.players[0].deck = vec![water(), lapras, charmander(), dragapult, kangaskhan()];
+    let mut game = Game::from_state(s, 1);
+    play_trainer(&mut game, tera_orb());
+    // Only Tera Pokémon (ex or not), and the deck is hidden: Done is always there.
+    assert_eq!(
+        trainer_options(&game),
+        (sorted(vec![lapras, dragapult]), true)
+    );
+    game.step(&Action::ChooseCard(lapras)).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].hand, vec![lapras]);
+    assert_eq!(logged(&game, EventKind::Reveal), vec![(0, Some(lapras), 0)]);
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+}
+
+#[test]
+fn tarragon_takes_four_fighting_cards() {
+    let (gible, gabite) = (print("DRI", "102"), print("DRI", "103"));
+    let fighting = energy(EnergyType::Fighting);
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![tarragon()];
+    s.players[0].discard = vec![
+        gible,
+        gabite,
+        fighting,
+        fighting,
+        fighting,
+        energy(EnergyType::Fire),
+        charmander(),
+    ];
+    let mut game = Game::from_state(s.clone(), 1);
+    play_trainer(&mut game, tarragon());
+    assert_eq!(
+        trainer_options(&game),
+        (sorted(vec![gible, gabite, fighting]), false)
+    );
+    for c in [gible, fighting] {
+        game.step(&Action::ChooseCard(c)).unwrap();
+    }
+    // "Up to": stop any time after the first.
+    assert_eq!(
+        trainer_options(&game),
+        (sorted(vec![gabite, fighting]), true)
+    );
+    for c in [fighting, fighting] {
+        game.step(&Action::ChooseCard(c)).unwrap();
+    }
+    // Four taken: the effect is over.
+    assert!(in_main(&game));
+    assert_eq!(
+        game.state.players[0].hand,
+        vec![gible, fighting, fighting, fighting]
+    );
+    // Two Fighting Energy, the Fire Energy and Charmander stay, and Tarragon itself.
+    assert_eq!(game.state.players[0].discard.len(), 4);
+
+    // No Fighting card in the discard pile: not playable.
+    s.players[0].discard = vec![energy(EnergyType::Fire), charmander()];
+    assert!(!can_play(&Game::from_state(s, 1), tarragon()));
+}
+
+#[test]
+fn salvatore_evolves_with_a_card_without_abilities() {
+    let (charmeleon, drakloak, dreepy) =
+        (print("PFL", "12"), print("TWM", "129"), print("TWM", "128"));
+    // Turn 2 is the owner's first turn, and Charmander was put into play this turn.
+    let mut s = trainer_base(2);
+    s.players[0].hand = vec![salvatore()];
+    s.players[0].active = Some(InPlay::new(charmander(), 2));
+    s.players[0].bench = vec![InPlay::new(dreepy, 2)];
+    s.players[0].deck = vec![water(), charmeleon, drakloak];
+    let mut game = Game::from_state(s.clone(), 1);
+    assert!(can_play(&game, salvatore()));
+    play_trainer(&mut game, salvatore());
+    // Drakloak has an Ability: only Charmeleon (and Done, the deck is hidden).
+    assert_eq!(trainer_options(&game), (vec![charmeleon], true));
+    game.step(&Action::ChooseCard(charmeleon)).unwrap();
+    // Only Charmander is a Pokémon it evolves from.
+    assert_eq!(game.legal_actions(), vec![mine(Slot::Active)]);
+    game.step(&mine(Slot::Active)).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(
+        game.state.players[0].active.as_ref().unwrap().top_card(),
+        charmeleon
+    );
+    assert_eq!(
+        logged(&game, EventKind::Evolve),
+        vec![(0, Some(charmeleon), 0)]
+    );
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+
+    // Nothing to evolve into: only Done.
+    s.players[0].deck = vec![water(), drakloak];
+    let mut game = Game::from_state(s, 1);
+    play_trainer(&mut game, salvatore());
+    assert_eq!(trainer_options(&game), (vec![], true));
 }

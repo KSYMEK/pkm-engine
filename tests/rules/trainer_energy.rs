@@ -7,8 +7,8 @@ use pkm_engine::state::{EventKind, InPlay, Slot};
 use pkm_engine::testing::{energy, in_main, logged, print};
 
 use crate::common::{
-    can_play, charmander, choose_slot, froakie, last_kind, mine, sorted, trainer_base,
-    trainer_options, water,
+    can_play, charmander, choose_slot, froakie, last_kind, mine, play_trainer, sorted,
+    trainer_base, trainer_options, water,
 };
 
 fn crushing_hammer() -> CardId {
@@ -342,4 +342,56 @@ fn janine_secret_art_attaches_to_two_darkness() {
     s.players[0].bench = vec![InPlay::new(charmander(), 0)];
     let game = Game::from_state(s, 1);
     assert!(!can_play(&game, janine()));
+}
+
+fn ns_plan() -> CardId {
+    print("BLK", "83")
+}
+
+#[test]
+fn ns_plan_moves_up_to_two_energy_to_the_active() {
+    let fire = energy(EnergyType::Fire);
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![ns_plan()];
+    let mut a = InPlay::new(froakie(), 0);
+    a.energy = vec![water(), water()];
+    let mut b = InPlay::new(charmander(), 0);
+    b.energy = vec![fire];
+    s.players[0].bench = vec![a, b];
+    let mut game = Game::from_state(s.clone(), 1);
+    play_trainer(&mut game, ns_plan());
+    // A Benched Pokémon with Energy (or Done).
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine(Slot::Bench(0)), mine(Slot::Bench(1)), Action::Done]
+    );
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert_eq!(trainer_options(&game), (vec![water()], true));
+    game.step(&Action::ChooseCard(water())).unwrap();
+    game.step(&mine(Slot::Bench(1))).unwrap();
+    game.step(&Action::ChooseCard(fire)).unwrap();
+    // Two moved: the effect is over.
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.active.as_ref().unwrap().energy, vec![water(), fire]);
+    assert_eq!(me.bench[0].energy, vec![water()]);
+    assert!(me.bench[1].energy.is_empty());
+
+    // Done after the first: only one moved.
+    let mut game = Game::from_state(s.clone(), 1);
+    play_trainer(&mut game, ns_plan());
+    game.step(&Action::Done).unwrap();
+    assert!(in_main(&game));
+    assert!(
+        game.state.players[0]
+            .active
+            .as_ref()
+            .unwrap()
+            .energy
+            .is_empty()
+    );
+
+    // No Energy on the Bench: not playable.
+    s.players[0].bench = vec![InPlay::new(froakie(), 0)];
+    assert!(!can_play(&Game::from_state(s, 1), ns_plan()));
 }

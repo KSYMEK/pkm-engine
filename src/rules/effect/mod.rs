@@ -190,6 +190,7 @@ pub(super) fn fits(filter: Filter, c: CardId) -> bool {
         }
         Filter::PokemonMaxHp(hp) => pokemon && d.hp <= hp,
         Filter::HasSubtype(s) => d.has_subtype(s),
+        Filter::PokemonNoAbility => pokemon && d.abilities.is_empty(),
     }
 }
 
@@ -241,6 +242,12 @@ fn take(state: &mut State, player: usize, z: Zone, c: CardId) {
     } else {
         cards.remove(pos);
     }
+}
+
+/// May card `c` be put into the hand or deck from the zone `z`? Poké Vital A may not leave the
+/// discard pile that way.
+fn recoverable(z: Zone, c: CardId) -> bool {
+    z != Zone::Discard || card(c).name != "Poké Vital A"
 }
 
 /// Distinct cards that pass `keep`, ascending by id (so the deck order stays hidden).
@@ -354,6 +361,7 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
     match op {
         Op::LockOppAttack
         | Op::Gust
+        | Op::GustBasic
         | Op::SwitchMine(_)
         | Op::MaySwitchMine
         | Op::OppChoosesNewActive
@@ -385,6 +393,7 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         | Op::MayShuffleEnergyThis(_)
         | Op::MoveEnergy { .. }
         | Op::MoveEnergyAnyToThis(_)
+        | Op::MoveEnergyToActive(_)
         | Op::HeldAttachTo(_)
         | Op::DiscardEnergyFrom(..)
         | Op::HeldAttachAny { .. }
@@ -407,6 +416,7 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         | Op::DamageRepeat { .. } => attack_damage::options(state, f, op),
         Op::RareCandy
         | Op::EvolveFromDeck(_)
+        | Op::EvolveFromDeckWith(_)
         | Op::EvolveEachFromDeck
         | Op::EvolveAgainFromDeck
         | Op::Devolve(_) => evolve::options(state, f, op),
@@ -451,6 +461,7 @@ pub fn deck_search_owner(state: &State) -> Option<usize> {
         }
         | Op::SearchEach(_)
         | Op::EvolveFromDeck(_)
+        | Op::EvolveFromDeckWith(_)
         | Op::EvolveEachFromDeck
         | Op::EvolveAgainFromDeck
         | Op::AttachAny {
@@ -514,6 +525,7 @@ pub fn effect_prompt(state: &State) -> Option<EffectPrompt> {
         | Op::MayShuffleEnergyThis(_)
         | Op::MoveEnergy { .. }
         | Op::MoveEnergyAnyToThis(_)
+        | Op::MoveEnergyToActive(_)
         | Op::AttachAny { .. }
         | Op::OppEnergyToHand(_) => attach::prompt(f, op),
         Op::Search { .. } | Op::SearchEach(_) => deck::prompt(f, op),
@@ -522,6 +534,7 @@ pub fn effect_prompt(state: &State) -> Option<EffectPrompt> {
         }
         Op::RareCandy
         | Op::EvolveFromDeck(_)
+        | Op::EvolveFromDeckWith(_)
         | Op::EvolveEachFromDeck
         | Op::EvolveAgainFromDeck
         | Op::Devolve(_) => evolve::prompt(state, f, op),
@@ -704,6 +717,7 @@ fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
         Op::ShuffleHandIntoDeck(_)
         | Op::Draw(..)
         | Op::DrawPer(_)
+        | Op::DrawEach { .. }
         | Op::DrawTimes(_)
         | Op::RevealHand(_)
         | Op::DiscardRandom(_)
@@ -722,6 +736,7 @@ fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
         | Op::CountersOnAttached(_)
         | Op::CountersUntilHp { .. }
         | Op::HealDealt
+        | Op::CountersOnAttackerThenDiscardTool(_)
         | Op::CountersOn { .. } => counters::execute(state, owner, op),
         Op::FlipOrStop
         | Op::FlipOrStopOnHeads
@@ -813,6 +828,14 @@ pub(crate) fn run(state: &mut State, rng: &mut ChaCha8Rng) {
             continue;
         }
         let op = prog[pc];
+        if let Op::FlipBranch { heads, tails } = op {
+            // Heads runs the first block, tails the second; both end at `mode_end`.
+            let flipped = flip_coin(state, rng, owner);
+            let f = frame(state);
+            f.mode_end = f.pc + 1 + heads + tails;
+            f.pc += 1 + if flipped { 0 } else { heads };
+            continue;
+        }
         if !is_choice(op) {
             let stadium_owner = state.stadium.map(|(_, p)| p);
             execute(state, rng, owner, op);
@@ -996,6 +1019,7 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
         ) => deck::apply(state, owner, source, op, action),
         (
             Op::Gust
+            | Op::GustBasic
             | Op::OppChoosesNewActive
             | Op::SwitchMine(_)
             | Op::MaySwitchMine
@@ -1021,6 +1045,7 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             | Op::MayShuffleEnergyThis(_)
             | Op::MoveEnergy { .. }
             | Op::MoveEnergyAnyToThis(_)
+            | Op::MoveEnergyToActive(_)
             | Op::HeldAttachAny { .. }
             | Op::MayDiscardEnergyFromMine(_)
             | Op::OppEnergyToHand(_)
@@ -1065,6 +1090,7 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
         (
             Op::RareCandy
             | Op::EvolveFromDeck(_)
+            | Op::EvolveFromDeckWith(_)
             | Op::EvolveEachFromDeck
             | Op::EvolveAgainFromDeck
             | Op::Devolve(_),

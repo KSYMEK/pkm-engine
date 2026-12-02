@@ -2,8 +2,8 @@
 
 use super::{
     EffectFrame, candy_slots, choose, choose_or_done, counted, distinct, evolve, evolved_fits,
-    evolves_onto, frame, next_op, passive, remove_from_hand, slot_actions, take, target_slots,
-    this_slot,
+    evolves_onto, fits, frame, next_op, passive, remove_from_hand, slot_actions, take,
+    target_slots, this_slot,
 };
 use crate::actions::{Action, Side};
 use crate::cards::CardId;
@@ -61,6 +61,20 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             }
             Some(&c) => slot_actions(target_slots(state, f.owner, t, |m| evolves_onto(c, m))),
         },
+        // Salvatore: any of the owner's Pokémon, the deck card must pass the filter.
+        Op::EvolveFromDeckWith(filter) => match f.held.first() {
+            None => {
+                let any = |c| {
+                    fits(filter, c)
+                        && !target_slots(state, f.owner, Target::MyAny, |m| evolves_onto(c, m))
+                            .is_empty()
+                };
+                choose_or_done(distinct(&me.deck, any), !me.deck.is_empty())
+            }
+            Some(&c) => slot_actions(target_slots(state, f.owner, Target::MyAny, |m| {
+                evolves_onto(c, m)
+            })),
+        },
         // The Pokémon `EvolveFromDeck(MyBasic)` just evolved (`attached`), once more.
         Op::EvolveAgainFromDeck => match f.attached.and_then(|(p, s)| state.players[p].slot(s)) {
             Some(mon) => choose_or_done(
@@ -103,11 +117,14 @@ pub(super) fn apply(state: &mut State, owner: usize, op: Op, action: &Action) {
             next_op(state);
             evolve(state, owner, slot, *c, false);
         }
-        (Op::EvolveFromDeck(_), Action::ChooseCard(c)) => {
+        (Op::EvolveFromDeck(_) | Op::EvolveFromDeckWith(_), Action::ChooseCard(c)) => {
             take(state, owner, Zone::Deck, *c);
             frame(state).held.push(*c);
         }
-        (Op::RareCandy | Op::EvolveFromDeck(_), Action::ChooseSlot { slot, .. }) => {
+        (
+            Op::RareCandy | Op::EvolveFromDeck(_) | Op::EvolveFromDeckWith(_),
+            Action::ChooseSlot { slot, .. },
+        ) => {
             let c = frame(state).held.pop().expect("a card is held");
             // `EvolveAgainFromDeck` goes onto this Pokémon next.
             if op == Op::EvolveFromDeck(Target::MyBasic) {
@@ -160,9 +177,9 @@ pub(super) fn apply(state: &mut State, owner: usize, op: Op, action: &Action) {
 pub(super) fn prompt(state: &State, f: &EffectFrame, op: Op) -> (u8, u8) {
     match op {
         // A card, then (held) its Pokémon; `This` has no second step.
-        Op::RareCandy | Op::EvolveFromDeck(Target::MyAny | Target::MyBasic) => {
-            (f.held.len() as u8, 2)
-        }
+        Op::RareCandy
+        | Op::EvolveFromDeckWith(_)
+        | Op::EvolveFromDeck(Target::MyAny | Target::MyBasic) => (f.held.len() as u8, 2),
         // The Pokémon, then the number of cards.
         Op::Devolve(_) => (f.target.is_some() as u8, 2),
         // The Benched Pokémon searched for so far.
