@@ -362,6 +362,8 @@ pub enum Cond {
     MyBasicMayEvolve,
     /// The Stadium in play is the opponent's.
     OppStadiumInPlay,
+    /// The owner did not go first (Call Bell, with `MyFirstTurn`).
+    WentSecond,
 }
 
 /// Where found cards go. `Held` keeps them in the effect frame for a later operation.
@@ -445,10 +447,12 @@ pub enum Op {
     HeldOneToHand,
     HeldAttachTo(Target),
     /// Choice: a held card passing the filter (it stays held, remembered in `discarded`), then
-    /// the Pokémon of `target` it is attached to; repeat, `Done` between pairs (Metal Maker).
+    /// the Pokémon of `target` it is attached to; repeat, `Done` between pairs (Metal Maker), up to
+    /// `max` pairs (Waitress: 1).
     HeldAttachAny {
         filter: Filter,
         target: Target,
+        max: u8,
     },
     /// The rest of the program runs only if the condition holds.
     StopUnless(Cond),
@@ -926,6 +930,18 @@ pub enum Op {
     /// Pokémon in turn, a card passing the filter from the deck is attached to it (Mega
     /// Gardevoir ex's Overflowing Wishes).
     AttachToEachBenchedFromDeck(Filter),
+    /// Choice (`PromptKind::DiscardEnergy`): an Energy attached to the Pokémon the last
+    /// `HealChosen` healed (`EffectFrame.attached`) goes to the discard pile; nothing when it
+    /// healed nothing or the Pokémon has no Energy (Super Potion).
+    DiscardEnergyFromHealed,
+    /// Choice (`PromptKind::Heal`): 1 of the owner's Pokémon and every card on it (the whole
+    /// stack, Energy, Tool) go into the hand, a ToHand event each. An empty Active Spot is filled
+    /// after the effect (Scoop Up Cyclone).
+    ScoopUpChosen,
+    /// Choice (`PromptKind::ChooseMode`, answered `ChooseNumber(i)`): the owner's Active recovers
+    /// from one Special Condition: 0 Poisoned, 1 Burned, 2 Asleep / Confused / Paralyzed. Only the
+    /// ones it has are offered (Lumiose Galette).
+    RecoverOne,
 }
 
 /// What an effect decision asks for (`decision[2]` = kind + 1, see docs/interface.md). The order
@@ -1078,6 +1094,9 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
             zone: Zone::Hand, ..
         } => PromptKind::AttachFromHand,
         Op::ShuffleOppBenchedIntoDeck => PromptKind::Heal,
+        Op::DiscardEnergyFromHealed => PromptKind::DiscardEnergy,
+        Op::ScoopUpChosen => PromptKind::Heal,
+        Op::RecoverOne => PromptKind::ChooseMode,
         Op::Require(_)
         | Op::FirstTurnSupporter
         | Op::ShuffleDeck

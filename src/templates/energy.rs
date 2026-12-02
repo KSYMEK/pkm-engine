@@ -337,6 +337,7 @@ pub(super) fn template(key: &str, p: &[u16]) -> Option<(&'static str, Vec<Op>)> 
             let held = Op::HeldAttachAny {
                 filter: Filter::Energy,
                 target: Target::MyAny,
+                max: u8::MAX,
             };
             let ops = vec![
                 Op::AttackDamage,

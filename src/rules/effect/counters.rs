@@ -232,6 +232,10 @@ pub(super) fn apply(state: &mut State, owner: usize, op: Op, action: &Action) {
         ) => {
             let p = side_player(*side, owner);
             let healed = heal(state, p, *slot, amount);
+            if healed > 0 {
+                // `DiscardEnergyFromHealed` reads it (Super Potion).
+                frame(state).attached = Some((p, *slot));
+            }
             let mon = state.players[p].slot_mut(*slot).expect("in play");
             if recover {
                 mon.recover_all();

@@ -421,3 +421,90 @@ fn harlequin_draws_five_and_three_by_the_coin() {
         assert_eq!(logged(&game, EventKind::CoinFlip).len(), 1);
     }
 }
+
+fn carmine() -> CardId {
+    print("TWM", "145")
+}
+
+fn cheren() -> CardId {
+    print("WHT", "81")
+}
+
+fn urbain() -> CardId {
+    print("ASC", "214")
+}
+
+fn lacey() -> CardId {
+    print("SCR", "139")
+}
+
+/// Carmine may be played on the first player's first turn: the hand is discarded, then 5 are drawn.
+#[test]
+fn carmine_discards_the_hand_and_draws_five_also_on_turn_one() {
+    for turn in [1, 3] {
+        let mut s = trainer_base(turn);
+        s.players[0].hand = vec![carmine(), charmander(), froakie(), water()];
+        let mut game = Game::from_state(s, 1);
+        play_trainer(&mut game, carmine());
+        assert!(in_main(&game));
+        let p = &game.state.players[0];
+        assert_eq!(p.hand, vec![water(); 5]);
+        assert_eq!(p.deck.len(), 5);
+        assert_eq!(
+            sorted(p.discard.clone()),
+            sorted(vec![carmine(), charmander(), froakie(), water()])
+        );
+        assert_eq!(logged(&game, EventKind::Discard).len(), 3);
+        assert_eq!(logged(&game, EventKind::Draw), vec![(0, None, 5)]);
+    }
+    // Another Supporter can't be played on turn 1.
+    let mut s = trainer_base(1);
+    s.players[0].hand = vec![judge()];
+    assert!(!can_play(&Game::from_state(s, 1), judge()));
+}
+
+/// Cheren and Urbain print the same text: "Draw 3 cards."
+#[test]
+fn cheren_and_urbain_draw_three_cards() {
+    for card in [cheren(), urbain()] {
+        let mut s = trainer_base(3);
+        s.players[0].hand = vec![card, charmander()];
+        s.players[0].deck = vec![water(); 2];
+        let mut game = Game::from_state(s, 1);
+        play_trainer(&mut game, card);
+        assert!(in_main(&game));
+        // Only 2 cards were left to draw.
+        assert_eq!(
+            game.state.players[0].hand,
+            vec![charmander(), water(), water()]
+        );
+        assert!(game.state.players[0].deck.is_empty());
+    }
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![cheren()];
+    let mut game = Game::from_state(s, 1);
+    play_trainer(&mut game, cheren());
+    assert_eq!(game.state.players[0].hand, vec![water(); 3]);
+    assert_eq!(game.state.players[0].deck.len(), 7);
+}
+
+#[test]
+fn lacey_draws_four_or_eight_by_the_opponents_prizes() {
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![lacey(), charmander(), froakie()];
+    s.players[1].prizes = vec![water(); 4];
+    let mut game = Game::from_state(s.clone(), 1);
+    play_trainer(&mut game, lacey());
+    assert!(in_main(&game));
+    let p = &game.state.players[0];
+    // 2 hand cards went into the deck (10 + 2), then 4 were drawn.
+    assert_eq!(p.hand.len(), 4);
+    assert_eq!(p.deck.len(), 8);
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+
+    s.players[1].prizes = vec![water(); 3];
+    let mut game = Game::from_state(s, 1);
+    play_trainer(&mut game, lacey());
+    assert_eq!(game.state.players[0].hand.len(), 8);
+    assert_eq!(game.state.players[0].deck.len(), 4);
+}

@@ -807,3 +807,358 @@ fn salvatore_cannot_evolve_a_pokemon_twice_in_a_turn() {
     play_trainer(&mut game, salvatore());
     assert_eq!(trainer_options(&game), (vec![print("PFL", "12")], true));
 }
+
+fn mega_signal() -> CardId {
+    print("MEG", "121")
+}
+
+/// Mega Evolution ex, Lightning.
+fn mega_manectric() -> CardId {
+    print("MEG", "50")
+}
+
+/// Basic Lightning.
+fn mareep() -> CardId {
+    print("PR-SV", "107")
+}
+
+fn larrys_skill() -> CardId {
+    print("PRE", "115")
+}
+
+fn boxed_order() -> CardId {
+    print("TEF", "143")
+}
+
+fn call_bell() -> CardId {
+    print("SSP", "165")
+}
+
+fn max_rod() -> CardId {
+    print("PRE", "116")
+}
+
+fn canari() -> CardId {
+    print("ASC", "185")
+}
+
+fn hops_bag() -> CardId {
+    print("JTG", "147")
+}
+
+fn waitress() -> CardId {
+    print("ASC", "215")
+}
+
+fn drayton() -> CardId {
+    print("SSP", "174")
+}
+
+#[test]
+fn mega_signal_finds_a_mega_evolution_ex() {
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![mega_signal()];
+    s.players[0].deck = vec![
+        water(),
+        charmander(),
+        kangaskhan(),
+        mega_manectric(),
+        water(),
+    ];
+    let mut game = Game::from_state(s, 1);
+    play_trainer(&mut game, mega_signal());
+    assert_eq!(
+        trainer_options(&game),
+        (sorted(vec![kangaskhan(), mega_manectric()]), true)
+    );
+    game.step(&Action::ChooseCard(kangaskhan())).unwrap();
+    assert!(in_main(&game));
+    let p = &game.state.players[0];
+    assert_eq!(p.hand, vec![kangaskhan()]);
+    assert_eq!(p.deck.len(), 4);
+    assert_eq!(public_reveals(&game), vec![kangaskhan()]);
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+}
+
+#[test]
+fn larrys_skill_discards_the_hand_then_finds_three_kinds() {
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![larrys_skill(), froakie(), judge()];
+    s.players[0].deck = vec![water(), charmander(), judge(), energy(EnergyType::Fire)];
+    let mut game = Game::from_state(s, 1);
+    play_trainer(&mut game, larrys_skill());
+    assert_eq!(logged(&game, EventKind::Discard).len(), 2);
+    // A Pokémon, a Supporter and a Basic Energy card: one of each, the deck is hidden.
+    let all = sorted(vec![
+        water(),
+        charmander(),
+        judge(),
+        energy(EnergyType::Fire),
+    ]);
+    assert_eq!(trainer_options(&game), (all, true));
+    for c in [charmander(), judge(), water()] {
+        game.step(&Action::ChooseCard(c)).unwrap();
+    }
+    assert!(in_main(&game));
+    let p = &game.state.players[0];
+    let found = sorted(vec![charmander(), judge(), water()]);
+    assert_eq!(sorted(p.hand.clone()), found);
+    assert_eq!(p.deck, vec![energy(EnergyType::Fire)]);
+    assert_eq!(public_reveals(&game), found);
+    assert_eq!(
+        sorted(p.discard.clone()),
+        sorted(vec![larrys_skill(), froakie(), judge()])
+    );
+}
+
+#[test]
+fn boxed_order_finds_two_items_and_ends_the_turn() {
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![boxed_order()];
+    s.players[0].deck = vec![water(), poffin(), ultra_ball(), judge(), poffin()];
+    let mut game = Game::from_state(s, 1);
+    play_trainer(&mut game, boxed_order());
+    assert_eq!(
+        trainer_options(&game),
+        (sorted(vec![poffin(), ultra_ball()]), true)
+    );
+    game.step(&Action::ChooseCard(poffin())).unwrap();
+    game.step(&Action::ChooseCard(ultra_ball())).unwrap();
+    let found = sorted(vec![poffin(), ultra_ball()]);
+    assert_eq!(sorted(game.state.players[0].hand.clone()), found);
+    assert_eq!(public_reveals(&game), found);
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    // The turn is over: the opponent plays turn 4.
+    assert_eq!((game.state.turn, game.state.current), (4, 1));
+}
+
+#[test]
+fn call_bell_only_on_the_first_turn_of_the_second_player() {
+    let mut s = trainer_base(2);
+    s.players[0].hand = vec![call_bell()];
+    s.players[0].deck = vec![water(), judge(), charmander()];
+    let mut game = Game::from_state(s, 1);
+    play_trainer(&mut game, call_bell());
+    assert_eq!(trainer_options(&game), (vec![judge()], true));
+    game.step(&Action::ChooseCard(judge())).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].hand, vec![judge()]);
+    assert_eq!(public_reveals(&game), vec![judge()]);
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    // Not on the first player's turns, and not on the second player's later turns.
+    for turn in [1, 3, 4] {
+        let mut s = trainer_base(turn);
+        s.players[0].hand = vec![call_bell()];
+        s.players[0].deck = vec![judge()];
+        let game = Game::from_state(s, 1);
+        assert!(!can_play(&game, call_bell()), "turn {turn}");
+    }
+}
+
+#[test]
+fn max_rod_takes_up_to_five_pokemon_and_basic_energy() {
+    let fire = energy(EnergyType::Fire);
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![max_rod()];
+    s.players[0].discard = vec![judge(), poffin()];
+    assert!(!can_play(&Game::from_state(s.clone(), 1), max_rod()));
+
+    s.players[0]
+        .discard
+        .extend([charmander(), froakie(), water(), water(), fire, fire]);
+    let mut game = Game::from_state(s.clone(), 1);
+    play_trainer(&mut game, max_rod());
+    assert_eq!(
+        trainer_options(&game),
+        (sorted(vec![charmander(), froakie(), water(), fire]), false)
+    );
+    for c in [charmander(), froakie(), water(), water(), fire] {
+        game.step(&Action::ChooseCard(c)).unwrap();
+    }
+    // Five taken: done.
+    assert!(in_main(&game));
+    let p = &game.state.players[0];
+    let taken = vec![charmander(), froakie(), water(), water(), fire];
+    assert_eq!(sorted(p.hand.clone()), sorted(taken));
+    let left = vec![judge(), poffin(), fire, max_rod()];
+    assert_eq!(sorted(p.discard.clone()), sorted(left));
+
+    // "Up to": Done after the first.
+    let mut game = Game::from_state(s, 1);
+    play_trainer(&mut game, max_rod());
+    game.step(&Action::ChooseCard(fire)).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert_eq!(game.state.players[0].hand, vec![fire]);
+}
+
+#[test]
+fn canari_discards_a_card_then_finds_four_lightning_pokemon() {
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![canari()];
+    s.players[0].deck = vec![charmander(), mareep(), water(), mega_manectric()];
+    // It needs another card to discard.
+    assert!(!can_play(&Game::from_state(s.clone(), 1), canari()));
+
+    s.players[0].hand = vec![canari(), froakie(), charmander()];
+    let mut game = Game::from_state(s, 1);
+    play_trainer(&mut game, canari());
+    assert_eq!(
+        trainer_options(&game),
+        (sorted(vec![froakie(), charmander()]), false)
+    );
+    game.step(&Action::ChooseCard(froakie())).unwrap();
+    let lightning = sorted(vec![mareep(), mega_manectric()]);
+    assert_eq!(trainer_options(&game), (lightning.clone(), true));
+    game.step(&Action::ChooseCard(mareep())).unwrap();
+    game.step(&Action::ChooseCard(mega_manectric())).unwrap();
+    // "Up to 4": Done is still there after two (the deck is hidden).
+    assert_eq!(trainer_options(&game), (Vec::new(), true));
+    game.step(&Action::Done).unwrap();
+    assert!(in_main(&game));
+    let p = &game.state.players[0];
+    let hand = vec![charmander(), mareep(), mega_manectric()];
+    assert_eq!(sorted(p.hand.clone()), sorted(hand));
+    assert_eq!(sorted(p.discard.clone()), sorted(vec![froakie(), canari()]));
+    assert_eq!(public_reveals(&game), lightning);
+}
+
+#[test]
+fn hops_bag_benches_up_to_two_basic_hops_pokemon() {
+    let silicobra = print("JTG", "86");
+    let snorlax = print("JTG", "117");
+    let zacian = print("JTG", "111");
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![hops_bag()];
+    s.players[0].deck = vec![charmander(), silicobra, snorlax, zacian, water()];
+    let mut game = Game::from_state(s.clone(), 1);
+    play_trainer(&mut game, hops_bag());
+    assert_eq!(
+        trainer_options(&game),
+        (sorted(vec![silicobra, snorlax, zacian]), true)
+    );
+    game.step(&Action::ChooseCard(zacian)).unwrap();
+    game.step(&Action::ChooseCard(silicobra)).unwrap();
+    assert!(in_main(&game));
+    let p = &game.state.players[0];
+    let bench: Vec<CardId> = p.bench.iter().map(|m| m.top_card()).collect();
+    assert_eq!(bench, vec![zacian, silicobra]);
+    assert_eq!(p.deck.len(), 3);
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    // The text does not say "reveal".
+    assert!(public_reveals(&game).is_empty());
+
+    // Done after the first; a full Bench can't play it.
+    let mut game = Game::from_state(s.clone(), 1);
+    play_trainer(&mut game, hops_bag());
+    game.step(&Action::ChooseCard(snorlax)).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert_eq!(game.state.players[0].bench.len(), 1);
+    s.players[0].bench = vec![InPlay::new(froakie(), 0); 5];
+    assert!(!can_play(&Game::from_state(s, 1), hops_bag()));
+}
+
+#[test]
+fn waitress_attaches_a_basic_energy_from_the_top_six_privately() {
+    let fire = energy(EnergyType::Fire);
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![waitress()];
+    s.players[0].bench = vec![InPlay::new(froakie(), 0)];
+    // Bottom..top: the Judge lies below the six cards looked at.
+    s.players[0].deck = vec![
+        judge(),
+        charmander(),
+        fire,
+        froakie(),
+        water(),
+        judge(),
+        charmander(),
+    ];
+    let seen = |game: &Game, player: usize| {
+        let reveal = EventKind::Reveal as i32 + 1;
+        let rows = game.observe(player).events;
+        rows.iter().filter(|r| r[0] == reveal).count()
+    };
+    let mut game = Game::from_state(s.clone(), 1);
+    play_trainer(&mut game, waitress());
+    // Six private Reveals: mine only, and the choices too.
+    assert_eq!((seen(&game, 0), seen(&game, 1)), (6, 0));
+    assert_eq!(game.observe(1).choices, [0; 64]);
+    assert_eq!(trainer_options(&game), (sorted(vec![fire, water()]), true));
+    game.step(&Action::ChooseCard(fire)).unwrap();
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine(Slot::Active), mine(Slot::Bench(0))]
+    );
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert!(in_main(&game));
+    let p = &game.state.players[0];
+    assert_eq!(p.bench[0].energy, vec![fire]);
+    // One attached: the other five went back and the deck was shuffled.
+    assert_eq!(p.deck.len(), 6);
+    assert!(p.hand.is_empty());
+    assert!(public_reveals(&game).is_empty());
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    assert_eq!(logged(&game, EventKind::Attach), vec![(0, Some(fire), 0)]);
+
+    // No Basic Energy in the top six: only Done, like any other look.
+    s.players[0].deck = vec![
+        fire,
+        charmander(),
+        froakie(),
+        judge(),
+        judge(),
+        charmander(),
+        judge(),
+    ];
+    let mut game = Game::from_state(s, 1);
+    play_trainer(&mut game, waitress());
+    assert_eq!(trainer_options(&game), (Vec::new(), true));
+    game.step(&Action::Done).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].deck.len(), 7);
+}
+
+#[test]
+fn drayton_takes_a_pokemon_and_a_trainer_from_the_top_seven() {
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![drayton()];
+    // Bottom..top: the Lillie lies below the seven cards looked at.
+    s.players[0].deck = vec![
+        lillie(),
+        water(),
+        charmander(),
+        froakie(),
+        judge(),
+        ultra_ball(),
+        water(),
+        poffin(),
+    ];
+    let mut game = Game::from_state(s.clone(), 1);
+    play_trainer(&mut game, drayton());
+    assert_eq!(game.observe(1).choices, [0; 64]);
+    assert_eq!(
+        trainer_options(&game),
+        (sorted(vec![charmander(), froakie()]), true)
+    );
+    game.step(&Action::ChooseCard(froakie())).unwrap();
+    assert_eq!(
+        trainer_options(&game),
+        (sorted(vec![judge(), ultra_ball(), poffin()]), true)
+    );
+    game.step(&Action::ChooseCard(judge())).unwrap();
+    assert!(in_main(&game));
+    let p = &game.state.players[0];
+    let found = sorted(vec![froakie(), judge()]);
+    assert_eq!(sorted(p.hand.clone()), found);
+    assert_eq!(p.deck.len(), 6);
+    assert!(p.deck.contains(&lillie()));
+    assert_eq!(public_reveals(&game), found);
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+
+    // Both are optional: Done on the first still asks for the Trainer.
+    let mut game = Game::from_state(s, 1);
+    play_trainer(&mut game, drayton());
+    game.step(&Action::Done).unwrap();
+    game.step(&Action::ChooseCard(poffin())).unwrap();
+    assert_eq!(game.state.players[0].hand, vec![poffin()]);
+}

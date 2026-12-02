@@ -122,6 +122,19 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         Op::DiscardTools { .. } => Vec::new(),
         Op::MayDiscardStadium if state.stadium.is_some() => vec![Action::Yes, Action::Done],
         Op::MayShuffleThisIntoDeck if f.count == 0 => vec![Action::Yes, Action::Done],
+        Op::ScoopUpChosen if f.count == 0 => {
+            slot_actions(target_slots(state, f.owner, Target::MyAny, |_| true))
+        }
+        // The Active's Special Conditions: 0 Poisoned, 1 Burned, 2 Asleep / Confused / Paralyzed.
+        Op::RecoverOne if f.count == 0 => match me.active.as_ref() {
+            Some(m) => [m.poisoned, m.burned, m.rotation.is_some()]
+                .iter()
+                .enumerate()
+                .filter(|&(_, &has)| has)
+                .map(|(i, _)| Action::ChooseNumber(i as u8))
+                .collect(),
+            None => Vec::new(),
+        },
         Op::DiscardBenchToLimit if bench::over_limit(state, f.owner) => {
             let slots = (0..me.bench.len()).map(|i| (Side::Mine, Slot::Bench(i as u8)));
             slot_actions(slots.collect())
@@ -473,6 +486,34 @@ pub(super) fn apply(
             deck.extend(mon.energy);
             deck.extend(mon.tool);
             shuffle_deck(state, rng, opp);
+            next_op(state);
+        }
+        (Op::ScoopUpChosen, Action::ChooseSlot { slot, .. }) => {
+            let me = &mut state.players[owner];
+            let mon = match slot {
+                Slot::Active => me.active.take(),
+                Slot::Bench(i) => Some(me.bench.remove(*i as usize)),
+            };
+            let mon = mon.expect("the chosen Pokémon is in play");
+            let mut cards = mon.cards;
+            cards.extend(mon.energy);
+            cards.extend(mon.tool);
+            for c in cards {
+                state.players[owner].hand.push(c);
+                push_event(state, public_event(EventKind::ToHand, owner, Some(c), 0));
+            }
+            next_op(state);
+        }
+        (Op::RecoverOne, Action::ChooseNumber(i)) => {
+            let mon = state.players[owner]
+                .active
+                .as_mut()
+                .expect("the Active exists");
+            match i {
+                0 => mon.poisoned = false,
+                1 => mon.burned = false,
+                _ => mon.rotation = None,
+            }
             next_op(state);
         }
         (Op::MayShuffleThisIntoDeck, Action::Yes) => {

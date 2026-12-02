@@ -351,6 +351,7 @@ pub(super) fn add_all(m: &mut Table) {
                 Op::HeldAttachAny {
                     filter: Filter::BasicEnergyOfType(EnergyType::Metal),
                     target: Target::MyAny,
+                    max: u8::MAX,
                 },
                 Op::HeldToDeckBottom,
             ],
@@ -369,6 +370,7 @@ pub(super) fn add_all(m: &mut Table) {
                 Op::HeldAttachAny {
                     filter: Filter::BasicEnergy,
                     target: Target::MyAny,
+                    max: u8::MAX,
                 },
                 Op::HeldIntoDeck,
                 Op::ShuffleDeck,

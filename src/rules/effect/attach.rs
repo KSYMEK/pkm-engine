@@ -212,6 +212,11 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
                 }
             }
         }
+        // The Pokémon the last `HealChosen` healed: one of its Energy cards.
+        Op::DiscardEnergyFromHealed if f.count == 0 => match f.attached {
+            Some((p, s)) => choose(energy_of(state, p, s, Filter::Energy), false),
+            None => Vec::new(),
+        },
         Op::HeldAttachTo(t) if !f.held.is_empty() => {
             slot_actions(target_slots(state, f.owner, t, |_| true))
         }
@@ -228,7 +233,8 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         },
         // A held card first (`discarded` remembers it), then the Pokémon it goes to. The cards
         // looked at are private, so with nothing to attach the decision still offers `Done`.
-        Op::HeldAttachAny { filter, target } => match f.discarded {
+        Op::HeldAttachAny { max, .. } if f.count >= max => Vec::new(),
+        Op::HeldAttachAny { filter, target, .. } => match f.discarded {
             Some(_) => slot_actions(target_slots(state, f.owner, target, |_| true)),
             None if f.held.is_empty() => Vec::new(),
             None => choose_or_done(distinct(&f.held, |c| fits(filter, c)), true),
@@ -463,6 +469,15 @@ pub(super) fn apply(
             push_event(state, public_event(EventKind::Discard, p, Some(*e), 0));
             frame(state).count += 1;
         }
+        (Op::DiscardEnergyFromHealed, Action::ChooseCard(e)) => {
+            let (p, s) = frame(state).attached.expect("a Pokémon was healed");
+            let mon = state.players[p].slot_mut(s).expect("target is in play");
+            let pos = mon.energy.iter().position(|x| x == e);
+            mon.energy.remove(pos.expect("energy is attached"));
+            state.players[p].discard.push(*e);
+            push_event(state, public_event(EventKind::Discard, p, Some(*e), 0));
+            frame(state).count += 1;
+        }
         (Op::AttachToEach { .. }, Action::ChooseSlot { side, slot }) => {
             let chosen = (side_player(*side, owner), *slot);
             let f = frame(state);
@@ -610,6 +625,7 @@ pub(super) fn apply(
             let mon = state.players[player].slot_mut(*slot).expect("in play");
             mon.energy.push(c);
             push_event(state, public_event(EventKind::Attach, player, Some(c), 0));
+            frame(state).count += 1;
         }
         (Op::MayDiscardEnergyFromMine(_), Action::ChooseSlot { slot, .. }) => {
             frame(state).target = Some((owner, *slot));

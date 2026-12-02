@@ -373,7 +373,9 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         | Op::DiscardBenchToLimit
         | Op::MarkChosen { .. }
         | Op::ShuffleOppBenchedIntoDeck
-        | Op::SwitchHealEx(_) => board::options(state, f, op),
+        | Op::SwitchHealEx(_)
+        | Op::ScoopUpChosen
+        | Op::RecoverOne => board::options(state, f, op),
         Op::DiscardUpTo { .. }
         | Op::DiscardFromHand { .. }
         | Op::HandToDeckTop
@@ -403,6 +405,7 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         | Op::AttachAny { .. }
         | Op::AttachAnyTimes { .. }
         | Op::AttachToEachBenchedFromDeck(_)
+        | Op::DiscardEnergyFromHealed
         | Op::OppEnergyToHand(_) => attach::options(state, f, op),
         Op::PlaceCounters(..)
         | Op::Heal { .. }
@@ -536,6 +539,7 @@ pub fn effect_prompt(state: &State) -> Option<EffectPrompt> {
         | Op::AttachAny { .. }
         | Op::AttachAnyTimes { .. }
         | Op::AttachToEachBenchedFromDeck(_)
+        | Op::DiscardEnergyFromHealed
         | Op::OppEnergyToHand(_) => attach::prompt(f, op),
         Op::Search { .. } | Op::SearchEach(_) => deck::prompt(f, op),
         Op::DamageTo { .. } | Op::DamageToPer { .. } | Op::DamageRepeat { .. } => {
@@ -1047,7 +1051,9 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             | Op::DiscardToolSpecialOrStadium
             | Op::MarkChosen { .. }
             | Op::ShuffleOppBenchedIntoDeck
-            | Op::SwitchHealEx(_),
+            | Op::SwitchHealEx(_)
+            | Op::ScoopUpChosen
+            | Op::RecoverOne,
             _,
         ) => board::apply(state, rng, owner, op, action),
         (
@@ -1065,6 +1071,7 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             | Op::HeldAttachAny { .. }
             | Op::MayDiscardEnergyFromMine(_)
             | Op::OppEnergyToHand(_)
+            | Op::DiscardEnergyFromHealed
             | Op::AttachAny { .. }
             | Op::AttachAnyTimes { .. }
             | Op::AttachToEachBenchedFromDeck(_),

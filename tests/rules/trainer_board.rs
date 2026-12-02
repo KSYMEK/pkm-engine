@@ -740,3 +740,199 @@ fn lisias_appeal_gusts_a_basic_and_confuses_it() {
     s.players[1].bench = vec![InPlay::new(charmeleon(), 0)];
     assert!(!can_play(&Game::from_state(s, 1), lisias_appeal()));
 }
+
+fn super_potion() -> CardId {
+    print("JTG", "158")
+}
+
+fn lumiose_galette() -> CardId {
+    print("POR", "78")
+}
+
+fn fennel() -> CardId {
+    print("BLK", "82")
+}
+
+fn scoop_up_cyclone() -> CardId {
+    print("TWM", "162")
+}
+
+#[test]
+fn super_potion_heals_sixty_then_discards_an_energy() {
+    let (fire, wat) = (energy(EnergyType::Fire), water());
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![super_potion()];
+    s.players[0].active.as_mut().unwrap().damage = 70;
+    s.players[0].active.as_mut().unwrap().energy = vec![fire, wat];
+    let mut bench = InPlay::new(froakie(), 0);
+    bench.damage = 20;
+    s.players[0].bench = vec![bench];
+
+    // Healed from the Active: then its Energy is asked (one of the distinct cards).
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::PlayTrainer(super_potion())).unwrap();
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine(Slot::Active), mine(Slot::Bench(0))]
+    );
+    game.step(&mine(Slot::Active)).unwrap();
+    assert_eq!(trainer_options(&game), (sorted(vec![fire, wat]), false));
+    game.step(&Action::ChooseCard(fire)).unwrap();
+    assert!(in_main(&game));
+    let p = &game.state.players[0];
+    assert_eq!(p.active.as_ref().unwrap().damage, 10);
+    assert_eq!(p.active.as_ref().unwrap().energy, vec![wat]);
+    assert_eq!(
+        sorted(p.discard.clone()),
+        sorted(vec![super_potion(), fire])
+    );
+
+    // A Pokémon without Energy: only the heal (20 is all it had).
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::PlayTrainer(super_potion())).unwrap();
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].bench[0].damage, 0);
+    assert_eq!(
+        game.state.players[0].active.as_ref().unwrap().energy.len(),
+        2
+    );
+
+    // Nothing damaged: it can't be played.
+    s.players[0].active.as_mut().unwrap().damage = 0;
+    s.players[0].bench[0].damage = 0;
+    assert!(!can_play(&Game::from_state(s, 1), super_potion()));
+}
+
+#[test]
+fn lumiose_galette_heals_twenty_and_removes_one_condition() {
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![lumiose_galette()];
+    {
+        let active = s.players[0].active.as_mut().unwrap();
+        active.damage = 50;
+        active.poisoned = true;
+        active.burned = true;
+    }
+    // Two conditions: the owner chooses which one goes (0 Poisoned, 1 Burned, 2 the rotation).
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::PlayTrainer(lumiose_galette())).unwrap();
+    assert_eq!(
+        game.legal_actions(),
+        vec![Action::ChooseNumber(0), Action::ChooseNumber(1)]
+    );
+    game.step(&Action::ChooseNumber(1)).unwrap();
+    assert!(in_main(&game));
+    let active = game.state.players[0].active.as_ref().unwrap();
+    assert_eq!(active.damage, 30);
+    assert!(active.poisoned && !active.burned);
+
+    // Only damage: it just heals. Only a condition: it just removes it.
+    for (damage, rotation) in [(40, None), (0, Some(Rotation::Asleep))] {
+        let active = s.players[0].active.as_mut().unwrap();
+        active.damage = damage;
+        active.poisoned = false;
+        active.burned = false;
+        active.rotation = rotation;
+        let mut game = Game::from_state(s.clone(), 1);
+        game.step(&Action::PlayTrainer(lumiose_galette())).unwrap();
+        if rotation.is_some() {
+            game.step(&Action::ChooseNumber(2)).unwrap();
+        }
+        assert!(in_main(&game));
+        let active = game.state.players[0].active.as_ref().unwrap();
+        assert_eq!(active.damage, damage.saturating_sub(20));
+        assert_eq!(active.rotation, None);
+    }
+
+    // Nothing to heal or remove: it can't be played.
+    let active = s.players[0].active.as_mut().unwrap();
+    active.damage = 0;
+    active.rotation = None;
+    assert!(!can_play(&Game::from_state(s, 1), lumiose_galette()));
+}
+
+#[test]
+fn fennel_heals_forty_from_each_of_your_pokemon() {
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![fennel()];
+    s.players[0].active.as_mut().unwrap().damage = 50;
+    let mut a = InPlay::new(froakie(), 0);
+    a.damage = 30;
+    let mut b = InPlay::new(froakie(), 0);
+    b.damage = 10;
+    s.players[0].bench = vec![a, b, InPlay::new(froakie(), 0)];
+    s.players[1].active.as_mut().unwrap().damage = 50;
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::PlayTrainer(fennel())).unwrap();
+    assert!(in_main(&game));
+    let p = &game.state.players[0];
+    assert_eq!(p.active.as_ref().unwrap().damage, 10);
+    assert_eq!(
+        p.bench.iter().map(|m| m.damage).collect::<Vec<_>>(),
+        [0, 0, 0]
+    );
+    // The opponent's Pokémon are not healed.
+    assert_eq!(game.state.players[1].active.as_ref().unwrap().damage, 50);
+
+    // Without damage on your side it can't be played.
+    s.players[0].active.as_mut().unwrap().damage = 0;
+    s.players[0].bench.clear();
+    assert!(!can_play(&Game::from_state(s, 1), fennel()));
+}
+
+#[test]
+fn scoop_up_cyclone_returns_a_pokemon_and_everything_attached() {
+    let (fire, wat) = (energy(EnergyType::Fire), water());
+    let tool = print("TWM", "158");
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![scoop_up_cyclone()];
+    s.players[0].active.as_mut().unwrap().energy = vec![fire];
+    let mut stack = InPlay::new(charmeleon(), 0);
+    stack.cards = vec![charmander(), charmeleon()];
+    stack.energy = vec![wat, wat];
+    stack.tool = Some(tool);
+    stack.damage = 30;
+    s.players[0].bench = vec![stack, InPlay::new(froakie(), 0)];
+
+    // The Bench: the whole stack, Energy and Tool go to the hand.
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::PlayTrainer(scoop_up_cyclone())).unwrap();
+    assert_eq!(
+        game.legal_actions(),
+        vec![
+            mine(Slot::Active),
+            mine(Slot::Bench(0)),
+            mine(Slot::Bench(1))
+        ]
+    );
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert!(in_main(&game));
+    let p = &game.state.players[0];
+    let back = vec![charmander(), charmeleon(), wat, wat, tool];
+    assert_eq!(sorted(p.hand.clone()), sorted(back));
+    assert_eq!(p.bench.len(), 1);
+    assert_eq!(logged(&game, EventKind::ToHand).len(), 5);
+
+    // The Active: the owner promotes a new one, and the cards come to the hand.
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::PlayTrainer(scoop_up_cyclone())).unwrap();
+    game.step(&mine(Slot::Active)).unwrap();
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine(Slot::Bench(0)), mine(Slot::Bench(1))]
+    );
+    game.step(&mine(Slot::Bench(1))).unwrap();
+    assert!(in_main(&game));
+    let p = &game.state.players[0];
+    assert_eq!(p.active.as_ref().unwrap().top_card(), froakie());
+    assert_eq!(p.hand, vec![charmander(), fire]);
+    assert_eq!(p.bench.len(), 1);
+
+    // The only Pokémon: the player has none left and loses.
+    s.players[0].bench.clear();
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(scoop_up_cyclone())).unwrap();
+    game.step(&mine(Slot::Active)).unwrap();
+    assert!(game.state.is_over());
+}

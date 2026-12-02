@@ -1189,4 +1189,219 @@ pub(super) fn add_all(m: &mut Table) {
             },
         ]),
     );
+    // Mega Signal
+    add(
+        m,
+        "mega_signal_finds_a_mega_evolution_ex",
+        "Search your deck for a Mega Evolution Pokémon ex, reveal it, and put it into your hand. Then, shuffle your deck.",
+        play(vec![
+            search(
+                Zone::Deck,
+                Filter::AllOf(&[Filter::HasSubtype("MEGA"), Filter::PokemonEx]),
+                1,
+                Dest::Hand,
+            ),
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Carmine
+    add(
+        m,
+        "carmine_discards_the_hand_and_draws_five_also_on_turn_one",
+        "If you go first, you may use this card during your first turn. Discard your hand and draw 5 cards.",
+        play(vec![
+            Op::FirstTurnSupporter,
+            Op::DiscardHand,
+            Op::Draw(Who::Me, 5),
+        ]),
+    );
+    // Super Potion
+    add(
+        m,
+        "super_potion_heals_sixty_then_discards_an_energy",
+        "Heal 60 damage from 1 of your Pokémon. If you healed any damage in this way, discard an Energy from that Pokémon.",
+        play(vec![
+            Op::Require(Cond::HasHealTarget(Target::MyAny, false)),
+            Op::HealChosen {
+                amount: 60,
+                target: Target::MyAny,
+                recover: false,
+                energy_to_hand: false,
+            },
+            Op::DiscardEnergyFromHealed,
+        ]),
+    );
+    // Cheren, Urbain
+    add(
+        m,
+        "cheren_and_urbain_draw_three_cards",
+        "Draw 3 cards.",
+        play(vec![Op::Draw(Who::Me, 3)]),
+    );
+    // Larry's Skill
+    add(
+        m,
+        "larrys_skill_discards_the_hand_then_finds_three_kinds",
+        "Discard your hand and search your deck for a Pokémon, a Supporter card, and a Basic Energy card, reveal them, and put them into your hand. Then, shuffle your deck.",
+        play(vec![
+            Op::DiscardHand,
+            Op::SearchEach(&[Filter::Pokemon, Filter::Supporter, Filter::BasicEnergy]),
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Lumiose Galette
+    add(
+        m,
+        "lumiose_galette_heals_twenty_and_removes_one_condition",
+        "Heal 20 damage and remove a Special Condition from your Active Pokémon.",
+        play(vec![
+            Op::Require(Cond::HasHealTarget(Target::MyActive, true)),
+            Op::Heal {
+                amount: 20,
+                target: Target::MyActive,
+            },
+            Op::RecoverOne,
+        ]),
+    );
+    // Fennel
+    add(
+        m,
+        "fennel_heals_forty_from_each_of_your_pokemon",
+        "Heal 40 damage from each of your Pokémon.",
+        play(vec![
+            Op::Require(Cond::MyPokemonHasDamage),
+            Op::HealEach {
+                amount: 40,
+                target: Target::MyAny,
+            },
+        ]),
+    );
+    // Boxed Order
+    add(
+        m,
+        "boxed_order_finds_two_items_and_ends_the_turn",
+        "Search your deck for up to 2 Item cards, reveal them, and put them into your hand. Then, shuffle your deck. Your turn ends.",
+        play(vec![
+            search(Zone::Deck, Filter::Item, 2, Dest::Hand),
+            Op::ShuffleDeck,
+            Op::EndTurn,
+        ]),
+    );
+    // Scoop Up Cyclone
+    add(
+        m,
+        "scoop_up_cyclone_returns_a_pokemon_and_everything_attached",
+        "Put 1 of your Pokémon and all attached cards into your hand.",
+        play(vec![Op::ScoopUpChosen]),
+    );
+    // Call Bell
+    add(
+        m,
+        "call_bell_only_on_the_first_turn_of_the_second_player",
+        "You can use this card only if you go second, and only during your first turn. Search your deck for a Supporter card, reveal it, and put it into your hand. Then, shuffle your deck.",
+        play(vec![
+            Op::Require(Cond::WentSecond),
+            Op::Require(Cond::MyFirstTurn),
+            search(Zone::Deck, Filter::Supporter, 1, Dest::Hand),
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Max Rod
+    add(
+        m,
+        "max_rod_takes_up_to_five_pokemon_and_basic_energy",
+        "Put up to 5 in any combination of Pokémon and Basic Energy cards from your discard pile into your hand.",
+        play(vec![
+            Op::Require(Cond::InZone(Zone::Discard, Filter::PokemonOrBasicEnergy)),
+            search(Zone::Discard, Filter::PokemonOrBasicEnergy, 5, Dest::Hand),
+        ]),
+    );
+    // Canari
+    add(
+        m,
+        "canari_discards_a_card_then_finds_four_lightning_pokemon",
+        "You can use this card only if you discard another card from your hand. Search your deck for up to 4 Lightning Pokémon, reveal them, and put them into your hand. Then, shuffle your deck.",
+        play(vec![
+            Op::Require(Cond::OtherCardsInHand(1)),
+            Op::DiscardFromHand {
+                count: 1,
+                filter: Filter::Any,
+            },
+            search(
+                Zone::Deck,
+                Filter::PokemonOfType(EnergyType::Lightning),
+                4,
+                Dest::Hand,
+            ),
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Lacey
+    add(
+        m,
+        "lacey_draws_four_or_eight_by_the_opponents_prizes",
+        "Shuffle your hand into your deck. Then, draw 4 cards. If your opponent has 3 or fewer Prize cards remaining, draw 8 cards instead.",
+        play(vec![
+            Op::ShuffleHandIntoDeck(Who::Me),
+            Op::Draw(Who::Me, 4),
+            // The other 4 of the 8.
+            Op::StopUnless(Cond::OppPrizesAtMost(3)),
+            Op::Draw(Who::Me, 4),
+        ]),
+    );
+    // Hop's Bag
+    add(
+        m,
+        "hops_bag_benches_up_to_two_basic_hops_pokemon",
+        "Search your deck for up to 2 Basic Hop's Pokémon and put them onto your Bench. Then, shuffle your deck.",
+        play(vec![
+            Op::Require(Cond::MyBenchSpace),
+            search(
+                Zone::Deck,
+                Filter::AllOf(&[Filter::BasicPokemon, Filter::NamePrefix("Hop's ")]),
+                2,
+                Dest::Bench,
+            ),
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Waitress
+    add(
+        m,
+        "waitress_attaches_a_basic_energy_from_the_top_six_privately",
+        "Look at the top 6 cards of your deck and attach a Basic Energy card you find there to 1 of your Pokémon. Shuffle the other cards back into your deck.",
+        play(vec![
+            Op::Require(Cond::DeckNotEmpty),
+            Op::LookTop(6),
+            Op::HeldAttachAny {
+                filter: Filter::BasicEnergy,
+                target: Target::MyAny,
+                max: 1,
+            },
+            Op::HeldIntoDeck,
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Drayton
+    add(
+        m,
+        "drayton_takes_a_pokemon_and_a_trainer_from_the_top_seven",
+        "Look at the top 7 cards of your deck. You may reveal a Pokémon and a Trainer card you find there and put them into your hand. Shuffle the other cards back into your deck.",
+        play(vec![
+            Op::Require(Cond::DeckNotEmpty),
+            Op::LookTop(7),
+            Op::HeldSearch {
+                filter: Filter::Pokemon,
+                max: 1,
+                dest: Dest::Hand,
+            },
+            Op::HeldSearch {
+                filter: Filter::Trainer,
+                max: 1,
+                dest: Dest::Hand,
+            },
+            Op::HeldIntoDeck,
+            Op::ShuffleDeck,
+        ]),
+    );
 }
