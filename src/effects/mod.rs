@@ -1082,7 +1082,7 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         Op::CopyAttack => PromptKind::ChooseAttack,
         Op::HandToDeckTop => PromptKind::HandToDeckTop,
         Op::Heal {
-            target: Target::MyAny,
+            target: Target::MyAny | Target::MyBench,
             ..
         } => PromptKind::Heal,
         Op::HealChosen { .. } => PromptKind::Heal,

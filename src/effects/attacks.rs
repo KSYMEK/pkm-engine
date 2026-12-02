@@ -856,4 +856,151 @@ pub(super) fn add_all(m: &mut Table) {
             },
         ]),
     );
+    // Comfey: Comforting Aroma
+    add(
+        m,
+        "comforting_aroma_heals_one_benched_pokemon",
+        "Heal 80 damage from 1 of your Benched Pokémon.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::Heal {
+                amount: 80,
+                target: Target::MyBench,
+            },
+        ]),
+    );
+    // Litwick: Brighten and Burn
+    add(
+        m,
+        "brighten_and_burn_looks_at_the_top_card_and_may_discard_it",
+        "Look at the top card of your deck. You may discard that card.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::StopUnless(Cond::DeckNotEmpty),
+            Op::LookTop(1),
+            Op::MayFor { bonus: 0, ops: 1 },
+            Op::HeldToDiscard,
+            Op::HeldToDeckTop,
+        ]),
+    );
+    // Lampent: Spreading Light
+    add(
+        m,
+        "spreading_light_and_flock_bench_named_pokemon",
+        "Search your deck for up to 3 Lampent and put them onto your Bench. Then, shuffle your deck.",
+        attack(vec![
+            Op::AttackDamage,
+            search(Zone::Deck, Filter::NamePrefix("Lampent"), 3, Dest::Bench),
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Froakie: Flock
+    add(
+        m,
+        "spreading_light_and_flock_bench_named_pokemon",
+        "Search your deck for up to 2 Froakie and put them onto your Bench. Then, shuffle your deck.",
+        attack(vec![
+            Op::AttackDamage,
+            search(Zone::Deck, Filter::NamePrefix("Froakie"), 2, Dest::Bench),
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Ho-Oh: Sacred Breath
+    add(
+        m,
+        "sacred_breath_discards_all_energy_then_heals_a_benched_pokemon",
+        "Discard all Energy from this Pokémon. Heal all damage from 1 of your Benched Pokémon.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::DiscardAllEnergyThis,
+            Op::HealChosen {
+                amount: u16::MAX,
+                target: Target::MyBench,
+                recover: false,
+                energy_to_hand: false,
+            },
+        ]),
+    );
+    // Leafeon ex: Moss Agate
+    add(
+        m,
+        "moss_agate_heals_each_benched_pokemon",
+        "Heal 100 damage from each of your Benched Pokémon.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::HealEach {
+                amount: 100,
+                target: Target::MyBench,
+            },
+        ]),
+    );
+    // Xerneas: Geonavigation
+    add(
+        m,
+        "geonavigation_takes_up_to_two_stadiums",
+        "Search your deck for up to 2 Stadium card, reveal them, and put them into your hand. Then, shuffle your deck.",
+        attack(vec![
+            Op::AttackDamage,
+            search(Zone::Deck, Filter::Stadium, 2, Dest::Hand),
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Dialga: Time Manipulation
+    add(
+        m,
+        "time_manipulation_puts_two_chosen_cards_on_top_known_to_the_owner",
+        "Search your deck for 2 cards, shuffle your deck, then put those cards on top of it in any order.",
+        attack(vec![
+            Op::AttackDamage,
+            search(Zone::Deck, Filter::Any, 2, Dest::Held),
+            Op::ShuffleDeck,
+            Op::HeldToDeckTop,
+        ]),
+    );
+    // Dialga: Reversed Clock
+    add(
+        m,
+        "reversed_clock_shuffles_pokemon_and_basic_energy_from_the_discard_pile",
+        "Shuffle up to 3 in any combination of Pokémon and Basic Energy cards from your discard pile into your deck.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::StopUnless(Cond::InZone(Zone::Discard, Filter::PokemonOrBasicEnergy)),
+            search(Zone::Discard, Filter::PokemonOrBasicEnergy, 3, Dest::Held),
+            Op::HeldIntoDeck,
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Snorlax: But First, Food
+    add(
+        m,
+        "but_first_food_attaches_from_hand_and_heals",
+        "Attach an Energy card from your hand to this Pokémon. If you do, heal 60 damage from this Pokémon.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::AttachFromHand {
+                max: 1,
+                min: 1,
+                filter: Filter::Energy,
+                target: Target::This,
+            },
+            Op::HealAttached(60),
+        ]),
+    );
+    // Snorlax: Gormandizer
+    add(
+        m,
+        "gormandizer_attaches_basic_energy_per_heads",
+        "Flip a coin until you get tails. Search your deck for an amount of Basic Energy up to the number of heads and attach it to this Pokémon. Then, shuffle your deck.",
+        attack(vec![
+            Op::FlipUntilTailsTimes,
+            Op::AttackDamage,
+            Op::AttachAnyTimes {
+                zone: Zone::Deck,
+                per: 1,
+                filter: Filter::BasicEnergy,
+                target: Target::This,
+            },
+            Op::ShuffleDeck,
+        ]),
+    );
 }

@@ -5,6 +5,7 @@ use crate::common::*;
 use pkm_engine::actions::Action;
 use pkm_engine::cards::{CardId, EnergyType, all_cards, card};
 use pkm_engine::game::Game;
+use pkm_engine::observe::token;
 use pkm_engine::state::{EventKind, InPlay, Rotation, Slot, State};
 use pkm_engine::testing::{coin_seed, energy, in_main, logged, options, print};
 
@@ -372,4 +373,374 @@ fn composed_search_and_recovery_attacks() {
     names.dedup();
     assert_eq!(names, vec!["Duskull"]);
     assert_eq!(card(duskull).name, "Duskull");
+}
+
+/// Player 0's Bench: one Charmander per entry, each with that much damage.
+fn bench_with_damage(s: &mut State, damage: &[u16]) {
+    s.players[0].bench = damage
+        .iter()
+        .map(|&d| {
+            let mut mon = InPlay::new(charmander(), 0);
+            mon.damage = d;
+            mon
+        })
+        .collect();
+}
+
+fn bench_damage(game: &Game) -> Vec<u16> {
+    let bench = &game.state.players[0].bench;
+    bench.iter().map(|m| m.damage).collect()
+}
+
+#[test]
+fn comforting_aroma_heals_one_benched_pokemon() {
+    // Comfey 30C 77: 80 from 1 Benched Pokémon; only a damaged one is offered.
+    let comfey = print("30C", "77");
+    let mut s = duel(comfey);
+    bench_with_damage(&mut s, &[70, 0, 30]);
+    s.players[0].active.as_mut().unwrap().damage = 20;
+    let mut game = go(s.clone(), 0);
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine(Slot::Bench(0)), mine(Slot::Bench(2))]
+    );
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert_eq!(bench_damage(&game), vec![0, 0, 30]);
+    assert_eq!(
+        logged(&game, EventKind::Heal),
+        vec![(0, Some(charmander()), 70)]
+    );
+    // The Active is not a Benched Pokémon.
+    assert_eq!(damage_on(&game, 0, Slot::Active), 20);
+    assert_eq!(game.state.turn, 4);
+
+    // Never below 0: 30 damage heals 30.
+    let mut game = go(s, 0);
+    game.step(&mine(Slot::Bench(2))).unwrap();
+    assert_eq!(bench_damage(&game), vec![70, 0, 0]);
+
+    // No damaged Benched Pokémon (or no Bench): nothing to choose, the attack just ends.
+    let mut s = duel(comfey);
+    bench_with_damage(&mut s, &[0, 0]);
+    let game = go(s, 0);
+    assert_eq!((game.state.turn, bench_damage(&game)), (4, vec![0, 0]));
+    let game = go(duel(comfey), 0);
+    assert_eq!(game.state.turn, 4);
+}
+
+#[test]
+fn sacred_breath_discards_all_energy_then_heals_a_benched_pokemon() {
+    // Ho-Oh 30C 12: all Energy off this Pokémon, then ALL damage from 1 Benched Pokémon.
+    let hooh = print("30C", "12");
+    let paid = [EnergyType::Fire, EnergyType::Fire, EnergyType::Water];
+    let mut s = setup(with_energy(hooh, &paid), InPlay::new(dragapult(), 0));
+    bench_with_damage(&mut s, &[130, 0, 40]);
+    let mut game = go(s.clone(), 0);
+    assert!(
+        game.state.players[0]
+            .active
+            .as_ref()
+            .unwrap()
+            .energy
+            .is_empty()
+    );
+    assert_eq!(logged(&game, EventKind::Discard).len(), 3);
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine(Slot::Bench(0)), mine(Slot::Bench(2))]
+    );
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert_eq!(bench_damage(&game), vec![0, 0, 40]);
+    assert_eq!(game.state.turn, 4);
+
+    // No damaged Benched Pokémon: the Energy still goes, nothing is asked.
+    bench_with_damage(&mut s, &[0]);
+    let game = go(s, 0);
+    assert!(
+        game.state.players[0]
+            .active
+            .as_ref()
+            .unwrap()
+            .energy
+            .is_empty()
+    );
+    assert_eq!(game.state.turn, 4);
+}
+
+#[test]
+fn moss_agate_heals_each_benched_pokemon() {
+    // Leafeon ex PRE 6 (index 1): 100 from each Benched Pokémon, not the Active, not the opponent.
+    let mut s = duel(print("PRE", "6"));
+    bench_with_damage(&mut s, &[150, 30, 0]);
+    s.players[0].active.as_mut().unwrap().damage = 50;
+    s.players[1].bench = vec![InPlay::new(charmander(), 0)];
+    s.players[1].bench[0].damage = 60;
+    let game = go(s, 1);
+    assert_eq!(bench_damage(&game), vec![50, 0, 0]);
+    assert_eq!(damage_on(&game, 0, Slot::Active), 50);
+    assert_eq!(game.state.players[1].bench[0].damage, 60);
+    let values: Vec<i16> = logged(&game, EventKind::Heal).iter().map(|h| h.2).collect();
+    assert_eq!(values, vec![100, 30]);
+    assert_eq!(game.state.turn, 4);
+}
+
+#[test]
+fn spreading_light_and_flock_bench_named_pokemon() {
+    // Lampent PBL 37: up to 3 Pokémon named Lampent (any printing, Stage 1 too), Bench room permitting.
+    let (lampent, lampent2) = (print("PBL", "37"), print("TWM", "37"));
+    let deck = vec![water(), lampent, lampent2, lampent, froakie(), charmander()];
+    let mut game = go(with_deck(lampent, deck.clone()), 0);
+    assert_eq!(options(&game), (sorted(vec![lampent, lampent2]), true));
+    pick(&mut game, lampent);
+    pick(&mut game, lampent2);
+    pick(&mut game, lampent);
+    // Three found: the search is over, one Shuffle, no other card moved.
+    assert_eq!(game.state.players[0].bench.len(), 3);
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    assert_eq!(game.state.players[0].deck.len(), 3);
+    assert_eq!(game.state.turn, 4);
+
+    // A Bench with room for one takes one.
+    let mut s = with_deck(lampent, deck);
+    bench_with_damage(&mut s, &[0, 0, 0, 0]);
+    let mut game = go(s, 0);
+    pick(&mut game, lampent);
+    assert_eq!(game.state.turn, 4);
+    assert_eq!(game.state.players[0].bench.len(), 5);
+
+    // Froakie TWM 56: up to 2 Froakie, any printing; Done ends early.
+    let froakie2 = print("TWM", "56");
+    let deck = vec![water(), froakie(), froakie2, froakie2, lampent];
+    let mut game = go(with_deck(froakie2, deck), 0);
+    assert_eq!(options(&game), (sorted(vec![froakie(), froakie2]), true));
+    pick(&mut game, froakie2);
+    assert_eq!(options(&game), (sorted(vec![froakie(), froakie2]), true));
+    game.step(&Action::Done).unwrap();
+    assert_eq!(game.state.players[0].bench.len(), 1);
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    assert_eq!(game.state.turn, 4);
+}
+
+#[test]
+fn geonavigation_takes_up_to_two_stadiums() {
+    // Xerneas 30C 76: up to 2 Stadium cards, revealed, into the hand; one Shuffle.
+    let stadium = print("PR-SV", "45");
+    let other = print("SFA", "54");
+    let deck = vec![water(), stadium, other, ultra_ball()];
+    let mut game = go(with_deck(print("30C", "76"), deck), 0);
+    assert_eq!(options(&game), (sorted(vec![stadium, other]), true));
+    pick(&mut game, other);
+    pick(&mut game, stadium);
+    assert_eq!(game.state.players[0].hand, vec![other, stadium]);
+    assert_eq!(public_reveals(&game), vec![other, stadium]);
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    assert_eq!(game.state.turn, 4);
+}
+
+#[test]
+fn time_manipulation_puts_two_chosen_cards_on_top_known_to_the_owner() {
+    // Dialga SSP 135: 2 cards, shuffle, back on top in pick order (the last picked is the top).
+    let dialga = print("SSP", "135");
+    let cards = vec![water(), froakie(), charmander(), ultra_ball(), water()];
+    let s = with_deck(dialga, cards);
+    let before = s.cards_of(0).len();
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(
+        options(&game),
+        (
+            sorted(vec![water(), froakie(), charmander(), ultra_ball()]),
+            true
+        )
+    );
+    pick(&mut game, ultra_ball());
+    // The held card is still counted.
+    assert_eq!(game.state.cards_of(0).len(), before);
+    pick(&mut game, froakie());
+    let deck = &game.state.players[0].deck;
+    assert_eq!(deck.len(), 5);
+    assert_eq!((deck[4], deck[3]), (froakie(), ultra_ball()));
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    // The owner knows the top two cards; the opponent learns nothing.
+    let (seen_by_me, theirs) = (game.observe(0), game.observe(1));
+    assert_eq!(
+        (seen_by_me.deck_top, seen_by_me.deck_top_2),
+        (token(froakie()), token(ultra_ball()))
+    );
+    assert_eq!((theirs.deck_top, theirs.deck_top_2), (0, 0));
+    assert_eq!(game.state.turn, 4);
+
+    // `Done` after one card: that one goes on top; an empty deck: nothing happens.
+    let mut game = go(with_deck(dialga, vec![water(), froakie()]), 0);
+    pick(&mut game, froakie());
+    game.step(&Action::Done).unwrap();
+    assert_eq!(game.state.players[0].deck.last(), Some(&froakie()));
+    assert_eq!(game.observe(0).deck_top, token(froakie()));
+    let game = go(with_deck(dialga, vec![]), 0);
+    assert_eq!(game.state.turn, 4);
+}
+
+#[test]
+fn reversed_clock_shuffles_pokemon_and_basic_energy_from_the_discard_pile() {
+    // Dialga 30C 103: up to 3 Pokémon / Basic Energy from the discard pile into the deck.
+    let special = print("TEF", "161");
+    let discard = vec![
+        ultra_ball(),
+        special,
+        froakie(),
+        charmander(),
+        water(),
+        water(),
+    ];
+    let mut game = go(with_discard(print("30C", "103"), discard.clone()), 0);
+    assert_eq!(
+        options(&game),
+        (sorted(vec![froakie(), charmander(), water()]), false)
+    );
+    pick(&mut game, froakie());
+    pick(&mut game, water());
+    assert!(options(&game).1);
+    game.step(&Action::Done).unwrap();
+    let me = &game.state.players[0];
+    assert_eq!(me.deck.len(), 12);
+    assert_eq!(me.discard.len(), 4);
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    assert_eq!(game.observe(0).deck_top, 0);
+    assert_eq!(game.state.turn, 4);
+
+    // Three picks end the search at once; the Special Energy and the Trainer are never offered.
+    let mut game = go(with_discard(print("30C", "103"), discard), 0);
+    pick(&mut game, froakie());
+    pick(&mut game, charmander());
+    pick(&mut game, water());
+    let left = vec![ultra_ball(), special, water()];
+    assert_eq!(game.state.players[0].discard, left);
+    assert_eq!(game.state.turn, 4);
+
+    // Nothing to shuffle in: no decision.
+    let game = go(with_discard(print("30C", "103"), vec![ultra_ball()]), 0);
+    assert_eq!(game.state.turn, 4);
+    assert!(logged(&game, EventKind::Shuffle).is_empty());
+}
+
+#[test]
+fn but_first_food_attaches_from_hand_and_heals() {
+    // Snorlax TWM 136: an Energy card from the hand to this Pokémon; if you do, heal 60.
+    let snorlax = print("TWM", "136");
+    let fire = energy(EnergyType::Fire);
+    let mut s = setup(InPlay::new(snorlax, 0), InPlay::new(dragapult(), 0));
+    s.players[0].active.as_mut().unwrap().energy = vec![water()];
+    s.players[0].active.as_mut().unwrap().damage = 90;
+    s.players[0].hand = vec![fire, ultra_ball(), water()];
+    let mut game = go(s.clone(), 0);
+    assert_eq!(options(&game), (sorted(vec![fire, water()]), false));
+    pick(&mut game, fire);
+    let mon = game.state.players[0].active.as_ref().unwrap();
+    assert_eq!((mon.energy.clone(), mon.damage), (vec![water(), fire], 30));
+    assert_eq!(game.state.players[0].hand, vec![ultra_ball(), water()]);
+    assert_eq!(logged(&game, EventKind::Heal), vec![(0, Some(snorlax), 60)]);
+    assert_eq!(game.state.turn, 4);
+
+    // No Energy in hand: nothing attached, nothing healed.
+    s.players[0].hand = vec![ultra_ball()];
+    let game = go(s, 0);
+    assert_eq!(game.state.players[0].active.as_ref().unwrap().damage, 90);
+    assert!(logged(&game, EventKind::Heal).is_empty());
+    assert_eq!(game.state.turn, 4);
+}
+
+#[test]
+fn gormandizer_attaches_basic_energy_per_heads() {
+    // Snorlax POR 63: flip until tails; up to that many heads in Basic Energy from the deck onto
+    // this Pokémon; shuffle.
+    let (fire, grass) = (energy(EnergyType::Fire), energy(EnergyType::Grass));
+    let mut s = setup(
+        with_energy(print("POR", "63"), &[EnergyType::Water]),
+        InPlay::new(dragapult(), 0),
+    );
+    s.players[0].deck = vec![
+        fire,
+        fire,
+        fire,
+        fire,
+        fire,
+        fire,
+        grass,
+        ultra_ball(),
+        froakie(),
+    ];
+    let run = |seed: u64| {
+        let mut game = Game::from_state(s.clone(), seed);
+        game.step(&Action::Attack(0)).unwrap();
+        game
+    };
+    let heads = |game: &Game| {
+        let flips = logged(game, EventKind::CoinFlip);
+        flips.iter().filter(|c| c.2 == 1).count()
+    };
+    let seed_of = |want: usize| (0..2048).find(|&seed| heads(&run(seed)) == want).unwrap();
+    let energy_of = |game: &Game| {
+        game.state.players[0]
+            .active
+            .as_ref()
+            .unwrap()
+            .energy
+            .clone()
+    };
+    // 2 heads: up to 2 Basic Energy (only Energy is offered); `Done` is always allowed.
+    let mut game = run(seed_of(2));
+    assert_eq!(options(&game), (sorted(vec![fire, grass]), true));
+    pick(&mut game, grass);
+    pick(&mut game, fire);
+    assert_eq!(energy_of(&game), vec![water(), grass, fire]);
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    assert_eq!(game.state.turn, 4);
+    // `Done` ends the search early.
+    let mut game = run(seed_of(3));
+    pick(&mut game, fire);
+    game.step(&Action::Done).unwrap();
+    assert_eq!(energy_of(&game), vec![water(), fire]);
+    // 0 heads: nothing to attach; like Kaleidowaltz the text's shuffle still happens.
+    let game = run(seed_of(0));
+    assert_eq!(energy_of(&game), vec![water()]);
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    assert_eq!(game.state.turn, 4);
+}
+
+#[test]
+fn brighten_and_burn_looks_at_the_top_card_and_may_discard_it() {
+    // Litwick WHT 16: look at the top card (only the owner sees it), may discard it.
+    let litwick = with_energy(print("WHT", "16"), &[EnergyType::Fire]);
+    let mut s = setup(litwick, InPlay::new(dragapult(), 0));
+    s.players[0].deck = vec![water(), water(), ultra_ball()];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    // The card is private to the owner (the log), and Yes / Done is asked.
+    assert_eq!(game.legal_actions(), vec![Action::Yes, Action::Done]);
+    let seen = |game: &Game, p: usize| {
+        let o = game.observe(p);
+        o.events.iter().any(|e| e[2] == token(ultra_ball()))
+    };
+    assert!(seen(&game, 0));
+    assert!(!seen(&game, 1));
+    game.step(&Action::Yes).unwrap();
+    assert_eq!(game.state.players[0].discard, vec![ultra_ball()]);
+    assert_eq!(game.state.players[0].deck, vec![water(), water()]);
+    assert_eq!(game.observe(0).deck_top, 0);
+    assert_eq!(game.state.turn, 4);
+
+    // Declined: the card stays on top, and the owner knows it.
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert!(game.state.players[0].discard.is_empty());
+    assert_eq!(game.state.players[0].deck.last(), Some(&ultra_ball()));
+    assert_eq!(game.observe(0).deck_top, token(ultra_ball()));
+    assert_eq!(game.observe(1).deck_top, 0);
+
+    // An empty deck: nothing to look at, no question.
+    s.players[0].deck.clear();
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.state.turn, 4);
 }
