@@ -936,3 +936,82 @@ fn scoop_up_cyclone_returns_a_pokemon_and_everything_attached() {
     game.step(&mine(Slot::Active)).unwrap();
     assert!(game.state.is_over());
 }
+
+fn ruffian() -> CardId {
+    print("JTG", "157")
+}
+
+/// Ruffian: 1 of the opponent's Pokémon loses its Tool and 1 Special Energy.
+#[test]
+fn ruffian_discards_a_tool_and_a_special_energy() {
+    let (helmet, jet, fire) = (
+        print("PFL", "92"),
+        print("SSP", "252"),
+        energy(EnergyType::Fire),
+    );
+    let make = || {
+        let mut s = trainer_base(3);
+        s.players[0].hand = vec![ruffian()];
+        let mut loaded = InPlay::new(charmander(), 0);
+        loaded.tool = Some(helmet);
+        loaded.energy = vec![fire, jet];
+        s.players[1].active = Some(loaded);
+        let mut only_special = InPlay::new(froakie(), 0);
+        only_special.energy = vec![jet];
+        let mut only_tool = InPlay::new(froakie(), 0);
+        only_tool.tool = Some(helmet);
+        s.players[1].bench = vec![
+            InPlay::new(froakie(), 0),
+            only_special,
+            only_tool,
+            InPlay::new(froakie(), 0),
+        ];
+        s
+    };
+    let mut game = Game::from_state(make(), 1);
+    play_trainer(&mut game, ruffian());
+    // Only Pokémon with a Tool or a Special Energy can be chosen.
+    assert_eq!(
+        game.legal_actions(),
+        vec![
+            theirs(Slot::Active),
+            theirs(Slot::Bench(1)),
+            theirs(Slot::Bench(2))
+        ]
+    );
+    game.step(&theirs(Slot::Active)).unwrap();
+    assert_eq!(
+        game.state.players[1].discard,
+        vec![helmet],
+        "the Tool goes first"
+    );
+    assert_eq!(game.legal_actions(), vec![Action::ChooseCard(jet)]);
+    game.step(&Action::ChooseCard(jet)).unwrap();
+    assert!(in_main(&game));
+    let active = game.state.players[1].active.as_ref().unwrap();
+    assert_eq!((active.tool, active.energy.clone()), (None, vec![fire]));
+    assert_eq!(game.state.players[1].discard, vec![helmet, jet]);
+
+    // Only a Special Energy, or only a Tool: that one goes.
+    let mut game = Game::from_state(make(), 1);
+    play_trainer(&mut game, ruffian());
+    game.step(&theirs(Slot::Bench(1))).unwrap();
+    game.step(&Action::ChooseCard(jet)).unwrap();
+    assert!(in_main(&game));
+    assert!(game.state.players[1].bench[1].energy.is_empty());
+    let mut game = Game::from_state(make(), 1);
+    play_trainer(&mut game, ruffian());
+    game.step(&theirs(Slot::Bench(2))).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[1].bench[2].tool, None);
+    assert_eq!(game.state.players[1].discard, vec![helmet]);
+
+    // Nothing to take: the Supporter is still played and does nothing.
+    let mut s = make();
+    s.players[1].active = Some(InPlay::new(charmander(), 0));
+    s.players[1].bench.clear();
+    let mut game = Game::from_state(s, 1);
+    play_trainer(&mut game, ruffian());
+    assert!(in_main(&game));
+    assert!(game.state.players[1].discard.is_empty());
+}

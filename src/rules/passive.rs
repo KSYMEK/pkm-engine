@@ -982,6 +982,16 @@ pub(crate) fn attack_bonus(state: &State, owner: usize, vs_ex: bool) -> u16 {
     {
         n += more;
     }
+    if let Some(Passive::NamedCostLessDealsMore(prefix, _, more)) = tool_passive(state, atk)
+        && atk.top().name.starts_with(prefix)
+    {
+        n += more;
+    }
+    if let Some(Passive::StadiumNamedDealsMore(prefix, more)) = stadium_passive(state)
+        && atk.top().name.starts_with(prefix)
+    {
+        n += more;
+    }
     let holders = pl.active.iter().chain(&pl.bench).enumerate();
     for (i, holder) in holders {
         let slot = if i == 0 {
@@ -1072,6 +1082,25 @@ pub(crate) fn attack_cost(
         && has_all_four(state, player)
     {
         cost.to_mut().retain(|&e| e != EnergyType::Colorless);
+    }
+    // Hop's Choice Band and Counter Gain: Colorless leaves the cost.
+    let less = match tool_passive(state, attacker) {
+        Some(Passive::NamedCostLessDealsMore(prefix, n, _))
+            if attacker.top().name.starts_with(prefix) =>
+        {
+            n
+        }
+        Some(Passive::CostLessIfMorePrizes(n))
+            if state.players[player].prizes.len() > state.players[1 - player].prizes.len() =>
+        {
+            n
+        }
+        _ => 0,
+    };
+    for _ in 0..less {
+        if let Some(pos) = cost.iter().position(|&e| e == EnergyType::Colorless) {
+            cost.to_mut().remove(pos);
+        }
     }
     // Conkeldurr's Gutsy Swing: ignore all Energy in the cost while it is affected.
     let free =

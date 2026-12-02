@@ -1404,4 +1404,58 @@ pub(super) fn add_all(m: &mut Table) {
             Op::ShuffleDeck,
         ]),
     );
+    // Lucian
+    add(
+        m,
+        "lucian_sends_hands_under_the_decks_then_flips_to_draw",
+        "Each player shuffles their hand and puts it on the bottom of their deck. If either player put any cards on the bottom of their deck in this way, each player flips a coin. If heads, that player draws 6 cards. If tails, they draw 3 cards.",
+        play(vec![Op::HandsBottomThenCoinDraw]),
+    );
+    // Lt. Surge's Bargain
+    add(
+        m,
+        "lt_surges_bargain_asks_the_opponent_about_prizes",
+        "Ask your opponent if each player may take a Prize card. If yes, each player takes a Prize card. If no, you draw 4 cards.",
+        play(vec![Op::AskOppPrizes]),
+    );
+    // Redeemable Ticket
+    add(
+        m,
+        "redeemable_ticket_swaps_the_prizes_for_the_top_of_the_deck",
+        "Count your Prize cards, shuffle them, and put them on the bottom of your deck. Then, take that many cards from the top of your deck and put them face down as your Prize cards.",
+        play(vec![
+            Op::Require(Cond::CountAtLeast(Count::PrizesLeft(Who::Me), 1)),
+            Op::PrizesToDeckAndBack,
+        ]),
+    );
+    // Accompanying Flute
+    add(
+        m,
+        "accompanying_flute_benches_basics_from_the_opponents_top_five",
+        "Reveal the top 5 cards of your opponent's deck. You may choose any number of Basic Pokémon you find there and put those Pokémon onto their Bench. Your opponent shuffles the other cards back into their deck.",
+        play(vec![
+            Op::RevealOppTop(5),
+            Op::HeldBasicsToOppBench,
+            Op::HeldIntoOppDeck,
+        ]),
+    );
+    // Ruffian
+    add(
+        m,
+        "ruffian_discards_a_tool_and_a_special_energy",
+        "Discard a Pokémon Tool and a Special Energy from 1 of your opponent's Pokémon.",
+        play(vec![Op::DiscardToolAndSpecialChosen]),
+    );
+    // Kofu
+    add(
+        m,
+        "kofu_puts_two_cards_under_the_deck_and_draws_four",
+        "Put 2 cards from your hand on the bottom of your deck in any order. If you put 2 cards on the bottom of your deck in this way, draw 4 cards. (If you can't put 2 cards from your hand on the bottom of your deck, you can't use this card.)",
+        play(vec![
+            Op::Require(Cond::OtherCardsInHand(2)),
+            Op::HandToDeckBottomOne,
+            Op::HandToDeckBottomOne,
+            Op::Draw(Who::Me, 4),
+        ]),
+    );
 }

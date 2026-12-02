@@ -869,3 +869,69 @@ fn deluxe_bomb_puts_twelve_counters_then_goes() {
         assert_eq!(game.state.players[0].active.as_ref().unwrap().damage, 0);
     }
 }
+
+fn counter_gain() -> CardId {
+    print("SSP", "169")
+}
+fn choice_band() -> CardId {
+    print("JTG", "148")
+}
+/// Hop's Wooloo: Basic Colorless, Smash Kick 50 for [C, C, C].
+fn hops_wooloo() -> CardId {
+    print("JTG", "135")
+}
+
+#[test]
+fn counter_gain_lowers_the_cost_while_behind_in_prizes() {
+    // Dragapult ex (Jet Headbutt costs [Colorless]) has no Energy.
+    let can_attack = |tool: Option<CardId>, mine: usize, theirs: usize, jamming: bool| {
+        let mut s = setup(
+            holding_opt(InPlay::new(dragapult(), 0), tool),
+            InPlay::new(charmander(), 0),
+        );
+        s.players[0].prizes = vec![water(); mine];
+        s.players[1].prizes = vec![water(); theirs];
+        s.stadium = jamming.then_some((tower(), 1));
+        let game = Game::from_state(s, 1);
+        game.legal_actions().contains(&Action::Attack(0))
+    };
+    let gain = Some(counter_gain());
+    assert!(!can_attack(None, 6, 4, false));
+    assert!(can_attack(gain, 6, 4, false));
+    // Equal or fewer Prize cards: no discount.
+    assert!(!can_attack(gain, 4, 4, false));
+    assert!(!can_attack(gain, 3, 4, false));
+    // Off under Jamming Tower.
+    assert!(!can_attack(gain, 6, 4, true));
+}
+
+fn holding_opt(mut mon: InPlay, tool: Option<CardId>) -> InPlay {
+    mon.tool = tool;
+    mon
+}
+
+#[test]
+fn hops_choice_band_lowers_the_cost_and_adds_thirty() {
+    // Hop's Wooloo with 2 Energy: Smash Kick (CCC, 50) is only legal with the Band.
+    let attack = |card: CardId, tool: Option<CardId>, energy_n: usize, jamming: bool| {
+        let mon = holding_opt(with_energy(card, &vec![Fire; energy_n]), tool);
+        let mut s = setup(mon, InPlay::new(charmander(), 0));
+        s.stadium = jamming.then_some((tower(), 1));
+        let mut game = Game::from_state(s, 1);
+        if !game.legal_actions().contains(&Action::Attack(0)) {
+            return None;
+        }
+        game.step(&Action::Attack(0)).unwrap();
+        Some(hits(&game, 1)[0].1)
+    };
+    let band = Some(choice_band());
+    assert_eq!(attack(hops_wooloo(), None, 2, false), None);
+    assert_eq!(attack(hops_wooloo(), band, 2, false), Some(80));
+    assert_eq!(attack(hops_wooloo(), band, 3, false), Some(80));
+    // Off under Jamming Tower: full cost, no bonus.
+    assert_eq!(attack(hops_wooloo(), band, 2, true), None);
+    assert_eq!(attack(hops_wooloo(), band, 3, true), Some(50));
+    // Not a Hop's Pokémon: no discount and no bonus (Fire Claws 30 for 2 Fire).
+    assert_eq!(attack(charmander(), band, 2, false), Some(30));
+    assert_eq!(attack(charmander(), band, 1, false), None);
+}

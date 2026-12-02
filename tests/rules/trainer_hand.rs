@@ -4,7 +4,7 @@
 use pkm_engine::actions::Action;
 use pkm_engine::cards::{CardId, EnergyType};
 use pkm_engine::game::Game;
-use pkm_engine::state::{EventKind, InPlay};
+use pkm_engine::state::{EventKind, GameResult, InPlay};
 use pkm_engine::testing::{coin_seed, energy, in_main, logged, print};
 
 use crate::common::{
@@ -507,4 +507,148 @@ fn lacey_draws_four_or_eight_by_the_opponents_prizes() {
     play_trainer(&mut game, lacey());
     assert_eq!(game.state.players[0].hand.len(), 8);
     assert_eq!(game.state.players[0].deck.len(), 4);
+}
+
+fn lucian() -> CardId {
+    print("TWM", "157")
+}
+
+fn lt_surges_bargain() -> CardId {
+    print("MEG", "120")
+}
+
+fn kofu() -> CardId {
+    print("SCR", "138")
+}
+
+/// Lucian: both hands go under the decks; either having put cards, each player flips for 6 or 3.
+#[test]
+fn lucian_sends_hands_under_the_decks_then_flips_to_draw() {
+    for seed in 0..6 {
+        let mut s = trainer_base(3);
+        s.players[0].hand = vec![lucian(), charmander(), froakie()];
+        s.players[1].hand = vec![froakie(), froakie(), charmander()];
+        let mut game = Game::from_state(s, seed);
+        play_trainer(&mut game, lucian());
+        assert!(in_main(&game));
+        let flips = logged(&game, EventKind::CoinFlip);
+        assert_eq!(flips.len(), 2);
+        for (player, _, heads) in flips {
+            let drawn = if heads == 1 { 6 } else { 3 };
+            let p = &game.state.players[player as usize];
+            assert_eq!(p.hand.len(), drawn);
+            assert!(p.hand.iter().all(|&c| c == water()));
+        }
+        // The old hands sit under the decks (the draws came off the top).
+        let p0 = &game.state.players[0];
+        assert_eq!(
+            sorted(p0.deck[..2].to_vec()),
+            sorted(vec![charmander(), froakie()])
+        );
+        let p1 = &game.state.players[1];
+        assert_eq!(
+            sorted(p1.deck[..3].to_vec()),
+            sorted(vec![froakie(), froakie(), charmander()])
+        );
+        assert_eq!(logged(&game, EventKind::Shuffle).len(), 2);
+    }
+    // Only the opponent put cards there: both still flip and draw.
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![lucian()];
+    s.players[1].hand = vec![froakie()];
+    let mut game = Game::from_state(s, 1);
+    play_trainer(&mut game, lucian());
+    assert_eq!(logged(&game, EventKind::CoinFlip).len(), 2);
+    assert!(game.state.players[0].hand.len() >= 3);
+    assert!(game.state.players[1].hand.len() >= 3);
+    // Both hands empty: nobody flips or draws.
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![lucian()];
+    let mut game = Game::from_state(s, 1);
+    play_trainer(&mut game, lucian());
+    assert!(logged(&game, EventKind::CoinFlip).is_empty());
+    assert!(logged(&game, EventKind::Draw).is_empty());
+}
+
+/// Lt. Surge's Bargain: the OPPONENT says yes (each takes a Prize card) or no (the owner draws 4).
+#[test]
+fn lt_surges_bargain_asks_the_opponent_about_prizes() {
+    let make = |mine: usize, theirs: usize| {
+        let mut s = trainer_base(3);
+        s.players[0].hand = vec![lt_surges_bargain()];
+        s.players[0].prizes = vec![water(); mine];
+        s.players[1].prizes = vec![froakie(); theirs];
+        Game::from_state(s, 1)
+    };
+    let mut game = make(6, 6);
+    play_trainer(&mut game, lt_surges_bargain());
+    // The opponent decides (a Yes / Done question: no card tokens in `choices`).
+    assert_eq!(game.state.pending.last().map(|p| p.player), Some(1));
+    assert_eq!(game.legal_actions(), vec![Action::Yes, Action::Done]);
+    game.step(&Action::Yes).unwrap();
+    assert!(in_main(&game));
+    for p in 0..2 {
+        assert_eq!(game.state.players[p].prizes.len(), 5);
+        assert_eq!(game.state.players[p].hand.len(), 1);
+    }
+    assert_eq!(game.state.players[1].hand, vec![froakie()]);
+    assert_eq!(logged(&game, EventKind::Prizes).len(), 2);
+
+    // No: the owner draws 4 and nobody takes a Prize card.
+    let mut game = make(6, 6);
+    play_trainer(&mut game, lt_surges_bargain());
+    game.step(&Action::Done).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].hand.len(), 4);
+    assert_eq!(game.state.players[0].prizes.len(), 6);
+    assert_eq!(game.state.players[1].prizes.len(), 6);
+    assert!(logged(&game, EventKind::Prizes).is_empty());
+
+    // The last Prize card wins; both players taking their last one at once is a tie.
+    let mut game = make(1, 6);
+    play_trainer(&mut game, lt_surges_bargain());
+    game.step(&Action::Yes).unwrap();
+    assert_eq!(game.state.result, Some(GameResult::Win(0)));
+    let mut game = make(6, 1);
+    play_trainer(&mut game, lt_surges_bargain());
+    game.step(&Action::Yes).unwrap();
+    assert_eq!(game.state.result, Some(GameResult::Win(1)));
+    let mut game = make(1, 1);
+    play_trainer(&mut game, lt_surges_bargain());
+    game.step(&Action::Yes).unwrap();
+    assert_eq!(game.state.result, Some(GameResult::Tie));
+}
+
+/// Kofu: 2 hand cards go under the deck (picked one at a time), then draw 4; needs 2 other cards.
+#[test]
+fn kofu_puts_two_cards_under_the_deck_and_draws_four() {
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![kofu(), charmander()];
+    assert!(!can_play(&Game::from_state(s.clone(), 1), kofu()));
+
+    s.players[0].hand = vec![kofu(), charmander(), froakie(), water()];
+    let mut game = Game::from_state(s, 1);
+    play_trainer(&mut game, kofu());
+    assert_eq!(
+        trainer_options(&game),
+        (sorted(vec![charmander(), froakie(), water()]), false)
+    );
+    game.step(&Action::ChooseCard(charmander())).unwrap();
+    game.step(&Action::ChooseCard(froakie())).unwrap();
+    assert!(in_main(&game));
+    let p = &game.state.players[0];
+    // The second pick is the very bottom; the 4 drawn came off the top.
+    assert_eq!(&p.deck[..2], &[froakie(), charmander()]);
+    assert_eq!(p.deck.len(), 8);
+    assert_eq!(p.hand, vec![water(); 5]);
+
+    // Exactly 2 other cards is enough.
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![kofu(), charmander(), froakie()];
+    let mut game = Game::from_state(s, 1);
+    assert!(can_play(&game, kofu()));
+    play_trainer(&mut game, kofu());
+    game.step(&Action::ChooseCard(froakie())).unwrap();
+    game.step(&Action::ChooseCard(charmander())).unwrap();
+    assert_eq!(game.state.players[0].hand.len(), 4);
 }

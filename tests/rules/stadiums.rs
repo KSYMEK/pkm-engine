@@ -9,6 +9,8 @@ use pkm_engine::state::{EventKind, InPlay, Rotation, Slot, State};
 use pkm_engine::testing::{energy, finish_setup, in_main, logged, print};
 use std::fs;
 
+use crate::common::{hits, setup, with_energy};
+
 use crate::common::{
     can_play, charmander, froakie, mine, play_trainer, sorted, trainer_base, trainer_options, water,
 };
@@ -656,4 +658,129 @@ fn scorching_earth_discards_a_stadium_and_locks_stadiums() {
     let mut game = Game::from_state(board(None), 1);
     game.step(&Action::Attack(0)).unwrap();
     assert!(can_play_stadium(&game));
+}
+
+fn surfing_beach() -> CardId {
+    print("MEG", "129")
+}
+
+fn levincia() -> CardId {
+    print("JTG", "150")
+}
+
+fn postwick() -> CardId {
+    print("JTG", "154")
+}
+
+fn jamming_tower() -> CardId {
+    print("TWM", "153")
+}
+
+/// Hop's Wooloo: Basic Colorless, Smash Kick 50 for [C, C, C].
+fn hops_wooloo() -> CardId {
+    print("JTG", "135")
+}
+
+#[test]
+fn surfing_beach_switches_water_pokemon() {
+    let make = |active: CardId, bench: Vec<CardId>| {
+        let mut s = trainer_base(3);
+        s.stadium = Some((surfing_beach(), 1));
+        s.players[0].active = Some(InPlay::new(active, 0));
+        s.players[0].bench = bench
+            .into_iter()
+            .map(|c| {
+                let mut m = InPlay::new(c, 0);
+                m.damage = 10;
+                m
+            })
+            .collect();
+        Game::from_state(s, 1)
+    };
+    // Charmander (Fire) first on the Bench is not offered; the Water Pokémon behind it is.
+    let mut game = make(froakie(), vec![charmander(), froakie()]);
+    game.step(&Action::UseStadium).unwrap();
+    assert_eq!(game.legal_actions(), vec![mine(Slot::Bench(1))]);
+    game.step(&mine(Slot::Bench(1))).unwrap();
+    assert!(in_main(&game));
+    let p = &game.state.players[0];
+    assert_eq!(p.active.as_ref().unwrap().damage, 10);
+    assert_eq!(p.bench[1].damage, 0);
+    assert_eq!(p.bench[0].top_card(), charmander());
+    assert!(!game.legal_actions().contains(&Action::UseStadium));
+
+    // The Active must be Water, and a Water Pokémon must be on the Bench.
+    let game = make(charmander(), vec![froakie()]);
+    assert!(!game.legal_actions().contains(&Action::UseStadium));
+    let game = make(froakie(), vec![charmander()]);
+    assert!(!game.legal_actions().contains(&Action::UseStadium));
+}
+
+#[test]
+fn levincia_takes_lightning_energy_from_the_discard() {
+    let lightning = energy(EnergyType::Lightning);
+    let make = |discard: Vec<CardId>| {
+        let mut s = trainer_base(3);
+        s.stadium = Some((levincia(), 1));
+        s.players[0].discard = discard;
+        Game::from_state(s, 1)
+    };
+    let pile = vec![
+        lightning,
+        lightning,
+        lightning,
+        energy(EnergyType::Fire),
+        charmander(),
+    ];
+    let mut game = make(pile.clone());
+    game.step(&Action::UseStadium).unwrap();
+    // Only Basic Lightning Energy; up to 2, so `Done` after the first.
+    assert_eq!(trainer_options(&game), (vec![lightning], false));
+    game.step(&Action::ChooseCard(lightning)).unwrap();
+    assert_eq!(trainer_options(&game), (vec![lightning], true));
+    game.step(&Action::ChooseCard(lightning)).unwrap();
+    // The second one ended the choice.
+    assert!(in_main(&game));
+    let p = &game.state.players[0];
+    assert_eq!(p.hand, vec![lightning, lightning]);
+    assert_eq!(p.discard.len(), 3);
+    assert!(!game.legal_actions().contains(&Action::UseStadium));
+
+    let mut game = make(pile);
+    game.step(&Action::UseStadium).unwrap();
+    game.step(&Action::ChooseCard(lightning)).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].hand, vec![lightning]);
+
+    // No Basic Lightning Energy in the discard pile: not offered.
+    let game = make(vec![energy(EnergyType::Fire), charmander()]);
+    assert!(!game.legal_actions().contains(&Action::UseStadium));
+}
+
+#[test]
+fn postwick_adds_thirty_to_hops_pokemon() {
+    // Player `attacker` (0 or 1) attacks with `card` holding 3 Fire Energy.
+    let dealt = |attacker: usize, card: CardId, stadium: Option<CardId>| {
+        let mon = with_energy(card, &[EnergyType::Fire; 3]);
+        let mut s = setup(mon, InPlay::new(charmander(), 0));
+        if attacker == 1 {
+            s.players[0].active = Some(InPlay::new(charmander(), 0));
+            s.players[1].active = Some(with_energy(card, &[EnergyType::Fire; 3]));
+            s.turn = 4;
+            s.current = 1;
+        }
+        s.stadium = stadium.map(|c| (c, 1));
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Attack(0)).unwrap();
+        hits(&game, 1 - attacker as u8)[0].1
+    };
+    // Smash Kick (50), for either player.
+    assert_eq!(dealt(0, hops_wooloo(), None), 50);
+    assert_eq!(dealt(0, hops_wooloo(), Some(postwick())), 80);
+    assert_eq!(dealt(1, hops_wooloo(), Some(postwick())), 80);
+    // A Pokémon that is not Hop's gets nothing (Fire Claws 30).
+    assert_eq!(dealt(0, charmander(), Some(postwick())), 30);
+    // A Stadium is no Tool: Jamming Tower is not involved, but another Stadium replaces it.
+    assert_eq!(dealt(0, hops_wooloo(), Some(jamming_tower())), 50);
 }

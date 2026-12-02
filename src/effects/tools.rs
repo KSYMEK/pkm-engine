@@ -4,6 +4,7 @@ use super::{
     Cond, Filter, Op, Passive, Table, Target, Trigger, Who, Zone, ability, add, passive_rule,
 };
 use crate::cards::EnergyType;
+use crate::state::Special;
 
 pub(super) fn add_all(m: &mut Table) {
     // Cynthia's Power Weight (the hook is `passive::max_hp`)
@@ -208,5 +209,32 @@ pub(super) fn add_all(m: &mut Table) {
         "retreat_cost_sources_add_up",
         "As long as the Pokémon this card is attached to is in the Active Spot, the Retreat Cost of both Active Pokémon is Colorless more.",
         passive_rule(Passive::ActivesRetreatMore(1), vec![]),
+    );
+    // Team Rocket's Hypnotizer
+    add(
+        m,
+        "team_rockets_hypnotizer_puts_the_attacker_to_sleep",
+        "If the Team Rocket's Pokémon this card is attached to is in the Active Spot and is damaged by an attack from your opponent's Pokémon (even if this Team Rocket's Pokémon is Knocked Out), the Attacking Pokémon is now Asleep.",
+        ability(
+            Trigger::OnDamagedActive,
+            vec![
+                Op::StopUnless(Cond::ActiveIs(Filter::NamePrefix("Team Rocket's "))),
+                Op::Inflict(Special::Asleep, Target::Attacker),
+            ],
+        ),
+    );
+    // Counter Gain
+    add(
+        m,
+        "counter_gain_lowers_the_cost_while_behind_in_prizes",
+        "If you have more Prize cards remaining than your opponent, attacks used by the Pokémon this card is attached to cost Colorless less.",
+        passive_rule(Passive::CostLessIfMorePrizes(1), vec![]),
+    );
+    // Hop's Choice Band
+    add(
+        m,
+        "hops_choice_band_lowers_the_cost_and_adds_thirty",
+        "Attacks used by the Hop's Pokémon this card is attached to cost Colorless less and do 30 more damage to your opponent's Active Pokémon (before applying Weakness and Resistance).",
+        passive_rule(Passive::NamedCostLessDealsMore("Hop's ", 1, 30), vec![]),
     );
 }

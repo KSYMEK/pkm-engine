@@ -624,3 +624,38 @@ fn spiteful_swirl_adds_a_counter_per_spiritomb() {
     );
     assert!(counters(&game).is_empty());
 }
+
+fn hypnotizer() -> CardId {
+    print("ASC", "206")
+}
+
+/// Team Rocket's Mewtwo ex: Basic Psychic ex, 280 HP.
+fn rocket_mewtwo() -> CardId {
+    print("DRI", "81")
+}
+
+#[test]
+fn team_rockets_hypnotizer_puts_the_attacker_to_sleep() {
+    let asleep = |game: &Game| logged(game, EventKind::Condition);
+    // A Team Rocket's holder hit by Dragapult ex: the attacker falls Asleep.
+    let game = attack(jet(), 0, holding(rocket_mewtwo(), hypnotizer()));
+    assert_eq!(
+        asleep(&game),
+        vec![(0, Some(dragapult()), Special::Asleep as i16)]
+    );
+    // Also when the holder is Knocked Out (Mewtwo ex with 270 damage already).
+    let mut weak = holding(rocket_mewtwo(), hypnotizer());
+    weak.damage = 270;
+    let game = attack(jet(), 0, weak);
+    assert_eq!(logged(&game, EventKind::KnockOut).len(), 1);
+    assert_eq!(asleep(&game).len(), 1);
+    // Not a Team Rocket's Pokémon: nothing.
+    let game = attack(jet(), 0, holding(charmander(), hypnotizer()));
+    assert!(asleep(&game).is_empty());
+    // Jamming Tower turns the Tool off.
+    let mut s = setup(jet(), holding(rocket_mewtwo(), hypnotizer()));
+    s.stadium = Some((jamming_tower(), 1));
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert!(asleep(&game).is_empty());
+}

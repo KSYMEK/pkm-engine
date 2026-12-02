@@ -6,8 +6,9 @@ use rand::RngExt;
 use rand_chacha::ChaCha8Rng;
 
 use super::{
-    EffectFrame, choose, count, discard_card, distinct, draw_cards, fits, frame, next_op, players,
-    private_event, public_event, push_event, remove_from_hand, shuffle, shuffle_deck,
+    EffectFrame, choose, count, discard_card, distinct, draw_cards, fits, flip_coin, frame,
+    next_op, players, private_event, public_event, push_event, remove_from_hand, shuffle,
+    shuffle_deck,
 };
 use crate::actions::Action;
 use crate::cards::{CardId, card};
@@ -45,7 +46,9 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         Op::DiscardFromHand { count, filter } if f.count < count => {
             choose(distinct(&me.hand, |c| fits(filter, c)), false)
         }
-        Op::HandToDeckTop if f.count == 0 => choose(distinct(&me.hand, |_| true), false),
+        Op::HandToDeckTop | Op::HandToDeckBottomOne if f.count == 0 => {
+            choose(distinct(&me.hand, |_| true), false)
+        }
         // The opponent picks from their OWN hand; the decision is theirs (`chooser`).
         Op::OppDiscards(n) if f.count < n => {
             choose(distinct(&state.players[1 - f.owner].hand, |_| true), false)
@@ -170,6 +173,24 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
                 push_event(state, public_event(EventKind::Shuffle, p, None, 0));
             }
         }
+        Op::HandsBottomThenCoinDraw => {
+            let mut any = false;
+            for p in [owner, 1 - owner] {
+                let mut hand = mem::take(&mut state.players[p].hand);
+                if !hand.is_empty() {
+                    any = true;
+                    shuffle(rng, &mut hand);
+                    state.players[p].deck.splice(0..0, hand);
+                    push_event(state, public_event(EventKind::Shuffle, p, None, 0));
+                }
+            }
+            if any {
+                for p in [owner, 1 - owner] {
+                    let heads = flip_coin(state, rng, p);
+                    draw_cards(state, p, if heads { 6 } else { 3 });
+                }
+            }
+        }
         Op::DiscardOtherCopy => {
             let Source::Trainer(played) = frame(state).source else {
                 panic!("only a Trainer has copies");
@@ -224,6 +245,13 @@ pub(super) fn apply(state: &mut State, owner: usize, op: Op, action: &Action) {
             remove_from_hand(state, owner, *c);
             // The last card of the deck is its top.
             state.players[owner].put_known_on_top(*c);
+            push_event(state, private_event(owner, *c));
+            frame(state).count += 1;
+        }
+        (Op::HandToDeckBottomOne, Action::ChooseCard(c)) => {
+            remove_from_hand(state, owner, *c);
+            // The first card of the deck is its bottom.
+            state.players[owner].deck.insert(0, *c);
             push_event(state, private_event(owner, *c));
             frame(state).count += 1;
         }

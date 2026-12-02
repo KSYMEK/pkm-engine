@@ -11,7 +11,7 @@ use super::{
 };
 use crate::actions::Action;
 use crate::cards::CardId;
-use crate::effects::{Dest, Op, Zone};
+use crate::effects::{Dest, Filter, Op, Zone};
 use crate::state::{EventKind, InPlay, Source, State, private_event};
 
 /// Options of a deck choice op right now.
@@ -53,6 +53,14 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         }
         Op::LookTopTakeOne(n) => choose(distinct(top_cards(&me.deck, n), |_| true), false),
         Op::HeldOneToHand if f.count == 0 => choose(distinct(&f.held, |_| true), false),
+        // The held cards are the opponent's, revealed (public): any Basic that fits their Bench.
+        Op::HeldBasicsToOppBench => {
+            let opp = 1 - f.owner;
+            if state.players[opp].bench.len() >= passive::bench_limit(state, opp) {
+                return Vec::new();
+            }
+            choose(distinct(&f.held, |c| fits(Filter::BasicPokemon, c)), true)
+        }
         _ => Vec::new(),
     }
 }
@@ -126,6 +134,36 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
                 state.players[owner].put_known_on_top(c);
                 push_event(state, private_event(owner, c));
             }
+        }
+        Op::PrizesToDeckAndBack => {
+            let me = &mut state.players[owner];
+            let mut prizes = mem::take(&mut me.prizes);
+            let n = prizes.len();
+            shuffle(rng, &mut prizes);
+            me.deck.splice(0..0, prizes);
+            // The new Prize cards are the top of the deck, face down: nobody sees them.
+            let top = me.deck.len() - n;
+            me.prizes = me.deck.split_off(top);
+            me.forget_top();
+            push_event(state, public_event(EventKind::Shuffle, owner, None, 0));
+        }
+        Op::RevealOppTop(n) => {
+            let opp = 1 - owner;
+            let looked = state.players[opp].take_top_n(n as usize);
+            for &c in &looked {
+                push_event(state, public_event(EventKind::Reveal, opp, Some(c), 0));
+            }
+            let f = frame(state);
+            f.held.extend(looked);
+            f.held_owner = opp;
+        }
+        Op::HeldIntoOppDeck => {
+            let opp = 1 - owner;
+            let f = frame(state);
+            let held = mem::take(&mut f.held);
+            f.held_owner = owner;
+            state.players[opp].deck.extend(held);
+            shuffle_deck(state, rng, opp);
         }
         Op::DiscardIntoDeck(filter) => {
             let me = &mut state.players[owner];
@@ -204,6 +242,13 @@ pub(super) fn apply(state: &mut State, owner: usize, source: Source, op: Op, act
                 }
                 _ => unreachable!("HeldSearch puts cards in the hand or on this Pokémon"),
             }
+        }
+        (Op::HeldBasicsToOppBench, Action::ChooseCard(c)) => {
+            let f = frame(state);
+            let pos = f.held.iter().position(|&x| x == *c).expect("card is held");
+            f.held.remove(pos);
+            let opp = 1 - owner;
+            put_on_bench(state, opp, InPlay::new(*c, state.turn));
         }
         (Op::HeldOneToHand, Action::ChooseCard(c)) => {
             let f = frame(state);

@@ -240,4 +240,40 @@ pub(super) fn add_all(m: &mut Table) {
             Op::Draw(Who::Me, 1),
         ]),
     );
+    // Surfing Beach
+    add(
+        m,
+        "surfing_beach_switches_water_pokemon",
+        "Once during each player's turn, that player may switch their Active Water Pokémon with 1 of their Benched Water Pokémon.",
+        stadium_action(vec![
+            Op::Require(Cond::ActiveOfType(EnergyType::Water)),
+            Op::Require(Cond::HasTarget(Target::MyBenchOfType(EnergyType::Water))),
+            Op::SwitchMine(Target::MyBenchOfType(EnergyType::Water)),
+        ]),
+    );
+    // Levincia
+    add(
+        m,
+        "levincia_takes_lightning_energy_from_the_discard",
+        "Once during each player's turn, that player may put up to 2 Basic Lightning Energy cards from their discard pile into their hand.",
+        stadium_action(vec![
+            Op::Require(Cond::InZone(
+                Zone::Discard,
+                Filter::BasicEnergyOfType(EnergyType::Lightning),
+            )),
+            search(
+                Zone::Discard,
+                Filter::BasicEnergyOfType(EnergyType::Lightning),
+                2,
+                Dest::Hand,
+            ),
+        ]),
+    );
+    // Postwick
+    add(
+        m,
+        "postwick_adds_thirty_to_hops_pokemon",
+        "Attacks used by Hop's Pokémon (both yours and your opponent's) do 30 more damage to the opponent's Active Pokémon (before applying Weakness and Resistance).",
+        passive_rule(Passive::StadiumNamedDealsMore("Hop's ", 30), vec![]),
+    );
 }

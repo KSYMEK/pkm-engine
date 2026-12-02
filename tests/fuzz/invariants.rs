@@ -148,13 +148,15 @@ pub fn check_invariants(game: &Game, decks: &[Vec<CardId>; 2]) {
         Some(p) if p.decision == Decision::Effect => {
             let f = s.effects.last().expect("an Effect decision has a frame");
             // The frame's owner decides, except when the opponent picks from their own cards:
-            // Bounce Back (their Bench), "your opponent discards" (their hand).
+            // Bounce Back (their Bench), "your opponent discards" (their hand), Lt. Surge's
+            // Bargain (the opponent answers Yes / Done).
             let kind = effect_prompt(s).map(|q| q.kind);
             let chooser_is_opponent = p.player == 1 - f.owner
                 && matches!(
                     kind,
                     Some(
                         PromptKind::SwitchMine
+                            | PromptKind::UseAbility
                             | PromptKind::OppDiscardsFromHand
                             | PromptKind::DiscardBench
                     )

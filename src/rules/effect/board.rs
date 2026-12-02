@@ -6,15 +6,15 @@ use std::mem;
 use rand_chacha::ChaCha8Rng;
 
 use super::{
-    EffectFrame, attack_name, attacker_slot, bench, blocked, choose, discard_tool, distinct, fits,
-    frame, heal, marker, next_op, passive, public_event, push_event, reachable, removable_cards,
-    shuffle_deck, side_player, slot_actions, stadium_to_discard, swap_active, take, target_slots,
-    this_slot,
+    EffectFrame, attack_name, attacker_slot, bench, blocked, choose, discard_tool, distinct,
+    draw_cards, fits, frame, heal, marker, next_op, passive, public_event, push_event, reachable,
+    removable_cards, shuffle_deck, side_player, slot_actions, stadium_to_discard, swap_active,
+    take, target_slots, this_slot,
 };
 use crate::actions::{Action, Side};
-use crate::cards::card;
+use crate::cards::{CardId, card};
 use crate::effects::{Filter, MarkerKind, Op, Target, When, Zone};
-use crate::state::{EventKind, Rotation, Slot, Source, Special, State};
+use crate::state::{EventKind, GameResult, Rotation, Slot, Source, Special, State};
 
 /// Options of a board choice op right now.
 pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
@@ -120,6 +120,24 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             out
         }
         Op::DiscardTools { .. } => Vec::new(),
+        // The opponent answers (`chooser`).
+        Op::AskOppPrizes if f.count == 0 => vec![Action::Yes, Action::Done],
+        // A Pokémon of the opponent with a Tool or Special Energy, then one of its Special Energy.
+        Op::DiscardToolAndSpecialChosen => match f.target {
+            None => {
+                let slots = target_slots(state, f.owner, Target::OppAny, |m| {
+                    !removable_cards(m).is_empty()
+                });
+                slot_actions(reachable(state, f, slots))
+            }
+            Some((p, s)) => match state.players[p].slot(s) {
+                Some(mon) => {
+                    let special = |&c: &CardId| fits(Filter::SpecialEnergy, c);
+                    choose(distinct(&mon.energy, |c| special(&c)), false)
+                }
+                None => Vec::new(),
+            },
+        },
         Op::MayDiscardStadium if state.stadium.is_some() => vec![Action::Yes, Action::Done],
         Op::MayShuffleThisIntoDeck if f.count == 0 => vec![Action::Yes, Action::Done],
         Op::ScoopUpChosen if f.count == 0 => {
@@ -514,6 +532,57 @@ pub(super) fn apply(
                 1 => mon.burned = false,
                 _ => mon.rotation = None,
             }
+            next_op(state);
+        }
+        (Op::AskOppPrizes, Action::Yes) => {
+            for p in [owner, 1 - owner] {
+                let pl = &mut state.players[p];
+                let prize = pl
+                    .prizes
+                    .pop()
+                    .expect("a player with no Prize cards has won");
+                pl.hand.push(prize);
+                state.prizes_taken_this_turn[p] += 1;
+                push_event(state, public_event(EventKind::Prizes, p, None, 1));
+            }
+            // Taking the last Prize card wins; both at once is a tie (like `resolve_knockouts`).
+            let wins = |p: usize| state.players[p].prizes.is_empty();
+            match (wins(owner), wins(1 - owner)) {
+                (true, true) => state.result = Some(GameResult::Tie),
+                (true, false) => state.result = Some(GameResult::Win(owner)),
+                (false, true) => state.result = Some(GameResult::Win(1 - owner)),
+                (false, false) => {}
+            }
+            if state.is_over() {
+                state.effects.clear();
+                state.pending.clear();
+                state.queued.clear();
+            } else {
+                next_op(state);
+            }
+        }
+        (Op::AskOppPrizes, Action::Done) => {
+            draw_cards(state, owner, 4);
+            next_op(state);
+        }
+        (Op::DiscardToolAndSpecialChosen, Action::ChooseSlot { side, slot }) => {
+            let p = side_player(*side, owner);
+            frame(state).target = Some((p, *slot));
+            // The Tool goes at once; a Special Energy is picked next (or nothing is left to do).
+            if state.players[p]
+                .slot(*slot)
+                .is_some_and(|m| m.tool.is_some())
+            {
+                discard_tool(state, p, *slot);
+            }
+        }
+        (Op::DiscardToolAndSpecialChosen, Action::ChooseCard(c)) => {
+            let (p, s) = frame(state).target.expect("a Pokémon was chosen");
+            let mon = state.players[p].slot_mut(s).expect("in play");
+            let pos = mon.energy.iter().position(|x| x == c);
+            mon.energy.remove(pos.expect("energy is attached"));
+            state.players[p].discard.push(*c);
+            push_event(state, public_event(EventKind::Discard, p, Some(*c), 0));
             next_op(state);
         }
         (Op::MayShuffleThisIntoDeck, Action::Yes) => {

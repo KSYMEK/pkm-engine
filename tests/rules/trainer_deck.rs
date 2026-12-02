@@ -7,7 +7,9 @@ use pkm_engine::game::Game;
 use pkm_engine::state::{EventKind, InPlay, Slot};
 use pkm_engine::testing::{energy, in_main, logged, print};
 
-use crate::common::{can_play, charmander, froakie, sorted, trainer_base, trainer_options, water};
+use crate::common::{
+    can_play, charmander, froakie, play_trainer, sorted, trainer_base, trainer_options, water,
+};
 
 fn ultra_ball() -> CardId {
     print("MEG", "131")
@@ -497,4 +499,102 @@ fn dusk_ball_finds_pokemon_at_the_bottom() {
     let mut game = Game::from_state(s, 1);
     game.step(&Action::PlayTrainer(dusk_ball())).unwrap();
     assert_eq!(game.legal_actions(), vec![Action::Done]);
+}
+
+fn redeemable_ticket() -> CardId {
+    print("JTG", "156")
+}
+
+fn accompanying_flute() -> CardId {
+    print("TWM", "142")
+}
+
+/// Redeemable Ticket: the Prize cards go under the deck (shuffled), the same number from the top
+/// become the new Prize cards, face down.
+#[test]
+fn redeemable_ticket_swaps_the_prizes_for_the_top_of_the_deck() {
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![redeemable_ticket()];
+    s.players[0].prizes = vec![charmander(), froakie(), charmander()];
+    let before = s.players[0].deck.len() + s.players[0].prizes.len();
+    let mut game = Game::from_state(s, 1);
+    play_trainer(&mut game, redeemable_ticket());
+    assert!(in_main(&game));
+    let p = &game.state.players[0];
+    assert_eq!(p.prizes, vec![water(); 3]);
+    assert_eq!(p.deck.len() + p.prizes.len(), before);
+    assert_eq!(
+        sorted(p.deck[..3].to_vec()),
+        sorted(vec![charmander(), froakie(), charmander()])
+    );
+    assert_eq!(logged(&game, EventKind::Shuffle), vec![(0, None, 0)]);
+    // Nobody sees the cards move.
+    assert!(logged(&game, EventKind::Reveal).is_empty());
+    assert_eq!(game.state.players[0].discard, vec![redeemable_ticket()]);
+
+    // With no Prize cards left there is nothing to count: the card can't be played.
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![redeemable_ticket()];
+    assert!(!can_play(&Game::from_state(s, 1), redeemable_ticket()));
+}
+
+/// Accompanying Flute: the top 5 of the opponent's deck are revealed; the owner benches any Basic
+/// Pokémon there for them (while the Bench has room); the opponent shuffles the rest back.
+#[test]
+fn accompanying_flute_benches_basics_from_the_opponents_top_five() {
+    let make = |bench: usize, top: [CardId; 5]| {
+        let mut s = trainer_base(3);
+        s.players[0].hand = vec![accompanying_flute()];
+        s.players[1].deck = vec![water(); 5];
+        s.players[1].deck.extend(top);
+        s.players[1].bench = vec![InPlay::new(charmander(), 0); bench];
+        Game::from_state(s, 1)
+    };
+    let top = [froakie(), water(), charmander(), water(), froakie()];
+    let mut game = make(0, top);
+    let cards = game.state.cards_of(1).len();
+    play_trainer(&mut game, accompanying_flute());
+    assert_eq!(logged(&game, EventKind::Reveal).len(), 5);
+    // Only the owner decides.
+    assert!(game.observe(1).choices.iter().all(|&c| c == 0));
+    assert_eq!(
+        trainer_options(&game),
+        (sorted(vec![charmander(), froakie()]), true)
+    );
+    game.step(&Action::ChooseCard(froakie())).unwrap();
+    game.step(&Action::ChooseCard(charmander())).unwrap();
+    game.step(&Action::ChooseCard(froakie())).unwrap();
+    // The last Basic was taken: nothing else to ask.
+    assert!(in_main(&game));
+    let opp = &game.state.players[1];
+    let names: Vec<CardId> = opp.bench.iter().map(|m| m.top_card()).collect();
+    assert_eq!(names, vec![froakie(), charmander(), froakie()]);
+    assert_eq!(opp.deck.len(), 7);
+    assert_eq!(game.state.cards_of(1).len(), cards);
+    assert_eq!(logged(&game, EventKind::Shuffle), vec![(1, None, 0)]);
+
+    // "Any number": Done stops early; the others are shuffled back.
+    let mut game = make(0, top);
+    play_trainer(&mut game, accompanying_flute());
+    game.step(&Action::ChooseCard(charmander())).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[1].bench.len(), 1);
+    assert_eq!(game.state.players[1].deck.len(), 9);
+
+    // A full Bench after one Pokémon ends the choice.
+    let mut game = make(4, top);
+    play_trainer(&mut game, accompanying_flute());
+    game.step(&Action::ChooseCard(froakie())).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[1].bench.len(), 5);
+    assert_eq!(game.state.players[1].deck.len(), 9);
+
+    // No Basic Pokémon in the top 5: nothing to choose, the deck is still shuffled.
+    let mut game = make(0, [water(); 5]);
+    play_trainer(&mut game, accompanying_flute());
+    assert!(in_main(&game));
+    assert!(game.state.players[1].bench.is_empty());
+    assert_eq!(game.state.players[1].deck.len(), 10);
+    assert_eq!(logged(&game, EventKind::Shuffle), vec![(1, None, 0)]);
 }

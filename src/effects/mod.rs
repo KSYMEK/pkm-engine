@@ -942,6 +942,29 @@ pub enum Op {
     /// from one Special Condition: 0 Poisoned, 1 Burned, 2 Asleep / Confused / Paralyzed. Only the
     /// ones it has are offered (Lumiose Galette).
     RecoverOne,
+    /// Each player's hand is shuffled and goes under their deck; if either put any cards there,
+    /// each player flips a coin and draws 6 (heads) or 3 (tails) (Lucian).
+    HandsBottomThenCoinDraw,
+    /// Choice answered by the OPPONENT (`PromptKind::UseAbility`, Yes / Done): `Yes` makes each
+    /// player take a Prize card, `Done` makes the owner draw 4 cards (Lt. Surge's Bargain).
+    AskOppPrizes,
+    /// The owner's Prize cards are shuffled under their deck; the same number of cards from the
+    /// top of the deck become the new face-down Prize cards (Redeemable Ticket).
+    PrizesToDeckAndBack,
+    /// The top `n` cards of the OPPONENT's deck are revealed (public) into the frame's `held`,
+    /// which counts as the opponent's cards meanwhile (Accompanying Flute).
+    RevealOppTop(u8),
+    /// Choice (`PromptKind::LookTop`): a held Basic Pokémon goes onto the opponent's Bench, any
+    /// number of times; `Done` any time. Nothing is asked without a Basic held or Bench room.
+    HeldBasicsToOppBench,
+    /// The held cards go back into the opponent's deck, which is shuffled.
+    HeldIntoOppDeck,
+    /// Choice (`PromptKind::HandToDeckTop`): a card from the owner's hand goes on the bottom of
+    /// their deck (the owner alone sees it) (Kofu).
+    HandToDeckBottomOne,
+    /// Choice (`PromptKind::DiscardEnergy`): 1 Pokémon of the opponent with a Tool or Special
+    /// Energy; its Tool is discarded, then 1 Special Energy of it (Ruffian).
+    DiscardToolAndSpecialChosen,
 }
 
 /// What an effect decision asks for (`decision[2]` = kind + 1, see docs/interface.md). The order
@@ -1097,6 +1120,10 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         Op::DiscardEnergyFromHealed => PromptKind::DiscardEnergy,
         Op::ScoopUpChosen => PromptKind::Heal,
         Op::RecoverOne => PromptKind::ChooseMode,
+        Op::AskOppPrizes => PromptKind::UseAbility,
+        Op::HeldBasicsToOppBench => PromptKind::LookTop,
+        Op::HandToDeckBottomOne => PromptKind::HandToDeckTop,
+        Op::DiscardToolAndSpecialChosen => PromptKind::DiscardEnergy,
         Op::Require(_)
         | Op::FirstTurnSupporter
         | Op::ShuffleDeck
@@ -1183,6 +1210,10 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         | Op::HeldAllToHand
         | Op::AttackFirstTurn
         | Op::DevolveOpp
+        | Op::HandsBottomThenCoinDraw
+        | Op::PrizesToDeckAndBack
+        | Op::RevealOppTop(_)
+        | Op::HeldIntoOppDeck
         | Op::HeldToDiscard => return None,
     };
     Some(kind)
@@ -1491,6 +1522,16 @@ pub enum Passive {
     /// Ability: attacks of the owner's Pokémon whose name starts with the text do `n` more damage
     /// to the opponent's Active, per working holder (Cynthia's Roserade; `passive::attack_bonus`).
     TeamNamedDealsMore(&'static str, u16),
+    /// Tool: attacks of a holder whose name starts with the text cost `n` Colorless less and do
+    /// `more` more damage to the opponent's Active (Hop's Choice Band; `passive::attack_cost`,
+    /// `passive::attack_bonus`).
+    NamedCostLessDealsMore(&'static str, u8, u16),
+    /// Tool: while the owner has more Prize cards left than the opponent, the holder's attacks cost
+    /// `n` Colorless less (Counter Gain; `passive::attack_cost`).
+    CostLessIfMorePrizes(u8),
+    /// Stadium: attacks of every Pokémon whose name starts with the text (both players') do `more`
+    /// more damage to the opponent's Active (Postwick; `passive::attack_bonus`).
+    StadiumNamedDealsMore(&'static str, u16),
 }
 
 #[derive(Debug)]

@@ -281,7 +281,10 @@ fn side_player(side: Side, owner: usize) -> usize {
 /// (`OppChoosesNewActive`, `OppDiscards`, `OppDiscardsDownTo`).
 fn chooser(op: Op, owner: usize) -> usize {
     match op {
-        Op::OppChoosesNewActive | Op::OppDiscards(_) | Op::OppDiscardsDownTo(_) => 1 - owner,
+        Op::OppChoosesNewActive
+        | Op::OppDiscards(_)
+        | Op::OppDiscardsDownTo(_)
+        | Op::AskOppPrizes => 1 - owner,
         _ => owner,
     }
 }
@@ -375,10 +378,13 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         | Op::ShuffleOppBenchedIntoDeck
         | Op::SwitchHealEx(_)
         | Op::ScoopUpChosen
-        | Op::RecoverOne => board::options(state, f, op),
+        | Op::RecoverOne
+        | Op::AskOppPrizes
+        | Op::DiscardToolAndSpecialChosen => board::options(state, f, op),
         Op::DiscardUpTo { .. }
         | Op::DiscardFromHand { .. }
         | Op::HandToDeckTop
+        | Op::HandToDeckBottomOne
         | Op::OppDiscards(_)
         | Op::OppDiscardsDownTo(_)
         | Op::DiscardDownTo(_)
@@ -388,6 +394,7 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         | Op::Search { .. }
         | Op::SearchEach(_)
         | Op::LookTopTakeOne(_)
+        | Op::HeldBasicsToOppBench
         | Op::HeldOneToHand => deck::options(state, f, op),
         Op::AttachFromHand { .. }
         | Op::MayDiscardEnergyFromMine(_)
@@ -524,6 +531,7 @@ pub fn effect_prompt(state: &State) -> Option<EffectPrompt> {
         | Op::DiscardDownTo(_) => hand::prompt(state, f, op),
         Op::DiscardTools { .. }
         | Op::DiscardToolSpecialOrStadium
+        | Op::DiscardToolAndSpecialChosen
         | Op::SwapWithDiscard
         | Op::DiscardBenchToLimit => board::prompt(state, f, op),
         Op::AttachFromHand { .. }
@@ -727,6 +735,9 @@ fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
         | Op::HeldToDeckBottom
         | Op::HeldIntoDeck
         | Op::HeldToDeckTop
+        | Op::PrizesToDeckAndBack
+        | Op::RevealOppTop(_)
+        | Op::HeldIntoOppDeck
         | Op::DiscardIntoDeck(_) => deck::execute(state, rng, owner, op),
         Op::ShuffleHandIntoDeck(_)
         | Op::Draw(..)
@@ -741,6 +752,7 @@ fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
         | Op::DrawUntil { .. }
         | Op::DiscardHand
         | Op::HandToDeckBottom(_)
+        | Op::HandsBottomThenCoinDraw
         | Op::DiscardOtherCopy => hand::execute(state, rng, owner, op),
         Op::CountersEach { .. }
         | Op::Heal { .. }
@@ -1025,6 +1037,7 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             | Op::DiscardDownTo(_)
             | Op::FromOppHand { .. }
             | Op::HandToDeckTop
+            | Op::HandToDeckBottomOne
             | Op::DrawUntil { .. },
             _,
         ) => hand::apply(state, owner, op, action),
@@ -1033,6 +1046,7 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             | Op::SearchEach(_)
             | Op::HeldSearch { .. }
             | Op::HeldOneToHand
+            | Op::HeldBasicsToOppBench
             | Op::LookTopTakeOne(_),
             _,
         ) => deck::apply(state, owner, source, op, action),
@@ -1053,7 +1067,9 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             | Op::ShuffleOppBenchedIntoDeck
             | Op::SwitchHealEx(_)
             | Op::ScoopUpChosen
-            | Op::RecoverOne,
+            | Op::RecoverOne
+            | Op::AskOppPrizes
+            | Op::DiscardToolAndSpecialChosen,
             _,
         ) => board::apply(state, rng, owner, op, action),
         (
