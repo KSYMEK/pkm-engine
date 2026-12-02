@@ -341,3 +341,13 @@ def test_attack_notes_match_the_legal_attacks(serve):
         code, st = call(base + "/api/act", act_first(st))
         assert code == 200
     assert seen > 0
+
+
+def test_new_game_with_other_decks_knows_their_cards():
+    """A session that swaps decks between games (a deck pool) must send the new decks' cards."""
+    session = play.PlaySession(FIRE, WATER, RandomAgent(1), 0, 1)
+    dragapult = open("decks/meta/dragapult.txt", encoding="utf-8").read()
+    session.decks = (dragapult, dragapult)
+    session.new_game(2)
+    cards = session.state()["cards"]
+    assert all(str(c) in cards for c in pkm_engine.deck_cards(dragapult))

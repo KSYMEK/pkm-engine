@@ -88,7 +88,7 @@ class PlaySession:
         self.human = human
         self.lock = threading.Lock()
         self.game = Game(deck_a, deck_b, seed=seed, record=True)
-        self.cards = card_table(self.game)  # the same decks in every new game
+        self.cards = card_table(self.game)  # rebuilt by new_game: a subclass may swap the decks
         self.version = 0  # +1 on every applied step and new game: lets the page detect a stale view
         # The human's own decklist is public to them (the page deduces Prize cards from it).
         counts = collections.Counter(deck_cards(self.decks[human]))
@@ -114,6 +114,7 @@ class PlaySession:
 
     def new_game(self, seed: int) -> None:
         self.game = Game(*self.decks, seed=seed, record=True)
+        self.cards = card_table(self.game)
         self.version += 1
         self.reset_log()
 
