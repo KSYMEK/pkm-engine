@@ -1,5 +1,7 @@
 //! The complete, hashable game state.
 
+use std::collections::VecDeque;
+
 use crate::cards::{CardDef, CardId, card, other_half};
 use crate::effects::{Filter, Ignore, MarkerKind};
 
@@ -504,6 +506,10 @@ pub struct State {
     pub truncated: bool,
     /// What neither deck has; only the rules' hooks read it.
     pub absent: Absent,
+    /// Replay only, never observed: results the next coin flips consume (true = heads).
+    pub forced_coins: VecDeque<bool>,
+    /// Replay only, never observed: cards the next random picks from a hand take.
+    pub forced_picks: VecDeque<CardId>,
 }
 
 impl State {

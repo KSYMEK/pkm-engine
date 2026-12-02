@@ -11,11 +11,14 @@ use super::passive::{
 use crate::effects::{MarkerKind, Passive};
 use crate::state::{EventKind, Rotation, Slot, State, public_event, push_event};
 
-/// One coin from the game RNG, logged as a CoinFlip event by `owner`; true = heads. Every coin
+/// One coin, logged as a CoinFlip event by `owner`; true = heads. A replay can force the result (`State::forced_coins`, consumed first; the RNG is not drawn then). Every coin
 /// of the game goes through here (attacks, Confusion, Pokémon Checkup), except the opening coin
 /// toss in `Game::new`, which is not logged.
 pub(crate) fn flip_coin(state: &mut State, rng: &mut ChaCha8Rng, owner: usize) -> bool {
-    let heads = rng.random_bool(0.5);
+    let heads = match state.forced_coins.pop_front() {
+        Some(h) => h,
+        None => rng.random_bool(0.5),
+    };
     let event = public_event(EventKind::CoinFlip, owner, None, heads as i16);
     push_event(state, event);
     heads

@@ -158,7 +158,8 @@ pub(super) fn apply(
 /// Called when turn 0 has no open decisions: deal prizes, start the first turn.
 pub(super) fn finish(state: &mut State) {
     for p in &mut state.players {
-        for _ in 0..PRIZE_COUNT {
+        // Prizes imposed during setup (`Game::set_hidden`) are kept; the rest is dealt.
+        for _ in 0..PRIZE_COUNT.saturating_sub(p.prizes.len()) {
             if let Some(c) = p.take_top() {
                 p.prizes.push(c);
             }

@@ -87,6 +87,19 @@ fn parse_deck(label: &str, text: &str) -> PyResult<Deck> {
     Deck::parse(text).map_err(|e| PyValueError::new_err(format!("deck {label}: {e}")))
 }
 
+/// Card ids from Python; `ValueError` for an id that is not a card.
+fn card_ids(ids: &[i64]) -> PyResult<Vec<CardId>> {
+    ids.iter()
+        .map(|&i| {
+            usize::try_from(i)
+                .ok()
+                .filter(|&i| i < all_cards().len())
+                .map(|i| i as CardId)
+                .ok_or_else(|| PyValueError::new_err(format!("unknown card id {i}")))
+        })
+        .collect()
+}
+
 #[pyclass(name = "Game")]
 struct PyGame {
     game: Game,
@@ -222,6 +235,53 @@ impl PyGame {
             game: self.game.clone(),
             recorder: self.recorder.clone(),
         }
+    }
+
+    /// Replay: replaces the hand, prizes and deck (top first) of a player; see `Game::set_hidden`.
+    fn set_hidden(
+        &mut self,
+        player: usize,
+        hand: Vec<i64>,
+        prizes: Vec<i64>,
+        deck: Vec<i64>,
+    ) -> PyResult<()> {
+        let (hand, prizes, deck) = (card_ids(&hand)?, card_ids(&prizes)?, card_ids(&deck)?);
+        self.game
+            .set_hidden(player, &hand, &prizes, &deck)
+            .map_err(PyValueError::new_err)
+    }
+
+    /// Replay: the next coin flips give these results (True = heads).
+    fn force_coins(&mut self, results: Vec<bool>) {
+        self.game.force_coins(&results);
+    }
+
+    /// Replay: the next random picks from a hand take these cards.
+    fn force_random_cards(&mut self, cards: Vec<i64>) -> PyResult<()> {
+        self.game.force_random_cards(&card_ids(&cards)?);
+        Ok(())
+    }
+
+    /// Replay: who chooses to go first or second (only right after creating the game).
+    fn set_toss_winner(&mut self, player: usize) -> PyResult<()> {
+        self.game
+            .set_toss_winner(player)
+            .map_err(PyValueError::new_err)
+    }
+
+    /// Replay: mulligans a player took (only before the deal).
+    fn set_mulligans(&mut self, player: usize, n: u8) -> PyResult<()> {
+        self.game
+            .set_mulligans(player, n)
+            .map_err(PyValueError::new_err)
+    }
+
+    /// Replay: (hand, prizes, deck top first) of a player, as lists of card ids.
+    fn hidden(&self, player: usize) -> PyResult<(Vec<u16>, Vec<u16>, Vec<u16>)> {
+        if player > 1 {
+            return Err(PyValueError::new_err("player must be 0 or 1"));
+        }
+        Ok(self.game.hidden(player))
     }
 }
 

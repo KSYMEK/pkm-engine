@@ -27,8 +27,15 @@ fn sorted_hand(state: &State, player: usize) -> Vec<CardId> {
     hand
 }
 
-/// Takes a uniformly random card (by position) out of `player`'s hand, from the game RNG.
+/// Takes a uniformly random card (by position) out of `player`'s hand, from the game RNG. A replay
+/// can force the card (`State::forced_picks`); if it is not in the hand, the pick falls back to the
+/// RNG (the replay notices the divergence through public state).
 fn random_from_hand(state: &mut State, rng: &mut ChaCha8Rng, player: usize) -> Option<CardId> {
+    if let Some(forced) = state.forced_picks.pop_front()
+        && let Some(pos) = state.players[player].hand.iter().position(|&c| c == forced)
+    {
+        return Some(state.players[player].hand.remove(pos));
+    }
     let hand = &mut state.players[player].hand;
     if hand.is_empty() {
         return None;

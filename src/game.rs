@@ -4,7 +4,7 @@ use rand::{RngExt, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 
 use crate::actions::Action;
-use crate::cards::CardId;
+use crate::cards::{CardId, card};
 use std::error::Error;
 use std::fmt;
 
@@ -123,4 +123,118 @@ impl Game {
     pub fn observe(&self, player: usize) -> Observation {
         observe::observe(&self.state, player)
     }
+
+    /// Replay: replaces `player`'s hand, prizes and deck (`deck_top_first`: first = next draw).
+    /// The three zones together must hold exactly the cards they hold now; sizes may change.
+    /// On `Err` the state is unchanged. `known_top` is clamped to the new deck length.
+    pub fn set_hidden(
+        &mut self,
+        player: usize,
+        hand: &[CardId],
+        prizes: &[CardId],
+        deck_top_first: &[CardId],
+    ) -> Result<(), String> {
+        if player > 1 {
+            return Err("player must be 0 or 1".to_string());
+        }
+        if self.state.is_over() {
+            return Err("the game is over".to_string());
+        }
+        let p = &self.state.players[player];
+        let mut now: Vec<CardId> = [&p.hand, &p.prizes, &p.deck]
+            .into_iter()
+            .flatten()
+            .copied()
+            .collect();
+        let mut new: Vec<CardId> = [hand, prizes, deck_top_first]
+            .into_iter()
+            .flatten()
+            .copied()
+            .collect();
+        now.sort();
+        new.sort();
+        if now != new {
+            let missing = multiset_minus(&now, &new);
+            let extra = multiset_minus(&new, &now);
+            return Err(format!(
+                "cards differ from hand+prizes+deck: missing {missing:?}, extra {extra:?}"
+            ));
+        }
+        let p = &mut self.state.players[player];
+        p.hand = hand.to_vec();
+        p.prizes = prizes.to_vec();
+        p.deck = deck_top_first.iter().rev().copied().collect();
+        p.known_top = p.known_top.min(p.deck.len().min(u8::MAX as usize) as u8);
+        Ok(())
+    }
+
+    /// Replay: the next coin flips give these results (true = heads), before any seeded flip.
+    pub fn force_coins(&mut self, results: &[bool]) {
+        self.state.forced_coins.extend(results);
+    }
+
+    /// Replay: the next random picks from a hand take these cards (a card not in the hand falls
+    /// back to the seeded pick).
+    pub fn force_random_cards(&mut self, cards: &[CardId]) {
+        self.state.forced_picks.extend(cards);
+    }
+
+    /// Replay: the player who won the opening toss and chooses to go first or second. Only right
+    /// after `Game::new`, while the turn order is still to be chosen.
+    pub fn set_toss_winner(&mut self, player: usize) -> Result<(), String> {
+        if player > 1 {
+            return Err("player must be 0 or 1".to_string());
+        }
+        match self.state.pending.last_mut() {
+            Some(p) if p.decision == Decision::ChooseTurnOrder => {
+                p.player = player;
+                Ok(())
+            }
+            _ => Err("the turn order is already chosen".to_string()),
+        }
+    }
+
+    /// Replay: how many mulligans `player` took, set before the deal (while the turn order is
+    /// still to be chosen). To impose a recorded opening: `set_hidden(p, &[], &[], deck)` with the
+    /// recorded 7-card opening hand on top (top first), then `set_mulligans`, then answer the turn
+    /// order. The deal draws that hand (it has a Basic, so no mulligan happens) and the
+    /// `MulliganDraw` bonus comes from the preset counts. Prizes may be imposed with `set_hidden`
+    /// at any later setup decision; setup only tops them up to 6.
+    pub fn set_mulligans(&mut self, player: usize, n: u8) -> Result<(), String> {
+        if player > 1 {
+            return Err("player must be 0 or 1".to_string());
+        }
+        match self.state.pending.last() {
+            Some(p) if p.decision == Decision::ChooseTurnOrder => {
+                self.state.players[player].mulligans = n;
+                Ok(())
+            }
+            _ => Err("the cards are already dealt".to_string()),
+        }
+    }
+
+    /// Replay: `(hand, prizes, deck top first)` of `player`, to compare with a record.
+    pub fn hidden(&self, player: usize) -> (Vec<CardId>, Vec<CardId>, Vec<CardId>) {
+        let p = &self.state.players[player];
+        (
+            p.hand.clone(),
+            p.prizes.clone(),
+            p.deck.iter().rev().copied().collect(),
+        )
+    }
+}
+
+/// Names of the cards in sorted `a` that sorted `b` lacks (multiset difference).
+fn multiset_minus(a: &[CardId], b: &[CardId]) -> Vec<String> {
+    let mut rest = b.to_vec();
+    let mut out = Vec::new();
+    for c in a {
+        match rest.iter().position(|x| x == c) {
+            Some(i) => {
+                rest.remove(i);
+            }
+            None => out.push(card(*c).name.clone()),
+        }
+    }
+    out
 }
