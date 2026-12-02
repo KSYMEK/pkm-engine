@@ -7,7 +7,7 @@ use super::{
     log_counters, next_op, passive, public_event, push_event, put_counters, reachable,
     reachable_counters, side_player, slot_actions, target_slots, this_slot,
 };
-use crate::actions::{Action, Side};
+use crate::actions::{Action, MAX_NUMBER, Side};
 use crate::effects::{Count, Op, Target};
 use crate::state::{EventKind, Slot, State};
 
@@ -54,13 +54,16 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             (Some(source), None) => slot_actions(move_targets(state, f, to, Some(source))),
             (Some((p, s)), Some(_)) => {
                 let counters = state.players[p].slot(s).expect("source is in play").damage / 10;
+                // At most 60 in one move (the action space ends there): Strange Hacking can pile
+                // more on one Pokémon, and moves them in two steps.
+                // ponytail: Rocket Mirror would move only 60 of more; its source is alive on the
+                // Bench, so it has fewer.
+                let most = counters.min(max as u16).min(MAX_NUMBER as u16) as u8;
                 // `max: u8::MAX` without `repeat`: all of them (Rocket Mirror).
                 if max == u8::MAX && !repeat {
-                    return vec![Action::ChooseNumber(counters as u8)];
+                    return vec![Action::ChooseNumber(most)];
                 }
-                (1..=counters.min(max as u16) as u8)
-                    .map(Action::ChooseNumber)
-                    .collect()
+                (1..=most).map(Action::ChooseNumber).collect()
             }
         },
         // Up to `targets` different Pokémon its effects reach (Battle Cage, shields).

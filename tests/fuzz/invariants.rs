@@ -5,6 +5,7 @@ use std::iter::once;
 use pkm_engine::actions::Action;
 use pkm_engine::cards::CardId;
 use pkm_engine::effects::{Op, PromptKind, rule_effect};
+use pkm_engine::encode::codes;
 use pkm_engine::game::Game;
 use pkm_engine::observe::{effect_prompt, token};
 use pkm_engine::state::{Decision, Event, EventKind, Slot, Source};
@@ -13,6 +14,16 @@ use pkm_engine::{MAX_BENCH_SLOTS, MAX_TURNS, bench_limit, condition_immune, deck
 
 pub fn check_invariants(game: &Game, decks: &[Vec<CardId>; 2]) {
     let s = &game.state;
+    // Every legal action has its own index in the action space (`encode` panics on one outside).
+    let c = codes(s);
+    let mut distinct = c.codes.clone();
+    distinct.sort();
+    distinct.dedup();
+    assert_eq!(
+        distinct.len(),
+        c.actions.len(),
+        "two actions share an index"
+    );
     for (p, expected) in decks.iter().enumerate() {
         let mut got = s.cards_of(p);
         got.sort();

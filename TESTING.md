@@ -19,7 +19,7 @@
 - **Fuzz tests** live in `tests/fuzz/`, also one binary with `main.rs` as its root. They play few
   games in a debug build (the pre-commit hook) and many in a release build (`seeds(debug, release)`
   in `harness.rs`). The files are `harness.rs` (bots and the game loop), `invariants.rs` (checks
-  after every action),
+  after every action, among them that every legal action has its own index),
   `coverage.rs` (how many programs ran, and the floor they must reach), `random.rs` (random games
   and random legal decks) and `decks.rs` (the supported decks, in the mirror and against Dragapult).
 - **Other integration tests:** `tests/encode.rs` (the fixed action and observation layout, and that

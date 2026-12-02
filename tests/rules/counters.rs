@@ -420,3 +420,37 @@ fn strange_hacking_confuses_then_moves_counters() {
     assert_eq!((game.state.turn, game.state.current), (4, 1));
     assert_eq!(damage_on(&game, 1, Slot::Active), 40);
 }
+
+/// Strange Hacking can pile more than 60 counters on one Pokémon. One move takes at most 60 (the
+/// action space ends at `ChooseNumber(60)`); the rest takes another move.
+#[test]
+fn strange_hacking_moves_at_most_60_counters_at_a_time() {
+    let mut s = setup(
+        with_energy(print("TWM", "82"), &[Psychic]),
+        mon(kangaskhan()),
+    );
+    s.players[1].bench = vec![mon(kangaskhan()), mon(kangaskhan())];
+    let them = &mut s.players[1];
+    for m in them.active.iter_mut().chain(them.bench.iter_mut()) {
+        m.damage = 290;
+    }
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    for from in [Slot::Active, Slot::Bench(1)] {
+        game.step(&theirs(from)).unwrap();
+        game.step(&theirs(Slot::Bench(0))).unwrap();
+        game.step(&Action::ChooseNumber(29)).unwrap();
+    }
+    assert_eq!(damage_on(&game, 1, Slot::Bench(0)), 870);
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    game.step(&theirs(Slot::Active)).unwrap();
+    let most: Vec<Action> = (1..=60).map(Action::ChooseNumber).collect();
+    assert_eq!(game.legal_actions(), most);
+    assert_eq!(game.action_mask().iter().filter(|&&b| b).count(), 60);
+    game.step(&Action::ChooseNumber(60)).unwrap();
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    game.step(&theirs(Slot::Bench(1))).unwrap();
+    game.step(&Action::ChooseNumber(27)).unwrap();
+    assert_eq!(damage_on(&game, 1, Slot::Bench(0)), 0);
+    assert_eq!(damage_on(&game, 1, Slot::Bench(1)), 270);
+}

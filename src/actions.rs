@@ -10,6 +10,9 @@ pub enum Side {
     Theirs,
 }
 
+/// The largest `ChooseNumber` the action space holds (docs/interface.md).
+pub const MAX_NUMBER: u8 = 60;
+
 /// `Attack(i)`: the Active's attack `i`, also the answer to a `ChooseAttack` decision (Seek
 /// Inspiration). `AttackWith`: the Active uses attack `index` of Bench `bench` (Memory Helix).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]

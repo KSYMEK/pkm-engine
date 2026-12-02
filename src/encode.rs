@@ -1,7 +1,7 @@
 //! Fixed action space (docs/interface.md, "Action space"): every legal `Action` has one index
 //! in 0..ACTION_SPACE.
 
-use crate::actions::{Action, Side};
+use crate::actions::{Action, MAX_NUMBER, Side};
 use crate::cards::{CardId, card};
 use crate::effects::PromptKind;
 use crate::observe::{MAX_CHOICES, MAX_HAND, SLOTS, choice_cards, choices_from, sorted_hand};
@@ -43,7 +43,7 @@ const _: () = assert!(MAX_BENCH_SLOTS == BENCH_SLOTS);
 
 // Every range starts where the previous one ends, and the last ends exactly at ACTION_SPACE.
 const _: () = assert!(
-    CHOOSE_SLOT == CHOOSE_NUMBER + 61
+    CHOOSE_SLOT == CHOOSE_NUMBER + MAX_NUMBER as usize + 1
         && RETREAT == CHOOSE_SLOT + 2 * SLOTS
         && ATTACK == RETREAT + BENCH_SLOTS
         && ATTACK_WITH == ATTACK + MAX_ATTACKS
@@ -92,7 +92,7 @@ fn code_of(action: &Action, hand: &[CardId], choices: &[CardId]) -> usize {
         Action::Yes => YES,
         Action::UseStadium => USE_STADIUM,
         Action::ChooseNumber(n) => {
-            assert!(*n <= 60, "ChooseNumber({n}) is outside 0..=60");
+            assert!(*n <= MAX_NUMBER, "ChooseNumber({n}) is outside 0..=60");
             CHOOSE_NUMBER + *n as usize
         }
         Action::ChooseSlot { side, slot } => {
