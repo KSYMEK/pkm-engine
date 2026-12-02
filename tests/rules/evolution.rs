@@ -4,7 +4,7 @@
 use crate::common::*;
 use pkm_engine::actions::Action;
 use pkm_engine::cards::CardId;
-use pkm_engine::cards::EnergyType::Water;
+use pkm_engine::cards::EnergyType::{Psychic, Water};
 use pkm_engine::effects::PromptKind;
 use pkm_engine::game::Game;
 use pkm_engine::observe::effect_prompt;
@@ -514,4 +514,40 @@ fn strange_timepiece_knocks_out_a_pokemon_with_too_much_damage() {
     assert!(me.discard.contains(&ralts()));
     assert_eq!(game.state.players[1].prizes.len(), 5);
     assert_eq!(logged(&game, EventKind::KnockOut).len(), 1);
+}
+
+#[test]
+fn evolution_jammer_stops_evolving_from_hand() {
+    // Bronzong TEF 69 Evolution Jammer (index 0, [P]): 30, and they can't play Pokémon from their
+    // hand to evolve during their next turn (Rare Candy included).
+    let bronzong = print("TEF", "69");
+    let board = || {
+        let mut s = setup(with_energy(bronzong, &[Psychic]), InPlay::new(abra(), 0));
+        s.players[1].hand = vec![kadabra(), alakazam(), rare_candy()];
+        s
+    };
+    let can_evolve = |game: &Game| {
+        game.legal_actions()
+            .iter()
+            .any(|a| matches!(a, Action::Evolve { .. }))
+    };
+    let can_candy = |game: &Game| can_play(game, rare_candy());
+
+    // Without the attack the same hand evolves.
+    let mut control = Game::from_state(board(), 1);
+    control.step(&Action::EndTurn).unwrap();
+    assert!(can_evolve(&control) && can_candy(&control));
+
+    let mut game = Game::from_state(board(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(damage_on(&game, 1, Slot::Active), 30);
+    assert_eq!((game.state.turn, game.state.current), (4, 1));
+    assert!(!can_evolve(&game));
+    assert!(!can_candy(&game));
+    // The turn after, it is over.
+    game.step(&Action::EndTurn).unwrap();
+    game.step(&Action::EndTurn).unwrap();
+    assert_eq!((game.state.turn, game.state.current), (6, 1));
+    assert!(can_evolve(&game));
+    assert!(can_candy(&game));
 }

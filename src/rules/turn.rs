@@ -24,6 +24,7 @@ pub(crate) fn close_turn(state: &mut State) {
     state.ko_last_turn = state.ko_this_turn;
     state.ko_cards_last = take(&mut state.ko_cards);
     state.ko_by_attack_last = state.ko_by_attack;
+    state.prizes_taken_last = state.prizes_taken_this_turn;
 }
 
 /// Next turn: swap players, reset flags, drop old markers, draw. An empty deck loses.
@@ -41,6 +42,7 @@ pub(crate) fn start_turn(state: &mut State) {
     state.ko_this_turn = [false; 2];
     state.ko_cards = Default::default();
     state.ko_by_attack = [false; 2];
+    state.prizes_taken_this_turn = [0; 2];
     state.actions_this_turn = 0;
     state.step = TurnStep::Main;
     let me = state.current;
@@ -186,6 +188,7 @@ fn can_play_trainer(state: &State, c: CardId) -> bool {
             Some(Half::Right) => false,
         };
         halves
+            && state.stadium_lock_turn[me] != state.turn
             && !state.flags.stadium_played
             && state.stadium.is_none_or(|(s, _)| card(s).name != d.name)
     } else {
@@ -296,7 +299,8 @@ pub(super) fn legal_actions(state: &State) -> Vec<Action> {
     for c in evolutions {
         for target in in_play_slots(state) {
             let mon = me.slot(target).expect("slot is in play");
-            if passive::evolve_window(state, mon)
+            if state.evolve_lock_turn[state.current] != state.turn
+                && passive::evolve_window(state, mon)
                 && evolves_onto(c, mon)
                 && passive::may_evolve_now(state, mon, c)
             {

@@ -481,4 +481,127 @@ pub(super) fn add_all(m: &mut Table) {
             Op::AttackDamage,
         ]),
     );
+    // Conkeldurr: Gutsy Swing (the hook is `passive::attack_cost`)
+    add(
+        m,
+        "gutsy_swing_ignores_the_cost_while_affected",
+        "If this Pokémon is affected by a Special Condition, ignore all Energy in this attack's cost.",
+        attack(vec![Op::AttackDamage, Op::NoCostWhenAffected]),
+    );
+    // Alakazam: Strange Hacking
+    add(
+        m,
+        "strange_hacking_confuses_then_moves_counters",
+        "Your opponent's Active Pokémon is now Confused. You may move any number of damage counters from your opponent's Pokémon to their other Pokémon in any way you like.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::Inflict(Special::Confused, Target::OppActive),
+            Op::MoveCounters {
+                max: 255,
+                from: Target::OppAny,
+                to: Target::OppAny,
+                repeat: true,
+            },
+        ]),
+    );
+    // Chi-Yu: Scorching Earth
+    add(
+        m,
+        "scorching_earth_discards_a_stadium_and_locks_stadiums",
+        "If your opponent has a Stadium in play, discard it. If you do, your opponent can't play any Stadium cards from their hand during their next turn.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::StopUnless(Cond::OppStadiumInPlay),
+            Op::DiscardStadium,
+            Op::LockStadiumsNextTurn,
+        ]),
+    );
+    // Chi-Yu: Whirling Envy
+    add(
+        m,
+        "whirling_envy_ignores_only_weakness",
+        "If this Pokémon has 2 or more damage counters on it, this attack does 90 more damage. This attack's damage isn't affected by Weakness.",
+        attack(vec![
+            Op::BonusDamage(
+                90,
+                Cond::CountAtLeast(Count::DamageCounters(Target::This), 2),
+            ),
+            Op::Ignore(Ignore::Weakness),
+            Op::AttackDamage,
+        ]),
+    );
+    // Team Rocket's Kangaskhan ex: Wicked Impact
+    add(
+        m,
+        "wicked_impact_counts_a_team_rocket_supporter",
+        "If you played a Supporter card that has \"Team Rocket\" in its name from your hand during this turn, this attack does 100 more damage.",
+        attack(vec![
+            Op::BonusDamage(100, Cond::SupporterPlayed("Team Rocket")),
+            Op::AttackDamage,
+        ]),
+    );
+    // Bronzong: Evolution Jammer
+    add(
+        m,
+        "evolution_jammer_stops_evolving_from_hand",
+        "During your opponent's next turn, they can't play any Pokémon from their hand to evolve their Pokémon.",
+        attack(vec![Op::AttackDamage, Op::LockEvolveNextTurn]),
+    );
+    // Bronzong: Metal Block
+    add(
+        m,
+        "metal_block_takes_100_less_from_evolutions",
+        "During your opponent's next turn, this Pokémon takes 100 less damage from attacks from Evolution Pokémon (after applying Weakness and Resistance).",
+        attack(vec![
+            Op::AttackDamage,
+            Op::Mark {
+                target: Target::This,
+                kind: MarkerKind::TakesLessFrom(100, Filter::Evolution),
+                when: When::OppNext,
+            },
+        ]),
+    );
+    // Rillaboom: Drum Beating (the hooks are `passive::attack_cost` and `passive::retreat_cost`)
+    add(
+        m,
+        "drum_beating_raises_attack_and_retreat_costs",
+        "During your opponent's next turn, attacks used by the Defending Pokémon cost Colorless more, and its Retreat Cost is Colorless more.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::Mark {
+                target: Target::OppActive,
+                kind: MarkerKind::AttackAndRetreatCostMore(1),
+                when: When::OppNext,
+            },
+        ]),
+    );
+    // Eevee: Colorful Catch
+    add(
+        m,
+        "colorful_catch_finds_different_energy_types",
+        "Search your deck for up to 3 Basic Energy cards of different types, reveal them, and put them into your hand. Then, shuffle your deck.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::Search {
+                zone: Zone::Deck,
+                filter: Filter::BasicEnergy,
+                max: 3,
+                dest: Dest::Held,
+                distinct_types: true,
+                up_to: true,
+            },
+            Op::HeldAllToHand,
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Okidogi: Settle the Score
+    add(
+        m,
+        "settle_the_score_counts_prizes_taken_last_turn",
+        "This attack does 60 more damage for each Prize card your opponent took during their last turn.",
+        attack(vec![
+            Op::BonusPer(60, Count::OppPrizesTakenLastTurn),
+            Op::AttackDamage,
+        ]),
+    );
 }

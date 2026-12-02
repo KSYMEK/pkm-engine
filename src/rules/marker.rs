@@ -62,6 +62,8 @@ pub(crate) fn column(kind: MarkerKind) -> i16 {
         MarkerKind::TakesMore(_)
         | MarkerKind::Retaliate(_)
         | MarkerKind::PreventDamageUpTo(_)
-        | MarkerKind::SafeFromEx => 9,
+        | MarkerKind::SafeFromEx
+        | MarkerKind::TakesLessFrom(..)
+        | MarkerKind::AttackAndRetreatCostMore(_) => 9,
     }
 }

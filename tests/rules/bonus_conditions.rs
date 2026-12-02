@@ -549,3 +549,21 @@ fn love_resonance_bonus_on_shared_type() {
     s.players[1].bench.push(mon(latias()));
     assert_eq!(hit(&s, 1), Some(200));
 }
+
+#[test]
+fn whirling_envy_ignores_only_weakness() {
+    // Chi-Yu PBL 59 Whirling Envy (index 0, [D]): 20, +90 with 2 or more damage counters on it,
+    // and Weakness doesn't apply (Resistance does). Alakazam TWM 82 is weak to Darkness.
+    let alakazam = print("TWM", "82");
+    let dealt = |damage: u16, defender: InPlay| {
+        let mut chi_yu = with_energy(print("PBL", "59"), &[Darkness]);
+        chi_yu.damage = damage;
+        hit(&setup(chi_yu, defender), 0)
+    };
+    assert_eq!(dealt(0, mon(alakazam)), Some(20));
+    assert_eq!(dealt(10, mon(alakazam)), Some(20));
+    assert_eq!(dealt(20, mon(alakazam)), Some(110));
+    assert_eq!(dealt(60, mon(alakazam)), Some(110));
+    // Other Pokémon are hit the same way.
+    assert_eq!(dealt(20, mon(charmander())), Some(110));
+}

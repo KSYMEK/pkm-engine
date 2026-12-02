@@ -75,13 +75,17 @@ pub(crate) fn deal_attack_damage(
         d = d.saturating_sub(passive::opp_deals_less(state, owner));
         let types = passive::types(atk);
         let weak = passive::weakness(state, opp, target);
-        if !matches!(ignore, Some(Ignore::WeaknessResistance | Ignore::All))
-            && weak.is_some_and(|w| types.contains(&w))
+        if !matches!(
+            ignore,
+            Some(Ignore::WeaknessResistance | Ignore::All | Ignore::Weakness)
+        ) && weak.is_some_and(|w| types.contains(&w))
         {
             d *= 2;
         }
-        if matches!(ignore, None | Some(Ignore::DefenderEffects))
-            && let Some(r) = &defender.resistance
+        if matches!(
+            ignore,
+            None | Some(Ignore::DefenderEffects | Ignore::Weakness)
+        ) && let Some(r) = &defender.resistance
             && types.contains(&r.energy_type)
         {
             d = d.saturating_sub(r.amount);

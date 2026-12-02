@@ -235,6 +235,12 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   after those extras; Battle Cage stops the opponent's holders' counters on a Benched Pokémon.
 - **End of the turn.** A Tool with `Trigger::EndOfTurnActive` (Powerglass) runs from `effect::end_of_turn_tool`
   once per turn when the turn ends (after an attack or `EndTurn`), before Pokémon Checkup, while its holder is Active.
+- **Locks and costs from attacks.** `Op::LockStadiumsNextTurn` / `Op::LockEvolveNextTurn` set
+  `State::stadium_lock_turn` / `evolve_lock_turn` (checked in `turn::can_play_trainer`, the Evolve
+  actions and `Cond::RareCandyTarget`; not observed). `MarkerKind::AttackAndRetreatCostMore` is read by
+  `passive::attack_cost` and `passive::retreat_cost` (a card that prints it clears
+  `Absent::retreat_sources`); `Op::NoCostWhenAffected` empties an attack's cost in `passive::attack_cost`.
+  `Count::OppPrizesTakenLastTurn` reads `State::prizes_taken_last`, set in `turn::close_turn`.
 - **Torment.** `Op::LockOppAttack` asks the attacker (kind 25, answered with `Attack(i)`, public); the marker
   `CantUseAttack` ends when that Pokémon leaves the Active Spot or evolves. A shield (Mist Energy) skips the question.
 

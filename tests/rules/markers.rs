@@ -618,3 +618,26 @@ fn prevented_damage_to_the_active_draws_no_lucky_helmet() {
     assert_eq!(hits(&game, 0).len(), 1);
     assert_eq!(helmet_draws(&game), 1);
 }
+
+#[test]
+fn metal_block_takes_100_less_from_evolutions() {
+    // Bronzong PBL 64 Metal Block (index 1, [M, M, C]): 120, and during their next turn it takes
+    // 100 less damage from attacks from Evolution Pokémon (after Weakness and Resistance).
+    let bronzong = || with_energy(print("PBL", "64"), &[Metal, Metal, Metal]);
+    let reply = |attacker: InPlay, index: u8| {
+        let mut game = Game::from_state(setup(bronzong(), attacker), 1);
+        game.step(&Action::Attack(1)).unwrap();
+        assert_eq!((game.state.turn, game.state.current), (4, 1));
+        game.step(&Action::Attack(index)).unwrap();
+        hits(&game, 0).first().map(|d| d.1)
+    };
+    // Dragapult ex (Stage 2) Phantom Dive 200 (index 1): 100 of it is left.
+    let dragapult_ready = || with_energy(dragapult(), &[Fire, Psychic]);
+    assert_eq!(reply(dragapult_ready(), 1), Some(100));
+    // Jet Headbutt 70: nothing is left.
+    assert_eq!(reply(dragapult_ready(), 0), None);
+    // A Basic Pokémon is not an Evolution Pokémon.
+    // (Team Rocket's Kangaskhan ex ASC 162, Wicked Impact 120: all of it.)
+    let basic = with_energy(print("ASC", "162"), &[Water; 3]);
+    assert_eq!(reply(basic, 1), Some(120));
+}

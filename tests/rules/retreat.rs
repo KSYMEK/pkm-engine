@@ -3,7 +3,7 @@
 
 use pkm_engine::actions::Action;
 use pkm_engine::cards::CardId;
-use pkm_engine::cards::EnergyType::{Fire, Metal, Water};
+use pkm_engine::cards::EnergyType::{Fire, Grass, Metal, Water};
 use pkm_engine::game::Game;
 use pkm_engine::state::{EventKind, InPlay, State};
 use pkm_engine::testing::{energy, in_play, logged, print};
@@ -214,4 +214,33 @@ fn retreat_sources_respect_ability_and_tool_locks() {
     let mut s = board(InPlay::new(dudunsparce(), 0), &[toedscruel()]);
     s.players[1].active = Some(InPlay::new(flutter_mane(), 0));
     assert_eq!(cost(&s), 1);
+}
+
+#[test]
+fn drum_beating_raises_attack_and_retreat_costs() {
+    use crate::common::dragapult;
+    // Rillaboom TWM 16 Drum Beating (index 0, [G]): 60; during their next turn the Defending
+    // Pokémon's attacks cost [C] more and so does its Retreat Cost.
+    let reply = |energy_count: usize, hit: bool| {
+        let mut s = setup(
+            in_play(print("TWM", "16"), &[energy(Grass)]),
+            in_play(dragapult(), &vec![energy(Water); energy_count]),
+        );
+        s.players[1].bench.push(InPlay::new(froakie(), 0));
+        let mut game = Game::from_state(s, 1);
+        if hit {
+            game.step(&Action::Attack(0)).unwrap();
+            assert_eq!((game.state.turn, game.state.current), (4, 1));
+        } else {
+            game.step(&Action::EndTurn).unwrap();
+        }
+        let actions = game.legal_actions();
+        let attack = actions.contains(&Action::Attack(0));
+        let retreat = actions.iter().any(|a| matches!(a, Action::Retreat { .. }));
+        (attack, retreat)
+    };
+    // Dragapult ex: Jet Headbutt costs [C], Retreat Cost 1.
+    assert_eq!(reply(1, false), (true, true));
+    assert_eq!(reply(1, true), (false, false));
+    assert_eq!(reply(2, true), (true, true));
 }

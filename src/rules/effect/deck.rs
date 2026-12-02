@@ -66,6 +66,10 @@ fn taken(f: &EffectFrame, k: usize) -> bool {
 pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
     match op {
         Op::ShuffleDeck => shuffle_deck(state, rng, owner),
+        Op::HeldAllToHand => {
+            let held = mem::take(&mut frame(state).held);
+            state.players[owner].hand.extend(held);
+        }
         Op::HeldToDiscard => {
             for c in mem::take(&mut frame(state).held) {
                 discard_card(state, owner, c);

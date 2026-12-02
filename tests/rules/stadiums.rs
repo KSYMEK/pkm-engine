@@ -613,3 +613,47 @@ fn grand_tree_keeps_its_own_limits_for_an_eevee_with_boosted_evolution() {
         assert!(!game.legal_actions().contains(&Action::UseStadium));
     }
 }
+
+#[test]
+fn scorching_earth_discards_a_stadium_and_locks_stadiums() {
+    use crate::common::{damage_on, setup, with_energy};
+    // Chi-Yu MEG 31 Scorching Earth (index 0, [R]): 40, discards their Stadium.
+    let chi_yu = print("MEG", "31");
+    let board = |stadium: Option<(CardId, usize)>| {
+        let mut s = setup(
+            with_energy(chi_yu, &[EnergyType::Fire]),
+            InPlay::new(charmander(), 0),
+        );
+        s.stadium = stadium;
+        s.players[1].hand = vec![lively_stadium()];
+        s
+    };
+    let can_play_stadium = |game: &Game| {
+        game.legal_actions()
+            .contains(&Action::PlayTrainer(lively_stadium()))
+    };
+
+    let mut game = Game::from_state(board(Some((risky_ruins(), 1))), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(damage_on(&game, 1, Slot::Active), 40);
+    assert_eq!(game.state.stadium, None);
+    assert_eq!(game.state.players[1].discard, vec![risky_ruins()]);
+    // Their next turn: no Stadium from the hand; the turn after, they may.
+    assert_eq!((game.state.turn, game.state.current), (4, 1));
+    assert!(!can_play_stadium(&game));
+    game.step(&Action::EndTurn).unwrap();
+    game.step(&Action::EndTurn).unwrap();
+    assert_eq!((game.state.turn, game.state.current), (6, 1));
+    assert!(can_play_stadium(&game));
+
+    // My own Stadium is not "their" Stadium: it stays, and no lock.
+    let mut game = Game::from_state(board(Some((risky_ruins(), 0))), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.state.stadium, Some((risky_ruins(), 0)));
+    assert!(can_play_stadium(&game));
+
+    // No Stadium in play: only the damage, no lock.
+    let mut game = Game::from_state(board(None), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert!(can_play_stadium(&game));
+}

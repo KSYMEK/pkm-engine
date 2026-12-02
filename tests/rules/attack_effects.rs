@@ -12,7 +12,7 @@ use pkm_engine::testing::{energy, logged, options, print};
 
 use crate::common::{
     cant_attack_marker, charmander, choose_slot, damage_on, dragapult, froakie, kangaskhan, latias,
-    setup, water, with_energy,
+    setup, sorted, water, with_energy,
 };
 
 fn munkidori() -> CardId {
@@ -674,4 +674,42 @@ fn aroma_shot_recovers_this() {
     assert!(!me.poisoned && !me.burned && me.rotation.is_none());
     // Not even Burn's coin flip happens at the Checkup.
     assert!(logged(&game, EventKind::CoinFlip).is_empty());
+}
+
+#[test]
+fn colorful_catch_finds_different_energy_types() {
+    use pkm_engine::cards::EnergyType::Fire;
+    // Eevee SFA 50 Colorful Catch (index 0, [C]): up to 3 Basic Energy of different types.
+    let mut s = setup(
+        with_energy(print("SFA", "50"), &[Water]),
+        InPlay::new(charmander(), 0),
+    );
+    let (fire, lightning, water, psychic) = (
+        energy(Fire),
+        energy(Lightning),
+        energy(Water),
+        energy(Psychic),
+    );
+    s.players[0].deck = vec![fire, fire, water, water, lightning, psychic, charmander()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    // Basic Energy cards only, one of each type.
+    assert_eq!(
+        options(&game),
+        (sorted(vec![fire, lightning, water, psychic]), true)
+    );
+    game.step(&Action::ChooseCard(fire)).unwrap();
+    // Fire is taken: the other Fire card is not offered again.
+    assert_eq!(
+        options(&game),
+        (sorted(vec![lightning, water, psychic]), true)
+    );
+    game.step(&Action::ChooseCard(psychic)).unwrap();
+    game.step(&Action::Done).unwrap();
+    let me = &game.state.players[0];
+    assert_eq!(me.hand, vec![fire, psychic]);
+    assert_eq!(me.deck.len(), 5);
+    assert_eq!(logged(&game, EventKind::Reveal).len(), 2);
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    assert_eq!((game.state.turn, game.state.current), (4, 1));
 }

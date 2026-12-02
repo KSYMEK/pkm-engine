@@ -193,6 +193,7 @@ pub(crate) fn resolve_knockouts(state: &mut State) {
                 let prize = p.prizes.pop().expect("prize count was checked");
                 p.hand.push(prize);
                 took[taker] = true;
+                state.prizes_taken_this_turn[taker] += 1;
             }
             if n > 0 {
                 push_event(

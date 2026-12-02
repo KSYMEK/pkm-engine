@@ -71,6 +71,7 @@ pub(super) fn add_all(m: &mut Table) {
                     max: 3,
                     from: Target::MyAny,
                     to: Target::OppAny,
+                    repeat: false,
                 },
             ],
         ),

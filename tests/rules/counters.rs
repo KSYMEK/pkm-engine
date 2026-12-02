@@ -326,3 +326,97 @@ fn spiritual_end_quadruples_counters() {
         vec![theirs(Slot::Bench(0)), theirs(Slot::Bench(1))]
     );
 }
+
+#[test]
+fn strange_hacking_confuses_then_moves_counters() {
+    use pkm_engine::state::Rotation;
+    // Alakazam TWM 82 Strange Hacking (index 0, [P]): Confuse their Active, then move counters.
+    let alakazam = print("TWM", "82");
+    let board = || {
+        let mut s = setup(
+            with_energy(alakazam, &[Psychic]),
+            InPlay::new(charmander(), 0),
+        );
+        s.players[1].active.as_mut().unwrap().damage = 40;
+        s.players[1].bench.push(InPlay::new(froakie(), 0));
+        s
+    };
+    let mut game = Game::from_state(board(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    let confused = game.state.players[1].active.as_ref().unwrap().rotation;
+    assert_eq!(confused, Some(Rotation::Confused));
+    // Only a damaged Pokémon is a source; `Done` stops at any time.
+    assert_eq!(
+        game.legal_actions(),
+        vec![theirs(Slot::Active), Action::Done]
+    );
+    assert_eq!(
+        effect_prompt(&game.state).unwrap().kind,
+        PromptKind::MoveCounters
+    );
+    game.step(&theirs(Slot::Active)).unwrap();
+    // The destination is another Pokémon.
+    assert_eq!(game.legal_actions(), vec![theirs(Slot::Bench(0))]);
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    assert_eq!(
+        game.legal_actions(),
+        (1..=4).map(Action::ChooseNumber).collect::<Vec<_>>()
+    );
+    game.step(&Action::ChooseNumber(3)).unwrap();
+    assert_eq!(damage_on(&game, 1, Slot::Active), 10);
+    assert_eq!(damage_on(&game, 1, Slot::Bench(0)), 30);
+    // Any number of moves, in any way: back the other way, then stop.
+    assert_eq!(
+        game.legal_actions(),
+        vec![theirs(Slot::Active), theirs(Slot::Bench(0)), Action::Done]
+    );
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    assert_eq!(game.legal_actions(), vec![theirs(Slot::Active)]);
+    game.step(&theirs(Slot::Active)).unwrap();
+    game.step(&Action::ChooseNumber(1)).unwrap();
+    assert_eq!(damage_on(&game, 1, Slot::Active), 20);
+    assert_eq!(damage_on(&game, 1, Slot::Bench(0)), 20);
+    game.step(&Action::Done).unwrap();
+    assert_eq!((game.state.turn, game.state.current), (4, 1));
+
+    // Declining right away still confuses.
+    let mut game = Game::from_state(board(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert_eq!(damage_on(&game, 1, Slot::Active), 40);
+    assert_eq!((game.state.turn, game.state.current), (4, 1));
+
+    // Nothing damaged, or nowhere to move to: no question, the turn goes on.
+    let mut clean = board();
+    clean.players[1].active.as_mut().unwrap().damage = 0;
+    let mut alone = board();
+    alone.players[1].bench.clear();
+    for s in [clean, alone] {
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Attack(0)).unwrap();
+        assert_eq!((game.state.turn, game.state.current), (4, 1));
+    }
+
+    // Patrat (either side) stops the move, not the Confusion.
+    let mut s = board();
+    s.players[0].bench.push(InPlay::new(print("CRI", "70"), 0));
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!((game.state.turn, game.state.current), (4, 1));
+    let confused = game.state.players[1].active.as_ref().unwrap().rotation;
+    assert_eq!(confused, Some(Rotation::Confused));
+    assert_eq!(damage_on(&game, 1, Slot::Active), 40);
+
+    // An effect shield (Mist Energy) on the damaged Pokémon: not a source.
+    let mut s = board();
+    s.players[1]
+        .active
+        .as_mut()
+        .unwrap()
+        .energy
+        .push(print("TEF", "161"));
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!((game.state.turn, game.state.current), (4, 1));
+    assert_eq!(damage_on(&game, 1, Slot::Active), 40);
+}

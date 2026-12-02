@@ -93,6 +93,7 @@ pub(super) fn holds(state: &State, owner: usize, source: &Source, cond: Cond) ->
         },
         Cond::ThisHasTool => this_pokemon(state, owner, *source).is_some_and(|m| m.tool.is_some()),
         Cond::OppActiveHasTool => opp.active.as_ref().is_some_and(|m| m.tool.is_some()),
+        Cond::OppStadiumInPlay => state.stadium.is_some_and(|(_, p)| p != owner),
         Cond::MyStadiumInPlay => state.stadium.is_some_and(|(_, p)| p == owner),
         Cond::ToolInPlay => in_play(me)
             .iter()
@@ -124,6 +125,7 @@ pub(super) fn holds(state: &State, owner: usize, source: &Source, cond: Cond) ->
         // "Your first turn": turn 1 for the first player, turn 2 for the second.
         Cond::RareCandyTarget => {
             state.turn > 2
+                && state.evolve_lock_turn[owner] != state.turn
                 && me
                     .hand
                     .iter()
@@ -278,6 +280,7 @@ pub(super) fn count(state: &State, owner: usize, source: &Source, c: Count) -> u
         | Count::OppRetreatCost
         | Count::OppActiveConditions
         | Count::WithThisAttack
+        | Count::OppPrizesTakenLastTurn
         | Count::HasEnergy(..) => count_more(state, owner, source, c) as usize,
     };
     n as u16
@@ -361,6 +364,7 @@ fn count_more(state: &State, owner: usize, source: &Source, c: Count) -> u16 {
         Count::PrizesLeft(who) => players(who, owner)
             .map(|p| state.players[p].prizes.len() as u16)
             .sum(),
+        Count::OppPrizesTakenLastTurn => state.prizes_taken_last[1 - owner] as u16,
         Count::OppRetreatCost => passive::retreat_cost(state, 1 - owner, Slot::Active) as u16,
         Count::OppActiveConditions => {
             let opp = &state.players[1 - owner];

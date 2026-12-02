@@ -462,6 +462,14 @@ pub struct State {
     pub ko_by_attack_last: [bool; 2],
     /// The player cannot play Items on this turn number; 0 = none.
     pub item_lock_turn: [u16; 2],
+    /// The player cannot play Stadium cards from their hand on this turn number; 0 = none.
+    pub stadium_lock_turn: [u16; 2],
+    /// The player cannot play Pokémon from their hand to evolve on this turn number; 0 = none.
+    pub evolve_lock_turn: [u16; 2],
+    /// By player: Prize cards that player took this turn.
+    pub prizes_taken_this_turn: [u8; 2],
+    /// By player: Prize cards that player took during the turn that just ended.
+    pub prizes_taken_last: [u8; 2],
     /// By owner: that player's Legacy Energy already cut a Prize card this game.
     pub legacy_used: [bool; 2],
     /// Energy ids an attack's effects discarded that go back to the attacker after the attack

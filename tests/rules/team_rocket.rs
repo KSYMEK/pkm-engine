@@ -602,3 +602,24 @@ fn trainer_searches_reveal_publicly_and_roto_stick_edges() {
     assert_eq!(game.state.players[0].deck, vec![water()]);
     assert!(game.state.players[0].hand.contains(&boss()));
 }
+
+#[test]
+fn wicked_impact_counts_a_team_rocket_supporter() {
+    // Team Rocket's Kangaskhan ex ASC 162 Wicked Impact (index 1, [C, C, C]): 120, +100 after a
+    // Supporter with "Team Rocket" in its name.
+    let dealt = |played: Option<CardId>| {
+        let mut s = setup(
+            with_energy(print("ASC", "162"), &[Water; 3]),
+            InPlay::new(dragapult(), 0),
+        );
+        s.flags.supporter = played;
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Attack(1)).unwrap();
+        hits(&game, 1)[0].1
+    };
+    assert_eq!(dealt(None), 120);
+    assert_eq!(dealt(Some(ariana())), 220);
+    assert_eq!(dealt(Some(archer())), 220);
+    // Another Supporter does not count.
+    assert_eq!(dealt(Some(boss())), 120);
+}

@@ -706,6 +706,7 @@ fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
         }
         Op::ShuffleDeck
         | Op::HeldToDiscard
+        | Op::HeldAllToHand
         | Op::MillOpp(_)
         | Op::DiscardDeckTop
         | Op::LookTop(_)
@@ -762,6 +763,9 @@ fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
         | Op::LockThisAttack
         | Op::Inflict(..)
         | Op::LockItemsNextTurn
+        | Op::LockStadiumsNextTurn
+        | Op::LockEvolveNextTurn
+        | Op::NoCostWhenAffected
         | Op::ShuffleThisIntoDeck
         | Op::ReturnThisToHand
         | Op::DiscardStadium

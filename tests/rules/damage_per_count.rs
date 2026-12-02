@@ -332,3 +332,39 @@ fn bouncy_circle_counts_benched_thirty_hp() {
     s.players[0].bench[1].tool = Some(cape);
     assert_eq!(hit(&s, 0), Some(30));
 }
+
+#[test]
+fn settle_the_score_counts_prizes_taken_last_turn() {
+    use pkm_engine::state::Slot;
+    use pkm_engine::testing::blank_state;
+    // Okidogi ASC 122 Settle the Score (index 1, [F, F, C]): 80, +60 for each Prize card they took
+    // during their last turn. Turn 2: player 1's Dragapult ex Knocks Out player 0's Active.
+    let okidogi = || with_energy(print("ASC", "122"), &[Fighting; 3]);
+    let after_their_turn = |victim: CardId, damage: u16| {
+        let mut s = blank_state(2, 1);
+        s.players[1].active = Some(with_energy(dragapult(), &[Water]));
+        let mut doomed = mon(victim);
+        doomed.damage = damage;
+        s.players[0].active = Some(doomed);
+        s.players[0].bench = vec![okidogi()];
+        for pl in &mut s.players {
+            pl.deck = vec![water(); 10];
+            pl.prizes = vec![water(); 6];
+        }
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Attack(0)).unwrap();
+        game.step(&mine(Slot::Bench(0))).unwrap();
+        assert_eq!((game.state.turn, game.state.current), (3, 0));
+        game.step(&Action::Attack(1)).unwrap();
+        hits(&game, 1)[0].1
+    };
+    // A Basic Pokémon: 1 Prize card. A Pokémon ex: 2.
+    assert_eq!(after_their_turn(charmander(), 70), 140);
+    assert_eq!(after_their_turn(latias(), 200), 200);
+    // The Prize cards of an older turn do not count.
+    let mut s = setup(okidogi(), mon(dragapult()));
+    s.players[1].prizes = vec![water(); 3];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(hits(&game, 1)[0].1, 80);
+}

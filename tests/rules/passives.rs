@@ -534,3 +534,29 @@ fn cynthias_roserade_adds_30_for_each_cynthias_attacker() {
     game.step(&Action::Attack(0)).unwrap();
     assert_eq!(hits(&game, 1)[0].1, 20);
 }
+
+#[test]
+fn gutsy_swing_ignores_the_cost_while_affected() {
+    use crate::common::{damage_on, dragapult, setup};
+    use pkm_engine::state::Rotation;
+    // Conkeldurr TWM 105 Gutsy Swing (index 1): 250 for [F, C, C, C].
+    let conkeldurr = print("TWM", "105");
+    let board = |edit: fn(&mut InPlay)| {
+        let mut attacker = InPlay::new(conkeldurr, 0);
+        edit(&mut attacker);
+        setup(attacker, InPlay::new(dragapult(), 0))
+    };
+    let can_swing = |s: State| {
+        Game::from_state(s, 1)
+            .legal_actions()
+            .contains(&Action::Attack(1))
+    };
+    assert!(!can_swing(board(|_| {})));
+    assert!(can_swing(board(|m| m.poisoned = true)));
+    assert!(can_swing(board(|m| m.burned = true)));
+    assert!(can_swing(board(|m| m.rotation = Some(Rotation::Confused))));
+
+    let mut game = Game::from_state(board(|m| m.poisoned = true), 1);
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(damage_on(&game, 1, Slot::Active), 250);
+}

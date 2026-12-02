@@ -256,6 +256,11 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
             let event = public_event(EventKind::ItemLock, opp, None, turn as i16);
             push_event(state, event);
         }
+        // ponytail: no event, so the observation does not show these two locks (contract v6).
+        Op::LockStadiumsNextTurn => state.stadium_lock_turn[1 - owner] = state.turn + 1,
+        Op::LockEvolveNextTurn => state.evolve_lock_turn[1 - owner] = state.turn + 1,
+        // Read by `passive::attack_cost`.
+        Op::NoCostWhenAffected => {}
         Op::ShuffleThisIntoDeck => shuffle_this_into_deck(state, rng, owner),
         Op::ReturnThisToHand => {
             let me = &mut state.players[owner];

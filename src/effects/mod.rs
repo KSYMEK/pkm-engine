@@ -170,6 +170,12 @@ pub enum MarkerKind {
     /// Attacks of the opponent's Pokémon ex do no damage to it and have no effect on it
     /// (`passive::damage_taken`, `damage::shielded`).
     SafeFromEx,
+    /// It takes this much less attack damage from attackers passing the filter, after Weakness and
+    /// Resistance (Bronzong's Metal Block; `passive::damage_taken`).
+    TakesLessFrom(u16, Filter),
+    /// Its attacks cost this many Colorless more and its Retreat Cost is this much more (Rillaboom's
+    /// Drum Beating; `passive::attack_cost`, `passive::retreat_cost`).
+    AttackAndRetreatCostMore(u8),
 }
 
 /// When a marker applies: "during your opponent's next turn" (turn + 1) or "during your next
@@ -189,6 +195,8 @@ pub enum Ignore {
     WeaknessResistance,
     DefenderEffects,
     All,
+    /// Only Weakness: Resistance still applies (Chi-Yu's Whirling Envy).
+    Weakness,
 }
 
 /// Something an attack counts, to multiply or add damage (`Op::Times`, `Op::BonusPer`).
@@ -234,6 +242,8 @@ pub enum Count {
     WithThisAttack,
     /// Pokémon of the target with at least one attached Energy card passing the filter.
     HasEnergy(Target, Filter),
+    /// Prize cards the opponent took during their last turn (`State::prizes_taken_last`).
+    OppPrizesTakenLastTurn,
     /// The owner's Benched Pokémon whose maximum HP (`passive::max_hp`) is exactly this.
     BenchedWithMaxHp(u16),
 }
@@ -347,6 +357,8 @@ pub enum Cond {
     /// One of the owner's Basic Pokémon may evolve now: not the owner's first turn, and not put
     /// into play this turn.
     MyBasicMayEvolve,
+    /// The Stadium in play is the opponent's.
+    OppStadiumInPlay,
 }
 
 /// Where found cards go. `Held` keeps them in the effect frame for a later operation.
@@ -557,10 +569,13 @@ pub enum Op {
         bonus: u16,
     },
     PlaceCounters(u8, Target),
+    /// Choice: damage counters move from one Pokémon to another one. `repeat`: any number of
+    /// moves, `Done` any time between them (Alakazam's Strange Hacking).
     MoveCounters {
         max: u8,
         from: Target,
         to: Target,
+        repeat: bool,
     },
     Inflict(Special, Target),
     /// `n` (times `per`) damage counters at once on the opponent's Active or the Attacker (no
@@ -874,6 +889,18 @@ pub enum Op {
         me: u8,
         opp: u8,
     },
+    /// The opponent can't play Stadium cards from their hand during their next turn
+    /// (`State::stadium_lock_turn`).
+    LockStadiumsNextTurn,
+    /// The opponent can't play Pokémon from their hand to evolve during their next turn
+    /// (`State::evolve_lock_turn`).
+    LockEvolveNextTurn,
+    /// Runs as nothing: while this Pokémon is affected by a Special Condition, the attack's cost
+    /// is empty (`passive::attack_cost`).
+    NoCostWhenAffected,
+    /// Every held card goes to the owner's hand (after a `Search` into `Held`, which tracks the
+    /// types found so far: Eevee's Colorful Catch).
+    HeldAllToHand,
 }
 
 /// What an effect decision asks for (`decision[2]` = kind + 1, see docs/interface.md). The order
@@ -1094,6 +1121,10 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         | Op::FlipBranch { .. }
         | Op::CountersOnAttackerThenDiscardTool(_)
         | Op::DrawEach { .. }
+        | Op::LockStadiumsNextTurn
+        | Op::LockEvolveNextTurn
+        | Op::NoCostWhenAffected
+        | Op::HeldAllToHand
         | Op::HeldToDiscard => return None,
     };
     Some(kind)

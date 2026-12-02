@@ -17,7 +17,9 @@ use super::energy;
 use super::marker::now;
 use super::{MAX_BENCH, MAX_BENCH_SLOTS, PRIZE_COUNT, changes_units};
 use crate::cards::{CardId, EnergyType, Stage, all_cards, card};
-use crate::effects::{Filter, MarkerKind, Passive, Trigger, effect, rule_effect};
+use crate::effects::{
+    Filter, MarkerKind, Op, Passive, Trigger, attack_effect_at, effect, rule_effect,
+};
 use crate::state::{Absent, InPlay, Slot, Special, State};
 
 /// What the passive hooks ask about one card.
@@ -423,6 +425,23 @@ fn is_retreat_source(p: Passive) -> bool {
 /// Does card `c` print a Retreat Cost source of `is_retreat_source`, as an Ability or as a Tool,
 /// Stadium or Energy rule? The one list behind `Absent::retreat_sources`.
 fn has_retreat_source(c: CardId) -> bool {
+    // Rillaboom's Drum Beating puts a Retreat Cost marker.
+    let marks = |i: u8| {
+        attack_effect_at(c, i).is_some_and(|e| {
+            e.ops.iter().any(|op| {
+                matches!(
+                    op,
+                    Op::Mark {
+                        kind: MarkerKind::AttackAndRetreatCostMore(_),
+                        ..
+                    }
+                )
+            })
+        })
+    };
+    if (0..card(c).attacks.len() as u8).any(marks) {
+        return true;
+    }
     let rule = match rule_effect(c).map(|e| e.trigger) {
         Some(Trigger::Passive(p)) => is_retreat_source(p),
         _ => false,
@@ -497,6 +516,13 @@ pub(crate) fn retreat_cost(state: &State, player: usize, slot: Slot) -> u8 {
     }
     let mut more = 0u8;
     let mut less = 0u8;
+    for kind in now(mon, state.turn) {
+        if let MarkerKind::AttackAndRetreatCostMore(n) = kind
+            && is_active
+        {
+            more += n;
+        }
+    }
     match tool {
         Some(Passive::RetreatLess(n)) | Some(Passive::RetreatLessFreeAtHp(n, _)) => less += n,
         _ => {}
@@ -750,6 +776,9 @@ pub(crate) fn damage_taken(
     for kind in now(target, state.turn) {
         match kind {
             MarkerKind::TakesLess(n) => d = d.saturating_sub(n),
+            MarkerKind::TakesLessFrom(n, f) if attacker_fits(state, attacker, f) => {
+                d = d.saturating_sub(n);
+            }
             MarkerKind::PreventDamage(None) => return (0, false),
             MarkerKind::PreventDamage(Some(f)) if attacker_fits(state, attacker, f) => {
                 return (0, false);
@@ -1026,6 +1055,12 @@ pub(crate) fn attack_cost(
     if text_card != attacker.top_card() {
         return cost;
     }
+    // Rillaboom's Drum Beating on this Pokémon.
+    for kind in now(attacker, state.turn) {
+        if let MarkerKind::AttackAndRetreatCostMore(n) = kind {
+            cost.to_mut().extend((0..n).map(|_| EnergyType::Colorless));
+        }
+    }
     // Nighttime Mine first, so that the Colorless it adds can be ignored too.
     if let Some(Passive::TeraAttacksCostMore(n)) = stadium_passive(state)
         && attacker.top().has_subtype("Tera")
@@ -1037,6 +1072,12 @@ pub(crate) fn attack_cost(
         && has_all_four(state, player)
     {
         cost.to_mut().retain(|&e| e != EnergyType::Colorless);
+    }
+    // Conkeldurr's Gutsy Swing: ignore all Energy in the cost while it is affected.
+    let free =
+        attack_effect_at(text_card, index).is_some_and(|e| e.ops.contains(&Op::NoCostWhenAffected));
+    if free && (attacker.poisoned || attacker.burned || attacker.rotation.is_some()) {
+        return Cow::Owned(Vec::new());
     }
     cost
 }
@@ -1154,7 +1195,7 @@ mod tests {
     #[test]
     fn absent_sees_every_retreat_source() {
         // Magnetic Metal, Archaludon, Rescue Board, Gravity Gemstone, Paradise Resort, Toedscruel,
-        // Zoroark, Agile Charmander, Wimpod, Ariados, Mega Chandelure ex.
+        // Zoroark, Agile Charmander, Wimpod, Ariados, Mega Chandelure ex, Rillaboom (Drum Beating).
         for (set, number) in [
             ("CRI", "85"),
             ("SCR", "107"),
@@ -1167,6 +1208,7 @@ mod tests {
             ("DLR", "10"),
             ("TWM", "5"),
             ("PBL", "38"),
+            ("TWM", "16"),
         ] {
             let c = print(set, number);
             assert!(!absent(&[c]).retreat_sources, "{set} {number}");

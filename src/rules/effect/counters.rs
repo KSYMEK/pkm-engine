@@ -4,8 +4,8 @@ use std::mem;
 
 use super::{
     EffectFrame, attacker_slot, count, counters_blocked, discard_tool, frame, heal, heal_slots,
-    log_counters, next_op, passive, public_event, push_event, put_counters, reachable_counters,
-    side_player, slot_actions, target_slots, this_slot,
+    log_counters, next_op, passive, public_event, push_event, put_counters, reachable,
+    reachable_counters, side_player, slot_actions, target_slots, this_slot,
 };
 use crate::actions::{Action, Side};
 use crate::effects::{Count, Op, Target};
@@ -26,13 +26,33 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             target, recover, ..
         } if f.count == 0 => slot_actions(heal_slots(state, f.owner, target, recover)),
         Op::MoveCounters { .. } if passive::counters_cant_move(state) => Vec::new(),
-        Op::MoveCounters { max, from, to } => match (f.target, f.target2) {
+        Op::MoveCounters {
+            max,
+            from,
+            to,
+            repeat,
+        } => match (f.target, f.target2) {
+            (None, _) if repeat => {
+                // Only a Pokémon its effects reach, with another one to move the counters to.
+                let sources = reachable(
+                    state,
+                    f,
+                    target_slots(state, f.owner, from, |m| m.damage > 0),
+                );
+                let mut out = Vec::new();
+                for (side, slot) in sources {
+                    let source = Some((side_player(side, f.owner), slot));
+                    if !move_targets(state, f, to, source).is_empty() {
+                        out.push(Action::ChooseSlot { side, slot });
+                    }
+                }
+                if !out.is_empty() {
+                    out.push(Action::Done);
+                }
+                out
+            }
             (None, _) => slot_actions(target_slots(state, f.owner, from, |m| m.damage > 0)),
-            (Some(_), None) => slot_actions(reachable_counters(
-                state,
-                f,
-                target_slots(state, f.owner, to, |_| true),
-            )),
+            (Some(source), None) => slot_actions(move_targets(state, f, to, Some(source))),
             (Some((p, s)), Some(_)) => {
                 let counters = state.players[p].slot(s).expect("source is in play").damage / 10;
                 (1..=counters.min(max as u16) as u8)
@@ -59,6 +79,18 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         }
         _ => Vec::new(),
     }
+}
+
+/// The Pokémon of `to` that can get counters moved from `source`, not the source itself.
+fn move_targets(
+    state: &State,
+    f: &EffectFrame,
+    to: Target,
+    source: Option<(usize, Slot)>,
+) -> Vec<(Side, Slot)> {
+    let mut slots = reachable_counters(state, f, target_slots(state, f.owner, to, |_| true));
+    slots.retain(|&(side, slot)| Some((side_player(side, f.owner), slot)) != source);
+    slots
 }
 
 /// The damage counters `CountersOn { n, per, .. }` puts on: `n`, times `per` when it counts.
@@ -234,7 +266,14 @@ pub(super) fn apply(state: &mut State, owner: usize, op: Op, action: &Action) {
             state.players[dp].slot_mut(ds).expect("in play").damage += hp;
             log_counters(state, sp, ss, -(hp as i16));
             log_counters(state, dp, ds, hp as i16);
-            next_op(state);
+            // "Any number of": ask for the next move.
+            if matches!(op, Op::MoveCounters { repeat: true, .. }) {
+                let f = frame(state);
+                f.target = None;
+                f.target2 = None;
+            } else {
+                next_op(state);
+            }
         }
         (Op::PlaceCounters(..), Action::ChooseSlot { side, slot }) => {
             // Damage counters ignore Weakness, Resistance and Tera.
