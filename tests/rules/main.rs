@@ -20,6 +20,7 @@ mod conditions;
 mod counters;
 mod counts;
 mod damage_per_count;
+mod determinize;
 mod dhelmise_cards;
 mod double_attack;
 mod energy;

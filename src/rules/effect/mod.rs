@@ -463,14 +463,7 @@ pub(crate) fn legal_actions(state: &State, _player: usize) -> Vec<Action> {
 /// The player who may look through their whole deck right now: the owner of an effect decision
 /// that searches their own deck. `None` otherwise.
 pub fn deck_search_owner(state: &State) -> Option<usize> {
-    let p = state.pending.last()?;
-    if p.decision != Decision::Effect || state.is_over() {
-        return None;
-    }
-    let f = state.effects.last()?;
-    if f.offer {
-        return None;
-    }
+    let f = open_frame(state)?;
     match current_op(state) {
         Op::Search {
             zone: Zone::Deck, ..
@@ -492,6 +485,30 @@ pub fn deck_search_owner(state: &State) -> Option<usize> {
             zone: Zone::Deck, ..
         } if f.target.is_some() => Some(f.owner),
         _ => None,
+    }
+}
+
+/// The frame whose op the open decision answers; `None` for a decision that is not an effect's
+/// choice, or an Ability offer.
+fn open_frame(state: &State) -> Option<&EffectFrame> {
+    let p = state.pending.last()?;
+    if p.decision != Decision::Effect || state.is_over() {
+        return None;
+    }
+    state.effects.last().filter(|f| !f.offer)
+}
+
+/// Hidden cards the open decision shows its decider, besides a deck search (`deck_search_owner`):
+/// how many top cards of their own deck (`LookTopTakeOne`), and whether the opponent's hand
+/// (`FromOppHand`). `Game::determinize` keeps them where they are.
+pub fn shown_hidden(state: &State) -> (usize, bool) {
+    if open_frame(state).is_none() {
+        return (0, false);
+    }
+    match current_op(state) {
+        Op::LookTopTakeOne(n) => (n as usize, false),
+        Op::FromOppHand { .. } => (0, true),
+        _ => (0, false),
     }
 }
 

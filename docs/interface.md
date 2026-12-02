@@ -275,7 +275,8 @@ g.action_mask()                         # np.ndarray[bool], shape (1951,)
 g.action_name(i); g.legal_action_names()
 g.step(i)                               # ValueError for an illegal index; the game is unchanged
 g.is_over(); g.result()                 # None while running, 0 / 1 for the winner, -1 for a tie
-g.turn(); g.observe(player); g.clone()
+g.turn(); g.observe(player); g.clone(); g.clone_many(n)
+g.determinize(player, seed)             # search: deal again what player cannot see (below)
 g.attack_blockers(player)               # [(attack name, why it can't be used now or None)] of the Active
 g.view_json(player)                     # the hidden-information view the browser table uses
 g.replay_json(); g.cards_json()         # need record=True
@@ -284,8 +285,9 @@ env = pe.VecEnv(decks, num_envs=1024, seed=0, opponent="self", skip_forced=True)
 batch = env.reset()
 batch = env.step(actions)               # one action index per env
 env.set_decks(decks); env.num_envs
+env = pe.VecEnv.from_games(games, skip_forced=True)   # env i plays on from a clone of games[i]
 
-pe.ENCODING_VERSION, pe.ACTION_SPACE_SIZE, pe.NUM_CARD_TOKENS   # 5, 1951, vocabulary size
+pe.ENCODING_VERSION, pe.ACTION_SPACE_SIZE, pe.NUM_CARD_TOKENS   # 6, 1951, vocabulary size
 pe.card_names()                         # name of every token
 pe.deck_cards(deck_text)                # card ids of a deck list
 pe.card_data_json()                     # data/cards.json compiled in; Special Energy `provides` filled from the rules
@@ -317,3 +319,22 @@ pe.card_data_json()                     # data/cards.json compiled in; Special E
 - Seeds: game g of env i uses `mix(seed, g·N + i)` and the random opponent of env i uses
   `mix(seed ^ 0x9E3779B97F4A7C15, i)`, with `mix(a, b) = splitmix64(a ^ splitmix64(b))`, so runs
   with different seeds do not repeat each other's games.
+
+Search:
+
+- `g.determinize(player, seed)` deals again, from `seed`, what `player` cannot see: the opponent's
+  hand, deck and Prize cards are shuffled together, and so are `player`'s deck and Prize cards.
+  Every zone keeps its size. Kept where they are: `player`'s hand, the top of their deck they know
+  (`deck_top`, `deck_top_2` and deeper), and what their open decision shows (their whole deck in a
+  search, the top cards they look at, the opponent's revealed hand). When `player` decides now, the
+  decision keeps its legal actions and `player`'s observation does not change. The game's random
+  generator is seeded again too, so coin flips and shuffles to come are not the real ones.
+  `ValueError` in turn 0 (the setup is face down), for a finished game, or for a player other than
+  0 or 1. Cards seen earlier and hidden again (a hand revealed in an earlier decision) are dealt
+  again.
+- `VecEnv.from_games(games, skip_forced=True)`: env i starts from a clone of `games[i]`, with the
+  batch of `opponent="self"`. `reset()` returns the batch of these positions without playing
+  anything, not even a forced move. A finished game stays finished: `done[i]` stays true,
+  `reward[i]` and `truncated[i]` keep its result in every later batch, `mask[i]` allows every
+  index, and `step` ignores the action of env i; no new game starts. `set_decks` raises
+  `ValueError`.

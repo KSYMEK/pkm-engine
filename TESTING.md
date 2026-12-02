@@ -12,7 +12,7 @@
   - attacks: `attack_effects`, `attack_copy`, `attack_targets`;
   - Abilities: `abilities`, `ability_deck`, `ability_hand`;
   - Energy: `energy`, `special_energy`;
-  - observations: `observe`, `hidden_info`;
+  - observations: `observe`, `hidden_info`, `determinize`;
   - one file per other mechanic (`retreat`, `knockouts`, `markers`, `coins`, ...).
 - **Shared helpers** of the rules tests live in `tests/rules/common.rs` (`use crate::common::{...};`).
   A one-line card lookup is copied into the file that uses it rather than shared.

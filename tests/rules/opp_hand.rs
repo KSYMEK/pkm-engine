@@ -303,6 +303,18 @@ fn revealed_card_to_discard_or_deck_bottom() {
     assert!(game.state.pending.is_empty() && game.state.effects.is_empty());
 }
 
+/// `Game::determinize` keeps the hand the decider is shown; the opponent's deck and Prize cards
+/// still get a new deal.
+#[test]
+fn determinize_keeps_a_revealed_hand() {
+    let game = attacked(luxray(), 0, &[water(), fire(), ultra_ball()]);
+    let mut copy = game.clone();
+    copy.determinize(0, 7).unwrap();
+    assert_eq!(copy.state.players[1].hand, game.state.players[1].hand);
+    assert_eq!(copy.legal_actions(), game.legal_actions());
+    assert_ne!(copy.state.players[1].prizes, game.state.players[1].prizes);
+}
+
 #[test]
 fn hand_size_attacks_count_their_hand() {
     let four = [water(), fire(), water(), ultra_ball()];

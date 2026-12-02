@@ -213,6 +213,57 @@ impl Game {
         }
     }
 
+    /// Search: deals again, from `seed`, what `player` cannot see. The opponent's hand, deck and
+    /// Prize cards are shuffled together, and so are `player`'s deck and Prize cards; every zone
+    /// keeps its size. Kept where they are: `player`'s hand, the top of their deck they know
+    /// (`known_top`), and what their open decision shows (their deck in a search, the top cards
+    /// they look at, the opponent's revealed hand), so that decision keeps its legal actions.
+    /// The game's RNG is seeded again too: the coin flips and shuffles to come are not the real
+    /// ones. Not in turn 0, whose setup is face down. On `Err` the state is unchanged.
+    pub fn determinize(&mut self, player: usize, seed: u64) -> Result<(), String> {
+        if player > 1 {
+            return Err("player must be 0 or 1".to_string());
+        }
+        if self.state.is_over() {
+            return Err("the game is over".to_string());
+        }
+        if self.state.turn == 0 {
+            return Err("the setup (turn 0) is face down".to_string());
+        }
+        let deciding = self.state.decision_player() == player;
+        let (top, opp_hand) = if deciding {
+            rules::shown_hidden(&self.state)
+        } else {
+            (0, false)
+        };
+        let search = deciding && rules::deck_search_owner(&self.state) == Some(player);
+        let mut rng = ChaCha8Rng::seed_from_u64(seed);
+        let [a, b] = &mut self.state.players;
+        let (me, opp) = if player == 0 { (a, b) } else { (b, a) };
+        // The deck top `player` knows or looks at stays; in a search they see the whole deck, so
+        // only its order changes.
+        let known = (me.known_top as usize).max(top).min(me.deck.len());
+        let known_top = me.deck.split_off(me.deck.len() - known);
+        if search {
+            redeal(&mut rng, &mut [&mut me.deck]);
+        } else {
+            redeal(&mut rng, &mut [&mut me.deck, &mut me.prizes]);
+        }
+        me.deck.extend(known_top);
+        if opp_hand {
+            redeal(&mut rng, &mut [&mut opp.deck, &mut opp.prizes]);
+        } else {
+            redeal(
+                &mut rng,
+                &mut [&mut opp.hand, &mut opp.deck, &mut opp.prizes],
+            );
+        }
+        self.rng = rng;
+        self.state.forced_coins.clear();
+        self.state.forced_picks.clear();
+        Ok(())
+    }
+
     /// Replay: `(hand, prizes, deck top first)` of `player`, to compare with a record.
     pub fn hidden(&self, player: usize) -> (Vec<CardId>, Vec<CardId>, Vec<CardId>) {
         let p = &self.state.players[player];
@@ -221,6 +272,17 @@ impl Game {
             p.prizes.clone(),
             p.deck.iter().rev().copied().collect(),
         )
+    }
+}
+
+/// Shuffles the cards of `zones` together and deals them back; each zone keeps its size.
+fn redeal(rng: &mut ChaCha8Rng, zones: &mut [&mut Vec<CardId>]) {
+    let mut pool: Vec<CardId> = zones.iter().flat_map(|z| z.iter().copied()).collect();
+    rules::shuffle(rng, &mut pool);
+    for zone in zones.iter_mut() {
+        let n = zone.len();
+        zone.clear();
+        zone.extend(pool.drain(..n));
     }
 }
 

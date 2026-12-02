@@ -69,10 +69,13 @@ pub struct VecEnv {
     envs: Vec<Env>,
     /// One observation per env, overwritten by every step: allocated once, not per step.
     rows: Vec<Observation>,
+    /// Empty for `from_games`: a finished game stays finished, no new one starts.
     pairs: Vec<(Deck, Deck)>,
     seed: u64,
     opponent: Opponent,
     skip_forced: bool,
+    /// `from_games`: the positions `reset` goes back to.
+    starts: Vec<Game>,
 }
 
 fn new_game(
@@ -141,9 +144,54 @@ impl VecEnv {
             seed,
             opponent,
             skip_forced,
+            starts: Vec::new(),
         };
         env.auto_play_all();
         Ok(env)
+    }
+
+    /// Env `i` plays on from a clone of `games[i]`; the caller plays both seats. `reset` goes back
+    /// to these positions and plays nothing. A finished game stays finished: every batch keeps
+    /// its `done`, `reward` and `truncated`, its mask allows every index, and `step` ignores its
+    /// action.
+    pub fn from_games(games: Vec<Game>, skip_forced: bool) -> VecEnv {
+        let mut env = VecEnv {
+            envs: Vec::new(),
+            rows: vec![Observation::empty(); games.len()],
+            pairs: Vec::new(),
+            seed: 0,
+            opponent: Opponent::SelfPlay,
+            skip_forced,
+            starts: games,
+        };
+        env.start_over();
+        env
+    }
+
+    /// `false` for an env made by `from_games`.
+    pub fn has_decks(&self) -> bool {
+        !self.pairs.is_empty()
+    }
+
+    /// `from_games`: every env back at its given position.
+    fn start_over(&mut self) {
+        self.envs = self
+            .starts
+            .par_iter()
+            .enumerate()
+            .map(|(index, game)| Env {
+                index,
+                game: game.clone(),
+                games_played: 0,
+                bot_rng: bot_rng(0, index),
+                codes: encode::codes(&game.state),
+                outcome: if game.is_over() {
+                    finished(game)
+                } else {
+                    NO_OUTCOME
+                },
+            })
+            .collect();
     }
 
     pub fn num_envs(&self) -> usize {
@@ -151,32 +199,40 @@ impl VecEnv {
     }
 
     /// Replaces the deck pool; it applies from each env's next auto-reset and in `reset`.
-    /// Running games continue. On `Err` nothing changes. Panics on an empty list.
+    /// Running games continue. On `Err` nothing changes. Panics on an empty list, or for an env
+    /// made by `from_games`.
     pub fn set_decks(&mut self, pairs: Vec<(Deck, Deck)>) -> Result<(), InvalidDecks> {
         assert!(!pairs.is_empty(), "set_decks needs at least one pair");
+        assert!(
+            self.has_decks(),
+            "an env made by from_games has no deck pool"
+        );
         check_pairs(&pairs)?;
         self.pairs = pairs;
         Ok(())
     }
 
-    /// Starts game 0 again in every env (same seeds as right after `new`).
+    /// Starts game 0 again in every env (same seeds as right after `new`); an env made by
+    /// `from_games` goes back to its given positions.
     pub fn reset(&mut self) -> Batch {
-        let n = self.envs.len();
-        for env in &mut self.envs {
-            // All deck pairs were validated in `new` and `set_decks`, so this cannot fail.
-            env.game = new_game(&self.pairs, self.seed, n, env.index, 0).expect("valid decks");
-            env.games_played = 0;
-            env.bot_rng = bot_rng(self.seed, env.index);
+        if self.has_decks() {
+            let n = self.envs.len();
+            for env in &mut self.envs {
+                // All deck pairs were validated in `new` and `set_decks`, so this cannot fail.
+                env.game = new_game(&self.pairs, self.seed, n, env.index, 0).expect("valid decks");
+                env.games_played = 0;
+                env.bot_rng = bot_rng(self.seed, env.index);
+                env.outcome = NO_OUTCOME;
+            }
+            // ponytail: a game that ends during reset auto-play drops its reward; unreachable with real decks.
+            self.auto_play_all();
+        } else {
+            self.start_over();
         }
-        // ponytail: a game that ends during reset auto-play drops its reward; unreachable with real decks.
-        self.auto_play_all();
         self.envs
             .par_iter_mut()
             .zip(&mut self.rows)
-            .for_each(|(env, obs)| {
-                env.outcome = NO_OUTCOME;
-                observe_row(env, obs);
-            });
+            .for_each(|(env, obs)| observe_row(env, obs));
         self.batch()
     }
 
@@ -188,10 +244,15 @@ impl VecEnv {
             self.envs.len(),
             "VecEnv::step needs one action per env"
         );
-        let mut decoded: Vec<Action> = Vec::new();
+        let mut decoded: Vec<Option<Action>> = Vec::new();
         for (env, (e, &index)) in self.envs.iter().zip(actions).enumerate() {
+            // A finished game (`from_games`) ignores its action.
+            if e.game.is_over() {
+                decoded.push(None);
+                continue;
+            }
             match e.codes.codes.iter().position(|&c| c == index) {
-                Some(pos) => decoded.push(e.codes.actions[pos].clone()),
+                Some(pos) => decoded.push(Some(e.codes.actions[pos].clone())),
                 None => return Err(IllegalStep { env, index }),
             }
         }
@@ -203,9 +264,11 @@ impl VecEnv {
             .zip(&mut self.rows)
             .zip(decoded)
             .for_each(|((env, obs), action)| {
-                env.game.step_trusted(&action);
-                env.outcome = auto_play(env, pairs, seed, n, opponent, skip_forced);
-                observe_row(env, obs);
+                if let Some(action) = action {
+                    env.game.step_trusted(&action);
+                    env.outcome = auto_play(env, pairs, seed, n, opponent, skip_forced);
+                    observe_row(env, obs);
+                }
             });
         Ok(self.batch())
     }
@@ -225,6 +288,10 @@ impl VecEnv {
         let envs = &self.envs;
         let mut mask = vec![false; envs.len() * ACTION_SPACE];
         for (row, env) in mask.chunks_mut(ACTION_SPACE).zip(envs) {
+            // A finished game (`from_games`) takes any index, and ignores it.
+            if env.game.is_over() {
+                row.fill(true);
+            }
             for &code in &env.codes.codes {
                 row[code] = true;
             }
@@ -249,8 +316,19 @@ fn observe_row(env: &Env, obs: &mut Observation) {
     observe_into(&env.game.state, player, &env.codes.actions, obs);
 }
 
-/// Plays forced moves and the random opponent, restarting finished games.
-/// Returns the reward of a game that finished, whether one did, and whether it hit a limit.
+/// How a finished game ended.
+fn finished(game: &Game) -> Outcome {
+    let reward = match game.result() {
+        Some(GameResult::Win(0)) => [1.0, -1.0],
+        Some(GameResult::Win(_)) => [-1.0, 1.0],
+        _ => [0.0, 0.0],
+    };
+    (reward, true, game.state.truncated)
+}
+
+/// Plays forced moves and the random opponent, restarting finished games (not without `pairs`:
+/// `from_games`). Returns the reward of a game that finished, whether one did, and whether it
+/// hit a limit.
 fn auto_play(
     env: &mut Env,
     pairs: &[(Deck, Deck)],
@@ -259,17 +337,13 @@ fn auto_play(
     opponent: Opponent,
     skip_forced: bool,
 ) -> Outcome {
-    let mut reward = [0.0, 0.0];
-    let mut done = false;
-    let mut truncated = false;
+    let mut outcome = NO_OUTCOME;
     loop {
         if env.game.is_over() {
-            done = true;
-            truncated = env.game.state.truncated;
-            match env.game.result() {
-                Some(GameResult::Win(0)) => reward = [1.0, -1.0],
-                Some(GameResult::Win(_)) => reward = [-1.0, 1.0],
-                _ => reward = [0.0, 0.0],
+            outcome = finished(&env.game);
+            if pairs.is_empty() {
+                env.codes = Codes::default();
+                break;
             }
             env.games_played += 1;
             env.game =
@@ -295,7 +369,7 @@ fn auto_play(
             }
         }
     }
-    (reward, done, truncated)
+    outcome
 }
 
 #[cfg(test)]
@@ -603,6 +677,57 @@ mod tests {
         for _ in 0..300 {
             assert!(batch.player.iter().all(|&p| p == 0));
             batch = env.step(&random_legal(&batch, 4, &mut rng)).unwrap();
+        }
+    }
+
+    /// `from_games` gives the same rows, masks and results as stepping the same games one by one;
+    /// a finished game stays finished and ignores any index; `reset` goes back to the positions.
+    #[test]
+    fn from_games_steps_like_the_games_one_by_one() {
+        let (a, b) = trainers_pair().remove(0);
+        let mut rng = ChaCha8Rng::seed_from_u64(6);
+        for skip_forced in [false, true] {
+            let mut games = Vec::new();
+            for seed in 0..6 {
+                let mut g = Game::new(&a, &b, seed).unwrap();
+                for _ in 0..rng.random_range(0..200) {
+                    let legal = g.legal_actions();
+                    g.step(&legal[rng.random_range(0..legal.len())]).unwrap();
+                }
+                games.push(g);
+            }
+            let mut env = VecEnv::from_games(games.clone(), skip_forced);
+            let first = env.reset();
+            let mut batch = first.clone();
+            while !games.iter().all(|g| g.is_over()) {
+                for (i, g) in games.iter().enumerate() {
+                    let expected = flatten(&[g.observe(g.decision_player())]);
+                    assert_eq!(obs_row(&batch.obs, i), expected);
+                    assert_eq!(batch.player[i], g.decision_player() as i32);
+                    assert_eq!(batch.done[i], g.is_over());
+                    if g.is_over() {
+                        assert!(row(&batch, i).iter().all(|&m| m));
+                        let (reward, _, truncated) = finished(g);
+                        assert_eq!(batch.reward[i * 2..i * 2 + 2], reward);
+                        assert_eq!(batch.truncated[i], truncated);
+                    } else {
+                        assert_eq!(row(&batch, i), g.action_mask());
+                    }
+                }
+                let actions = random_legal(&batch, 6, &mut rng);
+                for (g, &index) in games.iter_mut().zip(&actions) {
+                    if g.is_over() {
+                        continue;
+                    }
+                    g.step(&g.action_from_index(index).unwrap()).unwrap();
+                    while skip_forced && g.legal_actions().len() == 1 {
+                        let only = g.legal_actions().remove(0);
+                        g.step(&only).unwrap();
+                    }
+                }
+                batch = env.step(&actions).unwrap();
+            }
+            assert_eq!(env.reset(), first);
         }
     }
 

@@ -237,6 +237,18 @@ impl PyGame {
         }
     }
 
+    /// `n` clones, like `clone()` called `n` times.
+    fn clone_many(&self, n: usize) -> Vec<PyGame> {
+        (0..n).map(|_| self.clone()).collect()
+    }
+
+    /// Search: deals again what `player` cannot see, from `seed`; see `Game::determinize`.
+    fn determinize(&mut self, player: usize, seed: u64) -> PyResult<()> {
+        self.game
+            .determinize(player, seed)
+            .map_err(PyValueError::new_err)
+    }
+
     /// Replay: replaces the hand, prizes and deck (top first) of a player; see `Game::set_hidden`.
     fn set_hidden(
         &mut self,
@@ -347,6 +359,16 @@ impl PyVecEnv {
         Ok(PyVecEnv { env })
     }
 
+    /// Env i starts from a clone of `games[i]`; see `VecEnv::from_games`.
+    #[staticmethod]
+    #[pyo3(signature = (games, skip_forced = true))]
+    fn from_games(games: Vec<PyRef<PyGame>>, skip_forced: bool) -> PyVecEnv {
+        let games = games.iter().map(|g| g.game.clone()).collect();
+        PyVecEnv {
+            env: VecEnv::from_games(games, skip_forced),
+        }
+    }
+
     #[getter]
     fn num_envs(&self) -> usize {
         self.env.num_envs()
@@ -354,6 +376,11 @@ impl PyVecEnv {
 
     /// Same argument as `decks` in the constructor; `ValueError` for bad decks.
     fn set_decks(&mut self, decks: &Bound<PyAny>) -> PyResult<()> {
+        if !self.env.has_decks() {
+            return Err(PyValueError::new_err(
+                "a VecEnv made by from_games has no decks",
+            ));
+        }
         let pairs = parse_pairs(decks)?;
         self.env
             .set_decks(pairs)
