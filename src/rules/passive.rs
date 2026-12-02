@@ -583,6 +583,9 @@ fn has_ex_in_play(state: &State, player: usize) -> bool {
 
 /// Weakness of `mon` (a Pokémon of `owner`): Psychic for a Dragon under Fairy Zone.
 pub(crate) fn weakness(state: &State, owner: usize, mon: &InPlay) -> Option<EnergyType> {
+    if now(mon, state.turn).any(|kind| kind == MarkerKind::NoWeakness) {
+        return None;
+    }
     if types(mon).contains(&EnergyType::Dragon)
         && any_in_play(state, 1 - owner, Passive::OppDragonWeakToPsychic)
     {

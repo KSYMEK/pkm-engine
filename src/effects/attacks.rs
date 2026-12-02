@@ -733,4 +733,127 @@ pub(super) fn add_all(m: &mut Table) {
             Op::AttackDamage,
         ]),
     );
+    // Team Rocket's Spidops: Rocket Rush
+    add(
+        m,
+        "rocket_rush_counts_team_rocket_pokemon",
+        "This attack does 30 damage for each of your Team Rocket's Pokémon in play.",
+        attack(vec![
+            Op::Times(Count::Pokemon(Target::MyAny, Filter::NamePrefix(TR))),
+            Op::AttackDamage,
+        ]),
+    );
+    // Team Rocket's Mewtwo ex: Erasure Ball
+    add(
+        m,
+        "erasure_ball_discards_bench_energy_for_bonus",
+        "You may discard up to 2 Energy from your Benched Pokémon. This attack does 60 more damage for each card you discarded in this way.",
+        attack(vec![
+            Op::MayDiscardBenchEnergy { max: 2, per: 60 },
+            Op::AttackDamage,
+        ]),
+    );
+    // Relicanth: Fossil Beatdown
+    add(
+        m,
+        "fossil_beatdown_counts_antique_pokemon_on_the_bench",
+        "This attack does 30 more damage for each of your Benched Pokémon that has \"Antique\" in its name.",
+        attack(vec![
+            Op::BonusPer(
+                30,
+                Count::Pokemon(Target::MyBench, Filter::NamePrefix("Antique ")),
+            ),
+            Op::AttackDamage,
+        ]),
+    );
+    // Regigigas: Jewel Breaker
+    add(
+        m,
+        "jewel_breaker_needs_a_tera_defender",
+        "If your opponent's Active Pokémon is a Tera Pokémon, this attack does 230 more damage.",
+        attack(vec![
+            Op::BonusDamage(230, Cond::OppActiveFits(Filter::HasSubtype("Tera"))),
+            Op::AttackDamage,
+        ]),
+    );
+    // Ho-Oh: Shining Blaze
+    add(
+        m,
+        "shining_blaze_needs_a_tera_pokemon_on_the_bench",
+        "If you have any Tera Pokémon on your Bench, this attack does 100 more damage.",
+        attack(vec![
+            Op::BonusDamage(
+                100,
+                Cond::CountAtLeast(
+                    Count::Pokemon(Target::MyBench, Filter::HasSubtype("Tera")),
+                    1,
+                ),
+            ),
+            Op::AttackDamage,
+        ]),
+    );
+    // Iono's Voltorb: Voltaic Chain
+    add(
+        m,
+        "voltaic_chain_counts_lightning_on_iono_pokemon",
+        "This attack does 20 more damage for each Lightning Energy attached to all of your Iono's Pokémon.",
+        attack(vec![
+            Op::BonusPer(
+                20,
+                Count::Energy(Target::MyNamed("Iono's "), Filter::EnergyOfType(Lightning)),
+            ),
+            Op::AttackDamage,
+        ]),
+    );
+    // Hop's Trevenant: Horrifying Revenge
+    add(
+        m,
+        "horrifying_revenge_needs_a_hop_pokemon_ko_by_attack",
+        "If any of your Hop's Pokémon were Knocked Out by damage from an attack during your opponent's last turn, this attack does 100 more damage.",
+        attack(vec![
+            Op::BonusDamage(100, Cond::KoNamedByAttackLastTurn("Hop's ")),
+            Op::AttackDamage,
+        ]),
+    );
+    // Paldean Tauros: Raging Charge
+    add(
+        m,
+        "raging_charge_counts_damaged_tauros",
+        "This attack does 40 damage for each of your Pokémon that has \"Tauros\" in its name that has any damage counters on it.",
+        attack(vec![
+            Op::Times(Count::DamagedNamed("Tauros")),
+            Op::AttackDamage,
+        ]),
+    );
+    // Greninja ex: Stealthy Slash
+    add(
+        m,
+        "stealthy_slash_damages_by_the_counters_on_the_chosen_pokemon",
+        "This attack does 30 damage to 1 of your opponent's Pokémon for each damage counter on that Pokémon. (Don't apply Weakness and Resistance for Benched Pokémon.)",
+        attack(vec![Op::AttackDamage, Op::DamageToByCounters(30)]),
+    );
+    // Maractus: Lively Needles
+    add(
+        m,
+        "lively_needles_after_a_heal_this_turn",
+        "If this Pokémon was healed during this turn, this attack does 100 more damage.",
+        attack(vec![
+            Op::BonusDamage(100, Cond::ThisHealedThisTurn),
+            Op::AttackDamage,
+        ]),
+    );
+    // Archaludon ex: Metal Defender
+    add(
+        m,
+        "metal_defender_removes_the_weakness_for_the_next_turn",
+        "During your opponent's next turn, this Pokémon has no Weakness.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::Mark {
+                target: Target::This,
+                kind: MarkerKind::NoWeakness,
+                when: When::OppNext,
+            },
+        ]),
+    );
 }

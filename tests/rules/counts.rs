@@ -241,3 +241,174 @@ fn flamebody_cannon_discards_and_hits_the_bench() {
             .is_empty()
     );
 }
+
+fn bench_of(s: &mut State, mons: Vec<InPlay>) {
+    s.players[0].bench = mons;
+}
+
+#[test]
+fn rocket_rush_counts_team_rocket_pokemon() {
+    // Team Rocket's Spidops DRI 20 (30x), Team Rocket's Zubat DRI 120 on the Bench; a Charmander does not count.
+    let mut s = duel(print("DRI", "20"), &[Grass, Water]);
+    bench_of(
+        &mut s,
+        vec![
+            InPlay::new(print("DRI", "120"), 0),
+            InPlay::new(charmander(), 0),
+        ],
+    );
+    assert_eq!(hit(&s, 0), Some(60));
+}
+
+#[test]
+fn erasure_ball_discards_bench_energy_for_bonus() {
+    // Team Rocket's Mewtwo ex DRI 81: 160 + 60 for each Energy card discarded from the Bench (up to 2).
+    // Power Saver: it can't attack without 4 Team Rocket's Pokémon in play (Zubat DRI 120).
+    let zubat = print("DRI", "120");
+    let make = || {
+        let mut s = duel(print("DRI", "81"), &[Psychic, Psychic, Water]);
+        bench_of(
+            &mut s,
+            vec![
+                with_energy(zubat, &[Fire, Fire]),
+                with_energy(zubat, &[Water]),
+                with_energy(zubat, &[]),
+            ],
+        );
+        Game::from_state(s, 1)
+    };
+    let mut game = make();
+    game.step(&Action::Attack(0)).unwrap();
+    // Only the Benched Pokémon are offered, never the Active.
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine(Slot::Bench(0)), mine(Slot::Bench(1)), Action::Done]
+    );
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    game.step(&Action::ChooseCard(energy(Fire))).unwrap();
+    game.step(&mine(Slot::Bench(1))).unwrap();
+    game.step(&Action::ChooseCard(energy(Water))).unwrap();
+    // The cap of 2 ends the question without a Done.
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 280)]);
+    assert_eq!(game.state.players[0].discard.len(), 2);
+    assert_eq!(game.state.turn, 4);
+
+    // One card, then Done: 220. Done at once: 160.
+    let mut game = make();
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    game.step(&Action::ChooseCard(energy(Fire))).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 220)]);
+    let mut game = make();
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 160)]);
+    assert!(game.state.players[0].discard.is_empty());
+
+    // No Energy on the Bench: no question.
+    let mut s = duel(print("DRI", "81"), &[Psychic, Psychic, Water]);
+    bench_of(&mut s, vec![InPlay::new(zubat, 0); 3]);
+    assert_eq!(hit(&s, 0), Some(160));
+}
+
+#[test]
+fn fossil_beatdown_counts_antique_pokemon_on_the_bench() {
+    // Relicanth PBL 17: 10 + 30 for each Benched Pokémon with "Antique" in its name (Cover Fossil SCR 129).
+    let mut s = duel(print("PBL", "17"), &[Lightning]);
+    bench_of(
+        &mut s,
+        vec![
+            InPlay::new(print("SCR", "129"), 0),
+            InPlay::new(charmander(), 0),
+        ],
+    );
+    assert_eq!(hit(&s, 0), Some(40));
+}
+
+#[test]
+fn jewel_breaker_needs_a_tera_defender() {
+    // Regigigas PRE 86: 100, +230 against a Tera Active (Terapagos ex PRE 92).
+    let attacker = with_energy(print("PRE", "86"), &[Water, Water, Water, Water]);
+    let mut s = setup(attacker.clone(), InPlay::new(print("PRE", "92"), 0));
+    s.players[1].bench = vec![InPlay::new(froakie(), 0)];
+    let game = attack(&s, 0);
+    assert_eq!(hits(&game, 1), vec![(Some(print("PRE", "92")), 330)]);
+    let s = setup(attacker, with_energy(kangaskhan(), &[]));
+    assert_eq!(hit(&s, 0), Some(100));
+}
+
+#[test]
+fn shining_blaze_needs_a_tera_pokemon_on_the_bench() {
+    // Ho-Oh SSP 19: 100, +100 with a Tera Pokémon on your Bench (Terapagos ex PRE 92).
+    let mut s = duel(print("SSP", "19"), &[Fire, Fire, Water]);
+    bench_of(&mut s, vec![InPlay::new(print("PRE", "92"), 0)]);
+    assert_eq!(hit(&s, 1), Some(200));
+    bench_of(&mut s, vec![InPlay::new(charmander(), 0)]);
+    assert_eq!(hit(&s, 1), Some(100));
+}
+
+#[test]
+fn voltaic_chain_counts_lightning_on_iono_pokemon() {
+    // Iono's Voltorb JTG 47: 20 + 20 for each Lightning Energy on your Iono's Pokémon (Iono's Wattrel JTG 54).
+    let mut s = duel(print("JTG", "47"), &[Lightning, Lightning]);
+    bench_of(
+        &mut s,
+        vec![
+            with_energy(print("JTG", "54"), &[Lightning, Water]),
+            with_energy(charmander(), &[Lightning, Lightning]),
+        ],
+    );
+    assert_eq!(hit(&s, 0), Some(80));
+}
+
+#[test]
+fn horrifying_revenge_needs_a_hop_pokemon_ko_by_attack() {
+    // Hop's Trevenant ASC 96: 30, +100 when a Hop's Pokémon (Hop's Wooloo JTG 135) was Knocked Out by
+    // damage from an attack during the opponent's last turn.
+    let wooloo = print("JTG", "135");
+    let mut s = duel(print("ASC", "96"), &[Water]);
+    assert_eq!(hit(&s, 0), Some(30));
+    s.ko_attack_cards_last[0] = vec![charmander()];
+    assert_eq!(hit(&s, 0), Some(30));
+    s.ko_attack_cards_last[0] = vec![wooloo];
+    assert_eq!(hit(&s, 0), Some(130));
+    s.ko_attack_cards_last[0] = Vec::new();
+    s.ko_cards_last[0] = vec![wooloo];
+    assert_eq!(hit(&s, 0), Some(30));
+}
+
+#[test]
+fn raging_charge_counts_damaged_tauros() {
+    // Paldean Tauros PFL 48 (40x): itself and a Tauros SCR 112 on the Bench, both damaged; a damaged
+    // Charmander and an undamaged Tauros do not count.
+    let mut s = setup(
+        with_energy(print("PFL", "48"), &[Fighting]),
+        with_energy(dragapult(), &[]),
+    );
+    s.players[0].active.as_mut().unwrap().damage = 10;
+    let mut tauros = InPlay::new(print("SCR", "112"), 0);
+    tauros.damage = 20;
+    let mut hurt = InPlay::new(charmander(), 0);
+    hurt.damage = 20;
+    bench_of(
+        &mut s,
+        vec![tauros, hurt, InPlay::new(print("DRI", "152"), 0)],
+    );
+    assert_eq!(hit(&s, 0), Some(80));
+}
+
+#[test]
+fn lively_needles_after_a_heal_this_turn() {
+    // Maractus BLK 8: 20, +100 if it was healed during this turn (Cook TWM 147 heals the Active).
+    let potion = print("TWM", "147");
+    let mut s = duel(print("BLK", "8"), &[Grass]);
+    s.players[0].hand = vec![potion];
+    s.players[0].active.as_mut().unwrap().damage = 30;
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::PlayTrainer(potion)).unwrap();
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 120)]);
+    // Damaged but not healed.
+    assert_eq!(hit(&s, 0), Some(20));
+}

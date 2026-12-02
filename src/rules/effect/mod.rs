@@ -398,6 +398,7 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         | Op::HeldOneToHand => deck::options(state, f, op),
         Op::AttachFromHand { .. }
         | Op::MayDiscardEnergyFromMine(_)
+        | Op::MayDiscardBenchEnergy { .. }
         | Op::DiscardEnergyThis { .. }
         | Op::EnergyToHand
         | Op::MayShuffleEnergyThis(_)
@@ -426,6 +427,7 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         | Op::CopyOppActiveAttack(_)
         | Op::CopyAttack
         | Op::DamageToPer { .. }
+        | Op::DamageToByCounters(_)
         | Op::DamageRepeat { .. } => attack_damage::options(state, f, op),
         Op::RareCandy
         | Op::EvolveFromDeck(_)
@@ -539,6 +541,7 @@ pub fn effect_prompt(state: &State) -> Option<EffectPrompt> {
         | Op::AttachFromDiscard { .. }
         | Op::AttachToEach { .. }
         | Op::MayDiscardEnergyFromMine(_)
+        | Op::MayDiscardBenchEnergy { .. }
         | Op::DiscardEnergyThis { .. }
         | Op::MayShuffleEnergyThis(_)
         | Op::MoveEnergy { .. }
@@ -550,9 +553,10 @@ pub fn effect_prompt(state: &State) -> Option<EffectPrompt> {
         | Op::DiscardEnergyFromHealed
         | Op::OppEnergyToHand(_) => attach::prompt(f, op),
         Op::Search { .. } | Op::SearchEach(_) => deck::prompt(f, op),
-        Op::DamageTo { .. } | Op::DamageToPer { .. } | Op::DamageRepeat { .. } => {
-            attack_damage::prompt(f, op)
-        }
+        Op::DamageTo { .. }
+        | Op::DamageToPer { .. }
+        | Op::DamageToByCounters(_)
+        | Op::DamageRepeat { .. } => attack_damage::prompt(f, op),
         Op::RareCandy
         | Op::EvolveFromDeck(_)
         | Op::EvolveFromDeckWith(_)
@@ -671,6 +675,9 @@ pub(crate) fn heal(state: &mut State, player: usize, slot: Slot, amount: u16) ->
     };
     let healed = amount.min(mon.damage);
     mon.damage -= healed;
+    if healed > 0 {
+        mon.healed_turn = state.turn;
+    }
     let card = mon.top_card();
     if healed > 0 {
         let event = public_event(EventKind::Heal, player, Some(card), healed as i16);
@@ -1090,6 +1097,7 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             | Op::MoveEnergyToActive(_)
             | Op::HeldAttachAny { .. }
             | Op::MayDiscardEnergyFromMine(_)
+            | Op::MayDiscardBenchEnergy { .. }
             | Op::OppEnergyToHand(_)
             | Op::DiscardEnergyFromHealed
             | Op::AttachAny { .. }
@@ -1113,6 +1121,7 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             | Op::CopyBenchAttack(_)
             | Op::CopyOppActiveAttack(_)
             | Op::DamageToPer { .. }
+            | Op::DamageToByCounters(_)
             | Op::DamageRepeat { .. },
             _,
         ) => attack_damage::apply(state, rng, owner, op, action),

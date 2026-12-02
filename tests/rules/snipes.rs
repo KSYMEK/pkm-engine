@@ -241,3 +241,28 @@ fn snipes_that_ignore_weakness_and_effects() {
     game.step(&theirs(Slot::Active)).unwrap();
     assert_eq!(hits(&game, 1), vec![(Some(cetitan), 40)]);
 }
+
+#[test]
+fn stealthy_slash_damages_by_the_counters_on_the_chosen_pokemon() {
+    // Greninja ex 30C 21: 30 for each damage counter on 1 of their Pokémon; no Weakness for the Bench.
+    // (A Benched Tera Pokémon such as Dragapult ex takes no damage from attacks.)
+    let mut hurt = mon(kangaskhan());
+    hurt.damage = 40;
+    let mut s = duel(print("30C", "21"), &[Water], vec![hurt, mon(kangaskhan())]);
+    s.players[1].active.as_mut().unwrap().damage = 20;
+    let mut game = go(s.clone(), 0);
+    assert_eq!(
+        game.legal_actions(),
+        vec![
+            theirs(Slot::Active),
+            theirs(Slot::Bench(0)),
+            theirs(Slot::Bench(1))
+        ]
+    );
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    assert_eq!(damage_on(&game, 1, Slot::Bench(0)), 160);
+    assert_eq!(damage_on(&game, 1, Slot::Active), 20);
+    let mut game = go(s, 0);
+    game.step(&theirs(Slot::Active)).unwrap();
+    assert_eq!(damage_on(&game, 1, Slot::Active), 80);
+}

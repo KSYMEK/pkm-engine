@@ -1,7 +1,7 @@
 //! Turn markers ("during your opponent's next turn ...") and the order of the damage steps.
 
 use crate::common::*;
-use pkm_engine::actions::Action;
+use pkm_engine::actions::{Action, Side};
 use pkm_engine::cards::CardId;
 use pkm_engine::cards::EnergyType::{
     Darkness, Fighting, Fire, Grass, Lightning, Metal, Psychic, Water,
@@ -640,4 +640,27 @@ fn metal_block_takes_100_less_from_evolutions() {
     // (Team Rocket's Kangaskhan ex ASC 162, Wicked Impact 120: all of it.)
     let basic = with_energy(print("ASC", "162"), &[Water; 3]);
     assert_eq!(reply(basic, 1), Some(120));
+}
+
+#[test]
+fn metal_defender_removes_the_weakness_for_the_next_turn() {
+    // Archaludon ex SSP 130 (weak to Fire): their Charmander does 30, not 60, during their next turn.
+    let fire_two = || with_energy(charmander(), &[Fire, Fire]);
+    let mut s = setup(
+        with_energy(print("SSP", "130"), &[Metal, Metal, Metal]),
+        fire_two(),
+    );
+    s.players[1].bench = vec![fire_two()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&choose_slot(Side::Mine, Slot::Bench(0))).unwrap();
+    assert_eq!(game.state.turn, 4);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(hits(&game, 0), vec![(Some(print("SSP", "130")), 30)]);
+
+    // Control: without the marker the Weakness doubles it.
+    let s = setup(fire_two(), with_energy(print("SSP", "130"), &[]));
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(print("SSP", "130")), 60)]);
 }

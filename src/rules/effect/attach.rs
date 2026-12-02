@@ -140,6 +140,20 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             }
             Some((p, s)) => choose(energy_of(state, p, s, filter), false),
         },
+        // Like `MayDiscardEnergyFromMine` on the Bench; the cap ends the question without `Done`.
+        Op::MayDiscardBenchEnergy { max, .. } if f.count < max => match f.target {
+            None => {
+                let slots = slots_with_energy(state, f.owner, Target::MyBench, Filter::Energy);
+                if slots.is_empty() {
+                    return Vec::new();
+                }
+                let mut out = slot_actions(slots);
+                out.push(Action::Done);
+                out
+            }
+            Some((p, s)) => choose(energy_of(state, p, s, Filter::Energy), false),
+        },
+        Op::MayDiscardBenchEnergy { .. } => Vec::new(),
         Op::DiscardEnergyThis { count, filter } if f.count < count => {
             choose(energy_of(state, f.owner, Slot::Active, filter), false)
         }
@@ -627,9 +641,21 @@ pub(super) fn apply(
             push_event(state, public_event(EventKind::Attach, player, Some(c), 0));
             frame(state).count += 1;
         }
-        (Op::MayDiscardEnergyFromMine(_), Action::ChooseSlot { slot, .. }) => {
+        (
+            Op::MayDiscardEnergyFromMine(_) | Op::MayDiscardBenchEnergy { .. },
+            Action::ChooseSlot { slot, .. },
+        ) => {
             frame(state).target = Some((owner, *slot));
         }
+        (Op::MayDiscardBenchEnergy { per, .. }, Action::ChooseCard(e)) => {
+            let (_, slot) = frame(state).target.expect("a Pokémon was chosen");
+            discard_own_energy(state, owner, slot, *e);
+            let f = frame(state);
+            f.target = None;
+            f.count += 1;
+            f.bonus += per;
+        }
+        (Op::MayDiscardBenchEnergy { .. }, Action::Done) => next_op(state),
         (Op::MayDiscardEnergyFromMine(_), Action::ChooseCard(e)) => {
             let (_, slot) = frame(state).target.expect("a Pokémon was chosen");
             discard_own_energy(state, owner, slot, *e);
@@ -700,6 +726,7 @@ pub(super) fn prompt(f: &EffectFrame, op: Op) -> (u8, u8) {
         Op::AttachToEach { targets, .. } => (f.chosen.len() as u8 + f.count, 2 * targets),
         // Cards discarded so far; one more may follow.
         Op::MayDiscardEnergyFromMine(_) => (f.count, f.count + 1),
+        Op::MayDiscardBenchEnergy { max, .. } => (f.count, max),
         Op::DiscardEnergyThis { count, .. } => (f.count, count),
         Op::MayShuffleEnergyThis(n) if f.count > 0 => (f.held.len() as u8, n),
         // (From,) which Energy, to; `This` has no first step.

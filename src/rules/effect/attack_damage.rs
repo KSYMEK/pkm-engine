@@ -116,6 +116,9 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         Op::DamageRepeat { times, target, .. } if f.chosen.len() < times as usize => {
             slot_actions(target_slots(state, f.owner, target, |_| true))
         }
+        Op::DamageToByCounters(_) if f.chosen.is_empty() => {
+            slot_actions(target_slots(state, f.owner, Target::OppAny, |_| true))
+        }
         Op::DamageToPer { per, target, .. } => {
             // A snipe per count: the one target, unless the count is 0.
             if !f.chosen.is_empty() || total(state, f.owner, &f.source, per) == 0 {
@@ -285,6 +288,15 @@ pub(super) fn apply(
             deal_attack_damage(state, rng, owner, *slot, damage, ignore);
             frame(state).chosen.push((1 - owner, *slot));
         }
+        (Op::DamageToByCounters(amount), Action::ChooseSlot { slot, .. }) => {
+            let (ignore, owner) = (frame(state).ignore, frame(state).owner);
+            let target = state.players[1 - owner]
+                .slot(*slot)
+                .expect("a Pokémon was chosen");
+            let damage = amount * (target.damage / 10);
+            deal_attack_damage(state, rng, owner, *slot, damage, ignore);
+            frame(state).chosen.push((1 - owner, *slot));
+        }
         (Op::DamageRepeat { amount, times, .. }, Action::ChooseSlot { slot, .. }) => {
             frame(state).chosen.push((1 - owner, *slot));
             if frame(state).chosen.len() == times as usize {
@@ -374,7 +386,7 @@ pub(super) fn apply(
 pub(super) fn prompt(f: &EffectFrame, op: Op) -> (u8, u8) {
     match op {
         Op::DamageTo { targets, .. } => (f.chosen.len() as u8, targets),
-        Op::DamageToPer { .. } => (f.chosen.len() as u8, 1),
+        Op::DamageToPer { .. } | Op::DamageToByCounters(_) => (f.chosen.len() as u8, 1),
         Op::DamageRepeat { times, .. } => (f.chosen.len() as u8, times),
         _ => (0, 1),
     }

@@ -213,10 +213,11 @@ fn discard_knocked_out(state: &mut State, player: usize) {
         }
     }
     for mon in gone {
+        let top = *mon.cards.last().expect("in-play stack is never empty");
         if mon.hit_by_attack {
             state.ko_by_attack[player] = true;
+            state.ko_attack_cards[player].push(top);
         }
-        let top = *mon.cards.last().expect("in-play stack is never empty");
         let mut all = mon.cards;
         all.extend(mon.energy);
         all.extend(mon.tool);

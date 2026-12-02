@@ -63,6 +63,12 @@ pub(super) fn holds(state: &State, owner: usize, source: &Source, cond: Cond) ->
             .any(|m| m.top().stage() == Some(Stage::Stage2)),
         Cond::KoDuringOppLastTurn => state.ko_last_turn[owner],
         Cond::KoByAttackLastTurn => state.ko_by_attack_last[owner],
+        Cond::KoNamedByAttackLastTurn(prefix) => state.ko_attack_cards_last[owner]
+            .iter()
+            .any(|&c| card(c).name.starts_with(prefix)),
+        Cond::ThisHealedThisTurn => {
+            this_pokemon(state, owner, *source).is_some_and(|m| m.healed_turn == state.turn)
+        }
         Cond::OppPrizesAtMost(n) => opp.prizes.len() <= n as usize,
         Cond::CopiesInHand(n) => match source {
             Source::Trainer(c) => {
@@ -202,6 +208,12 @@ pub(super) fn counted(
         Target::OppActive => opp.active.iter().map(|m| (them, m)).collect(),
         Target::OppAny => in_play(opp).into_iter().map(|m| (them, m)).collect(),
         Target::MyAny => in_play(me).into_iter().map(|m| (owner, m)).collect(),
+        Target::MyNamed(prefix) => {
+            let named = in_play(me)
+                .into_iter()
+                .filter(|m| m.top().name.starts_with(prefix));
+            named.map(|m| (owner, m)).collect()
+        }
         Target::BothActive => {
             let mine = me.active.iter().map(|m| (owner, m));
             mine.chain(opp.active.iter().map(|m| (them, m))).collect()
@@ -290,6 +302,7 @@ pub(super) fn count(state: &State, owner: usize, source: &Source, c: Count) -> u
         | Count::WithThisAttack
         | Count::OppPrizesTakenLastTurn
         | Count::DamageTakenLastTurn
+        | Count::DamagedNamed(_)
         | Count::HasEnergy(..) => count_more(state, owner, source, c) as usize,
     };
     n as u16
@@ -363,12 +376,19 @@ fn count_more(state: &State, owner: usize, source: &Source, c: Count) -> u16 {
             let passes = |&&(_, m): &&(usize, &InPlay)| match f {
                 Filter::PokemonOfType(ty) => passive::types(m).contains(&ty),
                 Filter::BasicPokemon => passive::plays_as_basic(m),
-                Filter::Evolution | Filter::Stage1 | Filter::Stage2 | Filter::NamePrefix(_) => {
-                    fits(f, m.top_card())
-                }
+                Filter::Evolution
+                | Filter::Stage1
+                | Filter::Stage2
+                | Filter::NamePrefix(_)
+                | Filter::HasSubtype(_) => fits(f, m.top_card()),
                 other => panic!("{other:?} is not counted for Pokémon"),
             };
             mons.iter().filter(passes).count() as u16
+        }
+        Count::DamagedNamed(name) => {
+            let mons = counted(state, owner, *source, Target::MyAny);
+            let has = |&&(_, m): &&(usize, &InPlay)| m.damage > 0 && m.top().name.contains(name);
+            mons.iter().filter(has).count() as u16
         }
         Count::PrizesLeft(who) => players(who, owner)
             .map(|p| state.players[p].prizes.len() as u16)

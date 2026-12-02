@@ -176,6 +176,8 @@ pub enum MarkerKind {
     /// Its attacks cost this many Colorless more and its Retreat Cost is this much more (Rillaboom's
     /// Drum Beating; `passive::attack_cost`, `passive::retreat_cost`).
     AttackAndRetreatCostMore(u8),
+    /// It has no Weakness (`passive::weakness`).
+    NoWeakness,
 }
 
 /// When a marker applies: "during your opponent's next turn" (turn + 1) or "during your next
@@ -249,6 +251,8 @@ pub enum Count {
     /// Damage the effect's Pokémon took from attacks during the opponent's last turn
     /// (`InPlay::attack_damage_turn`).
     DamageTakenLastTurn,
+    /// The owner's Pokémon in play with damage counters and this text in their name ("Tauros").
+    DamagedNamed(&'static str),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -366,6 +370,11 @@ pub enum Cond {
     WentSecond,
     /// Some Pokémon of the opponent has a Tool or a Special Energy attached (Ruffian).
     OppPokemonHasToolOrSpecial,
+    /// A Pokémon of the owner whose name starts with the prefix was Knocked Out by damage from an
+    /// attack during the opponent's last turn (`State::ko_attack_cards_last`).
+    KoNamedByAttackLastTurn(&'static str),
+    /// The effect's Pokémon had damage healed during this turn (`InPlay::healed_turn`).
+    ThisHealedThisTurn,
 }
 
 /// Where found cards go. `Held` keeps them in the effect frame for a later operation.
@@ -772,6 +781,15 @@ pub enum Op {
         per: Count,
         target: Target,
     },
+    /// Like `DamageTo` with 1 target of `OppAny`, for `amount` times the damage counters on the
+    /// chosen Pokémon (Greninja ex's Stealthy Slash); no Weakness or Resistance for the Benched.
+    DamageToByCounters(u16),
+    /// Bonus op, a choice: the owner discards up to `max` Energy cards from their Benched Pokémon,
+    /// one at a time (a Pokémon, then a card; `Done` ends); `per` more attack damage for each.
+    MayDiscardBenchEnergy {
+        max: u8,
+        per: u16,
+    },
     /// Every Energy card attached to this Pokémon goes to the owner's `Deck` (then a shuffle) or
     /// `Hand`. No choice. `Discard` is never built (the discard ops do that).
     EnergyThisTo(Zone),
@@ -1050,8 +1068,12 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         Op::SwitchMine(_) | Op::MaySwitchMine | Op::OppChoosesNewActive => PromptKind::SwitchMine,
         Op::DiscardEnergyFrom(..) => PromptKind::DiscardEnergy,
         Op::LookTopTakeOne(_) => PromptKind::LookTop,
-        Op::DamageTo { .. } | Op::DamageToPer { .. } => PromptKind::DamageTo,
-        Op::MayDiscardEnergyFromMine(_) => PromptKind::DiscardEnergy,
+        Op::DamageTo { .. } | Op::DamageToPer { .. } | Op::DamageToByCounters(_) => {
+            PromptKind::DamageTo
+        }
+        Op::MayDiscardEnergyFromMine(_) | Op::MayDiscardBenchEnergy { .. } => {
+            PromptKind::DiscardEnergy
+        }
         Op::MayDiscardEnergyForBonus { .. } | Op::DrawUntil { may: true, .. } => {
             PromptKind::UseAbility
         }
@@ -1906,6 +1928,7 @@ mod tests {
                 | Op::Times(_)
                 | Op::BonusPer(..)
                 | Op::MayDiscardEnergyFromMine(_)
+                | Op::MayDiscardBenchEnergy { .. }
                 | Op::DiscardUpTo { .. }
                 | Op::MayDiscardEnergyForBonus { .. }
                 | Op::AddDamage(_)

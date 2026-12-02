@@ -55,6 +55,8 @@ pub struct InPlay {
     /// Damage this Pokémon took from the opponent's attacks during `attack_damage_turn`
     /// (`damage::deal_attack_damage`); Mega Heracross ex's Juggernaut Horn reads it.
     pub attack_damage: u16,
+    /// The turn damage was last healed from this Pokémon (`effect::heal`); 0 = never.
+    pub healed_turn: u16,
 }
 
 impl InPlay {
@@ -70,6 +72,7 @@ impl InPlay {
             turn_played: turn,
             ability_used_turn: [0; 2],
             markers: Vec::new(),
+            healed_turn: 0,
             hit_by_attack: false,
             attacked_turn: 0,
             to_active_turn: 0,
@@ -467,6 +470,10 @@ pub struct State {
     pub ko_by_attack: [bool; 2],
     /// By owner: during the turn that just ended.
     pub ko_by_attack_last: [bool; 2],
+    /// By owner: the top cards of that player's Pokémon Knocked Out this turn by damage from an attack.
+    pub ko_attack_cards: [Vec<CardId>; 2],
+    /// By owner: the same, for the turn that just ended.
+    pub ko_attack_cards_last: [Vec<CardId>; 2],
     /// The player cannot play Items on this turn number; 0 = none.
     pub item_lock_turn: [u16; 2],
     /// The player cannot play Stadium cards from their hand on this turn number; 0 = none.

@@ -24,6 +24,7 @@ pub(crate) fn close_turn(state: &mut State) {
     state.ko_last_turn = state.ko_this_turn;
     state.ko_cards_last = take(&mut state.ko_cards);
     state.ko_by_attack_last = state.ko_by_attack;
+    state.ko_attack_cards_last = take(&mut state.ko_attack_cards);
     state.prizes_taken_last = state.prizes_taken_this_turn;
 }
 
@@ -42,6 +43,7 @@ pub(crate) fn start_turn(state: &mut State) {
     state.ko_this_turn = [false; 2];
     state.ko_cards = Default::default();
     state.ko_by_attack = [false; 2];
+    state.ko_attack_cards = Default::default();
     state.prizes_taken_this_turn = [0; 2];
     state.actions_this_turn = 0;
     state.step = TurnStep::Main;
