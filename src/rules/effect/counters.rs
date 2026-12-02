@@ -84,14 +84,16 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
     }
 }
 
-/// The Pokémon of `to` that can get counters moved from `source`, not the source itself.
+/// The Pokémon of `to` that counters can be moved to from `source`, not the source itself.
+/// Battle Cage prevents placing them, not choosing that Pokémon: it stays a target, and the
+/// counters only leave the source (see `apply`).
 fn move_targets(
     state: &State,
     f: &EffectFrame,
     to: Target,
     source: Option<(usize, Slot)>,
 ) -> Vec<(Side, Slot)> {
-    let mut slots = reachable_counters(state, f, target_slots(state, f.owner, to, |_| true));
+    let mut slots = reachable(state, f, target_slots(state, f.owner, to, |_| true));
     slots.retain(|&(side, slot)| Some((side_player(side, f.owner), slot)) != source);
     slots
 }
@@ -275,12 +277,17 @@ pub(super) fn apply(state: &mut State, owner: usize, op: Op, action: &Action) {
                 f.target.expect("source chosen"),
                 f.target2.expect("destination chosen"),
             );
-            // Moved counters ignore Weakness, Resistance and Tera.
+            // Moved counters ignore Weakness, Resistance and Tera. Battle Cage: they leave the
+            // source, none land on the Benched Pokémon.
+            let f = state.effects.last().expect("an effect is running");
+            let lands = !counters_blocked(state, f, dp, ds);
             let hp = *n as u16 * 10;
             state.players[sp].slot_mut(ss).expect("in play").damage -= hp;
-            state.players[dp].slot_mut(ds).expect("in play").damage += hp;
             log_counters(state, sp, ss, -(hp as i16));
-            log_counters(state, dp, ds, hp as i16);
+            if lands {
+                state.players[dp].slot_mut(ds).expect("in play").damage += hp;
+                log_counters(state, dp, ds, hp as i16);
+            }
             // "Any number of": ask for the next move.
             if matches!(op, Op::MoveCounters { repeat: true, .. }) {
                 let f = frame(state);

@@ -93,6 +93,39 @@ fn adrena_brain_moves_counters_and_can_ko() {
 }
 
 #[test]
+fn adrena_brain_onto_a_bench_behind_battle_cage_only_removes_the_counters() {
+    // Battle Cage (PFL 85) prevents placing them on the Bench, not choosing it: the counters
+    // leave my Active and none land.
+    let mut s = ability_base();
+    let mut munki = InPlay::new(munkidori(), 0);
+    munki.energy.push(dark());
+    s.players[0].bench.push(munki);
+    s.players[0].active.as_mut().unwrap().damage = 40;
+    s.players[1].bench.push(InPlay::new(froakie(), 0));
+    s.stadium = Some((print("PFL", "85"), 1));
+    let mut game = Game::from_state(s, 1);
+
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    game.step(&choose_slot(Side::Mine, Slot::Active)).unwrap();
+    assert_eq!(
+        game.legal_actions(),
+        vec![
+            choose_slot(Side::Theirs, Slot::Active),
+            choose_slot(Side::Theirs, Slot::Bench(0)),
+        ]
+    );
+    game.step(&choose_slot(Side::Theirs, Slot::Bench(0)))
+        .unwrap();
+    game.step(&Action::ChooseNumber(3)).unwrap();
+    assert_eq!(
+        logged(&game, EventKind::Counters),
+        vec![(0, Some(charmander()), -30)]
+    );
+    assert_eq!(game.state.players[0].active.as_ref().unwrap().damage, 10);
+    assert_eq!(game.state.players[1].bench[0].damage, 0);
+}
+
+#[test]
 fn adrena_brain_needs_darkness_energy() {
     let mut s = ability_base();
     s.players[0].active.as_mut().unwrap().damage = 30;

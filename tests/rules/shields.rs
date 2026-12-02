@@ -530,11 +530,19 @@ fn battle_cage_stops_counters_on_benched_pokemon() {
     assert_eq!(game.state.turn, 4);
     assert!(logged(&game, EventKind::Counters).is_empty());
 
-    // Adrena-Brain: only their Active is offered.
+    // Adrena-Brain: the Bench may still be chosen, the counters just don't land there
+    // (adrena_brain_onto_a_bench_behind_battle_cage_only_removes_the_counters).
     let mut s = setup(InPlay::new(froakie(), 0), InPlay::new(kangaskhan(), 0));
     s.players[1].bench = bench.clone();
     s.stadium = cage;
-    assert_eq!(adrena_brain(s).legal_actions(), vec![theirs(Slot::Active)]);
+    assert_eq!(
+        adrena_brain(s).legal_actions(),
+        vec![
+            theirs(Slot::Active),
+            theirs(Slot::Bench(0)),
+            theirs(Slot::Bench(1))
+        ]
+    );
 
     // Damage is not counters: Cruel Arrow still deals 100 to a Benched Pokémon.
     let mut s = setup(arrow(), InPlay::new(froakie(), 0));
