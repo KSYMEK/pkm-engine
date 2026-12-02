@@ -5,7 +5,7 @@
 // lists every legal action by name.
 // After your move the agent's turn plays back on the table (the server's `recap`), one action at a time.
 import { renderBoard, markBoard, placeNear, icon, cardInfo, cardEl, enableZoom } from "./board.js";
-import { eventText, actionSentence, plural, logRows, shownCard, playedCards } from "./text.js";
+import { eventText, actionSentence, plural, possessive, logRows, shownCard, playedCards } from "./text.js";
 import { renderLog as drawLog } from "./log.js";
 
 const $ = (id) => document.getElementById(id);
@@ -21,6 +21,7 @@ let plan = null; // the legal actions mapped onto the table (buildPlan)
 let sel = null; // {key, option}: the selected object and, while picking a target, the chosen option
 let tickFrom = null; // view before the latest state: its changed numbers tick on the next render
 let shownLog = []; // log entries (JSON) shown before, to mark the new ones
+let koNotes = []; // Knock Outs among the new log entries, with the Prize cards taken (the band banner)
 let logItems = []; // [row, element] of the log rail, to follow the recap
 let recap = null; // {i, timer} while the agent's turn plays back on the table
 let recapList = false; // reduced motion: the agent's turn as a list above the band
@@ -75,6 +76,7 @@ async function update(method, path, body) {
     state.log ??= []; // fields an older server does not send yet
     state.recap ??= [];
     state.decklist ??= [];
+    state.attack_notes ??= [];
     stale = false;
     error = "";
     tickFrom = before;
@@ -404,6 +406,7 @@ function tray(list) {
     row.append(pick(Object.values(state.cards).find((c) => c.name === n) || { name: n, supertype: "", types: [], image: "" }, a, 1));
   }
   if (row.children.length > 12) t.classList.add("many");
+  if (deck && !list.length) t.append(node("div", "tray-title tray-empty", "No card in your deck fits this search — press Done to go on"));
   t.append(row);
   const prizes = deck && state.decklist.length ? deducedPrizes() : null;
   if (prizes) {
@@ -455,6 +458,7 @@ function renderBand() {
   if (r) {
     const text = r.tie ? "Tie" : r.winner === human ? "You win" : "Agent wins";
     say(main, `${text}${r.truncated ? " (turn limit)" : ""}`, "result", `Game over after ${plural(r.turns, "turn")}`);
+    koBanner(main);
     if (state.recap.length) side.append(replayButton());
     side.append(button("Download replay", downloadReplay), button("New game", newGame));
     if (recapList) main.parentElement.append(recapPanel());
@@ -471,8 +475,12 @@ function renderBand() {
     return;
   }
   say(main, view.pending ? promptText(view.pending) : "Your move", "act", sub);
+  koBanner(main);
+  if (!view.pending) main.append(attackNotes() ?? "");
+  // A search of your own deck shows the deck even when no card in it fits (only Done is left).
+  const searching = view.players[human].deck_cards != null;
   if (recapList) main.parentElement.append(recapPanel()); // the tray waits until the list is closed
-  else if (plan.tray.length) main.parentElement.append(tray(plan.tray));
+  else if (plan.tray.length || searching) main.parentElement.append(tray(plan.tray));
   const hasYes = plan.band.some((a) => a.name === "Yes");
   if (plan.band.length <= 4) {
     for (const a of plan.band) side.append(button(niceName(a, hasYes), () => act(a.index), "lit"));
@@ -516,6 +524,8 @@ function renderLog() {
   const { log, cards, human } = state;
   const now = log.map((e) => JSON.stringify(e));
   const fresh = overlap(shownLog, now);
+  // On a first load the whole log is new: no banner for old Knock Outs.
+  koNotes = shownLog.length ? knockOuts(log.slice(fresh)) : [];
   shownLog = now;
   const rows = logRows(log, cards, names(), true);
   const els2 = drawLog(els.log, rows, cards, names(), true, {
@@ -525,6 +535,44 @@ function renderLog() {
   });
   logItems = rows.map((row, i) => [row, els2[i]]);
   els.log.scrollTop = els.log.scrollHeight;
+}
+
+// "Agent's Mega Kangaskhan ex was Knocked Out — You took 3 Prize cards", one line per Knock Out.
+function knockOuts(entries) {
+  const labels = names();
+  const out = [];
+  for (const entry of entries) {
+    for (const e of entry.events) {
+      if (e.kind === "KnockOut") {
+        out.push(`${possessive(labels[e.player])} ${cardInfo(state.cards, e.card).name} was Knocked Out`);
+      } else if (e.kind === "Prizes" && out.length) {
+        out[out.length - 1] += ` — ${eventText(e, state.cards, labels, true)}`;
+      }
+    }
+  }
+  return out;
+}
+
+// Why the attacks of your Active can't be used now, one line each ("Phantom Dive: needs 1 more Energy").
+function attackNotes() {
+  const blocked = state.attack_notes.filter((n) => n.reason);
+  if (!blocked.length) return null;
+  const box = node("div", "attack-notes");
+  box.setAttribute("aria-label", "Attacks you can't use now");
+  for (const n of blocked) {
+    const line = node("div", "attack-note");
+    line.append(node("b", "", n.name), `: ${n.reason}`);
+    box.append(line);
+  }
+  return box;
+}
+
+function koBanner(main) {
+  if (!koNotes.length) return;
+  const b = node("div", "ko-banner");
+  b.setAttribute("role", "status");
+  for (const text of koNotes) b.append(node("div", "", text));
+  main.prepend(b);
 }
 
 // ---------- the agent's turn, played back on the table ----------

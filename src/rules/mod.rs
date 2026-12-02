@@ -22,6 +22,7 @@ use checkup::pokemon_checkup;
 use knockout::resolve_knockouts;
 use turn::start_turn;
 
+pub use attack::attack_blockers;
 pub use bench::MAX_BENCH_SLOTS;
 pub use effect::{deck_search_owner, effect_prompt};
 pub(crate) use energy::{card_units, changes_units};

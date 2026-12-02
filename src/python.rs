@@ -136,6 +136,16 @@ impl PyGame {
             .ok_or_else(|| PyValueError::new_err(format!("action {i} is not legal now")))
     }
 
+    /// Each attack of `player`'s Active as (name, why it can't be used now or None).
+    fn attack_blockers(&self, player: usize) -> PyResult<Vec<(String, Option<String>)>> {
+        if player > 1 {
+            return Err(PyValueError::new_err(format!(
+                "player {player} is not 0 or 1"
+            )));
+        }
+        Ok(self.game.attack_blockers(player))
+    }
+
     /// Legal actions as (index, human-facing label).
     fn legal_action_names(&self) -> Vec<(usize, String)> {
         encode::legal_action_names(&self.game.state)

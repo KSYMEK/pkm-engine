@@ -276,6 +276,7 @@ g.action_name(i); g.legal_action_names()
 g.step(i)                               # ValueError for an illegal index; the game is unchanged
 g.is_over(); g.result()                 # None while running, 0 / 1 for the winner, -1 for a tie
 g.turn(); g.observe(player); g.clone()
+g.attack_blockers(player)               # [(attack name, why it can't be used now or None)] of the Active
 g.view_json(player)                     # the hidden-information view the browser table uses
 g.replay_json(); g.cards_json()         # need record=True
 

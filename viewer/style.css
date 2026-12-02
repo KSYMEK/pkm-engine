@@ -395,3 +395,14 @@ button.obj.lit, button.obj.selected, button.obj.discard { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ---------- Knock Outs, empty deck searches, unavailable attacks ---------- */
+.ko-banner {
+  margin: 0 auto 6px; padding: 6px 10px; max-width: 520px;
+  border: 1px solid var(--damage); border-radius: 7px; background: rgb(168 67 74 / .22);
+  font-size: 13px; font-weight: 600; line-height: 18px; text-align: center; white-space: normal;
+}
+.tray-empty { border-top: 0; padding-bottom: 6px; color: var(--text); }
+.attack-notes { margin-top: 4px; font-size: 12px; line-height: 16px; color: var(--muted); text-align: center; }
+.attack-note b { color: var(--text); font-weight: 600; }
+.entry li.ko { color: var(--text); font-weight: 600; }

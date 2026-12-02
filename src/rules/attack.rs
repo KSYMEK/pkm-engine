@@ -5,53 +5,117 @@ use rand_chacha::ChaCha8Rng;
 use super::checkup::flip_coin;
 use super::damage::deal_own_damage;
 use super::effect;
-use super::energy;
+use super::energy::{self, Unit};
 use super::knockout::resolve_knockouts;
 use super::marker::has;
 use super::passive;
 use crate::actions::Action;
 use crate::cards::{CardId, card};
 use crate::effects::{MarkerKind, Passive};
-use crate::state::{EventKind, Rotation, Slot, Source, State, TurnStep, public_event, push_event};
+use crate::state::{
+    EventKind, InPlay, Rotation, Slot, Source, State, TurnStep, public_event, push_event,
+};
 
 /// Pushes `Attack(i)` of the current player's Active and, with Memory Helix, `AttackWith` for the
-/// attacks of its Benched Pokémon. One guard blocks both: the first turn, Asleep, Paralyzed and
-/// a `CantAttack` marker; a `CantUseAttack` marker removes the attacks of that name.
+/// attacks of its Benched Pokémon: the ones `blocker` finds nothing against.
 pub(super) fn legal_actions(state: &State, out: &mut Vec<Action>) {
     let cur = state.current;
     let Some(active) = &state.players[cur].active else {
         return;
     };
-    if state.turn == 1
-        || has(active, state.turn, MarkerKind::CantAttack)
-        || active.rotation == Some(Rotation::Asleep)
-        || matches!(active.rotation, Some(Rotation::Paralyzed { .. }))
-    {
+    if guard(state, active).is_some() {
         return;
     }
     // The Active's units, once per decision: every attack (also a Benched one) is paid by them.
     let units = energy::units(state, cur, active);
-    let payable = |text_card: CardId, i: u8| {
-        let name = card(text_card).attacks[i as usize].name.as_str();
-        !has(active, state.turn, MarkerKind::CantUseAttack(name))
-            && energy::can_pay(&passive::attack_cost(state, cur, text_card, i), &units)
-    };
     let top = active.top_card();
     for i in 0..active.top().attacks.len() as u8 {
-        if payable(top, i) {
+        if blocker(state, cur, active, top, i, &units).is_none() {
             out.push(Action::Attack(i));
         }
     }
     if passive::has_passive(state, cur, Slot::Active, Passive::UseBenchAttacks) {
         for (b, mon) in state.players[cur].bench.iter().enumerate() {
             for index in 0..mon.top().attacks.len() as u8 {
-                if payable(mon.top_card(), index) {
+                if blocker(state, cur, active, mon.top_card(), index, &units).is_none() {
                     let bench = b as u8;
                     out.push(Action::AttackWith { bench, index });
                 }
             }
         }
     }
+}
+
+/// Why the current player's Active can't attack at all now: the first turn, Asleep, Paralyzed
+/// or a `CantAttack` marker.
+fn guard(state: &State, active: &InPlay) -> Option<String> {
+    let why = if state.turn == 1 {
+        "the player who goes first can't attack in their first turn"
+    } else if has(active, state.turn, MarkerKind::CantAttack) {
+        "this Pokémon can't attack during this turn"
+    } else if active.rotation == Some(Rotation::Asleep) {
+        "this Pokémon is Asleep"
+    } else if matches!(active.rotation, Some(Rotation::Paralyzed { .. })) {
+        "this Pokémon is Paralyzed"
+    } else {
+        return None;
+    };
+    Some(why.to_string())
+}
+
+/// Why attack `i` printed on `text_card` can't be used by `player`'s Active (paid by `units`): a
+/// `CantUseAttack` marker or its cost (`passive::attack_cost`, which effects may change).
+fn blocker(
+    state: &State,
+    player: usize,
+    active: &InPlay,
+    text_card: CardId,
+    i: u8,
+    units: &[Unit],
+) -> Option<String> {
+    let attack = &card(text_card).attacks[i as usize];
+    if has(
+        active,
+        state.turn,
+        MarkerKind::CantUseAttack(attack.name.as_str()),
+    ) {
+        return Some("this Pokémon can't use this attack during this turn".to_string());
+    }
+    let cost = passive::attack_cost(state, player, text_card, i);
+    if energy::can_pay(&cost, units) {
+        return None;
+    }
+    let mut why = if units.len() < cost.len() {
+        let n = cost.len() - units.len();
+        format!("needs {n} more Energy")
+    } else {
+        "needs other types of Energy".to_string()
+    };
+    if cost.as_ref() != attack.cost.as_slice() {
+        let names: Vec<String> = cost.iter().map(|t| format!("{t:?}")).collect();
+        why += &format!(" (an effect changed its cost to {})", names.join(" "));
+    }
+    Some(why)
+}
+
+/// Each attack of `player`'s Active, by name, with why it can't be used now (`None`: it can, when
+/// it is their turn to attack). The same checks as `legal_actions`; empty without an Active.
+pub fn attack_blockers(state: &State, player: usize) -> Vec<(String, Option<String>)> {
+    let Some(active) = &state.players[player].active else {
+        return Vec::new();
+    };
+    let guard = guard(state, active);
+    let units = energy::units(state, player, active);
+    let top = active.top_card();
+    (0..active.top().attacks.len() as u8)
+        .map(|i| {
+            let name = active.top().attacks[i as usize].name.clone();
+            let why = guard
+                .clone()
+                .or_else(|| blocker(state, player, active, top, i, &units));
+            (name, why)
+        })
+        .collect()
 }
 
 /// `AttackWith`: the Active uses attack `index` of Bench `bench` (Mew's Energy covers its printed cost).

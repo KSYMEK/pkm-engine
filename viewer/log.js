@@ -40,7 +40,7 @@ export function renderLog(ol, rows, cards, labels, plain, opts = {}) {
     if (row.events.length) {
       const ul = node("ul");
       for (const e of row.events) {
-        const ev = node("li");
+        const ev = node("li", e.kind === "KnockOut" || e.kind === "Prizes" ? "ko" : "");
         const lock = opts.lock?.(e);
         if (lock) {
           ev.append(icon("lock"));

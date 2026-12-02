@@ -143,6 +143,8 @@ class PlaySession:
             "recap": self.recap,
             "recap_start": self.recap_start,
             "decklist": self.decklist,
+            # Each attack of the human's Active and why it can't be used now (None: it can).
+            "attack_notes": [{"name": n, "reason": r} for n, r in game.attack_blockers(self.human)] if mine else [],
         }
 
 

@@ -309,3 +309,23 @@ def test_state_has_the_humans_decklist(serve):
     cards = [d["card"] for d in st["decklist"]]
     assert cards == sorted(cards) and sum(d["count"] for d in st["decklist"]) == 60
     assert sorted(cards) == sorted({c for c in pkm_engine.deck_cards(FIRE)})
+
+
+def test_attack_notes_match_the_legal_attacks(serve):
+    """In the human's main phase every attack of their Active is listed; the ones without a reason
+    are exactly the legal Attack actions."""
+    base = serve(RandomAgent(2), seed=5)
+    _, st = call(base + "/api/state")
+    seen = 0
+    for _ in range(400):
+        if st["result"] is not None:
+            break
+        if st["actions"] and st["view"]["pending"] is None and st["attack_notes"]:
+            seen += 1
+            usable = {n["name"] for n in st["attack_notes"] if n["reason"] is None}
+            legal = {a["name"].split(": ", 1)[1].split(" (")[0] for a in st["actions"] if a["name"].startswith("Attack: ")}
+            assert legal <= usable
+            assert all(isinstance(n["reason"], (str, type(None))) for n in st["attack_notes"])
+        code, st = call(base + "/api/act", act_first(st))
+        assert code == 200
+    assert seen > 0

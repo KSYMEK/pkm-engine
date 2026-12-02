@@ -59,6 +59,13 @@ with the arrow keys, Enter and Escape. **Fallback:** an action that cannot be ma
 button, and "All actions" in the band always lists every legal action by name, so nothing is ever
 unreachable.
 
+In your main phase the band lists every attack of your Active you can't use now, with the engine's
+reason (`attack_notes` in `/api/state`, from `Game.attack_blockers`): not enough Energy, a cost an
+effect changed, a lock, a Special Condition, the first turn. A Knock Out among the new log entries
+puts a banner over the prompt ("Agent's Mega Kangaskhan ex was Knocked Out — You took 3 Prize
+cards") until your next action, and its rows stand out in the log. A search of your own deck shows
+the deck even when no card fits ("No card in your deck fits this search — press Done to go on").
+
 After your move the server answers with a `recap` of the agent's actions since then (each with the
 events it caused and your view after it; the agent's card picks stay hidden). The page plays it back
 on the table, about 0.85 s per action: the played card lifts out of the band with a one-line caption,

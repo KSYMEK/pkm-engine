@@ -3,7 +3,7 @@
 use pkm_engine::actions::{Action, Side};
 use pkm_engine::cards::{CardId, EnergyType, find_by_name};
 use pkm_engine::game::Game;
-use pkm_engine::state::{GameResult, InPlay, Slot, State};
+use pkm_engine::state::{GameResult, InPlay, Rotation, Slot, State};
 use pkm_engine::testing::{blank_state, energy, print};
 
 fn froakie() -> CardId {
@@ -176,4 +176,49 @@ fn no_pokemon_left_loses() {
     game.step(&Action::Attack(0)).unwrap();
     assert_eq!(game.result(), Some(GameResult::Win(0)));
     assert_eq!(game.state.players[0].prizes.len(), 5);
+}
+
+/// Each attack's reason not to be usable agrees with the legal actions, and says why.
+#[test]
+fn attack_blockers_say_why_an_attack_is_not_legal() {
+    let dragapult = print("TWM", "130"); // Jet Headbutt [Colorless], Phantom Dive [Fire Psychic]
+    let check = |s: State| {
+        let game = Game::from_state(s, 1);
+        let blockers = game.attack_blockers(0);
+        for (i, (_, why)) in blockers.iter().enumerate() {
+            let legal = game.legal_actions().contains(&Action::Attack(i as u8));
+            assert_eq!(why.is_none(), legal, "{blockers:?}");
+        }
+        blockers
+    };
+    // One Water Energy: Jet Headbutt works, Phantom Dive needs 1 more Energy.
+    let one = with_energy(dragapult, &[EnergyType::Water]);
+    let b = check(setup(3, one.clone(), InPlay::new(froakie(), 0)));
+    assert_eq!(b[0], ("Jet Headbutt".to_string(), None));
+    assert_eq!(b[1].1.as_deref(), Some("needs 1 more Energy"));
+    // Two Water: enough Energy, the wrong types.
+    let two = with_energy(dragapult, &[EnergyType::Water; 2]);
+    let b = check(setup(3, two, InPlay::new(froakie(), 0)));
+    assert_eq!(b[1].1.as_deref(), Some("needs other types of Energy"));
+    // Nighttime Mine raises the Tera attacker's costs and says so.
+    let mut s = setup(3, one.clone(), InPlay::new(froakie(), 0));
+    s.stadium = Some((print("ASC", "197"), 1));
+    let b = check(s);
+    assert_eq!(
+        b[0].1.as_deref(),
+        Some("needs 1 more Energy (an effect changed its cost to Colorless Colorless)")
+    );
+    // Asleep, or the first turn: every attack is blocked for that reason.
+    let mut asleep = one.clone();
+    asleep.rotation = Some(Rotation::Asleep);
+    let b = check(setup(3, asleep, InPlay::new(froakie(), 0)));
+    assert!(
+        b.iter()
+            .all(|(_, w)| w.as_deref() == Some("this Pokémon is Asleep"))
+    );
+    let b = check(setup(1, one, InPlay::new(froakie(), 0)));
+    assert!(
+        b.iter().all(|(_, w)| w.as_deref()
+            == Some("the player who goes first can't attack in their first turn"))
+    );
 }

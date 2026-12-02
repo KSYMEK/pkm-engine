@@ -115,6 +115,11 @@ impl Game {
     }
 
     /// What `player` may see; no hidden information.
+    /// Each attack of `player`'s Active with why it can't be used now (`None`: it can).
+    pub fn attack_blockers(&self, player: usize) -> Vec<(String, Option<String>)> {
+        rules::attack_blockers(&self.state, player)
+    }
+
     pub fn observe(&self, player: usize) -> Observation {
         observe::observe(&self.state, player)
     }
