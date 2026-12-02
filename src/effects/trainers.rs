@@ -1444,7 +1444,10 @@ pub(super) fn add_all(m: &mut Table) {
         m,
         "ruffian_discards_a_tool_and_a_special_energy",
         "Discard a Pokémon Tool and a Special Energy from 1 of your opponent's Pokémon.",
-        play(vec![Op::DiscardToolAndSpecialChosen]),
+        play(vec![
+            Op::Require(Cond::OppPokemonHasToolOrSpecial),
+            Op::DiscardToolAndSpecialChosen,
+        ]),
     );
     // Kofu
     add(

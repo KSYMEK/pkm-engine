@@ -364,6 +364,8 @@ pub enum Cond {
     OppStadiumInPlay,
     /// The owner did not go first (Call Bell, with `MyFirstTurn`).
     WentSecond,
+    /// Some Pokémon of the opponent has a Tool or a Special Energy attached (Ruffian).
+    OppPokemonHasToolOrSpecial,
 }
 
 /// Where found cards go. `Held` keeps them in the effect frame for a later operation.

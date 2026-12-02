@@ -162,6 +162,17 @@ fn discard_knocked_out(state: &mut State, player: usize) {
     }
 }
 
+/// The one path for taking a Prize card: the last one goes into the hand (no event).
+pub(crate) fn take_prize(state: &mut State, player: usize) {
+    let p = &mut state.players[player];
+    let prize = p
+        .prizes
+        .pop()
+        .expect("a player with no Prize cards has won");
+    p.hand.push(prize);
+    state.prizes_taken_this_turn[player] += 1;
+}
+
 /// Any change that can lower HP (Tool removal, evolving, playing a Stadium) must call this.
 /// Removes knocked-out Pokémon, awards prizes, decides the game or asks for promotions.
 pub(crate) fn resolve_knockouts(state: &mut State) {
@@ -187,13 +198,10 @@ pub(crate) fn resolve_knockouts(state: &mut State) {
         for (owner, &value) in values.iter().enumerate() {
             discard_knocked_out(state, owner);
             let taker = 1 - owner;
-            let p = &mut state.players[taker];
-            let n = value.min(p.prizes.len());
+            let n = value.min(state.players[taker].prizes.len());
             for _ in 0..n {
-                let prize = p.prizes.pop().expect("prize count was checked");
-                p.hand.push(prize);
+                take_prize(state, taker);
                 took[taker] = true;
-                state.prizes_taken_this_turn[taker] += 1;
             }
             if n > 0 {
                 push_event(

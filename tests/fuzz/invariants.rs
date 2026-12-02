@@ -4,10 +4,10 @@ use std::iter::once;
 
 use pkm_engine::actions::Action;
 use pkm_engine::cards::CardId;
-use pkm_engine::effects::PromptKind;
+use pkm_engine::effects::{Op, PromptKind, rule_effect};
 use pkm_engine::game::Game;
 use pkm_engine::observe::{effect_prompt, token};
-use pkm_engine::state::{Decision, Event, EventKind, Slot};
+use pkm_engine::state::{Decision, Event, EventKind, Slot, Source};
 use pkm_engine::testing::print;
 use pkm_engine::{MAX_BENCH_SLOTS, MAX_TURNS, bench_limit, condition_immune, deck_search_owner};
 
@@ -149,7 +149,7 @@ pub fn check_invariants(game: &Game, decks: &[Vec<CardId>; 2]) {
             let f = s.effects.last().expect("an Effect decision has a frame");
             // The frame's owner decides, except when the opponent picks from their own cards:
             // Bounce Back (their Bench), "your opponent discards" (their hand), Lt. Surge's
-            // Bargain (the opponent answers Yes / Done).
+            // Bargain (the opponent answers Yes / Done; checked below).
             let kind = effect_prompt(s).map(|q| q.kind);
             let chooser_is_opponent = p.player == 1 - f.owner
                 && matches!(
@@ -162,6 +162,14 @@ pub fn check_invariants(game: &Game, decks: &[Vec<CardId>; 2]) {
                     )
                 );
             assert!(f.owner == p.player || chooser_is_opponent, "wrong decider");
+            // A Yes / Done question is the opponent's only for Lt. Surge's Bargain.
+            if p.player != f.owner && kind == Some(PromptKind::UseAbility) {
+                let Source::Trainer(c) = f.source else {
+                    panic!("wrong decider");
+                };
+                let program = &rule_effect(c).expect("a played Trainer has a program").ops;
+                assert_eq!(program[f.pc as usize], Op::AskOppPrizes, "wrong decider");
+            }
             // Hand picks: "your opponent discards" offers the decider's own hand, looking at
             // the revealed hand offers the other player's hand.
             let hand_of = match kind {

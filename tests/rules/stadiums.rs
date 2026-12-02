@@ -9,10 +9,9 @@ use pkm_engine::state::{EventKind, InPlay, Rotation, Slot, State};
 use pkm_engine::testing::{energy, finish_setup, in_main, logged, print};
 use std::fs;
 
-use crate::common::{hits, setup, with_energy};
-
 use crate::common::{
-    can_play, charmander, froakie, mine, play_trainer, sorted, trainer_base, trainer_options, water,
+    can_play, charmander, froakie, hits, mine, play_trainer, setup, sorted, trainer_base,
+    trainer_options, water, with_energy,
 };
 
 fn poffin() -> CardId {

@@ -5,6 +5,7 @@ use std::mem;
 
 use rand_chacha::ChaCha8Rng;
 
+use super::super::knockout::take_prize;
 use super::{
     EffectFrame, attack_name, attacker_slot, bench, blocked, choose, discard_tool, distinct,
     draw_cards, fits, frame, heal, marker, next_op, passive, public_event, push_event, reachable,
@@ -536,13 +537,7 @@ pub(super) fn apply(
         }
         (Op::AskOppPrizes, Action::Yes) => {
             for p in [owner, 1 - owner] {
-                let pl = &mut state.players[p];
-                let prize = pl
-                    .prizes
-                    .pop()
-                    .expect("a player with no Prize cards has won");
-                pl.hand.push(prize);
-                state.prizes_taken_this_turn[p] += 1;
+                take_prize(state, p);
                 push_event(state, public_event(EventKind::Prizes, p, None, 1));
             }
             // Taking the last Prize card wins; both at once is a tie (like `resolve_knockouts`).

@@ -1006,12 +1006,10 @@ fn ruffian_discards_a_tool_and_a_special_energy() {
     assert_eq!(game.state.players[1].bench[2].tool, None);
     assert_eq!(game.state.players[1].discard, vec![helmet]);
 
-    // Nothing to take: the Supporter is still played and does nothing.
+    // Nothing to take: the Supporter can't be played (a Stadium does not count).
     let mut s = make();
     s.players[1].active = Some(InPlay::new(charmander(), 0));
     s.players[1].bench.clear();
-    let mut game = Game::from_state(s, 1);
-    play_trainer(&mut game, ruffian());
-    assert!(in_main(&game));
-    assert!(game.state.players[1].discard.is_empty());
+    s.stadium = Some((print("TWM", "153"), 1));
+    assert!(!can_play(&Game::from_state(s, 1), ruffian()));
 }

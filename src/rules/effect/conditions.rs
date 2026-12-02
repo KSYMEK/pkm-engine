@@ -74,6 +74,9 @@ pub(super) fn holds(state: &State, owner: usize, source: &Source, cond: Cond) ->
         Cond::OppToolSpecialOrStadium => {
             state.stadium.is_some() || in_play(opp).iter().any(|m| !removable_cards(m).is_empty())
         }
+        Cond::OppPokemonHasToolOrSpecial => {
+            in_play(opp).iter().any(|m| !removable_cards(m).is_empty())
+        }
         Cond::OppHandAtMost(n) => opp.hand.len() <= n as usize,
         Cond::ActiveEnergyAtLeast(n) => me
             .active
