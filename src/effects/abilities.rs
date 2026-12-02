@@ -11,6 +11,124 @@ use crate::state::Special;
 const TR: &str = "Team Rocket's ";
 
 pub(super) fn add_all(m: &mut Table) {
+    // Team Rocket's Spidops: Charging Up
+    add(
+        m,
+        "spidops_attaches_energy_to_itself",
+        "Once during your turn, you may attach a Basic Energy card from your discard pile to this Pokémon.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::InZone(Zone::Discard, Filter::BasicEnergy)),
+                Op::AttachAny {
+                    zone: Zone::Discard,
+                    max: 1,
+                    min: 1,
+                    filter: Filter::BasicEnergy,
+                    target: Target::This,
+                },
+            ],
+        ),
+    );
+    // Team Rocket's Mewtwo ex: Power Saver (the hook is `attack::guard`)
+    add(
+        m,
+        "power_saver_needs_four_team_rocket_pokemon",
+        "This Pokémon can't attack unless you have 4 or more Team Rocket's Pokémon in play.",
+        ability(
+            Trigger::Passive(Passive::AttackNeedsNamedInPlay(TR, 4)),
+            vec![],
+        ),
+    );
+    // Mega Venusaur ex: Solar Transfer
+    add(
+        m,
+        "solar_transfer_moves_grass_energy_as_often_as_you_like",
+        "As often as you like during your turn, you may use this Ability. Move a Basic Grass Energy from 1 of your Pokémon to another of your Pokémon.",
+        ability(
+            Trigger::Activated {
+                once_per_turn: false,
+                name_limit: None,
+            },
+            vec![
+                Op::Require(Cond::MyHasBench),
+                Op::Require(Cond::MyPokemonHasEnergy(Filter::BasicEnergyOfType(Grass))),
+                Op::MoveEnergy {
+                    from: Target::MyAny,
+                    to: Target::MyAny,
+                    filter: Filter::BasicEnergyOfType(Grass),
+                },
+            ],
+        ),
+    );
+    // Yveltal: Life-Locked (the hook is `effect::heal`)
+    add(
+        m,
+        "life_locked_stops_healing_the_opponents_active",
+        "Your opponent's Active Pokémon can't be healed.",
+        ability(Trigger::Passive(Passive::OppActiveCantHeal), vec![]),
+    );
+    // Chandelure: Alluring Light
+    add(
+        m,
+        "alluring_light_each_player_draws",
+        "Once during your turn, you may have each player draw a card.",
+        ability(ACT, vec![Op::Draw(Who::Both, 1)]),
+    );
+    // Cinderace: Explosiveness (the hook is `setup::legal_actions`)
+    add(
+        m,
+        "explosiveness_starts_as_the_active_pokemon",
+        "If this Pokémon is in your hand when you are setting up to play, you may put it face down in the Active Spot.",
+        ability(Trigger::Passive(Passive::StartActiveFromHand), vec![]),
+    );
+    // Archaludon ex: Assemble Alloy
+    add(
+        m,
+        "assemble_alloy_attaches_metal_to_metal_pokemon",
+        "When you play this Pokémon from your hand to evolve 1 of your Pokémon during your turn, you may attach up to 2 Basic Metal Energy cards from your discard pile to your Metal Pokémon in any way you like.",
+        ability(
+            Trigger::OnEvolveFromHand { name_limit: None },
+            vec![
+                Op::Require(Cond::InZone(
+                    Zone::Discard,
+                    Filter::BasicEnergyOfType(Metal),
+                )),
+                Op::AttachAny {
+                    zone: Zone::Discard,
+                    max: 2,
+                    min: 0,
+                    filter: Filter::BasicEnergyOfType(Metal),
+                    target: Target::MyAnyOfType(Metal),
+                },
+            ],
+        ),
+    );
+    // Galvantula: Compound Eyes (the hook is `passive::attack_bonus`)
+    add(
+        m,
+        "compound_eyes_adds_fifty_against_an_ability",
+        "Attacks used by this Pokémon do 50 more damage to your opponent's Active Pokémon that has an Ability (before applying Weakness and Resistance).",
+        ability(Trigger::Passive(Passive::DealsMoreVsAbility(50)), vec![]),
+    );
+    // Bouffalant: Curly Wall (the hook is `passive::damage_taken`)
+    add(
+        m,
+        "curly_wall_needs_another_bouffalant",
+        "As long as you have at least 1 other Bouffalant in play, all of your Basic Colorless Pokémon take 60 less damage from attacks from your opponent's Pokémon (after applying Weakness and Resistance). The effect of Curly Wall doesn't stack.",
+        ability(
+            Trigger::Passive(Passive::BasicColorlessTakesLessWithOther(60)),
+            vec![],
+        ),
+    );
+    // Relicanth: Memory Dive (the hook is `attack::attack_list`)
+    add(
+        m,
+        "memory_dive_uses_previous_evolutions_attacks",
+        "Each of your evolved Pokémon can use any attack from its previous Evolutions. (You still need the necessary Energy to use each attack.)",
+        ability(Trigger::Passive(Passive::EvolvedUseOldAttacks), vec![]),
+    );
+
     // Marnie's Grimmsnarl ex
     add(
         m,

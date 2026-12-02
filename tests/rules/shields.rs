@@ -318,6 +318,12 @@ fn ignore_defender_effects_skips_every_defender_source() {
         let game = attack(drill(), 1, InPlay::new(card, 0), None);
         assert_eq!(hits(&game, 1), vec![(Some(card), 150)]);
     }
+    // Curly Wall (Bouffalant SCR 119) with another Bouffalant on the Bench.
+    let mut s = setup(drill(), InPlay::new(print("SCR", "119"), 0));
+    s.players[1].bench = vec![InPlay::new(print("SCR", "119"), 0)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(print("SCR", "119")), 150)]);
     // Stadiums: Full Metal Lab and Neutralization Zone.
     for stadium in [full_metal_lab(), neutralization_zone()] {
         let game = attack(drill(), 1, InPlay::new(metagross(), 0), Some((stadium, 1)));

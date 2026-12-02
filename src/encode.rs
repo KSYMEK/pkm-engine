@@ -5,7 +5,7 @@ use crate::actions::{Action, Side};
 use crate::cards::{CardId, card};
 use crate::effects::PromptKind;
 use crate::observe::{MAX_CHOICES, MAX_HAND, SLOTS, choice_cards, choices_from, sorted_hand};
-use crate::rules::{self, MAX_BENCH_SLOTS, effect_prompt};
+use crate::rules::{self, MAX_BENCH_SLOTS, attack_list, effect_prompt};
 use crate::state::{Slot, State};
 
 pub const ENCODING_VERSION: u32 = 6;
@@ -262,9 +262,21 @@ fn label(state: &State, action: &Action) -> String {
                 (None, Some(d)) => Some(d),
                 (None, None) => mon(Slot::Active).map(|m| m.top()),
             };
-            match from.and_then(|d| d.attacks.get(*i as usize)) {
-                Some(a) => format!("Attack: {}", a.name),
-                None => action_text(action),
+            // The Active's own list may hold attacks of its previous Evolutions (Relicanth).
+            let own = match (copied, locked, mon(Slot::Active)) {
+                (None, None, Some(m)) if effect_prompt(state).is_none() => {
+                    attack_list(state, state.decision_player(), m)
+                        .get(*i as usize)
+                        .copied()
+                }
+                _ => None,
+            };
+            match own {
+                Some((c, j)) => format!("Attack: {}", card(c).attacks[j as usize].name),
+                None => match from.and_then(|d| d.attacks.get(*i as usize)) {
+                    Some(a) => format!("Attack: {}", a.name),
+                    None => action_text(action),
+                },
             }
         }
         Action::AttackWith { bench, index } => {

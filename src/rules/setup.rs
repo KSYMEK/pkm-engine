@@ -2,18 +2,26 @@
 
 use rand_chacha::ChaCha8Rng;
 
+use super::passive::card_passives;
 use super::{MAX_BENCH, OPENING_HAND, PRIZE_COUNT, shuffle};
 use crate::actions::Action;
 use crate::cards::{CardId, card};
+use crate::effects::Passive;
 use crate::state::{
     Decision, EventKind, InPlay, Pending, State, TurnStep, public_event, push_event,
 };
 
-/// One `ChooseCard` per distinct Basic Pokémon in hand (duplicates do not multiply actions).
-fn basics_in_hand(state: &State, player: usize) -> Vec<Action> {
+/// May `c` start as the Active Pokémon: a Basic Pokémon, or one with Cinderace's Explosiveness
+/// (put face down; it also saves its owner a mulligan).
+fn can_start(c: CardId) -> bool {
+    card(c).is_basic_pokemon() || card_passives(c).contains(&Passive::StartActiveFromHand)
+}
+
+/// One `ChooseCard` per distinct Pokémon in hand passing `ok` (duplicates do not multiply actions).
+fn in_hand(state: &State, player: usize, ok: fn(CardId) -> bool) -> Vec<Action> {
     let mut seen: Vec<CardId> = Vec::new();
     for &c in &state.players[player].hand {
-        if card(c).is_basic_pokemon() && !seen.contains(&c) {
+        if ok(c) && !seen.contains(&c) {
             seen.push(c);
         }
     }
@@ -24,11 +32,11 @@ pub(super) fn legal_actions(state: &State, player: usize, decision: Decision) ->
     match decision {
         Decision::ChooseTurnOrder => vec![Action::GoFirst, Action::GoSecond],
         Decision::MulliganDraw { max } => (0..=max).map(Action::ChooseNumber).collect(),
-        Decision::SetupActive => basics_in_hand(state, player),
+        Decision::SetupActive => in_hand(state, player, can_start),
         Decision::SetupBench => {
             let mut out = Vec::new();
             if state.players[player].bench.len() < MAX_BENCH {
-                out.extend(basics_in_hand(state, player));
+                out.extend(in_hand(state, player, |c| card(c).is_basic_pokemon()));
             }
             out.push(Action::Done);
             out
@@ -47,10 +55,7 @@ pub(super) fn draw(state: &mut State, player: usize, n: usize) {
 }
 
 fn has_basic(state: &State, player: usize) -> bool {
-    state.players[player]
-        .hand
-        .iter()
-        .any(|&c| card(c).is_basic_pokemon())
+    state.players[player].hand.iter().any(|&c| can_start(c))
 }
 
 pub(super) fn remove_from_hand(state: &mut State, player: usize, c: CardId) {

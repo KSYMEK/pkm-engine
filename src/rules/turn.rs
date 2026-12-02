@@ -404,7 +404,8 @@ pub(super) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
         Action::Retreat { to } => start_retreat(state, *to),
         Action::Attack(i) => {
             let active = state.players[cur].active.as_ref().expect("attacker exists");
-            attack::begin_attack(state, rng, active.top_card(), *i)
+            let (text_card, index) = attack::attack_list(state, cur, active)[*i as usize];
+            attack::begin_attack(state, rng, text_card, index)
         }
         Action::AttackWith { bench, index } => attack::apply_with(state, rng, *bench, *index),
         Action::EndTurn => state.step = TurnStep::Checkup,

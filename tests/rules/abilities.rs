@@ -3,14 +3,14 @@
 use pkm_engine::actions::{Action, Side};
 use pkm_engine::cards::{CardId, EnergyType};
 use pkm_engine::game::Game;
-use pkm_engine::state::{EventKind, GameResult, InPlay, Slot};
+use pkm_engine::state::{Decision, EventKind, GameResult, InPlay, Pending, Rotation, Slot};
 use pkm_engine::testing::{
     blank_state, coin_seed, energy, in_main, in_play, logged, options, print,
 };
 
 use crate::common::{
-    ability_base, can_use, charmander, choose_slot, fezandipiti, froakie, kangaskhan, latias,
-    mine_slot, sorted, use_ability, water,
+    ability_base, can_use, charmander, choose_slot, evolved, fezandipiti, froakie, hits,
+    kangaskhan, latias, mine_slot, setup, sorted, use_ability, water, with_energy,
 };
 
 fn drakloak() -> CardId {
@@ -783,4 +783,247 @@ fn rapid_vernier_switches_and_moves_energy() {
     assert_eq!(me.active.as_ref().unwrap().top_card(), charmander());
     assert_eq!(me.bench[1].top_card(), iron_leaves());
     assert!(in_main(&game));
+}
+
+fn spidops() -> CardId {
+    print("DRI", "20")
+}
+
+fn rocket_tarountula() -> CardId {
+    print("DRI", "19")
+}
+
+fn rocket_mewtwo() -> CardId {
+    print("DRI", "81")
+}
+
+fn mega_venusaur() -> CardId {
+    print("MEG", "3")
+}
+
+fn grass() -> CardId {
+    energy(EnergyType::Grass)
+}
+
+#[test]
+fn spidops_attaches_energy_to_itself() {
+    let mut s = ability_base();
+    s.players[0].bench.push(InPlay::new(spidops(), 0));
+    s.players[0].discard = vec![charmander()];
+    // No Basic Energy card in the discard pile: not offered.
+    assert!(!can_use(&Game::from_state(s.clone(), 1), Slot::Bench(0)));
+    s.players[0].discard = vec![water(), charmander()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    assert_eq!(game.legal_actions(), vec![Action::ChooseCard(water())]);
+    game.step(&Action::ChooseCard(water())).unwrap();
+    // No Pokémon to choose: it goes to Spidops, not to the Active.
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.bench[0].energy, vec![water()]);
+    assert!(me.active.as_ref().unwrap().energy.is_empty());
+    assert_eq!(me.discard, vec![charmander()]);
+    assert!(!can_use(&game, Slot::Bench(0)));
+}
+
+#[test]
+fn power_saver_needs_four_team_rocket_pokemon() {
+    let mewtwo = with_energy(rocket_mewtwo(), &[EnergyType::Psychic; 3]);
+    let mut s = setup(mewtwo, InPlay::new(charmander(), 0));
+    // Mewtwo and 2 more: 3 Team Rocket's Pokémon.
+    s.players[0].bench = vec![InPlay::new(rocket_tarountula(), 0); 2];
+    let game = Game::from_state(s.clone(), 1);
+    assert!(!game.legal_actions().contains(&Action::Attack(0)));
+    let blockers = game.attack_blockers(0);
+    assert!(blockers[0].1.as_ref().unwrap().contains("Team Rocket's"));
+    // A fourth, on the Bench.
+    s.players[0].bench.push(InPlay::new(rocket_tarountula(), 0));
+    let game = Game::from_state(s.clone(), 1);
+    assert!(game.legal_actions().contains(&Action::Attack(0)));
+    assert_eq!(game.attack_blockers(0)[0].1, None);
+    // The opponent's Team Rocket's Pokémon do not count.
+    s.players[0].bench.pop();
+    s.players[1].bench = vec![InPlay::new(rocket_tarountula(), 0); 3];
+    let game = Game::from_state(s, 1);
+    assert!(!game.legal_actions().contains(&Action::Attack(0)));
+}
+
+#[test]
+fn solar_transfer_moves_grass_energy_as_often_as_you_like() {
+    let mut s = ability_base();
+    let mut venusaur = InPlay::new(mega_venusaur(), 0);
+    venusaur.energy = vec![grass(), grass(), water()];
+    s.players[0].bench = vec![venusaur, InPlay::new(froakie(), 0)];
+    let mut game = Game::from_state(s, 1);
+    for n in 1..=2 {
+        assert!(can_use(&game, Slot::Bench(0)));
+        game.step(&use_ability(Slot::Bench(0))).unwrap();
+        game.step(&mine_slot(Slot::Bench(0))).unwrap();
+        // Only Basic Grass Energy: not the Water.
+        assert_eq!(game.legal_actions(), vec![Action::ChooseCard(grass())]);
+        game.step(&Action::ChooseCard(grass())).unwrap();
+        game.step(&mine_slot(Slot::Bench(1))).unwrap();
+        assert!(in_main(&game));
+        assert_eq!(game.state.players[0].bench[1].energy, vec![grass(); n]);
+    }
+    // As often as you like: still offered with the Energy on the other Pokémon.
+    assert!(can_use(&game, Slot::Bench(0)));
+}
+
+#[test]
+fn life_locked_stops_healing_the_opponents_active() {
+    let yveltal = print("30C", "100");
+    let snorlax = print("30C", "119");
+    // Snorlax stays Asleep on tails and heals everything at Checkup, unless the opponent has Yveltal.
+    let damage_after = |mine: Vec<InPlay>, theirs: Vec<InPlay>| {
+        let mut sleepy = InPlay::new(snorlax, 0);
+        sleepy.damage = 50;
+        sleepy.rotation = Some(Rotation::Asleep);
+        let mut s = setup(sleepy, InPlay::new(charmander(), 0));
+        s.players[0].bench = mine;
+        s.players[1].bench = theirs;
+        let seed = coin_seed(&s, &Action::EndTurn, false);
+        let mut game = Game::from_state(s, seed);
+        game.step(&Action::EndTurn).unwrap();
+        game.state.players[0].active.as_ref().unwrap().damage
+    };
+    let y = || InPlay::new(yveltal, 0);
+    assert_eq!(damage_after(vec![], vec![]), 0);
+    // The holder works from the Bench.
+    assert_eq!(damage_after(vec![], vec![y()]), 50);
+    // The owner's own Active can still be healed.
+    assert_eq!(damage_after(vec![y()], vec![]), 0);
+}
+
+#[test]
+fn alluring_light_each_player_draws() {
+    let chandelure = print("TWM", "38");
+    let mut s = ability_base();
+    s.players[0].bench.push(InPlay::new(chandelure, 0));
+    let mut game = Game::from_state(s, 1);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    assert_eq!(game.state.players[0].hand.len(), 1);
+    assert_eq!(game.state.players[1].hand.len(), 1);
+    assert!(!can_use(&game, Slot::Bench(0)));
+}
+
+#[test]
+fn explosiveness_starts_as_the_active_pokemon() {
+    let cinderace = print("MEG", "28");
+    let mut s = blank_state(0, 0);
+    s.players[0].hand = vec![cinderace, charmander()];
+    s.pending = vec![Pending {
+        player: 0,
+        decision: Decision::SetupActive,
+    }];
+    let game = Game::from_state(s.clone(), 1);
+    let mut want = vec![cinderace, charmander()];
+    want.sort();
+    assert_eq!(
+        game.legal_actions(),
+        want.into_iter().map(Action::ChooseCard).collect::<Vec<_>>()
+    );
+    // Only Cinderace in hand: still a legal start.
+    s.players[0].hand = vec![cinderace];
+    let mut game = Game::from_state(s, 1);
+    assert_eq!(game.legal_actions(), vec![Action::ChooseCard(cinderace)]);
+    game.step(&Action::ChooseCard(cinderace)).unwrap();
+    let active = game.state.players[0].active.as_ref().unwrap();
+    assert_eq!(active.top_card(), cinderace);
+}
+
+#[test]
+fn assemble_alloy_attaches_metal_to_metal_pokemon() {
+    let duraludon = print("SSP", "129");
+    let archaludon = print("SSP", "130");
+    let metal = energy(EnergyType::Metal);
+    let mut s = ability_base();
+    s.players[0].bench = vec![InPlay::new(duraludon, 0), InPlay::new(froakie(), 0)];
+    s.players[0].hand = vec![archaludon];
+    s.players[0].discard = vec![metal, metal, metal, water()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Evolve {
+        card: archaludon,
+        target: Slot::Bench(0),
+    })
+    .unwrap();
+    game.step(&Action::Yes).unwrap();
+    for _ in 0..2 {
+        assert_eq!(
+            game.legal_actions(),
+            vec![Action::ChooseCard(metal), Action::Done]
+        );
+        game.step(&Action::ChooseCard(metal)).unwrap();
+        // Only Metal Pokémon: Archaludon, not Froakie or the Active Charmander.
+        assert_eq!(game.legal_actions(), vec![mine_slot(Slot::Bench(0))]);
+        game.step(&mine_slot(Slot::Bench(0))).unwrap();
+    }
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.bench[0].energy, vec![metal, metal]);
+    assert_eq!(me.discard, vec![metal, water()]);
+}
+
+#[test]
+fn compound_eyes_adds_fifty_against_an_ability() {
+    let galvantula = || with_energy(print("SFA", "2"), &[EnergyType::Grass, EnergyType::Water]);
+    // Charmander has no Ability: Shocking Web does 50.
+    let mut game = Game::from_state(setup(galvantula(), InPlay::new(charmander(), 0)), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(charmander()), 50)]);
+    // Latias ex has one (Skyliner): 50 more.
+    let mut game = Game::from_state(setup(galvantula(), InPlay::new(latias(), 0)), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(latias()), 100)]);
+}
+
+#[test]
+fn curly_wall_needs_another_bouffalant() {
+    let bouffalant = print("SCR", "119");
+    let jet = || with_energy(print("TWM", "130"), &[EnergyType::Water]);
+    let dealt = |defender: InPlay, bench: Vec<InPlay>| {
+        let mut s = setup(jet(), defender);
+        s.players[1].bench = bench;
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Attack(0)).unwrap();
+        hits(&game, 1)[0].1
+    };
+    let b = || InPlay::new(bouffalant, 0);
+    // Alone: no wall. With another Bouffalant: 60 less. With two others: still 60.
+    assert_eq!(dealt(b(), vec![]), 70);
+    assert_eq!(dealt(b(), vec![b()]), 10);
+    assert_eq!(dealt(b(), vec![b(), b()]), 10);
+    // Not a Colorless Pokémon.
+    assert_eq!(dealt(InPlay::new(charmander(), 0), vec![b(), b()]), 70);
+}
+
+#[test]
+fn memory_dive_uses_previous_evolutions_attacks() {
+    let relicanth = print("TEF", "84");
+    let scorbunny = print("MEG", "26");
+    let stack = [scorbunny, print("MEG", "27"), print("MEG", "28")];
+    let mut s = setup(
+        evolved(&stack, &[energy(EnergyType::Fire)]),
+        InPlay::new(charmander(), 0),
+    );
+    // Without Relicanth: Turbo Flare only.
+    let attacks = |game: &Game| {
+        let all = game.legal_actions();
+        all.into_iter()
+            .filter(|a| matches!(a, Action::Attack(_)))
+            .collect::<Vec<_>>()
+    };
+    let game = Game::from_state(s.clone(), 1);
+    assert_eq!(attacks(&game), vec![Action::Attack(0)]);
+    s.players[0].bench = vec![InPlay::new(relicanth, 0)];
+    let mut game = Game::from_state(s, 1);
+    assert_eq!(
+        attacks(&game),
+        vec![Action::Attack(0), Action::Attack(1), Action::Attack(2)]
+    );
+    let names: Vec<String> = game.attack_blockers(0).into_iter().map(|a| a.0).collect();
+    assert_eq!(names, vec!["Turbo Flare", "Jumping Kick", "Wild Kick"]);
+    // Attack(2) is Scorbunny's Wild Kick (30), paid with the Fire Energy.
+    game.step(&Action::Attack(2)).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(charmander()), 30)]);
 }

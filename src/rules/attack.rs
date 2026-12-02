@@ -23,15 +23,14 @@ pub(super) fn legal_actions(state: &State, out: &mut Vec<Action>) {
     let Some(active) = &state.players[cur].active else {
         return;
     };
-    if guard(state, active).is_some() {
+    if guard(state, cur, active).is_some() {
         return;
     }
     // The Active's units, once per decision: every attack (also a Benched one) is paid by them.
     let units = energy::units(state, cur, active);
-    let top = active.top_card();
-    for i in 0..active.top().attacks.len() as u8 {
-        if blocker(state, cur, active, top, i, &units).is_none() {
-            out.push(Action::Attack(i));
+    for (n, &(text_card, i)) in attack_list(state, cur, active).iter().enumerate() {
+        if blocker(state, cur, active, text_card, i, &units).is_none() {
+            out.push(Action::Attack(n as u8));
         }
     }
     if passive::has_passive(state, cur, Slot::Active, Passive::UseBenchAttacks) {
@@ -46,11 +45,30 @@ pub(super) fn legal_actions(state: &State, out: &mut Vec<Action>) {
     }
 }
 
-/// Why the current player's Active can't attack at all now: Asleep, Paralyzed or a `CantAttack`
-/// marker (the first turn is checked per attack, by `blocker`).
-fn guard(state: &State, active: &InPlay) -> Option<String> {
+/// The attacks `player`'s Active can use, as (card they are printed on, index there): those of its
+/// top card, then, with a working Relicanth, those of its previous Evolutions from the top down.
+/// `Attack(n)` is entry `n`; at most `MAX_ATTACKS` (4, the action space) are offered.
+// ponytail: a stack with more than 4 attacks loses the last ones; widen the action space then.
+pub(crate) fn attack_list(state: &State, player: usize, active: &InPlay) -> Vec<(CardId, u8)> {
+    let mut list: Vec<(CardId, u8)> = (0..active.top().attacks.len() as u8)
+        .map(|i| (active.top_card(), i))
+        .collect();
+    if passive::any_in_play(state, player, Passive::EvolvedUseOldAttacks) {
+        for &c in active.cards.iter().rev().skip(1) {
+            list.extend((0..card(c).attacks.len() as u8).map(|i| (c, i)));
+        }
+    }
+    list.truncate(4);
+    list
+}
+
+/// Why the Active of `player` can't attack at all now: Asleep, Paralyzed, a `CantAttack` marker or
+/// Power Saver (the first turn is checked per attack, by `blocker`).
+fn guard(state: &State, player: usize, active: &InPlay) -> Option<String> {
     let why = if has(active, state.turn, MarkerKind::CantAttack) {
         "this Pokémon can't attack during this turn"
+    } else if !passive::attack_allowed(state, player, active) {
+        "this Pokémon can't attack without enough Team Rocket's Pokémon in play"
     } else if active.rotation == Some(Rotation::Asleep) {
         "this Pokémon is Asleep"
     } else if matches!(active.rotation, Some(Rotation::Paralyzed { .. })) {
@@ -108,15 +126,15 @@ pub fn attack_blockers(state: &State, player: usize) -> Vec<(String, Option<Stri
     let Some(active) = &state.players[player].active else {
         return Vec::new();
     };
-    let guard = guard(state, active);
+    let guard = guard(state, player, active);
     let units = energy::units(state, player, active);
-    let top = active.top_card();
-    (0..active.top().attacks.len() as u8)
-        .map(|i| {
-            let name = active.top().attacks[i as usize].name.clone();
+    attack_list(state, player, active)
+        .into_iter()
+        .map(|(text_card, i)| {
+            let name = card(text_card).attacks[i as usize].name.clone();
             let why = guard
                 .clone()
-                .or_else(|| blocker(state, player, active, top, i, &units));
+                .or_else(|| blocker(state, player, active, text_card, i, &units));
             (name, why)
         })
         .collect()

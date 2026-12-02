@@ -1532,6 +1532,25 @@ pub enum Passive {
     /// Stadium: attacks of every Pokémon whose name starts with the text (both players') do `more`
     /// more damage to the opponent's Active (Postwick; `passive::attack_bonus`).
     StadiumNamedDealsMore(&'static str, u16),
+    /// Ability: while it works, the opponent's Active Pokémon can't be healed (Yveltal;
+    /// `effect::heal`).
+    OppActiveCantHeal,
+    /// Ability: this Pokémon can't attack unless its owner has `n` or more Pokémon whose name starts
+    /// with the text in play (Team Rocket's Mewtwo ex; `attack::guard`).
+    AttackNeedsNamedInPlay(&'static str, u8),
+    /// Ability: this Pokémon's attacks do `n` more damage to the opponent's Active when it has an
+    /// Ability (Galvantula; `passive::attack_bonus`).
+    DealsMoreVsAbility(u16),
+    /// Ability: with another Pokémon named like the holder in play, the owner's Basic Colorless
+    /// Pokémon take `n` less attack damage, once however many holders (Bouffalant;
+    /// `passive::damage_taken`).
+    BasicColorlessTakesLessWithOther(u16),
+    /// Ability: each of the owner's evolved Pokémon can use the attacks of its previous Evolutions
+    /// (Relicanth; `attack::attack_list`).
+    EvolvedUseOldAttacks,
+    /// Ability: this card in the opening hand may be put face down as the Active Pokémon
+    /// (Cinderace; `setup::legal_actions`).
+    StartActiveFromHand,
 }
 
 #[derive(Debug)]

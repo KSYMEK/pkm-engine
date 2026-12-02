@@ -832,6 +832,38 @@ pub(crate) fn damage_taken(
             }
         }
     }
+    // Curly Wall: once, whatever the number of working holders with another copy in play.
+    if plays_as_basic(target) && types(target).contains(&EnergyType::Colorless) {
+        let wall = pl
+            .active
+            .iter()
+            .chain(&pl.bench)
+            .enumerate()
+            .filter_map(|(i, holder)| {
+                let at = if i == 0 {
+                    Slot::Active
+                } else {
+                    Slot::Bench(i as u8 - 1)
+                };
+                passives(holder).iter().find_map(|&p| match p {
+                    Passive::BasicColorlessTakesLessWithOther(n)
+                        if abilities_on(state, player, at)
+                            && pl
+                                .active
+                                .iter()
+                                .chain(&pl.bench)
+                                .filter(|m| m.top().name == holder.top().name)
+                                .count()
+                                > 1 =>
+                    {
+                        Some(n)
+                    }
+                    _ => None,
+                })
+            })
+            .max();
+        d = d.saturating_sub(wall.unwrap_or(0));
+    }
     if matches!(slot, Slot::Bench(_))
         && (bench_safe(state, player, slot)
             || (fits(Filter::PokemonNoRuleBox, defender)
@@ -1019,6 +1051,14 @@ pub(crate) fn attack_bonus(state: &State, owner: usize, vs_ex: bool) -> u16 {
         for &p in passives(atk) {
             match p {
                 Passive::DamagedDealsMore(more) if atk.damage >= 20 => n += more,
+                Passive::DealsMoreVsAbility(more)
+                    if state.players[1 - owner]
+                        .active
+                        .as_ref()
+                        .is_some_and(|d| fits_mon(Filter::PokemonWithAbility, d)) =>
+                {
+                    n += more;
+                }
                 Passive::HpAndDamageWithEnergy(t, _, more)
                     if energy::count(state, owner, atk, Filter::EnergyOfType(t)) > 0 =>
                 {
@@ -1029,6 +1069,31 @@ pub(crate) fn attack_bonus(state: &State, owner: usize, vs_ex: bool) -> u16 {
         }
     }
     n
+}
+
+/// Power Saver: may the Active of `player` attack? Not without enough Pokémon of its owner named
+/// like the holder's text in play, while the Ability works.
+pub(crate) fn attack_allowed(state: &State, player: usize, active: &InPlay) -> bool {
+    let Some(Slot::Active) = locate(state, active).map(|l| l.1) else {
+        return true;
+    };
+    for &p in passives(active) {
+        if let Passive::AttackNeedsNamedInPlay(prefix, n) = p
+            && abilities_on(state, player, Slot::Active)
+        {
+            let pl = &state.players[player];
+            let have = pl
+                .active
+                .iter()
+                .chain(&pl.bench)
+                .filter(|m| m.top().name.starts_with(prefix))
+                .count();
+            if have < n as usize {
+                return false;
+            }
+        }
+    }
+    true
 }
 
 /// Step 2: how much less the attacks of player `attacker`'s Active do to the opponent's Active,

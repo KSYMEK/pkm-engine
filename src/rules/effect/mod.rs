@@ -662,6 +662,10 @@ pub(crate) fn heal(state: &mut State, player: usize, slot: Slot, amount: u16) ->
     } else {
         amount
     };
+    // Yveltal's Life-Locked: the Active Pokémon of its owner's opponent can't be healed.
+    if slot == Slot::Active && passive::any_in_play(state, 1 - player, Passive::OppActiveCantHeal) {
+        return 0;
+    }
     let Some(mon) = state.players[player].slot_mut(slot) else {
         return 0;
     };
