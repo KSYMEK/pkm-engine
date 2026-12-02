@@ -162,12 +162,17 @@ pub(crate) fn evolve_window(state: &State, mon: &InPlay) -> bool {
     state.turn > 2 || evolves_early(state, mon)
 }
 
-/// May card `c` evolve `mon` now as far as "put into play this turn" goes: it was put into play
-/// (or evolved) in an earlier turn, `mon` has a working Eevee Ability, or an `EvolveSameTurn(t)`
-/// Stadium is in play with `t` among the types of `mon` and of `c`. The first-turn limit is
-/// `evolve_window`.
+/// May card `c` evolve `mon` now as far as "put into play this turn" goes: `mon` has a working
+/// Eevee Ability, or `evolve_by_printed_rules`. The first-turn limit is `evolve_window`.
 pub(crate) fn may_evolve_now(state: &State, mon: &InPlay, c: CardId) -> bool {
-    if mon.turn_played < state.turn || evolves_early(state, mon) {
+    evolves_early(state, mon) || evolve_by_printed_rules(state, mon, c)
+}
+
+/// Like `may_evolve_now` without Eevee: a card that prints its own restriction (Grand Tree) keeps
+/// it. `mon` was put into play (or evolved) in an earlier turn, or an `EvolveSameTurn(t)` Stadium
+/// is in play with `t` among the types of `mon` and of `c`.
+pub(crate) fn evolve_by_printed_rules(state: &State, mon: &InPlay, c: CardId) -> bool {
+    if mon.turn_played < state.turn {
         return true;
     }
     match stadium_passive(state) {

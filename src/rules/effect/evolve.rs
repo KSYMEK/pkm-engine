@@ -23,10 +23,12 @@ pub(super) fn basic_may_evolve(state: &State, owner: usize) -> bool {
 /// The owner's Basic Pokémon the deck card `c` may evolve now, by the normal evolution rules:
 /// not on the owner's first turn, and not a Pokémon put into play this turn (Grand Tree).
 fn evolve_slots(state: &State, owner: usize, c: CardId) -> Vec<(Side, Slot)> {
+    // Grand Tree prints its own restriction: Eevee's Ability does not lift it.
+    if state.turn <= 2 {
+        return Vec::new();
+    }
     target_slots(state, owner, Target::MyBasic, |m| {
-        passive::evolve_window(state, m)
-            && evolves_onto(c, m)
-            && passive::may_evolve_now(state, m, c)
+        evolves_onto(c, m) && passive::evolve_by_printed_rules(state, m, c)
     })
 }
 

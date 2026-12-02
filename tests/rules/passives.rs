@@ -440,6 +440,15 @@ fn eevee_evolves_on_the_first_turn_and_the_turn_it_is_played() {
     assert!(can(s.clone(), Slot::Active));
     s.players[0].active = Some(InPlay::new(print("TWM", "135"), 0));
     assert!(!can(s.clone(), Slot::Active));
+    // The second player's first turn (turn 2).
+    let mut s = board(2, 1);
+    s.players[1].hand = vec![vaporeon_ex()];
+    s.players[1].active = Some(InPlay::new(eevee(), 0));
+    assert!(
+        Game::from_state(s, 1)
+            .legal_actions()
+            .contains(&evolve(Slot::Active))
+    );
     // The turn it was played (turn 5), in the Active Spot only.
     let mut s = board(5, 0);
     s.players[0].hand = vec![vaporeon_ex()];

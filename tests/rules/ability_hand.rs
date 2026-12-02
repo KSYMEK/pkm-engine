@@ -303,10 +303,9 @@ fn fiery_flapping_needs_articuno_and_zapdos_in_play() {
     assert!(can_use(&game, Slot::Active));
     game.step(&use_ability(Slot::Active)).unwrap();
     // Only the Basic Fire Energy is offered, and it goes onto Moltres at once.
-    assert!(in_main(&game) || options(&game).0 == vec![fire()]);
-    if !in_main(&game) {
-        game.step(&Action::ChooseCard(fire())).unwrap();
-    }
+    // The Energy is asked for (only the Basic Fire Energy); the Pokémon is This, never a choice.
+    assert_eq!(game.legal_actions(), vec![Action::ChooseCard(fire())]);
+    game.step(&Action::ChooseCard(fire())).unwrap();
     assert!(in_main(&game));
     let me = &game.state.players[0];
     assert_eq!(me.active.as_ref().unwrap().energy, vec![fire()]);
@@ -342,9 +341,9 @@ fn stone_arms_attaches_fighting_energy_to_a_fighting_pokemon() {
         vec![mine_slot(Slot::Bench(0)), mine_slot(Slot::Bench(1))]
     );
     game.step(&mine_slot(Slot::Bench(1))).unwrap();
-    if !in_main(&game) {
-        game.step(&Action::ChooseCard(fighting)).unwrap();
-    }
+    // After the Pokémon, the Basic Fighting Energy is asked for.
+    assert_eq!(game.legal_actions(), vec![Action::ChooseCard(fighting)]);
+    game.step(&Action::ChooseCard(fighting)).unwrap();
     assert!(in_main(&game));
     let me = &game.state.players[0];
     assert_eq!(me.bench[1].energy, vec![fighting]);

@@ -598,3 +598,18 @@ fn lively_stadium_adds_hp_to_basics() {
     assert!(logged(&game, EventKind::KnockOut).is_empty());
     assert_eq!(game.state.players[1].active.as_ref().unwrap().damage, 100);
 }
+
+#[test]
+fn grand_tree_keeps_its_own_limits_for_an_eevee_with_boosted_evolution() {
+    // Eevee SSP 143 (Boosted Evolution), Vaporeon ex PRE 23 in the deck.
+    let (eevee, vaporeon) = (print("SSP", "143"), print("PRE", "23"));
+    // First turn, and put into play this turn: Eevee's Ability does not lift Grand Tree's text.
+    for (turn, played) in [(1, 0), (3, 3)] {
+        let mut s = trainer_base(turn);
+        s.stadium = Some((grand_tree(), 1));
+        s.players[0].active = Some(InPlay::new(eevee, played));
+        s.players[0].deck = vec![vaporeon, water()];
+        let game = Game::from_state(s, 1);
+        assert!(!game.legal_actions().contains(&Action::UseStadium));
+    }
+}
