@@ -1195,6 +1195,25 @@ mod tests {
         assert!(!holds(&s, 0, &trainer, dark));
     }
 
+    /// Poké Vital A is not moved by `DiscardIntoDeck` and does not satisfy an `InZone` condition
+    /// of the discard pile by itself; other Items do.
+    #[test]
+    fn poke_vital_a_stays_in_the_discard_pile() {
+        let (vital, ball) = (print("SFA", "62"), print("MEG", "131"));
+        let source = Source::Trainer(ball);
+        let mut s = base();
+        s.players[0].discard = vec![vital];
+        let in_discard = Cond::InZone(Zone::Discard, Filter::Item);
+        assert!(!holds(&s, 0, &source, in_discard));
+        s.players[0].discard.push(ball);
+        assert!(holds(&s, 0, &source, in_discard));
+
+        let mut rng = ChaCha8Rng::seed_from_u64(0);
+        deck::execute(&mut s, &mut rng, 0, Op::DiscardIntoDeck(Filter::Item));
+        assert_eq!(s.players[0].discard, vec![vital]);
+        assert_eq!(s.players[0].deck, vec![ball]);
+    }
+
     #[test]
     #[should_panic(expected = "only allowed at the start")]
     fn require_after_other_ops_panics() {

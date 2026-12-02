@@ -30,6 +30,14 @@ fn evolve_slots(state: &State, owner: usize, c: CardId) -> Vec<(Side, Slot)> {
     })
 }
 
+/// The owner's Pokémon the deck card `c` evolves from, except one that already evolved this turn
+/// (Salvatore lifts only the "put into play this turn" limit, not "once per turn").
+fn salvatore_slots(state: &State, owner: usize, c: CardId) -> Vec<(Side, Slot)> {
+    target_slots(state, owner, Target::MyAny, |m| {
+        evolves_onto(c, m) && !(m.cards.len() > 1 && m.turn_played == state.turn)
+    })
+}
+
 /// Options of an evolve choice op right now.
 pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
     let me = &state.players[f.owner];
@@ -63,16 +71,10 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         // Salvatore: any of the owner's Pokémon, the deck card must pass the filter.
         Op::EvolveFromDeckWith(filter) => match f.held.first() {
             None => {
-                let any = |c| {
-                    fits(filter, c)
-                        && !target_slots(state, f.owner, Target::MyAny, |m| evolves_onto(c, m))
-                            .is_empty()
-                };
+                let any = |c| fits(filter, c) && !salvatore_slots(state, f.owner, c).is_empty();
                 choose_or_done(distinct(&me.deck, any), !me.deck.is_empty())
             }
-            Some(&c) => slot_actions(target_slots(state, f.owner, Target::MyAny, |m| {
-                evolves_onto(c, m)
-            })),
+            Some(&c) => slot_actions(salvatore_slots(state, f.owner, c)),
         },
         // The Pokémon `EvolveFromDeck(MyBasic)` just evolved (`attached`), once more.
         Op::EvolveAgainFromDeck => match f.attached.and_then(|(p, s)| state.players[p].slot(s)) {

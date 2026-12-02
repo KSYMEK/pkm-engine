@@ -328,6 +328,13 @@ fn ignore_defender_effects_skips_every_defender_source() {
     let game = attack(shred, 0, holding(charmander(), haban()), None);
     assert_eq!(hits(&game, 1), vec![(Some(charmander()), 70)]);
     assert_eq!(their_tool(&game), Some(haban()));
+    // Tool: Sacred Charm takes 30 less from an attacker with an Ability, except for Swift.
+    let sacred = print("PFL", "93");
+    // Ledian (Glittering Star Pattern, an Ability) Swift (70) is not cut by it.
+    let ledian = with_energy(print("PR-SV", "133"), &[Water; 2]);
+    let game = attack(ledian, 0, holding(charmander(), sacred), None);
+    assert_eq!(hits(&game, 1), vec![(Some(charmander()), 70)]);
+    assert_eq!(their_tool(&game), Some(sacred));
     // Acerola's Mischief: the marker stops Pokémon ex, so it is a defender-side source too.
     let mut safe = InPlay::new(charmander(), 0);
     safe.markers.push(marker(MarkerKind::SafeFromEx));

@@ -775,3 +775,35 @@ fn salvatore_evolves_with_a_card_without_abilities() {
     play_trainer(&mut game, salvatore());
     assert_eq!(trainer_options(&game), (vec![], true));
 }
+
+#[test]
+fn salvatore_cannot_evolve_a_pokemon_twice_in_a_turn() {
+    let (dreepy, drakloak, dragapult) = (
+        print("TWM", "128"),
+        print("TWM", "129"),
+        print("TWM", "130"),
+    );
+    let board = |turn: u16, played: u16, stack: &[CardId]| {
+        let mut s = trainer_base(turn);
+        s.players[0].hand = vec![salvatore()];
+        s.players[0].deck = vec![water(), dragapult];
+        let mut mon = InPlay::new(stack[stack.len() - 1], played);
+        mon.cards = stack.to_vec();
+        s.players[0].active = Some(mon);
+        let mut game = Game::from_state(s, 1);
+        play_trainer(&mut game, salvatore());
+        trainer_options(&game)
+    };
+    // Drakloak evolved this turn: Dragapult ex is not offered. Evolved last turn: it is.
+    assert_eq!(board(3, 3, &[dreepy, drakloak]), (vec![], true));
+    assert_eq!(board(3, 2, &[dreepy, drakloak]), (vec![dragapult], true));
+    // A Basic put into play this turn, and one from setup on the owner's first turn, are offered.
+    let mut s = trainer_base(2);
+    s.players[0].hand = vec![salvatore()];
+    s.players[0].deck = vec![print("PFL", "12")];
+    s.players[0].active = Some(InPlay::new(charmander(), 0));
+    s.players[0].bench = vec![InPlay::new(froakie(), 2)];
+    let mut game = Game::from_state(s, 1);
+    play_trainer(&mut game, salvatore());
+    assert_eq!(trainer_options(&game), (vec![print("PFL", "12")], true));
+}
