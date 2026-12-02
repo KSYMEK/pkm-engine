@@ -94,6 +94,7 @@ pub(crate) fn advance(state: &mut State, rng: &mut ChaCha8Rng) {
 
 fn advance_steps(state: &mut State, rng: &mut ChaCha8Rng) {
     loop {
+        knockout::coin_prizes(state, rng);
         if state.is_over() || !state.pending.is_empty() {
             return;
         }

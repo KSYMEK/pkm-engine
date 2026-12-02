@@ -1253,6 +1253,13 @@ pub enum Trigger {
     /// Tool: at the end of its owner's turn, before Pokémon Checkup, while the holder is Active
     /// (Powerglass; `effect::end_of_turn_tool`).
     EndOfTurnActive,
+    /// Ability: the owner's Pokémon with it, Knocked Out by damage from an attack of the opponent's
+    /// Pokémon, runs the program afterwards, with `active_only` only from the Active Spot (Maractus,
+    /// Pecharunt; `knockout::resolve_knockouts`). The frame is the owner's; `Target::Attacker` is
+    /// the attacking Pokémon.
+    OnKnockedOut {
+        active_only: bool,
+    },
 }
 
 /// Rules of a card that need no program steps, only a hook in the engine.
@@ -1553,6 +1560,24 @@ pub enum Passive {
     /// Ability: this card in the opening hand may be put face down as the Active Pokémon
     /// (Cinderace; `setup::legal_actions`).
     StartActiveFromHand,
+    /// Ability: this Pokémon gets `n` more HP per Prize card the opponent has taken (Brambleghast;
+    /// `passive::max_hp`).
+    HpPerOppPrizeTaken(u16),
+    /// Ability: with a Pokémon of the owner passing the filter in play, this Pokémon's attacks do
+    /// `n` more damage to the opponent's Active (Seviper; `passive::attack_bonus`).
+    DealsMoreWithInPlay(Filter, u16),
+    /// Ability: attacks of the owner's Pokémon passing the filter do `n` more damage to the
+    /// opponent's Active; per working holder, or once however many with `stacks` false (Lilligant,
+    /// Hop's Snorlax; `passive::attack_bonus`).
+    TeamDealsMore {
+        filter: Filter,
+        n: u16,
+        stacks: bool,
+    },
+    /// Ability: when the opponent's Active is Knocked Out, flip a coin; heads takes 1 more Prize
+    /// card, once however many holders (Togekiss; `knockout::resolve_knockouts`,
+    /// `knockout::coin_prizes`).
+    ExtraPrizeOnKoCoin,
 }
 
 #[derive(Debug)]

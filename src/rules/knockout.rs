@@ -1,12 +1,15 @@
 //! Knockouts, prizes, win conditions and promotion of a new active Pokémon.
 
-use super::effect::attacker_slot;
+use rand_chacha::ChaCha8Rng;
+
+use super::checkup::flip_coin;
+use super::effect::{ability_trigger, attacker_slot, push_frame};
 use super::passive::{self, knocked_out};
 use crate::actions::{Action, Side};
 use crate::cards::CardId;
 use crate::effects::{Passive, Trigger, rule_effect};
 use crate::state::{
-    Decision, EventKind, GameResult, InPlay, Pending, Slot, State, public_event, push_event,
+    Decision, EventKind, GameResult, InPlay, Pending, Slot, Source, State, public_event, push_event,
 };
 
 /// Prize cards the Knocked Out Pokémon `mon` (of `player`, at `slot`) gives. The printed value;
@@ -125,6 +128,74 @@ fn prizes_of_knocked_out(state: &State, player: usize) -> usize {
     value
 }
 
+/// The `OnKnockedOut` Abilities of the Pokémon Knocked Out by damage from an attack, while they
+/// work (Maractus, Pecharunt), as (owner, source), found before any Pokémon leaves play.
+fn knocked_out_reactions(state: &State) -> Vec<(usize, Source)> {
+    let mut found = Vec::new();
+    for owner in 0..2 {
+        let p = &state.players[owner];
+        let bench = p.bench.iter().enumerate();
+        let bench = bench.map(|(i, m)| (Slot::Bench(i as u8), m));
+        for (slot, mon) in p.active.iter().map(|m| (Slot::Active, m)).chain(bench) {
+            if !mon.hit_by_attack
+                || !knocked_out(state, mon)
+                || !passive::abilities_on(state, owner, slot)
+            {
+                continue;
+            }
+            let card = mon.top_card();
+            for index in 0..mon.top().abilities.len() as u8 {
+                if let Some(Trigger::OnKnockedOut { active_only }) = ability_trigger(card, index)
+                    && (!active_only || slot == Slot::Active)
+                {
+                    found.push((owner, Source::Ability { slot, card, index }));
+                }
+            }
+        }
+    }
+    found
+}
+
+/// Wonder Kiss: the players who take a Prize card for a Knocked Out Active Pokémon while they
+/// have a working Togekiss in play get a coin (`coin_prizes`), once however many Togekiss.
+fn mark_coin_prizes(state: &mut State) {
+    for owner in 0..2 {
+        let taker = 1 - owner;
+        let active_out = state.players[owner]
+            .active
+            .as_ref()
+            .is_some_and(|m| knocked_out(state, m));
+        if active_out && passive::any_in_play(state, taker, Passive::ExtraPrizeOnKoCoin) {
+            state.coin_prizes[taker] = true;
+        }
+    }
+}
+
+/// Wonder Kiss: flips the owed coins (the current player's first); heads takes 1 more Prize
+/// card, and the last one wins. Runs before every automatic step (`rules::advance`), the first
+/// place after a Knock Out that has the game RNG.
+pub(crate) fn coin_prizes(state: &mut State, rng: &mut ChaCha8Rng) {
+    for taker in [state.current, 1 - state.current] {
+        if !state.coin_prizes[taker] {
+            continue;
+        }
+        state.coin_prizes[taker] = false;
+        if state.is_over() || state.players[taker].prizes.is_empty() {
+            continue;
+        }
+        if flip_coin(state, rng, taker) {
+            take_prize(state, taker);
+            push_event(state, public_event(EventKind::Prizes, taker, None, 1));
+            if state.players[taker].prizes.is_empty() {
+                state.result = Some(GameResult::Win(taker));
+                state.effects.clear();
+                state.pending.clear();
+                state.queued.clear();
+            }
+        }
+    }
+}
+
 /// Discards every Pokémon of `player` that is knocked out.
 fn discard_knocked_out(state: &mut State, player: usize) {
     let mut gone: Vec<InPlay> = Vec::new();
@@ -177,6 +248,7 @@ pub(crate) fn take_prize(state: &mut State, player: usize) {
 /// Removes knocked-out Pokémon, awards prizes, decides the game or asks for promotions.
 pub(crate) fn resolve_knockouts(state: &mut State) {
     let mut took = [false; 2];
+    let mut reactions = Vec::new();
     // Most calls find nothing Knocked Out: then no prize count and no discard pass. The rest
     // still runs (a fossil discarded from play leaves no Pokémon or an empty Active).
     let any_ko = state.players.iter().any(|p| {
@@ -184,6 +256,8 @@ pub(crate) fn resolve_knockouts(state: &mut State) {
         all.any(|m| knocked_out(state, m))
     });
     if any_ko {
+        reactions = knocked_out_reactions(state);
+        mark_coin_prizes(state);
         // Prizes first, for everyone: no Pokémon leaves play before all values are known.
         let values = [
             prizes_of_knocked_out(state, 0),
@@ -231,6 +305,11 @@ pub(crate) fn resolve_knockouts(state: &mut State) {
     if state.is_over() {
         state.pending.clear();
         return;
+    }
+
+    // Maractus and Pecharunt answer once the Knocked Out Pokémon are gone.
+    for (owner, source) in reactions {
+        push_frame(state, owner, source);
     }
 
     // The current player is pushed last, so that player promotes first.

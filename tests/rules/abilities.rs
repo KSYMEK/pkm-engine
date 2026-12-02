@@ -4,14 +4,16 @@ use pkm_engine::actions::{Action, Side};
 use pkm_engine::cards::{CardId, EnergyType};
 use pkm_engine::effects::MarkerKind;
 use pkm_engine::game::Game;
-use pkm_engine::state::{Decision, EventKind, GameResult, InPlay, Marker, Pending, Rotation, Slot};
+use pkm_engine::state::{
+    Decision, EventKind, GameResult, InPlay, Marker, Pending, Rotation, Slot, State,
+};
 use pkm_engine::testing::{
     blank_state, coin_seed, energy, in_main, in_play, logged, options, print,
 };
 
 use crate::common::{
-    ability_base, can_use, charmander, choose_slot, evolved, fezandipiti, froakie, hits,
-    kangaskhan, latias, mine_slot, setup, sorted, use_ability, water, with_energy,
+    ability_base, can_use, charmander, choose_slot, damage_on, dragapult, evolved, fezandipiti,
+    froakie, hits, kangaskhan, latias, mine_slot, setup, sorted, use_ability, water, with_energy,
 };
 
 fn drakloak() -> CardId {
@@ -1061,4 +1063,274 @@ fn inherited_attacks_use_the_attackers_cost_modifiers() {
     held.tool = Some(print("SSP", "169"));
     assert!(!wild_kick_legal(held.clone(), false));
     assert!(wild_kick_legal(held, true));
+}
+
+fn mega_absol() -> CardId {
+    print("MEG", "86")
+}
+
+#[test]
+fn resilient_soul_adds_fifty_hp_per_prize_taken() {
+    // Brambleghast (100 HP, 40 damage on it) is hit for 70 by Dragapult ex.
+    let hit = |opp_prizes: usize| {
+        let mut brambleghast = InPlay::new(print("TEF", "21"), 0);
+        brambleghast.damage = 40;
+        let mut s = setup(with_energy(dragapult(), &[EnergyType::Water]), brambleghast);
+        s.players[1].bench = vec![InPlay::new(charmander(), 0)];
+        s.players[0].prizes.truncate(opp_prizes);
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Attack(0)).unwrap();
+        game
+    };
+    // 6 Prize cards left (none taken): 110 damage Knocks it Out.
+    assert!(hit(6).state.players[1].active.is_none());
+    // The opponent took 1 Prize card: 150 HP, it stays.
+    assert_eq!(hit(5).state.players[1].active.as_ref().unwrap().damage, 110);
+    // The opponent took 2: 200 HP.
+    assert!(hit(4).state.players[1].active.is_some());
+}
+
+#[test]
+fn excited_power_needs_a_darkness_mega_ex() {
+    let dark = [EnergyType::Darkness; 3];
+    let dealt = |bench: Vec<InPlay>| {
+        let mut s = setup(
+            with_energy(print("PFL", "62"), &dark),
+            InPlay::new(kangaskhan(), 0),
+        );
+        s.players[0].bench = bench;
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Attack(0)).unwrap();
+        hits(&game, 1)[0].1
+    };
+    assert_eq!(dealt(vec![]), 120);
+    assert_eq!(dealt(vec![InPlay::new(mega_absol(), 0)]), 240);
+    // A Darkness ex that is not a Mega Evolution does not count.
+    assert_eq!(dealt(vec![InPlay::new(fezandipiti(), 0)]), 120);
+    // Nor does a Mega Evolution of another type.
+    assert_eq!(dealt(vec![InPlay::new(kangaskhan(), 0)]), 120);
+}
+
+#[test]
+fn sunny_day_adds_twenty_for_grass_and_fire_pokemon() {
+    let lilligant = || InPlay::new(print("JTG", "7"), 0);
+    let dealt = |attacker: InPlay, bench: Vec<InPlay>| {
+        let mut s = setup(attacker, InPlay::new(kangaskhan(), 0));
+        s.players[0].bench = bench;
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Attack(0)).unwrap();
+        hits(&game, 1)[0].1
+    };
+    let grass = || with_energy(print("JTG", "7"), &[EnergyType::Grass; 3]);
+    // Lilligant's own Spinning Attack (Grass): 60 + 20.
+    assert_eq!(dealt(grass(), vec![]), 80);
+    // Two Lilligant: 20 each.
+    assert_eq!(dealt(grass(), vec![lilligant()]), 100);
+    // A Fire Pokémon attacking with Lilligant on the Bench: 20 more (Charmander's attack).
+    let fire = || with_energy(charmander(), &[EnergyType::Fire; 3]);
+    let plain = dealt(fire(), vec![]);
+    assert_eq!(dealt(fire(), vec![lilligant()]), plain + 20);
+    // A Psychic Pokémon (Togekiss) gets nothing.
+    let psychic = || with_energy(print("SSP", "72"), &[EnergyType::Psychic; 3]);
+    assert_eq!(dealt(psychic(), vec![lilligant()]), 140);
+}
+
+#[test]
+fn extra_helpings_adds_thirty_for_hops_pokemon_and_does_not_stack() {
+    let snorlax = || InPlay::new(print("JTG", "117"), 0);
+    let dealt = |bench: Vec<InPlay>| {
+        let dubwool = with_energy(print("JTG", "136"), &[EnergyType::Water; 3]);
+        let mut s = setup(dubwool, InPlay::new(kangaskhan(), 0));
+        s.players[0].bench = bench;
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Attack(0)).unwrap();
+        hits(&game, 1)[0].1
+    };
+    assert_eq!(dealt(vec![]), 80);
+    assert_eq!(dealt(vec![snorlax()]), 110);
+    assert_eq!(dealt(vec![snorlax(), snorlax()]), 110);
+    // A Pokémon that is not a Hop's Pokémon gets nothing.
+    let mut s = setup(
+        with_energy(print("SSP", "72"), &[EnergyType::Psychic; 3]),
+        InPlay::new(kangaskhan(), 0),
+    );
+    s.players[0].bench = vec![snorlax()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(hits(&game, 1)[0].1, 140);
+}
+
+fn wonder_kiss_state(togekiss: usize) -> State {
+    let attacker = with_energy(print("SSP", "72"), &[EnergyType::Water; 3]);
+    let mut s = setup(attacker, InPlay::new(charmander(), 0));
+    s.players[1].bench = vec![InPlay::new(charmander(), 0)];
+    s.players[0].bench = vec![InPlay::new(print("SSP", "72"), 0); togekiss - 1];
+    s
+}
+
+#[test]
+fn wonder_kiss_takes_a_prize_on_heads_once() {
+    let attack = Action::Attack(0);
+    for togekiss in [1, 2] {
+        let s = wonder_kiss_state(togekiss);
+        let heads = coin_seed(&s, &attack, true);
+        let mut game = Game::from_state(s.clone(), heads);
+        game.step(&attack).unwrap();
+        // Charmander's 1 Prize card and 1 more, with one coin however many Togekiss.
+        assert_eq!(game.state.players[0].prizes.len(), 4);
+        assert_eq!(logged(&game, EventKind::CoinFlip).len(), 1);
+        let tails = coin_seed(&s, &attack, false);
+        let mut game = Game::from_state(s, tails);
+        game.step(&attack).unwrap();
+        assert_eq!(game.state.players[0].prizes.len(), 5);
+    }
+    // No Togekiss: no coin.
+    let mut s = wonder_kiss_state(1);
+    s.players[0].active = Some(with_energy(dragapult(), &[EnergyType::Water]));
+    s.players[1].active.as_mut().unwrap().damage = 20;
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.state.players[0].prizes.len(), 5);
+    assert!(logged(&game, EventKind::CoinFlip).is_empty());
+}
+
+#[test]
+fn wonder_kiss_can_win_the_game() {
+    let attack = Action::Attack(0);
+    let mut s = wonder_kiss_state(1);
+    s.players[0].prizes.truncate(2);
+    let heads = coin_seed(&s, &attack, true);
+    let mut game = Game::from_state(s, heads);
+    game.step(&attack).unwrap();
+    assert_eq!(game.state.result, Some(GameResult::Win(0)));
+}
+
+#[test]
+fn exploding_needles_puts_six_counters_on_the_attacker() {
+    let attack = |maractus_damage: u16, attacker_damage: u16| {
+        let mut maractus = InPlay::new(print("JTG", "8"), 0);
+        maractus.damage = maractus_damage;
+        let mut atk = with_energy(dragapult(), &[EnergyType::Water]);
+        atk.damage = attacker_damage;
+        let mut s = setup(atk, maractus);
+        s.players[0].bench = vec![InPlay::new(charmander(), 0)];
+        s.players[1].bench = vec![InPlay::new(charmander(), 0)];
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Attack(0)).unwrap();
+        // Every Knocked Out player promotes their Benched Pokémon.
+        while !game.state.pending.is_empty() {
+            game.step(&mine_slot(Slot::Bench(0))).unwrap();
+        }
+        game
+    };
+    // Knocked Out in the Active Spot: 6 counters on the attacker.
+    let game = attack(50, 0);
+    assert_eq!(damage_on(&game, 0, Slot::Active), 60);
+    // Not Knocked Out: nothing.
+    let game = attack(0, 0);
+    assert_eq!(damage_on(&game, 0, Slot::Active), 0);
+    // The counters can Knock the attacker Out: Dragapult ex gives 2 Prize cards.
+    let game = attack(50, 300);
+    assert_eq!(game.state.players[1].prizes.len(), 4);
+    assert_eq!(game.state.players[0].prizes.len(), 5);
+}
+
+#[test]
+fn electric_streamer_attaches_lightning_to_iono_pokemon_as_often_as_you_like() {
+    let lightning = energy(EnergyType::Lightning);
+    let mut s = ability_base();
+    s.players[0].bench = vec![InPlay::new(print("JTG", "53"), 0)];
+    s.players[0].hand = vec![water(), lightning, lightning];
+    let mut game = Game::from_state(s, 1);
+    for _ in 0..2 {
+        game.step(&use_ability(Slot::Bench(0))).unwrap();
+        // Only the Iono's Pokémon is offered, not the Active Charmander.
+        assert_eq!(game.legal_actions(), vec![mine_slot(Slot::Bench(0))]);
+        game.step(&mine_slot(Slot::Bench(0))).unwrap();
+        game.step(&Action::ChooseCard(lightning)).unwrap();
+    }
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].bench[0].energy, vec![lightning; 2]);
+    // No Lightning left in hand: not offered.
+    assert!(!can_use(&game, Slot::Bench(0)));
+}
+
+#[test]
+fn flashing_draw_discards_lightning_from_itself_and_draws_to_six() {
+    let lightning = energy(EnergyType::Lightning);
+    let mut s = ability_base();
+    s.players[0].bench = vec![with_energy(print("JTG", "55"), &[EnergyType::Water])];
+    s.players[0].hand = vec![water(); 2];
+    // Without a Basic Lightning Energy on it: not usable.
+    assert!(!can_use(&Game::from_state(s.clone(), 1), Slot::Bench(0)));
+    s.players[0].bench[0].energy = vec![lightning, water()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    if !in_main(&game) {
+        game.step(&Action::ChooseCard(lightning)).unwrap();
+    }
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.bench[0].energy, vec![water()]);
+    assert_eq!(me.discard, vec![lightning]);
+    assert_eq!(me.hand.len(), 6);
+    assert!(!can_use(&game, Slot::Bench(0)));
+}
+
+#[test]
+fn reconstitute_discards_two_cards_then_draws_one() {
+    let mut s = ability_base();
+    s.players[0].bench = vec![InPlay::new(print("DRI", "155"), 0)];
+    s.players[0].hand = vec![water()];
+    // One card in hand is not enough.
+    assert!(!can_use(&Game::from_state(s.clone(), 1), Slot::Bench(0)));
+    s.players[0].hand = vec![water(), charmander(), water()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    game.step(&Action::ChooseCard(charmander())).unwrap();
+    game.step(&Action::ChooseCard(water())).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.discard, vec![charmander(), water()]);
+    assert_eq!(me.hand.len(), 2);
+    assert_eq!(me.deck.len(), 9);
+    assert!(!can_use(&game, Slot::Bench(0)));
+}
+
+#[test]
+fn final_chain_searches_for_any_card_when_knocked_out_by_an_attack() {
+    let pecharunt = print("ASC", "143");
+    let state = || {
+        let mut p = InPlay::new(pecharunt, 0);
+        p.damage = 20;
+        let mut s = setup(with_energy(dragapult(), &[EnergyType::Water]), p);
+        s.players[1].bench = vec![InPlay::new(charmander(), 0)];
+        s.players[1].deck = vec![froakie(), charmander(), water()];
+        s
+    };
+    let mut game = Game::from_state(state(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    // The Knocked Out Pokémon's owner promotes, then searches (on the opponent's turn).
+    game.step(&mine_slot(Slot::Bench(0))).unwrap();
+    assert_eq!(game.state.decision_player(), 1);
+    // Private: the attacker sees no candidates, the owner sees the deck's cards.
+    assert_eq!(game.observe(0).choices, [0; 64]);
+    assert_ne!(game.observe(1).choices, [0; 64]);
+    assert_eq!(
+        options(&game),
+        (sorted(vec![froakie(), charmander(), water()]), true)
+    );
+    game.step(&Action::ChooseCard(froakie())).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[1];
+    // The searched card, then the draw of their own turn that follows.
+    assert_eq!(me.hand, vec![froakie(), water()]);
+    assert_eq!(me.deck.len(), 1);
+    // Not Knocked Out (30 more damage needed): nothing happens.
+    let mut s = state();
+    s.players[1].active.as_mut().unwrap().damage = 0;
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[1].hand, vec![water()]);
 }

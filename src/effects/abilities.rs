@@ -4,7 +4,7 @@ use super::{
     ACT, Cond, Dest, Filter, Op, Passive, Table, Target, Trigger, Who, Zone, ability, add, search,
 };
 use crate::cards::EnergyType;
-use crate::cards::EnergyType::{Colorless, Darkness, Fighting, Fire, Grass, Metal};
+use crate::cards::EnergyType::{Colorless, Darkness, Fighting, Fire, Grass, Lightning, Metal};
 use crate::state::Special;
 
 /// "Has Team Rocket in its name": every current card uses the "Team Rocket's " prefix.
@@ -1223,6 +1223,148 @@ pub(super) fn add_all(m: &mut Table) {
                     target: Target::MyAnyOfType(Fighting),
                 },
             ],
+        ),
+    );
+    // Brambleghast: Resilient Soul (the hook is `passive::max_hp`)
+    add(
+        m,
+        "resilient_soul_adds_fifty_hp_per_prize_taken",
+        "This Pokémon gets +50 HP for each Prize card your opponent has taken.",
+        ability(Trigger::Passive(Passive::HpPerOppPrizeTaken(50)), vec![]),
+    );
+    // Maractus: Exploding Needles (the hook is `knockout::resolve_knockouts`)
+    add(
+        m,
+        "exploding_needles_puts_six_counters_on_the_attacker",
+        "If this Pokémon is in the Active Spot and is Knocked Out by damage from an attack from your opponent's Pokémon, put 6 damage counters on the Attacking Pokémon.",
+        ability(
+            Trigger::OnKnockedOut { active_only: true },
+            vec![Op::CountersOn {
+                n: 6,
+                per: None,
+                target: Target::Attacker,
+            }],
+        ),
+    );
+    // Seviper: Excited Power (the hook is `passive::attack_bonus`)
+    add(
+        m,
+        "excited_power_needs_a_darkness_mega_ex",
+        "If you have any Darkness Mega Evolution Pokémon ex in play, attacks used by this Pokémon do 120 more damage to your opponent's Active Pokémon (before applying Weakness and Resistance).",
+        ability(
+            Trigger::Passive(Passive::DealsMoreWithInPlay(
+                Filter::MegaExOfType(Darkness),
+                120,
+            )),
+            vec![],
+        ),
+    );
+    // Togekiss: Wonder Kiss (the hook is `knockout::resolve_knockouts`)
+    add(
+        m,
+        "wonder_kiss_takes_a_prize_on_heads_once",
+        "When your opponent's Active Pokémon is Knocked Out, flip a coin. If heads, take 1 more Prize card. The effect of Wonder Kiss doesn't stack.",
+        ability(Trigger::Passive(Passive::ExtraPrizeOnKoCoin), vec![]),
+    );
+    // Lilligant: Sunny Day (the hook is `passive::attack_bonus`)
+    add(
+        m,
+        "sunny_day_adds_twenty_for_grass_and_fire_pokemon",
+        "Attacks used by your Grass Pokémon and Fire Pokémon do 20 more damage to your opponent's Active Pokémon (before applying Weakness and Resistance).",
+        ability(
+            Trigger::Passive(Passive::TeamDealsMore {
+                filter: Filter::AnyOf(&[Filter::PokemonOfType(Grass), Filter::PokemonOfType(Fire)]),
+                n: 20,
+                stacks: true,
+            }),
+            vec![],
+        ),
+    );
+    // Iono's Bellibolt ex: Electric Streamer
+    add(
+        m,
+        "electric_streamer_attaches_lightning_to_iono_pokemon_as_often_as_you_like",
+        "As often as you like during your turn, you may attach a Basic Lightning Energy card from your hand to 1 of your Iono's Pokémon.",
+        ability(
+            Trigger::Activated {
+                once_per_turn: false,
+                name_limit: None,
+            },
+            vec![
+                Op::Require(Cond::InZone(
+                    Zone::Hand,
+                    Filter::BasicEnergyOfType(Lightning),
+                )),
+                Op::AttachFromHand {
+                    max: 1,
+                    min: 1,
+                    filter: Filter::BasicEnergyOfType(Lightning),
+                    target: Target::MyNamed("Iono's "),
+                },
+            ],
+        ),
+    );
+    // Iono's Kilowattrel: Flashing Draw
+    add(
+        m,
+        "flashing_draw_discards_lightning_from_itself_and_draws_to_six",
+        "You must discard a Basic Lightning Energy from this Pokémon in order to use this Ability. Once during your turn, you may draw cards until you have 6 cards in your hand.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::ThisHasEnergyCard(Filter::BasicEnergyOfType(
+                    Lightning,
+                ))),
+                Op::DiscardEnergyFrom(Target::This, Filter::BasicEnergyOfType(Lightning)),
+                Op::DrawUntil {
+                    hand: 6,
+                    may: false,
+                },
+            ],
+        ),
+    );
+    // Pecharunt (ASC 143): Final Chain (the hook is `knockout::resolve_knockouts`)
+    add(
+        m,
+        "final_chain_searches_for_any_card_when_knocked_out_by_an_attack",
+        "If this Pokémon is Knocked Out by damage from an attack from your opponent's Pokémon, search your deck for a card and put it into your hand. Then, shuffle your deck.",
+        ability(
+            Trigger::OnKnockedOut { active_only: false },
+            vec![
+                search(Zone::Deck, Filter::Any, 1, Dest::Hand),
+                Op::ShuffleDeck,
+            ],
+        ),
+    );
+    // Team Rocket's Porygon-Z: Reconstitute
+    add(
+        m,
+        "reconstitute_discards_two_cards_then_draws_one",
+        "You must discard 2 cards from your hand in order to use this Ability. Once during your turn, you may draw a card.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::OtherCardsInHand(1)),
+                Op::DiscardFromHand {
+                    count: 2,
+                    filter: Filter::Any,
+                },
+                Op::Draw(Who::Me, 1),
+            ],
+        ),
+    );
+    // Hop's Snorlax: Extra Helpings (the hook is `passive::attack_bonus`)
+    add(
+        m,
+        "extra_helpings_adds_thirty_for_hops_pokemon_and_does_not_stack",
+        "Attacks used by your Hop's Pokémon do 30 more damage to your opponent's Active Pokémon (before applying Weakness and Resistance). The effect of Extra Helpings doesn't stack.",
+        ability(
+            Trigger::Passive(Passive::TeamDealsMore {
+                filter: Filter::NamePrefix("Hop's "),
+                n: 30,
+                stacks: false,
+            }),
+            vec![],
         ),
     );
 }

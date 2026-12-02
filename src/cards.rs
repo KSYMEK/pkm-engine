@@ -272,6 +272,7 @@ fn is_ability(t: Trigger) -> bool {
             | Trigger::FromHand { .. }
             | Trigger::OnEvolveFromHand { .. }
             | Trigger::OnDamagedActive
+            | Trigger::OnKnockedOut { .. }
             | Trigger::Passive(_)
     )
 }

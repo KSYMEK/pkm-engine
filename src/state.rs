@@ -484,6 +484,9 @@ pub struct State {
     pub reattach: Vec<CardId>,
     /// Triggered effects (owner, source) waiting for the attack to end, oldest first.
     pub queued: Vec<(usize, Source)>,
+    /// By player: a Wonder Kiss coin for a Knocked Out Active Pokémon is still to be flipped
+    /// (`knockout::coin_prizes`); never seen between two decisions.
+    pub coin_prizes: [bool; 2],
     /// The game ended as a Tie because of the turn or action limit.
     pub truncated: bool,
     /// What neither deck has; only the rules' hooks read it.

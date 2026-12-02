@@ -147,6 +147,7 @@ pub(super) fn energy_owner(
     match target {
         Target::OppActive => Some((1 - f.owner, Slot::Active)),
         Target::Attacker => attacker_slot(state, f.owner),
+        Target::This => Some((f.owner, this_slot(f))),
         _ => f.target,
     }
 }

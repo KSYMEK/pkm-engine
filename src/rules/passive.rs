@@ -610,7 +610,9 @@ pub fn max_hp(state: &State, mon: &InPlay) -> u16 {
     let hp_ability = |p: &Passive| {
         matches!(
             p,
-            Passive::HpPerEnergy(..) | Passive::HpAndDamageWithEnergy(..)
+            Passive::HpPerEnergy(..)
+                | Passive::HpAndDamageWithEnergy(..)
+                | Passive::HpPerOppPrizeTaken(_)
         )
     };
     if passives(mon).iter().any(hp_ability)
@@ -626,6 +628,10 @@ pub fn max_hp(state: &State, mon: &InPlay) -> u16 {
                     if energy::count(state, owner, mon, Filter::EnergyOfType(t)) > 0 =>
                 {
                     hp += n;
+                }
+                Passive::HpPerOppPrizeTaken(n) => {
+                    let left = state.players[1 - owner].prizes.len();
+                    hp += n * PRIZE_COUNT.saturating_sub(left) as u16;
                 }
                 _ => {}
             }
@@ -1025,6 +1031,8 @@ pub(crate) fn attack_bonus(state: &State, owner: usize, vs_ex: bool) -> u16 {
         n += more;
     }
     let holders = pl.active.iter().chain(&pl.bench).enumerate();
+    // "Doesn't stack" bonuses already counted.
+    let mut once: Vec<Passive> = Vec::new();
     for (i, holder) in holders {
         let slot = if i == 0 {
             Slot::Active
@@ -1045,6 +1053,18 @@ pub(crate) fn attack_bonus(state: &State, owner: usize, vs_ex: bool) -> u16 {
             {
                 n += more;
             }
+            if let Passive::TeamDealsMore {
+                filter,
+                n: more,
+                stacks,
+            } = p
+                && fits_mon(filter, atk)
+                && abilities_on(state, owner, slot)
+                && (stacks || !once.contains(&p))
+            {
+                once.push(p);
+                n += more;
+            }
         }
     }
     if abilities_on(state, owner, Slot::Active) {
@@ -1061,6 +1081,11 @@ pub(crate) fn attack_bonus(state: &State, owner: usize, vs_ex: bool) -> u16 {
                 }
                 Passive::HpAndDamageWithEnergy(t, _, more)
                     if energy::count(state, owner, atk, Filter::EnergyOfType(t)) > 0 =>
+                {
+                    n += more;
+                }
+                Passive::DealsMoreWithInPlay(f, more)
+                    if pl.active.iter().chain(&pl.bench).any(|m| fits_mon(f, m)) =>
                 {
                     n += more;
                 }
