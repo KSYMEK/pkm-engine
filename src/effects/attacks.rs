@@ -5,7 +5,7 @@ use super::{
     search,
 };
 use crate::cards::EnergyType;
-use crate::cards::EnergyType::Grass;
+use crate::cards::EnergyType::{Grass, Lightning, Psychic};
 use crate::state::Special;
 
 /// "Has Team Rocket in its name": every current card uses the "Team Rocket's " prefix.
@@ -601,6 +601,135 @@ pub(super) fn add_all(m: &mut Table) {
         "This attack does 60 more damage for each Prize card your opponent took during their last turn.",
         attack(vec![
             Op::BonusPer(60, Count::OppPrizesTakenLastTurn),
+            Op::AttackDamage,
+        ]),
+    );
+    // Sylveon: Mystical Return
+    add(
+        m,
+        "mystical_return_shuffles_a_chosen_benched_pokemon_into_their_deck",
+        "Flip a coin. If heads, choose 1 of your opponent's Benched Pokémon. Shuffle that Pokémon and all attached cards into their deck.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::FlipOrStop,
+            Op::ShuffleOppBenchedIntoDeck,
+        ]),
+    );
+    // Espeon ex: Amazez
+    add(
+        m,
+        "amazez_devolves_each_evolved_pokemon_of_theirs",
+        "Devolve each of your opponent's evolved Pokémon by shuffling the highest Stage Evolution card on it into your opponent's deck.",
+        attack(vec![Op::AttackDamage, Op::DevolveOpp]),
+    );
+    // Volbeat: Quick Sign (the hook is `attack::blocker`)
+    add(
+        m,
+        "quick_sign_can_attack_on_the_first_turn_of_the_player_who_goes_first",
+        "If you go first, you can use this attack during your first turn. Search your deck for up to 2 Basic Pokémon and put them onto your Bench. Then, shuffle your deck.",
+        attack(vec![
+            Op::AttackFirstTurn,
+            Op::AttackDamage,
+            search(Zone::Deck, Filter::BasicPokemon, 2, Dest::Bench),
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Volbeat: Coordinated Strike
+    add(
+        m,
+        "coordinated_strike_needs_illumise_on_the_bench",
+        "If Illumise is on your Bench, this attack does 60 more damage.",
+        attack(vec![
+            Op::BonusDamage(
+                60,
+                Cond::CountAtLeast(
+                    Count::Pokemon(Target::MyBench, Filter::NamePrefix("Illumise")),
+                    1,
+                ),
+            ),
+            Op::AttackDamage,
+        ]),
+    );
+    // Cynthia's Spiritomb: Raging Curse
+    add(
+        m,
+        "raging_curse_counts_counters_on_benched_cynthias_pokemon_and_skips_weakness",
+        "This attack does 10 damage for each damage counter on all of your Benched Cynthia's Pokémon. This attack's damage isn't affected by Weakness.",
+        attack(vec![
+            Op::Times(Count::DamageCounters(Target::MyBenchNamed("Cynthia's "))),
+            Op::Ignore(Ignore::Weakness),
+            Op::AttackDamage,
+        ]),
+    );
+    // Mega Audino ex: Kaleidowaltz
+    add(
+        m,
+        "kaleidowaltz_attaches_two_basic_energy_per_heads",
+        "Flip 3 coins. For each heads, search your deck for up to 2 Basic Energy cards and attach them to your Pokémon in any way you like. Then, shuffle your deck.",
+        attack(vec![
+            Op::FlipCoinsTimes(3),
+            Op::AttackDamage,
+            Op::AttachAnyTimes {
+                zone: Zone::Deck,
+                per: 2,
+                filter: Filter::BasicEnergy,
+                target: Target::MyAny,
+            },
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Mega Heracross ex: Juggernaut Horn
+    add(
+        m,
+        "juggernaut_horn_adds_the_damage_taken_from_attacks_last_turn",
+        "If this Pokémon was damaged by an attack during your opponent's last turn, this attack does that much more damage.",
+        attack(vec![
+            Op::BonusPer(1, Count::DamageTakenLastTurn),
+            Op::AttackDamage,
+        ]),
+    );
+    // Dedenne: Tail Generator
+    add(
+        m,
+        "tail_generator_attaches_up_to_the_energy_on_their_pokemon",
+        "Choose Basic Lightning Energy cards from your discard pile up to the amount of Energy attached to all of your opponent's Pokémon and attach them to your Lightning Pokémon in any way you like.",
+        attack(vec![
+            Op::Times(Count::Energy(Target::OppAny, Filter::Energy)),
+            Op::AttackDamage,
+            Op::AttachAnyTimes {
+                zone: Zone::Discard,
+                per: 1,
+                filter: Filter::BasicEnergyOfType(Lightning),
+                target: Target::MyAnyOfType(Lightning),
+            },
+        ]),
+    );
+    // Mega Gardevoir ex: Overflowing Wishes
+    add(
+        m,
+        "overflowing_wishes_attaches_a_psychic_energy_to_each_benched_pokemon",
+        "For each of your Benched Pokémon, search your deck for a Basic Psychic Energy card and attach it to that Pokémon. Then, shuffle your deck.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::StopUnless(Cond::HasTarget(Target::MyBench)),
+            Op::AttachToEachBenchedFromDeck(Filter::BasicEnergyOfType(Psychic)),
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Ethan's Typhlosion: Buddy Blast
+    add(
+        m,
+        "buddy_blast_counts_ethans_adventure_in_the_discard_pile",
+        "This attack does 60 more damage for each Ethan's Adventure card in your discard pile.",
+        attack(vec![
+            Op::BonusPer(
+                60,
+                Count::InZone(
+                    Who::Me,
+                    Zone::Discard,
+                    Filter::NamePrefix("Ethan's Adventure"),
+                ),
+            ),
             Op::AttackDamage,
         ]),
     );

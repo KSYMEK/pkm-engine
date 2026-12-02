@@ -567,3 +567,19 @@ fn whirling_envy_ignores_only_weakness() {
     // Other Pokémon are hit the same way.
     assert_eq!(dealt(20, mon(charmander())), Some(110));
 }
+
+#[test]
+fn coordinated_strike_needs_illumise_on_the_bench() {
+    // Volbeat TWM 9 Coordinated Strike (index 1, [C, C]): 20, +60 if Illumise is on your Bench.
+    let illumise = print("TWM", "10");
+    let mut s = duel(print("TWM", "9"), &[Grass, Grass]);
+    assert_eq!(hit(&s, 1), Some(20));
+    s.players[0].bench = vec![mon(charmander())];
+    assert_eq!(hit(&s, 1), Some(20));
+    s.players[0].bench.push(mon(illumise));
+    assert_eq!(hit(&s, 1), Some(80));
+    // Not when Illumise is the Active Pokémon.
+    let mut s = duel(illumise, &[Grass, Grass]);
+    s.players[0].bench = vec![mon(print("TWM", "9"))];
+    assert_ne!(hit(&s, 1), Some(80));
+}

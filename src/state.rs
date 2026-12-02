@@ -50,6 +50,11 @@ pub struct InPlay {
     /// The turn this Pokémon last moved from the Bench to the Active Spot (`turn::swap_active`,
     /// promotion after a Knock Out); 0 = never. Set for any such move, also the opponent's gust.
     pub to_active_turn: u16,
+    /// The turn `attack_damage` was taken in; 0 = never.
+    pub attack_damage_turn: u16,
+    /// Damage this Pokémon took from the opponent's attacks during `attack_damage_turn`
+    /// (`damage::deal_attack_damage`); Mega Heracross ex's Juggernaut Horn reads it.
+    pub attack_damage: u16,
 }
 
 impl InPlay {
@@ -68,6 +73,8 @@ impl InPlay {
             hit_by_attack: false,
             attacked_turn: 0,
             to_active_turn: 0,
+            attack_damage_turn: 0,
+            attack_damage: 0,
         }
     }
 

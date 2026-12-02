@@ -11,7 +11,7 @@ use super::marker::has;
 use super::passive;
 use crate::actions::Action;
 use crate::cards::{CardId, card};
-use crate::effects::{MarkerKind, Passive};
+use crate::effects::{MarkerKind, Op, Passive, attack_effect_at};
 use crate::state::{
     EventKind, InPlay, Rotation, Slot, Source, State, TurnStep, public_event, push_event,
 };
@@ -46,12 +46,10 @@ pub(super) fn legal_actions(state: &State, out: &mut Vec<Action>) {
     }
 }
 
-/// Why the current player's Active can't attack at all now: the first turn, Asleep, Paralyzed
-/// or a `CantAttack` marker.
+/// Why the current player's Active can't attack at all now: Asleep, Paralyzed or a `CantAttack`
+/// marker (the first turn is checked per attack, by `blocker`).
 fn guard(state: &State, active: &InPlay) -> Option<String> {
-    let why = if state.turn == 1 {
-        "the player who goes first can't attack in their first turn"
-    } else if has(active, state.turn, MarkerKind::CantAttack) {
+    let why = if has(active, state.turn, MarkerKind::CantAttack) {
         "this Pokémon can't attack during this turn"
     } else if active.rotation == Some(Rotation::Asleep) {
         "this Pokémon is Asleep"
@@ -74,6 +72,12 @@ fn blocker(
     units: &[Unit],
 ) -> Option<String> {
     let attack = &card(text_card).attacks[i as usize];
+    // Volbeat's Quick Sign may be used in the first turn.
+    let first_turn_ok =
+        attack_effect_at(text_card, i).is_some_and(|e| e.ops.contains(&Op::AttackFirstTurn));
+    if state.turn == 1 && !first_turn_ok {
+        return Some("the player who goes first can't attack in their first turn".to_string());
+    }
     if has(
         active,
         state.turn,

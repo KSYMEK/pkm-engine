@@ -11,8 +11,8 @@ use pkm_engine::state::{Decision, EventKind, GameResult, InPlay, Rotation, Slot,
 use pkm_engine::testing::{energy, logged, options, print};
 
 use crate::common::{
-    cant_attack_marker, charmander, choose_slot, damage_on, dragapult, froakie, kangaskhan, latias,
-    setup, sorted, water, with_energy,
+    cant_attack_marker, charmander, choose_slot, damage_on, dragapult, evolved, froakie,
+    kangaskhan, latias, mine, setup, sorted, theirs, water, with_energy,
 };
 
 fn munkidori() -> CardId {
@@ -711,5 +711,311 @@ fn colorful_catch_finds_different_energy_types() {
     assert_eq!(me.deck.len(), 5);
     assert_eq!(logged(&game, EventKind::Reveal).len(), 2);
     assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    assert_eq!((game.state.turn, game.state.current), (4, 1));
+}
+
+fn meg_abra() -> CardId {
+    print("MEG", "54")
+}
+fn meg_kadabra() -> CardId {
+    print("MEG", "55")
+}
+fn meg_alakazam() -> CardId {
+    print("MEG", "56")
+}
+
+#[test]
+fn mystical_return_shuffles_a_chosen_benched_pokemon_into_their_deck() {
+    use pkm_engine::effects::MarkerKind;
+    use pkm_engine::state::Marker;
+    use pkm_engine::testing::coin_seed;
+    // Sylveon SFA 22 Mystical Return (index 0, [P]): flip a coin; heads: 1 of their Benched
+    // Pokémon and all attached cards go into their deck.
+    let fire = energy(EnergyType::Fire);
+    let mut s = setup(
+        with_energy(print("SFA", "22"), &[Psychic]),
+        InPlay::new(charmander(), 0),
+    );
+    let tooled = {
+        let mut m = evolved(&[meg_abra(), meg_kadabra()], &[water(), fire]);
+        m.damage = 20;
+        m
+    };
+    s.players[1].bench = vec![InPlay::new(froakie(), 0), tooled];
+    let deck = s.players[1].deck.len();
+    let go = |s: &State, heads: bool| {
+        let seed = coin_seed(s, &Action::Attack(0), heads);
+        let mut game = Game::from_state(s.clone(), seed);
+        game.step(&Action::Attack(0)).unwrap();
+        game
+    };
+    // Tails: nothing is asked.
+    let game = go(&s, false);
+    assert_eq!(game.state.players[1].bench.len(), 2);
+    assert_eq!((game.state.turn, game.state.current), (4, 1));
+    // Heads: any Benched Pokémon; its whole stack and Energy go into the deck, which is shuffled.
+    let mut game = go(&s, true);
+    assert_eq!(
+        game.legal_actions(),
+        vec![theirs(Slot::Bench(0)), theirs(Slot::Bench(1))]
+    );
+    game.step(&theirs(Slot::Bench(1))).unwrap();
+    let opp = &game.state.players[1];
+    assert_eq!(opp.bench.len(), 1);
+    // They drew a card for their turn: the deck and the hand hold the 4 cards together.
+    let held: Vec<CardId> = opp.deck.iter().chain(&opp.hand).copied().collect();
+    assert_eq!(held.len(), deck + 4);
+    for c in [meg_abra(), meg_kadabra(), fire] {
+        assert!(held.contains(&c));
+    }
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    assert_eq!((game.state.turn, game.state.current), (4, 1));
+    // An effect shield keeps a Benched Pokémon out of the choice; with no other, nothing is asked.
+    let mut shielded = s.clone();
+    let protect = Marker {
+        kind: MarkerKind::PreventEffects,
+        turn: 3,
+    };
+    shielded.players[1].bench[0].markers.push(protect);
+    let game = go(&shielded, true);
+    assert_eq!(game.legal_actions(), vec![theirs(Slot::Bench(1))]);
+    shielded.players[1].bench[1].markers.push(protect);
+    let game = go(&shielded, true);
+    assert_eq!(game.state.players[1].bench.len(), 2);
+    assert_eq!((game.state.turn, game.state.current), (4, 1));
+    // No Benched Pokémon: nothing is asked either.
+    s.players[1].bench.clear();
+    assert_eq!(go(&s, true).state.turn, 4);
+}
+
+#[test]
+fn amazez_devolves_each_evolved_pokemon_of_theirs() {
+    use pkm_engine::effects::MarkerKind;
+    use pkm_engine::state::Marker;
+    // Espeon ex PRE 34 Amazez (index 1, [G, P, D]): each of their evolved Pokémon loses its
+    // highest Stage card into their deck (shuffled); damage stays, conditions end, too much
+    // damage Knocks it Out.
+    let attacker = || {
+        with_energy(
+            print("PRE", "34"),
+            &[EnergyType::Grass, Psychic, EnergyType::Darkness],
+        )
+    };
+    let mut active = evolved(&[meg_abra(), meg_kadabra(), meg_alakazam()], &[water()]);
+    active.damage = 40;
+    active.poisoned = true;
+    let mut doomed = evolved(&[meg_abra(), meg_kadabra()], &[]);
+    doomed.damage = 60;
+    let mut s = setup(attacker(), active);
+    s.players[1].bench = vec![doomed, InPlay::new(charmander(), 0)];
+    let deck = s.players[1].deck.len();
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(1)).unwrap();
+    let opp = &game.state.players[1];
+    let now = opp.active.as_ref().unwrap();
+    assert_eq!(now.cards, vec![meg_abra(), meg_kadabra()]);
+    assert_eq!((now.damage, now.poisoned, now.energy.len()), (40, false, 1));
+    // Abra has 50 HP: 60 damage Knocks it Out; the Basic Charmander is left alone.
+    assert_eq!(opp.bench.len(), 1);
+    assert_eq!(opp.bench[0].top_card(), charmander());
+    assert_eq!(opp.discard, vec![meg_abra()]);
+    // Alakazam and Kadabra went into the deck; Abra is in the discard pile.
+    let held: Vec<CardId> = opp.deck.iter().chain(&opp.hand).copied().collect();
+    assert_eq!(held.len(), deck + 2);
+    assert!(held.contains(&meg_alakazam()) && held.contains(&meg_kadabra()));
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    assert_eq!(game.state.players[0].prizes.len(), 5);
+    // An effect shield on a Pokémon keeps its stack as it is.
+    s.players[1].bench[0].markers.push(Marker {
+        kind: MarkerKind::PreventEffects,
+        turn: 3,
+    });
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(1)).unwrap();
+    let opp = &game.state.players[1];
+    assert_eq!(opp.bench[0].cards, vec![meg_abra(), meg_kadabra()]);
+    assert_eq!(opp.active.as_ref().unwrap().cards.len(), 2);
+    // Nothing evolved: no shuffle.
+    let mut s = setup(attacker(), InPlay::new(charmander(), 0));
+    s.players[1].bench = vec![InPlay::new(froakie(), 0)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(1)).unwrap();
+    assert!(logged(&game, EventKind::Shuffle).is_empty());
+}
+
+#[test]
+fn quick_sign_can_attack_on_the_first_turn_of_the_player_who_goes_first() {
+    // Volbeat TWM 9 Quick Sign (index 0, [C]): usable in the first turn; Coordinated Strike
+    // (index 1) is not. Up to 2 Basic Pokémon from the deck onto the Bench, then a shuffle.
+    let volbeat = || with_energy(print("TWM", "9"), &[EnergyType::Grass; 2]);
+    let mut s = setup(volbeat(), InPlay::new(charmander(), 0));
+    s.turn = 1;
+    s.first_player = 0;
+    s.players[0].deck = vec![water(), froakie(), charmander(), water(), froakie()];
+    let game = Game::from_state(s.clone(), 1);
+    assert!(game.legal_actions().contains(&Action::Attack(0)));
+    assert!(!game.legal_actions().contains(&Action::Attack(1)));
+    let blockers = game.attack_blockers(0);
+    assert_eq!(blockers[0], ("Quick Sign".to_string(), None));
+    assert!(blockers[1].1.as_deref().unwrap().contains("first turn"));
+    let mut game = game;
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(
+        options(&game),
+        (sorted(vec![froakie(), charmander()]), true)
+    );
+    game.step(&Action::ChooseCard(froakie())).unwrap();
+    game.step(&Action::ChooseCard(charmander())).unwrap();
+    let me = &game.state.players[0];
+    assert_eq!(me.bench.len(), 2);
+    assert_eq!(me.deck.len(), 3);
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    assert_eq!((game.state.turn, game.state.current), (2, 1));
+    // Not in the first turn: both attacks are legal as usual.
+    s.turn = 3;
+    let game = Game::from_state(s, 1);
+    assert!(game.legal_actions().contains(&Action::Attack(1)));
+}
+
+#[test]
+fn kaleidowaltz_attaches_two_basic_energy_per_heads() {
+    // Mega Audino ex ASC 172 Kaleidowaltz (index 0, [C]): flip 3 coins; for each heads, up to 2
+    // Basic Energy from the deck onto your Pokémon in any way; shuffle.
+    let (fire, grass) = (energy(EnergyType::Fire), energy(EnergyType::Grass));
+    let mut s = setup(
+        with_energy(print("ASC", "172"), &[Water]),
+        InPlay::new(charmander(), 0),
+    );
+    s.players[0].bench = vec![InPlay::new(froakie(), 0)];
+    s.players[0].deck = vec![fire, fire, fire, fire, fire, grass, charmander()];
+    let flips = |seed: u64| {
+        let mut game = Game::from_state(s.clone(), seed);
+        game.step(&Action::Attack(0)).unwrap();
+        game
+    };
+    let heads = |game: &Game| {
+        logged(game, EventKind::CoinFlip)
+            .iter()
+            .filter(|c| c.2 == 1)
+            .count()
+    };
+    let seed_of = |want: usize| (0..512).find(|&seed| heads(&flips(seed)) == want).unwrap();
+    let mut game = flips(seed_of(1));
+    // 1 heads: up to 2 cards, Energy only, each to any of my Pokémon; `Done` any time.
+    assert_eq!(options(&game), (sorted(vec![fire, grass]), true));
+    game.step(&Action::ChooseCard(grass)).unwrap();
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    game.step(&Action::ChooseCard(fire)).unwrap();
+    game.step(&mine(Slot::Active)).unwrap();
+    // Two attached: the search is over.
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    let me = &game.state.players[0];
+    assert_eq!(me.bench[0].energy, vec![grass]);
+    assert_eq!(me.active.as_ref().unwrap().energy, vec![water(), fire]);
+    assert_eq!((game.state.turn, game.state.current), (4, 1));
+    // 3 heads: 6 cards possible; `Done` ends early.
+    let mut game = flips(seed_of(3));
+    for _ in 0..4 {
+        game.step(&Action::ChooseCard(fire)).unwrap();
+        game.step(&mine(Slot::Active)).unwrap();
+    }
+    assert!(options(&game).1);
+    game.step(&Action::Done).unwrap();
+    assert_eq!(
+        game.state.players[0].active.as_ref().unwrap().energy.len(),
+        5
+    );
+    assert_eq!((game.state.turn, game.state.current), (4, 1));
+    // 0 heads: nothing is asked.
+    let game = flips(seed_of(0));
+    assert_eq!((game.state.turn, game.state.current), (4, 1));
+    assert_eq!(game.state.players[0].deck.len(), 7);
+}
+
+#[test]
+fn overflowing_wishes_attaches_a_psychic_energy_to_each_benched_pokemon() {
+    // Mega Gardevoir ex MEG 60 Overflowing Wishes (index 0, [P]): for each Benched Pokémon, a
+    // Basic Psychic Energy from the deck onto it; shuffle. The deck is hidden: `Done` always.
+    let psychic = energy(Psychic);
+    let mut s = setup(
+        with_energy(print("MEG", "60"), &[Psychic]),
+        InPlay::new(charmander(), 0),
+    );
+    s.players[0].bench = vec![InPlay::new(froakie(), 0), InPlay::new(charmander(), 0)];
+    s.players[0].deck = vec![psychic, psychic, psychic, water(), charmander()];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(options(&game), (vec![psychic], true));
+    game.step(&Action::ChooseCard(psychic)).unwrap();
+    game.step(&Action::ChooseCard(psychic)).unwrap();
+    let me = &game.state.players[0];
+    assert_eq!(me.bench[0].energy, vec![psychic]);
+    assert_eq!(me.bench[1].energy, vec![psychic]);
+    assert_eq!(me.active.as_ref().unwrap().energy.len(), 1);
+    assert_eq!(me.deck.len(), 3);
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    assert_eq!((game.state.turn, game.state.current), (4, 1));
+    // `Done` stops the search; the deck is shuffled.
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert_eq!(game.state.players[0].deck.len(), 5);
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    // The other print has the same text. No Bench: nothing happens, no shuffle.
+    s.players[0].bench.clear();
+    s.players[0].active = Some(with_energy(print("ASC", "89"), &[Psychic]));
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert!(logged(&game, EventKind::Shuffle).is_empty());
+    assert_eq!((game.state.turn, game.state.current), (4, 1));
+}
+
+#[test]
+fn tail_generator_attaches_up_to_the_energy_on_their_pokemon() {
+    // Dedenne POR 29 Tail Generator (index 0, [L]): Basic Lightning Energy from the discard pile,
+    // up to the number of Energy (units) attached to all of their Pokémon, onto my Lightning
+    // Pokémon in any way.
+    let lightning = energy(Lightning);
+    let dedenne = print("POR", "29");
+    let mut s = setup(
+        with_energy(dedenne, &[Lightning]),
+        with_energy(charmander(), &[Water, Water]),
+    );
+    s.players[1].bench = vec![with_energy(froakie(), &[Water])];
+    s.players[0].bench = vec![InPlay::new(dedenne, 0), InPlay::new(froakie(), 0)];
+    s.players[0].discard = vec![lightning; 4];
+    s.players[0].discard.push(water());
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    // 3 Energy on their side: up to 3 Lightning cards; only Basic Lightning is offered.
+    assert_eq!(options(&game), (vec![lightning], true));
+    game.step(&Action::ChooseCard(lightning)).unwrap();
+    // Only my Lightning Pokémon (the Active and the Benched Dedenne) can get it.
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine(Slot::Active), mine(Slot::Bench(0))]
+    );
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    game.step(&Action::ChooseCard(lightning)).unwrap();
+    game.step(&mine(Slot::Active)).unwrap();
+    game.step(&Action::ChooseCard(lightning)).unwrap();
+    game.step(&mine(Slot::Active)).unwrap();
+    // 3 attached: the attack is over.
+    let me = &game.state.players[0];
+    assert_eq!(me.bench[0].energy, vec![lightning]);
+    assert_eq!(me.active.as_ref().unwrap().energy.len(), 3);
+    assert_eq!(me.discard, vec![lightning, water()]);
+    assert_eq!((game.state.turn, game.state.current), (4, 1));
+    // `Done` any time.
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert_eq!(game.state.players[0].discard.len(), 5);
+    assert_eq!((game.state.turn, game.state.current), (4, 1));
+    // They have no Energy: nothing is asked.
+    s.players[1].active.as_mut().unwrap().energy.clear();
+    s.players[1].bench[0].energy.clear();
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
     assert_eq!((game.state.turn, game.state.current), (4, 1));
 }

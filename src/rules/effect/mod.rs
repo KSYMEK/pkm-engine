@@ -372,6 +372,7 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         | Op::MayShuffleThisIntoDeck
         | Op::DiscardBenchToLimit
         | Op::MarkChosen { .. }
+        | Op::ShuffleOppBenchedIntoDeck
         | Op::SwitchHealEx(_) => board::options(state, f, op),
         Op::DiscardUpTo { .. }
         | Op::DiscardFromHand { .. }
@@ -400,6 +401,8 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         | Op::AttachFromDiscard { .. }
         | Op::AttachToEach { .. }
         | Op::AttachAny { .. }
+        | Op::AttachAnyTimes { .. }
+        | Op::AttachToEachBenchedFromDeck(_)
         | Op::OppEnergyToHand(_) => attach::options(state, f, op),
         Op::PlaceCounters(..)
         | Op::Heal { .. }
@@ -466,7 +469,11 @@ pub fn deck_search_owner(state: &State) -> Option<usize> {
         | Op::EvolveAgainFromDeck
         | Op::AttachAny {
             zone: Zone::Deck, ..
-        } => Some(f.owner),
+        }
+        | Op::AttachAnyTimes {
+            zone: Zone::Deck, ..
+        }
+        | Op::AttachToEachBenchedFromDeck(_) => Some(f.owner),
         // Janine: the Pokémon are chosen from the board; only the deck card choice is private.
         Op::AttachToEach {
             zone: Zone::Deck, ..
@@ -527,6 +534,8 @@ pub fn effect_prompt(state: &State) -> Option<EffectPrompt> {
         | Op::MoveEnergyAnyToThis(_)
         | Op::MoveEnergyToActive(_)
         | Op::AttachAny { .. }
+        | Op::AttachAnyTimes { .. }
+        | Op::AttachToEachBenchedFromDeck(_)
         | Op::OppEnergyToHand(_) => attach::prompt(f, op),
         Op::Search { .. } | Op::SearchEach(_) => deck::prompt(f, op),
         Op::DamageTo { .. } | Op::DamageToPer { .. } | Op::DamageRepeat { .. } => {
@@ -766,6 +775,8 @@ fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
         | Op::LockStadiumsNextTurn
         | Op::LockEvolveNextTurn
         | Op::NoCostWhenAffected
+        | Op::AttackFirstTurn
+        | Op::DevolveOpp
         | Op::ShuffleThisIntoDeck
         | Op::ReturnThisToHand
         | Op::DiscardStadium
@@ -1035,6 +1046,7 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             | Op::MayDiscardStadium
             | Op::DiscardToolSpecialOrStadium
             | Op::MarkChosen { .. }
+            | Op::ShuffleOppBenchedIntoDeck
             | Op::SwitchHealEx(_),
             _,
         ) => board::apply(state, rng, owner, op, action),
@@ -1053,7 +1065,9 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             | Op::HeldAttachAny { .. }
             | Op::MayDiscardEnergyFromMine(_)
             | Op::OppEnergyToHand(_)
-            | Op::AttachAny { .. },
+            | Op::AttachAny { .. }
+            | Op::AttachAnyTimes { .. }
+            | Op::AttachToEachBenchedFromDeck(_),
             _,
         ) => attach::apply(state, rng, owner, op, action),
         (

@@ -77,11 +77,39 @@ fn attach(state: &mut State, z: Zone, c: CardId, player: usize, slot: Slot) {
     f.attached = Some((player, slot));
 }
 
+/// `AttachAnyTimes` as the `AttachAny` it stands for: up to `per` cards for each of the frame's
+/// `times` (none when unset). Any other op stays as it is.
+fn plain(f: &EffectFrame, op: Op) -> Op {
+    match op {
+        Op::AttachAnyTimes {
+            zone,
+            per,
+            filter,
+            target,
+        } => {
+            let max = (per as u16 * f.times.unwrap_or(0)).min(u8::MAX as u16) as u8;
+            Op::AttachAny {
+                zone,
+                max,
+                min: 0,
+                filter,
+                target,
+            }
+        }
+        other => other,
+    }
+}
+
 /// Options of an Energy choice op right now. `AttachAny` asks for a card of the zone, then
 /// (unless it is for `This`) for the Pokémon it goes to.
 pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
     let me = &state.players[f.owner];
-    match op {
+    match plain(f, op) {
+        // The next Benched Pokémon in turn gets a card; `Done` ends the search.
+        Op::AttachToEachBenchedFromDeck(filter) => match me.bench.get(f.count as usize) {
+            Some(_) => choose_or_done(distinct(&me.deck, |c| fits(filter, c)), !me.deck.is_empty()),
+            None => Vec::new(),
+        },
         Op::AttachFromHand {
             max,
             min,
@@ -380,7 +408,12 @@ pub(super) fn apply(
     op: Op,
     action: &Action,
 ) {
+    let op = plain(frame(state), op);
     match (op, action) {
+        (Op::AttachToEachBenchedFromDeck(_), Action::ChooseCard(c)) => {
+            let slot = Slot::Bench(frame(state).count);
+            attach(state, Zone::Deck, *c, owner, slot);
+        }
         (Op::AttachFromHand { .. }, Action::ChooseSlot { slot, .. }) => {
             frame(state).target = Some((owner, *slot));
         }
@@ -633,7 +666,9 @@ pub(super) fn apply(
 /// (Choices made, most choices) of an Energy choice op.
 pub(super) fn prompt(f: &EffectFrame, op: Op) -> (u8, u8) {
     let chosen = |t: Option<(usize, Slot)>| t.is_some() as u8;
-    match op {
+    match plain(f, op) {
+        // Benched Pokémon done so far; one more may follow.
+        Op::AttachToEachBenchedFromDeck(_) => (f.count, f.count + 1),
         // A Pokémon first (not for `This`), then the cards.
         Op::AttachFromHand {
             max,

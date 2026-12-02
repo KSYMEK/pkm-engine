@@ -246,6 +246,9 @@ pub enum Count {
     OppPrizesTakenLastTurn,
     /// The owner's Benched Pokémon whose maximum HP (`passive::max_hp`) is exactly this.
     BenchedWithMaxHp(u16),
+    /// Damage the effect's Pokémon took from attacks during the opponent's last turn
+    /// (`InPlay::attack_damage_turn`).
+    DamageTakenLastTurn,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -901,6 +904,28 @@ pub enum Op {
     /// Every held card goes to the owner's hand (after a `Search` into `Held`, which tracks the
     /// types found so far: Eevee's Colorful Catch).
     HeldAllToHand,
+    /// Runs as nothing: this attack may be used in the first turn of the player who goes first
+    /// (Volbeat's Quick Sign; `attack::blocker`).
+    AttackFirstTurn,
+    /// Choice (`PromptKind::Heal`): 1 of the opponent's Benched Pokémon its effects reach; it and
+    /// every card on it go into their deck, which is shuffled (Sylveon's Mystical Return).
+    ShuffleOppBenchedIntoDeck,
+    /// No choice: each of the opponent's evolved Pokémon its effects reach loses its top card into
+    /// their deck, which is shuffled once. It keeps damage, Energy and Tool, loses conditions and
+    /// markers; too much damage Knocks it Out at the end of the frame (Espeon ex's Amazez).
+    DevolveOpp,
+    /// Like `AttachAny` with `min: 0` and `max` = `per` times the frame's `times` (set by a bonus
+    /// op such as `FlipCoinsTimes` or `Times`): Kaleidowaltz, Tail Generator.
+    AttachAnyTimes {
+        zone: Zone,
+        per: u8,
+        filter: Filter,
+        target: Target,
+    },
+    /// Choice, a deck search (`Done` always, it ends the search): for each of the owner's Benched
+    /// Pokémon in turn, a card passing the filter from the deck is attached to it (Mega
+    /// Gardevoir ex's Overflowing Wishes).
+    AttachToEachBenchedFromDeck(Filter),
 }
 
 /// What an effect decision asks for (`decision[2]` = kind + 1, see docs/interface.md). The order
@@ -1041,6 +1066,18 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         Op::AttachAny {
             zone: Zone::Hand, ..
         } => PromptKind::AttachFromHand,
+        Op::AttachAnyTimes {
+            zone: Zone::Deck, ..
+        }
+        | Op::AttachToEachBenchedFromDeck(_) => PromptKind::Search,
+        Op::AttachAnyTimes {
+            zone: Zone::Discard,
+            ..
+        } => PromptKind::AttachFromDiscard,
+        Op::AttachAnyTimes {
+            zone: Zone::Hand, ..
+        } => PromptKind::AttachFromHand,
+        Op::ShuffleOppBenchedIntoDeck => PromptKind::Heal,
         Op::Require(_)
         | Op::FirstTurnSupporter
         | Op::ShuffleDeck
@@ -1125,6 +1162,8 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         | Op::LockEvolveNextTurn
         | Op::NoCostWhenAffected
         | Op::HeldAllToHand
+        | Op::AttackFirstTurn
+        | Op::DevolveOpp
         | Op::HeldToDiscard => return None,
     };
     Some(kind)
@@ -1789,6 +1828,7 @@ mod tests {
                     | Op::DiscardAttached { .. }
                     | Op::MayDiscardStadium
                     | Op::StopUnless(_)
+                    | Op::AttackFirstTurn
             )
     }
 

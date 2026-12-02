@@ -1,5 +1,6 @@
 //! Board ops: switching Pokémon, Special Conditions, markers, Pokémon leaving play, Tools and the Stadium.
 
+use std::iter::once;
 use std::mem;
 
 use rand_chacha::ChaCha8Rng;
@@ -42,6 +43,11 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
                 Target::OppBench
             };
             let slots = target_slots(state, f.owner, target, |_| true);
+            slot_actions(reachable(state, f, slots))
+        }
+        // A Benched Pokémon the attack's effects reach.
+        Op::ShuffleOppBenchedIntoDeck if f.count == 0 => {
+            let slots = target_slots(state, f.owner, Target::OppBench, |_| true);
             slot_actions(reachable(state, f, slots))
         }
         Op::SwitchMine(t) if f.count == 0 => {
@@ -155,6 +161,35 @@ fn shuffle_this_into_deck(state: &mut State, rng: &mut ChaCha8Rng, owner: usize)
     shuffle_deck(state, rng, owner);
 }
 
+/// Each of the opponent's evolved Pokémon the effect reaches loses its top card into their deck
+/// (one shuffle, only when a card moved). Like `Op::Devolve`: damage, Energy and Tool stay,
+/// conditions and markers end, and a Pokémon with too much damage is Knocked Out after the effect.
+fn devolve_opp(state: &mut State, rng: &mut ChaCha8Rng, owner: usize) {
+    let opp = 1 - owner;
+    let f = state.effects.last().expect("an effect is running");
+    let bench = (0..state.players[opp].bench.len()).map(|i| Slot::Bench(i as u8));
+    let slots: Vec<Slot> = once(Slot::Active)
+        .chain(bench)
+        .filter(|&slot| {
+            let evolved = state.players[opp]
+                .slot(slot)
+                .is_some_and(|m| m.cards.len() > 1);
+            evolved && !blocked(state, f, opp, slot)
+        })
+        .collect();
+    for &slot in &slots {
+        let mon = state.players[opp].slot_mut(slot).expect("in play");
+        let top = mon.cards.pop().expect("an evolved Pokémon");
+        // A different top card: its Abilities have not been used yet this turn.
+        mon.ability_used_turn = [0; 2];
+        mon.clear_conditions();
+        state.players[opp].deck.push(top);
+    }
+    if !slots.is_empty() {
+        shuffle_deck(state, rng, opp);
+    }
+}
+
 /// The one path for a Special Condition. Asleep, Confused and Paralyzed replace each other;
 /// Poisoned and Burned are independent and a second one changes nothing. A Condition event (who
 /// = the Pokémon's owner) only when the Pokémon did not have that condition yet.
@@ -261,6 +296,9 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
         Op::LockEvolveNextTurn => state.evolve_lock_turn[1 - owner] = state.turn + 1,
         // Read by `passive::attack_cost`.
         Op::NoCostWhenAffected => {}
+        // Read by `attack::blocker`.
+        Op::AttackFirstTurn => {}
+        Op::DevolveOpp => devolve_opp(state, rng, owner),
         Op::ShuffleThisIntoDeck => shuffle_this_into_deck(state, rng, owner),
         Op::ReturnThisToHand => {
             let me = &mut state.players[owner];
@@ -419,6 +457,23 @@ pub(super) fn apply(
         (Op::DiscardTools { .. }, Action::ChooseSlot { side, slot }) => {
             discard_tool(state, side_player(*side, owner), *slot);
             frame(state).count += 1;
+        }
+        (
+            Op::ShuffleOppBenchedIntoDeck,
+            Action::ChooseSlot {
+                slot: Slot::Bench(i),
+                ..
+            },
+        ) => {
+            // The Pokémon and every card on it, like `shuffle_this_into_deck`.
+            let opp = 1 - owner;
+            let mon = state.players[opp].bench.remove(*i as usize);
+            let deck = &mut state.players[opp].deck;
+            deck.extend(mon.cards);
+            deck.extend(mon.energy);
+            deck.extend(mon.tool);
+            shuffle_deck(state, rng, opp);
+            next_op(state);
         }
         (Op::MayShuffleThisIntoDeck, Action::Yes) => {
             shuffle_this_into_deck(state, rng, owner);

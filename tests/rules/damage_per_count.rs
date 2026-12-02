@@ -368,3 +368,94 @@ fn settle_the_score_counts_prizes_taken_last_turn() {
     game.step(&Action::Attack(1)).unwrap();
     assert_eq!(hits(&game, 1)[0].1, 80);
 }
+
+#[test]
+fn raging_curse_counts_counters_on_benched_cynthias_pokemon_and_skips_weakness() {
+    // Cynthia's Spiritomb DRI 129 Raging Curse (index 0, [C]): 10 damage for each damage counter
+    // on all of your Benched Cynthia's Pokémon; Weakness does not apply.
+    let spiritomb = print("DRI", "129");
+    let alakazam = print("MEG", "56");
+    let gible = print("DRI", "102");
+    let hits_for = |bench: Vec<InPlay>, defender: InPlay| {
+        let mut s = vs(spiritomb, &[Darkness], defender);
+        s.players[0].bench = bench;
+        hit(&s, 0)
+    };
+    let with_damage = |card: CardId, damage: u16| {
+        let mut m = mon(card);
+        m.damage = damage;
+        m
+    };
+    // 5 counters on Cynthia's Pokémon (30 + 20); the Benched Charmander's 50 do not count.
+    let bench = || {
+        vec![
+            with_damage(spiritomb, 30),
+            with_damage(gible, 20),
+            with_damage(charmander(), 50),
+        ]
+    };
+    assert_eq!(hits_for(bench(), mon(kangaskhan())), Some(50));
+    // Alakazam is weak to Darkness: no doubling.
+    assert_eq!(hits_for(bench(), mon(alakazam)), Some(50));
+    // The Active Spiritomb's own counters do not count; no counters, no damage.
+    let mut s = vs(spiritomb, &[Darkness], mon(kangaskhan()));
+    s.players[0].active.as_mut().unwrap().damage = 40;
+    s.players[0].bench = vec![mon(spiritomb)];
+    assert_eq!(hit(&s, 0), None);
+    assert_eq!(hits_for(Vec::new(), mon(kangaskhan())), None);
+}
+
+#[test]
+fn buddy_blast_counts_ethans_adventure_in_the_discard_pile() {
+    // Ethan's Typhlosion DRI 34 Buddy Blast (index 0, [R]): 40, +60 for each Ethan's Adventure
+    // card in your discard pile.
+    let typhlosion = print("DRI", "34");
+    let adventure = print("DRI", "165");
+    let dealt = |discard: Vec<CardId>| {
+        let mut s = vs(typhlosion, &[Fire], mon(kangaskhan()));
+        s.players[0].discard = discard;
+        hit(&s, 0)
+    };
+    assert_eq!(dealt(vec![]), Some(40));
+    assert_eq!(dealt(vec![adventure]), Some(100));
+    // Other print, other cards: only Ethan's Adventure counts.
+    let other = print("DRI", "221");
+    assert_eq!(
+        dealt(vec![adventure, other, water(), charmander()]),
+        Some(160)
+    );
+}
+
+#[test]
+fn juggernaut_horn_adds_the_damage_taken_from_attacks_last_turn() {
+    // Mega Heracross ex PFL 4 Juggernaut Horn (index 0, [G, G]): 100, plus the damage this
+    // Pokémon took from attacks during the opponent's last turn. Turn 2: Dragapult ex hits it.
+    use pkm_engine::state::Slot;
+    use pkm_engine::testing::blank_state;
+    let heracross = || with_energy(print("PFL", "4"), &[Grass, Grass]);
+    let their_turn = |gap: bool| {
+        let mut s = blank_state(2, 1);
+        s.players[1].active = Some(with_energy(dragapult(), &[Water]));
+        s.players[0].active = Some(heracross());
+        for pl in &mut s.players {
+            pl.deck = vec![water(); 10];
+            pl.prizes = vec![water(); 6];
+        }
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Attack(0)).unwrap();
+        assert_eq!((game.state.turn, game.state.current), (3, 0));
+        assert_eq!(damage_on(&game, 0, Slot::Active), 70);
+        if gap {
+            // A turn without attacks on each side: the old hit no longer counts.
+            game.step(&Action::EndTurn).unwrap();
+            game.step(&Action::EndTurn).unwrap();
+        }
+        game.step(&Action::Attack(0)).unwrap();
+        hits(&game, 1)[0].1
+    };
+    assert_eq!(their_turn(false), 170);
+    assert_eq!(their_turn(true), 100);
+    // Never hit: no bonus.
+    let s = setup(heracross(), mon(dragapult()));
+    assert_eq!(hit(&s, 0), Some(100));
+}

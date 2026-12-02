@@ -110,6 +110,11 @@ pub(crate) fn deal_attack_damage(
     let hit = target.top_card();
     if d > 0 {
         target.hit_by_attack = true;
+        if target.attack_damage_turn != turn {
+            target.attack_damage_turn = turn;
+            target.attack_damage = 0;
+        }
+        target.attack_damage += d;
         let event = public_event(EventKind::Damage, opp, Some(hit), d as i16);
         push_event(state, event);
         // The Active reacts, even if it is Knocked Out afterwards.
