@@ -138,7 +138,8 @@ const stadiumName = () => (state.view.stadium ? cardInfo(state.cards, state.view
 
 // Decisions where ChooseCard picks a card from your own hand (the hand cards light up). Every other
 // ChooseCard (search results, discard pile, attached Energy) goes to the choice tray.
-const HAND_PICK = /^(SetupActive|SetupBench)$|from your hand|top of your deck/;
+// "put on top of your deck" takes from the hand; "from the top of your deck" (Drakloak) does not.
+const HAND_PICK = /^(SetupActive|SetupBench)$|from your hand|on top of your deck/;
 
 const VERBS = {
   Evolve: (card) => [`Evolve into ${card}…`, `Choose a Pokémon to evolve into ${card}`],
@@ -155,7 +156,7 @@ function buildPlan() {
   if (stale || busy || state.result) return p;
   const decision = view.pending != null;
   const handPick = HAND_PICK.test(view.pending || "");
-  const inHand = new Set(me.hand.map((id) => cardInfo(cards, id).name));
+  const inHand = new Set(me.hand);
   const list = (map, key) => map.get(key) || map.set(key, []).get(key);
   const direct = (map, key, label, a) => list(map, key).push({ label, action: a });
   const targeted = (map, key, verb, [label, prompt], target, a) => {
@@ -171,7 +172,8 @@ function buildPlan() {
     else if ((m = /^ChooseSlot\((Mine|Theirs), (Active|Bench\d+)\)$/.exec(n))) {
       p.picks.set(slotKey(m[1] === "Mine" ? human : 1 - human, m[2]), a);
     } else if ((m = /^ChooseCard\((.+)\)$/.exec(n))) {
-      if (handPick && inHand.has(m[1])) p.handPicks.set(m[1], a);
+      // By card id, not name: two prints of one card (Abra MEG, Abra TWM) are two choices.
+      if (handPick && inHand.has(a.card)) p.handPicks.set(a.card, a);
       else p.tray.push(a);
     } else if (decision) {
       p.band.push(a); // Yes, Done, GoFirst, ChooseNumber, a copied attack, ...
@@ -257,7 +259,7 @@ function marksNow() {
   }
   view.players[human].hand.forEach((id, i) => {
     const name = cardInfo(cards, id).name;
-    if (plan.hand.has(name) || plan.handPicks.has(name)) add(`${human}:hand:${i}`, "lit");
+    if (plan.hand.has(name) || plan.handPicks.has(id)) add(`${human}:hand:${i}`, "lit");
   });
   for (const k of plan.mons.keys()) add(k, "lit");
   for (const k of plan.picks.keys()) add(k, "lit");
@@ -302,7 +304,8 @@ function choose(o) {
   if (menuClosed.key === key && performance.now() - menuClosed.at < 400) return; // that click closed its menu
   if (plan.picks.has(key)) return act(plan.picks.get(key).index);
   const name = o.dataset.zone === "hand" ? cardInfo(state.cards, o.dataset.card).name : null;
-  if (name && plan.handPicks.has(name)) return act(plan.handPicks.get(name).index);
+  const handPick = name && plan.handPicks.get(Number(o.dataset.card));
+  if (handPick) return act(handPick.index);
   const options = name ? plan.hand.get(name) : plan.mons.get(key);
   const notes = name ? [] : notesFor(key);
   if (!options) return notes.length ? openMenu(o, notes, key) : cancel();
@@ -421,8 +424,7 @@ function deducedPrizes() {
 // ChooseCard choices that are not on the table. While you search your deck it shows the whole deck
 // (grouped, ×N), the cards you may take lit, plus the Prize cards you can deduce from it.
 function tray(list) {
-  const name = (a) => /^ChooseCard\((.+)\)$/.exec(a.name)[1];
-  const byName = new Map(list.map((a) => [name(a), a]));
+  const byCard = new Map(list.map((a) => [a.card, a])); // by id: two prints with one name are two choices
   const deck = state.view.players[state.human].deck_cards;
   const t = node("div", "tray");
   t.setAttribute("role", "group");
@@ -430,14 +432,11 @@ function tray(list) {
   const row = node("div", "tray-row");
   if (deck) {
     for (const [id, n] of counted(deck)) {
-      const info = cardInfo(state.cards, id);
-      row.append(pick(info, byName.get(info.name), n));
-      byName.delete(info.name);
+      row.append(pick(cardInfo(state.cards, id), byCard.get(id), n));
+      byCard.delete(id);
     }
   }
-  for (const [n, a] of byName) {
-    row.append(pick(Object.values(state.cards).find((c) => c.name === n) || { name: n, supertype: "", types: [], image: "" }, a, 1));
-  }
+  for (const [id, a] of byCard) row.append(pick(cardInfo(state.cards, id), a, 1));
   if (row.children.length > 12) t.classList.add("many");
   if (deck && !list.length) t.append(node("div", "tray-title tray-empty", "No card in your deck fits this search — press Done to go on"));
   t.append(row);

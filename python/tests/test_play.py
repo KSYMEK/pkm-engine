@@ -351,3 +351,25 @@ def test_new_game_with_other_decks_knows_their_cards():
     session.new_game(2)
     cards = session.state()["cards"]
     assert all(str(c) in cards for c in pkm_engine.deck_cards(dragapult))
+
+
+def test_choose_card_actions_name_their_card():
+    """Two prints of one card (Abra MEG, Abra TWM) are two ChooseCard(Abra) actions: the page tells
+    them apart only by the card id each action carries."""
+    deck = open("decks/meta/alakazam.txt", encoding="utf-8").read().replace("4 Abra MEG 54", "2 Abra MEG 54\n2 Abra TWM 80")
+    rng = np.random.default_rng(0)
+    both = False
+    for seed in range(20):
+        session = play.PlaySession(deck, deck, RandomAgent(seed), 0, seed)
+        for _ in range(200):
+            session.run_agent()
+            st = session.state()
+            if not st["actions"]:
+                break
+            picks = [a for a in st["actions"] if a["name"].startswith("ChooseCard(")]
+            assert all(a["name"] == f"ChooseCard({st['cards'][str(a['card'])]['name']})" for a in picks)
+            both |= len({a["card"] for a in picks if a["name"] == "ChooseCard(Abra)"}) == 2
+            session.step(int(rng.choice([a["index"] for a in st["actions"]])))
+        if both:
+            break
+    assert both

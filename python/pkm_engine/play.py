@@ -165,12 +165,20 @@ class PlaySession:
         game = self.game
         mine = game.decision_player() == self.human and not game.is_over()
         names = game.legal_action_names() if mine else []
+        actions = [{"index": i, "name": n} for i, n in names]
+        # A ChooseCard action also gets its card's id: the page can't tell two prints with one name
+        # apart. `choices` holds them as id + 1 (0 = empty), in the order of the actions' indices.
+        picks = sorted((a for a in actions if a["name"].startswith("ChooseCard(")), key=lambda a: a["index"])
+        if picks:
+            ids = [int(c) - 1 for c in game.observe(self.human)["choices"] if c]
+            for a, card in zip(picks, ids, strict=True):
+                a["card"] = card
         result = json.loads(game.replay_json())["result"] if game.is_over() else None
         return {
             "view": json.loads(game.view_json(self.human)),
             "cards": self.cards,
             "human": self.human,
-            "actions": [{"index": i, "name": n} for i, n in names],
+            "actions": actions,
             "result": result,
             "version": self.version,
             "log": self.log,
