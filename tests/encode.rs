@@ -739,11 +739,11 @@ fn seeds(debug: u64, release: u64) -> u64 {
 }
 
 #[test]
-fn encoding_is_a_bijection_with_box_zoroark_rayquaza_decks() {
+fn encoding_is_a_bijection_with_box_zoroark_rayquaza_greninja_decks() {
     let dragapult = read("decks/meta/dragapult.txt");
     let (mirror, versus, sweep) = (seeds(20, 60), seeds(10, 30), seeds(2, 5));
     let mut seen = BTreeSet::new();
-    for (i, name) in ["basic-box", "ns-zoroark", "mega-rayquaza"]
+    for (i, name) in ["basic-box", "ns-zoroark", "mega-rayquaza", "mega-greninja"]
         .iter()
         .enumerate()
     {

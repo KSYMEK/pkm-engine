@@ -3,7 +3,7 @@
 **A fast rules engine for the paper Pokémon Trading Card Game (Standard format), written in Rust,
 with Python bindings for building game-playing agents.**
 
-![Cards implemented: 1532 / 2157](https://img.shields.io/badge/cards_implemented-1532_%2F_2157-blue)
+![Cards implemented: 1687 / 2157](https://img.shields.io/badge/cards_implemented-1687_%2F_2157-blue)
 
 pkm-engine plays complete games of the current Standard format, card effects included, and gives
 agents a fixed observation and action encoding through a batched Python environment. It is meant
@@ -151,6 +151,7 @@ Dragapult, checking the game invariants after every action.
 | `decks/meta/basic-box.txt` | Basic Pokémon: Mega Kangaskhan ex, Meowth ex, Latias ex |
 | `decks/meta/ns-zoroark.txt` | N's Zoroark ex (Night Joker) |
 | `decks/meta/mega-rayquaza.txt` | Mega Rayquaza ex with Talonflame and Legendary Pyroduct |
+| `decks/meta/mega-greninja.txt` | Mega Greninja ex (Mortal Shuriken) with Mega Kangaskhan ex and Surfing Beach |
 | `decks/meta/crustle.txt` | Crustle with Mega Kangaskhan ex, Eri, Xerosic's Machinations and Spiky Energy |
 | `decks/meta/mega-excadrill.txt` | Mega Excadrill ex with Metal Maker, Brock's Scouting and Jamming Tower |
 | `decks/meta/alakazam.txt` | Alakazam (Psychic Draw) with Dudunsparce (Run Away Draw) |

@@ -153,6 +153,17 @@ fn attacking_mega_rayquaza_vs_dragapult_keeps_invariants() {
 }
 
 #[test]
+fn mega_greninja_mirror_keeps_invariants() {
+    let deck = meta("mega-greninja");
+    fuzz(&deck, &deck, 300, Mode::Uniform);
+}
+
+#[test]
+fn mega_greninja_vs_dragapult_keeps_invariants() {
+    fuzz(&meta("mega-greninja"), &dragapult(), 300, Mode::Uniform);
+}
+
+#[test]
 fn evolution_mirror_keeps_invariants() {
     let deck = evolution();
     fuzz(&deck, &deck, 300, Mode::Uniform);
