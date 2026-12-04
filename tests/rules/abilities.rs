@@ -1643,6 +1643,40 @@ fn gnawing_curse_counters_on_attach_from_hand() {
 }
 
 #[test]
+fn gnawing_curse_knock_out_with_an_on_attach_draw_promotes_once() {
+    // Enriching Energy draws 4 at once: its frame ends and resolves the Knock Out first.
+    let enriching = print("SSP", "191");
+    let mut s = ability_base();
+    s.players[1].bench = vec![InPlay::new(gnawing_gengar(), 0)];
+    s.players[1].prizes = vec![water(); 6];
+    s.players[0].active.as_mut().unwrap().damage = 60;
+    s.players[0].bench = vec![InPlay::new(froakie(), 0)];
+    s.players[0].hand = vec![enriching];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::AttachEnergy {
+        card: enriching,
+        target: Slot::Active,
+    })
+    .unwrap();
+    let promote = Pending {
+        player: 0,
+        decision: Decision::PromoteActive,
+    };
+    assert_eq!(game.state.pending, vec![promote]);
+    assert_eq!(game.state.players[1].prizes.len(), 5);
+    game.step(&mine_slot(Slot::Bench(0))).unwrap();
+    let me = &game.state.players[0];
+    assert_eq!(me.active.as_ref().unwrap().top_card(), froakie());
+    assert!(me.bench.is_empty());
+    assert_eq!(
+        sorted(me.discard.clone()),
+        sorted(vec![charmander(), enriching])
+    );
+    assert_eq!(me.hand.len(), 4);
+    assert!(in_main(&game));
+}
+
+#[test]
 fn restricted_activation_needs_ten_cards() {
     let golurk = with_energy(print("DLR", "47"), &[EnergyType::Psychic; 2]);
     let mut s = setup(golurk, InPlay::new(charmander(), 0));

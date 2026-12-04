@@ -315,10 +315,15 @@ pub(crate) fn resolve_knockouts(state: &mut State) {
         push_frame(state, owner, source);
     }
 
-    // The current player is pushed last, so that player promotes first.
+    // The current player is pushed last, so that player promotes first. A promotion already
+    // pending (a second call in the same action) is not asked again.
     for player in [1 - state.current, state.current] {
         let p = &state.players[player];
-        if p.active.is_none() && !p.bench.is_empty() {
+        let asked = state
+            .pending
+            .iter()
+            .any(|d| d.player == player && matches!(d.decision, Decision::PromoteActive));
+        if p.active.is_none() && !p.bench.is_empty() && !asked {
             state.pending.push(Pending {
                 player,
                 decision: Decision::PromoteActive,
