@@ -258,8 +258,10 @@ pub(super) fn add_all(m: &mut Table) {
         "The Pokémon this card is attached to can use the attack on this card. (You still need the necessary Energy to use this attack.)",
         passive_rule(Passive::ToolAttack, vec![]),
     );
-    // Mega Rayquaza Cap: printed on a Tool, the Mega rule changes nothing (the text is the same on
-    // every Mega Evolution Pokémon ex, where `knockout::prizes_for` reads the card's Prize value).
+    // Mega Rayquaza Cap: printed on a Tool, the Mega rule changes nothing; the empty program only
+    // makes the Tool count as implemented. The text is the same on every Mega Evolution Pokémon ex
+    // (they resolve to it too; nothing reads it, `knockout::prizes_for` reads the card's Prize
+    // value). The Cap's `ToolAttack` rule must stay the first match for that card.
     add(
         m,
         "mega_rayquaza_cap_keeps_holder_prizes",

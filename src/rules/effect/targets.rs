@@ -119,6 +119,19 @@ pub(super) fn counters_blocked(state: &State, f: &EffectFrame, player: usize, sl
             && passive::bench_counters_blocked(state, f.owner, player, slot))
 }
 
+/// Counters `by` puts with an attack (`ability` false) or an Ability on (`player`, `slot`),
+/// without an effect frame: stopped by a shield or by Battle Cage.
+pub(super) fn counters_blocked_by(
+    state: &State,
+    by: usize,
+    ability: bool,
+    player: usize,
+    slot: Slot,
+) -> bool {
+    shielded(state, by, player, slot, ability)
+        || passive::bench_counters_blocked(state, by, player, slot)
+}
+
 /// `slots` without the ones this frame's effects can't reach (`blocked`).
 pub(super) fn reachable(
     state: &State,

@@ -812,6 +812,10 @@ fn mystery_garden_draws_to_psychic_count() {
         s.players[1].hand = vec![psychic];
         Game::from_state(s, 1)
     };
+    // With an empty deck nothing could be drawn, so it is not offered.
+    let mut empty = make(vec![psychic]);
+    empty.state.players[0].deck.clear();
+    assert!(!empty.legal_actions().contains(&Action::UseStadium));
     let mut game = make(vec![psychic]);
     assert!(game.legal_actions().contains(&Action::UseStadium));
     game.step(&Action::UseStadium).unwrap();

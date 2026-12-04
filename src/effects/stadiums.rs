@@ -289,6 +289,7 @@ pub(super) fn add_all(m: &mut Table) {
         stadium_action(vec![
             Op::Require(Cond::InZone(Zone::Hand, Filter::Energy)),
             Op::Require(Cond::HandAtMostCount(PSYCHIC_IN_PLAY)),
+            Op::Require(Cond::DeckNotEmpty),
             Op::DiscardFromHand {
                 count: 1,
                 filter: Filter::Energy,

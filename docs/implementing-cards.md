@@ -241,6 +241,9 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
 - **Retreat Cost.** One function, `passive::retreat_cost(state, player, slot)`: printed + "more" - "less", "has no
   Retreat Cost" wins, Toedscruel/Zoroark/Ariados/Gravity Gemstone/Magnetic Metal Energy/Archaludon included. Attacks
   that read a Retreat Cost call it too.
+- **Attack costs.** An attack is the Pokémon's own for cost changes (`passive::own_attack`) when it is printed on one
+  of its cards or on its attached Tool (Mega Rayquaza Cap); attacks borrowed from the Bench (Memory Helix) keep the
+  printed cost. Sparkling Crystal's 1-Energy discount is applied last in `attack_cost`.
 - **Self-Knock Out Abilities.** Whether Dusclops / Dusknoir may use their Ability is decided once, in
   `turn::ability_actions`, through `passive::self_ko_blocked` (Psyduck's Damp, either player); a blocked
   Ability is not offered.
@@ -248,7 +251,7 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   Pokémon Checkup (Pecharunt, Magmortar, Perilous Jungle, Snorlax's heal): `passive::checkup_extra`, one pass that
   runs before the Poison/Burn loop. A Knock Out at Checkup is between turns: not "during your opponent's last turn".
   Damage counters put on every Pokémon with an Ability (Froslass's Freezing Shroud) are `checkup::freezing_shroud`,
-  after those extras; Battle Cage stops the opponent's holders' counters on a Benched Pokémon.
+  after those extras; "has an Ability" is `passive::has_working_ability`, one definition, shared with Law of the Underworld; Battle Cage stops the opponent's holders' counters on a Benched Pokémon.
 - **End of the turn.** A Tool with `Trigger::EndOfTurnActive` (Powerglass) runs from `effect::end_of_turn_tool`
   once per turn when the turn ends (after an attack or `EndTurn`), before Pokémon Checkup, while its holder is Active.
 - **Locks and costs from attacks.** `Op::LockStadiumsNextTurn` / `Op::LockEvolveNextTurn` set

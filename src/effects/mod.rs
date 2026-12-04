@@ -184,8 +184,9 @@ pub enum MarkerKind {
     /// It is Knocked Out at the end of the turn the marker applies to (Pinsir's Slow Crunch;
     /// `marker::knock_out_at_end`).
     KnockOutAtEnd,
-    /// No attack damage reaches it from a Basic Pokémon in play (fossils too) with a type other
-    /// than Colorless (Terapagos ex's Crown Opal; `passive::damage_taken`).
+    /// No attack damage reaches it from a Basic Pokémon in play (fossils included) AND a type
+    /// other than Colorless, so a fossil, Colorless in play, is never stopped (Terapagos ex's
+    /// Crown Opal; `passive::damage_taken`).
     PreventDamageFromBasicNonColorless,
 }
 
@@ -1861,7 +1862,10 @@ static RULE_EFFECTS: LazyLock<Vec<Option<&'static Effect>>> = LazyLock::new(|| {
 });
 
 /// The program of the card's rule text (Trainer and Special Energy cards): the one definition
-/// of "the card's program".
+/// of "the card's program". The "Mega Evolution ex Rule" text has an empty program (`NoEffect`)
+/// so the Tool printing it counts as implemented; every Mega Evolution Pokémon ex resolves to it
+/// too, and no caller reads `NoEffect`. Mega Rayquaza Cap's `ToolAttack` rule must stay the first
+/// match for that card.
 pub fn rule_effect(id: CardId) -> Option<&'static Effect> {
     RULE_EFFECTS[id as usize]
 }

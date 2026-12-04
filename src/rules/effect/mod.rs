@@ -52,8 +52,8 @@ mod targets;
 
 use conditions::{count, counted, evolved_fits, holds};
 use targets::{
-    blocked, counters_blocked, energy_owner, heal_slots, move_source, reachable,
-    reachable_counters, slot_actions, target_slots,
+    blocked, counters_blocked, counters_blocked_by, energy_owner, heal_slots, move_source,
+    reachable, reachable_counters, slot_actions, target_slots,
 };
 
 /// The card text whose program `source` runs.
@@ -628,9 +628,7 @@ pub(crate) fn attach_from_hand(state: &mut State, player: usize, c: CardId, slot
     mon.energy.push(c);
     push_event(state, public_event(EventKind::Attach, player, Some(c), 0));
     let (opp, n) = (1 - player, passive::hand_attach_counters(state, player));
-    let blocked = shielded(state, opp, player, slot, true)
-        || passive::bench_counters_blocked(state, opp, player, slot);
-    if n > 0 && !blocked {
+    if n > 0 && !counters_blocked_by(state, opp, true, player, slot) {
         put_counters(state, player, slot, n);
     }
 }
