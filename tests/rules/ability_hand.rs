@@ -354,3 +354,35 @@ fn stone_arms_attaches_fighting_energy_to_a_fighting_pokemon() {
     s.players[0].hand = vec![fire()];
     assert!(!can_use(&Game::from_state(s, 1), Slot::Bench(0)));
 }
+
+#[test]
+fn bloodmoon_ursaluna_attaches_two_fighting_from_hand() {
+    let ursaluna = print("SFA", "25");
+    let fighting = energy(EnergyType::Fighting);
+    let mut s = ability_base();
+    s.players[0].hand = vec![ursaluna, fighting, fighting, fighting, water()];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::PlayBasic(ursaluna)).unwrap();
+    assert_eq!(game.legal_actions(), vec![Action::Yes, Action::Done]);
+    game.step(&Action::Yes).unwrap();
+    // One card first, then up to one more.
+    assert_eq!(options(&game), (vec![fighting], false));
+    game.step(&Action::ChooseCard(fighting)).unwrap();
+    assert_eq!(options(&game), (vec![fighting], true));
+    game.step(&Action::ChooseCard(fighting)).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.bench[0].energy, vec![fighting, fighting]);
+    assert_eq!(sorted(me.hand.clone()), sorted(vec![fighting, water()]));
+    assert_eq!(logged(&game, EventKind::Attach).len(), 2);
+    // An effect: the turn's Energy attachment is still there.
+    assert!(game.legal_actions().contains(&Action::AttachEnergy {
+        card: fighting,
+        target: Slot::Bench(0),
+    }));
+    // No Basic Fighting Energy in the hand: nothing is offered.
+    s.players[0].hand = vec![ursaluna, water()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayBasic(ursaluna)).unwrap();
+    assert!(in_main(&game));
+}

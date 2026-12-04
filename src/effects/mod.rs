@@ -819,8 +819,9 @@ pub enum Op {
     /// time (fewer when fewer are attached). Nothing when their Active is protected.
     OppEnergyToHand(u8),
     // Knock Out by effect and the win attack (`rules/effect/board.rs`, `rules/effect/mod.rs`).
-    /// No choice: `This` or the opponent's Active gets damage equal to its max HP (skipped when an
-    /// effect shield protects it). Not damage from an attack; the Knock Out resolves after the frame.
+    /// No choice: `This`, the opponent's Active or the Attacking Pokémon gets damage equal to its
+    /// max HP (skipped when an effect shield protects it). Not damage from an attack; the Knock Out
+    /// resolves after the frame.
     KnockOut(Target),
     /// No choice: the owner wins the game now; frames and decisions are cleared.
     WinGame,
@@ -1644,6 +1645,16 @@ pub enum Passive {
     /// Tool: the attacks of a Tera holder cost 1 Energy of any type less (Sparkling Crystal;
     /// `passive::attack_cost`).
     TeraCostsOneLess,
+    /// Ability: attack damage to this Pokémon is stopped on a coin flip of heads (Cinccino ex's
+    /// Smooth Coat; `passive::coin_prevents`, `damage::deal_attack_damage`).
+    HeadsPreventsDamage,
+    /// Ability: an Energy card the opponent attaches from their hand to 1 of their Pokémon puts
+    /// `n` damage counters on that Pokémon, per working holder (Gengar ex's Gnawing Curse;
+    /// `effect::attach_from_hand`).
+    CountersOnOppHandAttach(u8),
+    /// Ability: this Pokémon can't attack unless its owner has `n` or more cards in hand (Mega
+    /// Golurk ex's Restricted Activation; `attack::guard`).
+    AttackNeedsHand(u8),
 }
 
 #[derive(Debug)]

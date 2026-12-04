@@ -598,3 +598,44 @@ fn bonded_by_the_journey_finds_ethans_adventure() {
     assert_eq!(logged(&game, EventKind::Shuffle), vec![(0, None, 0)]);
     assert!(!can_use(&game, Slot::Active));
 }
+
+#[test]
+fn drilbur_discards_fighting_energy_from_deck() {
+    let drilbur = print("TEF", "85");
+    let f = energy(EnergyType::Fighting);
+    let mut s = ability_base();
+    s.players[0].hand = vec![drilbur];
+    s.players[0].deck = vec![f, water(), f, f, f];
+    let play = || {
+        let mut game = Game::from_state(s.clone(), 1);
+        game.step(&Action::PlayBasic(drilbur)).unwrap();
+        game
+    };
+    let shuffles = |game: &Game| logged(game, EventKind::Shuffle).len();
+    let mut game = play();
+    game.step(&Action::Yes).unwrap();
+    // A deck search: `Done` is always there.
+    assert_eq!(options(&game), (vec![f], true));
+    for _ in 0..3 {
+        game.step(&Action::ChooseCard(f)).unwrap();
+    }
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.discard, vec![f; 3]);
+    assert_eq!(sorted(me.deck.clone()), sorted(vec![f, water()]));
+    assert_eq!(logged(&game, EventKind::Discard).len(), 3);
+    assert_eq!(shuffles(&game), 1);
+    // Declined (`Done` at once): no search, no shuffle.
+    let mut game = play();
+    game.step(&Action::Done).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(shuffles(&game), 0);
+    assert_eq!(game.state.players[0].deck, vec![f, water(), f, f, f]);
+    // Used, nothing taken: the deck was searched, so it is shuffled.
+    let mut game = play();
+    game.step(&Action::Yes).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert!(in_main(&game));
+    assert!(game.state.players[0].discard.is_empty());
+    assert_eq!(shuffles(&game), 1);
+}

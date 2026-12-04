@@ -4,7 +4,9 @@ use super::{
     ACT, Cond, Dest, Filter, Op, Passive, Table, Target, Trigger, Who, Zone, ability, add, search,
 };
 use crate::cards::EnergyType;
-use crate::cards::EnergyType::{Colorless, Darkness, Fighting, Fire, Grass, Lightning, Metal};
+use crate::cards::EnergyType::{
+    Colorless, Darkness, Fighting, Fire, Grass, Lightning, Metal, Water,
+};
 use crate::state::Special;
 
 /// "Has Team Rocket in its name": every current card uses the "Team Rocket's " prefix.
@@ -1365,6 +1367,140 @@ pub(super) fn add_all(m: &mut Table) {
                 stacks: false,
             }),
             vec![],
+        ),
+    );
+    // Victini: Victory Cheer (the hook is `passive::attack_bonus`)
+    add(
+        m,
+        "victory_cheer_adds_ten_for_evolved_fire",
+        "Attacks used by your Evolution Fire Pokémon do 10 more damage to your opponent's Active Pokémon (before applying Weakness and Resistance).",
+        ability(
+            Trigger::Passive(Passive::TeamDealsMore {
+                filter: Filter::AllOf(&[Filter::Evolution, Filter::PokemonOfType(Fire)]),
+                n: 10,
+                stacks: true,
+            }),
+            vec![],
+        ),
+    );
+    // Bloodmoon Ursaluna: Battle-Hardened (not the turn's Energy attachment)
+    add(
+        m,
+        "bloodmoon_ursaluna_attaches_two_fighting_from_hand",
+        "When you play this Pokémon from your hand onto your Bench during your turn, you may attach up to 2 Basic Fighting Energy cards from your hand to this Pokémon.",
+        ability(
+            Trigger::OnBenchFromHand { name_limit: None },
+            vec![
+                Op::Require(Cond::InZone(
+                    Zone::Hand,
+                    Filter::BasicEnergyOfType(Fighting),
+                )),
+                Op::AttachFromHand {
+                    max: 2,
+                    min: 1,
+                    filter: Filter::BasicEnergyOfType(Fighting),
+                    target: Target::This,
+                },
+            ],
+        ),
+    );
+    // Drilbur: Dig Dig Dig
+    add(
+        m,
+        "drilbur_discards_fighting_energy_from_deck",
+        "When you play this Pokémon from your hand onto your Bench during your turn, you may search your deck for up to 3 Basic Fighting Energy cards and discard them. Then, shuffle your deck.",
+        ability(
+            Trigger::OnBenchFromHand { name_limit: None },
+            vec![
+                Op::Require(Cond::DeckNotEmpty),
+                search(
+                    Zone::Deck,
+                    Filter::BasicEnergyOfType(Fighting),
+                    3,
+                    Dest::Held,
+                ),
+                Op::HeldToDiscard,
+                Op::ShuffleDeck,
+            ],
+        ),
+    );
+    // Eelektrik: Dynamotor
+    add(
+        m,
+        "eelektrik_attaches_lightning_from_discard_to_bench",
+        "Once during your turn, you may attach a Basic Lightning Energy card from your discard pile to 1 of your Benched Pokémon.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::MyHasBench),
+                Op::Require(Cond::InZone(
+                    Zone::Discard,
+                    Filter::BasicEnergyOfType(Lightning),
+                )),
+                Op::AttachAny {
+                    zone: Zone::Discard,
+                    max: 1,
+                    min: 1,
+                    filter: Filter::BasicEnergyOfType(Lightning),
+                    target: Target::MyBench,
+                },
+            ],
+        ),
+    );
+    // Cinccino ex: Smooth Coat (the hook is `passive::coin_prevents`)
+    add(
+        m,
+        "cinccino_ex_prevents_damage_on_heads",
+        "If any damage is done to this Pokémon by attacks, flip a coin. If heads, prevent that damage.",
+        ability(Trigger::Passive(Passive::HeadsPreventsDamage), vec![]),
+    );
+    // Gengar ex: Gnawing Curse (the hook is `effect::attach_from_hand`)
+    add(
+        m,
+        "gnawing_curse_counters_on_attach_from_hand",
+        "Whenever your opponent attaches an Energy card from their hand to 1 of their Pokémon, put 2 damage counters on that Pokémon.",
+        ability(
+            Trigger::Passive(Passive::CountersOnOppHandAttach(2)),
+            vec![],
+        ),
+    );
+    // Gengar ex: Fainting Spell
+    add(
+        m,
+        "fainting_spell_knocks_out_attacker_on_heads",
+        "If this Pokémon is Knocket Out by damage from an attack from your opponent's Pokémon, flip a coin. If heads, the Attacking Pokémon is Knocket Out.",
+        ability(
+            Trigger::OnKnockedOut { active_only: false },
+            vec![Op::FlipOrStop, Op::KnockOut(Target::Attacker)],
+        ),
+    );
+    // Mega Golurk ex: Restricted Activation (the hook is `attack::guard`)
+    add(
+        m,
+        "restricted_activation_needs_ten_cards",
+        "This Pokémon can't use attacks unless you have 10 or more cards in your hand.",
+        ability(Trigger::Passive(Passive::AttackNeedsHand(10)), vec![]),
+    );
+    // Mega Greninja ex: Mortal Shuriken
+    add(
+        m,
+        "mortal_shuriken_places_six_counters",
+        "Once during your turn, if this Pokémon is in the Active Spot, you may discard a Basic Water Energy card from your hand in order to use this Ability. Place 6 damage counters on 1 of your opponent's Pokémon.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::ThisIsActive),
+                Op::Require(Cond::InZone(Zone::Hand, Filter::BasicEnergyOfType(Water))),
+                Op::DiscardFromHand {
+                    count: 1,
+                    filter: Filter::BasicEnergyOfType(Water),
+                },
+                Op::CountersOn {
+                    n: 6,
+                    per: None,
+                    target: Target::OppAny,
+                },
+            ],
         ),
     );
 }

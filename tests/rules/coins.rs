@@ -5,7 +5,7 @@ use pkm_engine::actions::Action;
 use pkm_engine::cards::EnergyType::{Darkness, Fighting, Fire, Grass, Psychic, Water};
 use pkm_engine::cards::{CardId, EnergyType};
 use pkm_engine::game::Game;
-use pkm_engine::state::{Decision, EventKind, InPlay, Rotation, State};
+use pkm_engine::state::{Decision, EventKind, InPlay, Rotation, Slot, State};
 use pkm_engine::testing::{coin_seed, logged, print};
 
 /// The attacker (with `types` attached) in the Active Spot against Mega Kangaskhan ex.
@@ -272,4 +272,31 @@ fn confused_tails_logs_the_self_damage() {
         }
     }
     assert!(tails > 0);
+}
+
+#[test]
+fn cinccino_ex_prevents_damage_on_heads() {
+    let cinccino = print("CRI", "73");
+    // Haunter TEF 103 Super Poison Breath: 30 damage, then Poisoned.
+    let haunter = with_energy(print("TEF", "103"), &[Darkness, Darkness]);
+    let s = setup(haunter, InPlay::new(cinccino, 0));
+    let attack = Action::Attack(0);
+    for (heads, dealt) in [(true, vec![]), (false, vec![(Some(cinccino), 30)])] {
+        let mut game = Game::from_state(s.clone(), coin_seed(&s, &attack, heads));
+        game.step(&attack).unwrap();
+        // The defender's owner flips, in public.
+        let flips = logged(&game, EventKind::CoinFlip);
+        assert_eq!(flips, vec![(1, None, heads as i16)]);
+        assert_eq!(hits(&game, 1), dealt);
+        // The rest of the attack still happens.
+        assert!(game.state.players[1].active.as_ref().unwrap().poisoned);
+    }
+    // No damage, no coin: Gengar ex 30C 90 Chaotic Pain places damage counters.
+    let gengar = with_energy(print("30C", "90"), &[Darkness, Darkness]);
+    let mut game = Game::from_state(setup(gengar, InPlay::new(cinccino, 0)), 1);
+    game.step(&attack).unwrap();
+    game.step(&attack_theirs(Slot::Active)).unwrap();
+    assert!(logged(&game, EventKind::CoinFlip).is_empty());
+    assert!(hits(&game, 1).is_empty());
+    assert_eq!(damage_on(&game, 1, Slot::Active), 130);
 }

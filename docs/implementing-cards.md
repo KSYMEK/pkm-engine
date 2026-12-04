@@ -191,6 +191,8 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
 - **Coin-flip survival.** A "flip a coin to stay at 10 HP" Ability (Annihilape's Durable Body) lives in
   `survives` (step 6), after Sturdy and Survival Brace; the coin is a public event from the game RNG, so
   `deal_attack_damage` and `survives` take `rng` and flip only when the hit would be a Knock Out.
+- **Coin-flip prevention.** "Flip a coin. If heads, prevent that damage" (Fezandipiti, Cinccino ex) is
+  `passive::coin_prevents`, right after `damage_taken` in the same `Ignore` block; no coin when the damage is 0.
 - **"This turn" protection from one kind of attacker.** `MarkerKind::SafeFromEx` (Acerola's Mischief) is a
   defender-side source: damage in `passive::damage_taken` (step 4) and attack effects in `damage::shielded`.
   It is not an attack effect, so it stays through a move to the Bench and evolving (`InPlay::end_attack_effects`)
@@ -211,6 +213,8 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
 - **Filters on attached Energy.** "a Grass Energy", "all Lightning Energy" on a Pokémon in play: always
   `energy::attached_fits` (in `src/rules/effect/` through `has_energy`, `energy_of`, `slots_with_energy`), never
   `fits(filter, e)` on `mon.energy`. A type filter reads the units' mask, so Prism on a Basic IS a Grass Energy.
+- **Attaching from the hand.** Every Energy card attached from the hand, as the turn's attachment or by an
+  effect, goes through `effect::attach_from_hand` (the opponent's Gnawing Curse puts its counters there).
 - **Attaching and sweeping.** Whether a card may be attached from the hand: `energy::can_attach`. Energy
   that sits on the wrong Pokémon (Team Rocket's Energy moved by a fan) is discarded by `energy::sweep` at the
   end of every `apply` and `advance`; Ignition goes in `energy::end_of_turn`, before Pokémon Checkup.
@@ -231,6 +235,8 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
 - **Moving to the Active Spot.** `InPlay.to_active_turn` is set only in `turn::swap_active` and
   `knockout::apply_promote` (retreat, Switch effects, gusts and promotions all go through them); never write it
   elsewhere. `Cond::ThisMovedToActiveThisTurn` reads it.
+- **"Can't attack" Abilities.** Power Saver and Restricted Activation give their reason through
+  `passive::attack_forbidden` in `attack::guard`, which both `legal_actions` and `attack_blockers` use.
 - **Retreat Cost.** One function, `passive::retreat_cost(state, player, slot)`: printed + "more" - "less", "has no
   Retreat Cost" wins, Toedscruel/Zoroark/Ariados/Gravity Gemstone/Magnetic Metal Energy/Archaludon included. Attacks
   that read a Retreat Cost call it too.

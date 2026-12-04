@@ -375,6 +375,10 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
             let (player, slot) = match target {
                 Target::This => (owner, this_slot(frame(state))),
                 Target::OppActive => (1 - owner, Slot::Active),
+                Target::Attacker => match attacker_slot(state, owner) {
+                    Some(found) => found,
+                    None => return,
+                },
                 other => panic!("{other:?} is not Knocked Out by an effect"),
             };
             let f = state.effects.last().expect("an effect is running");

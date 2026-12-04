@@ -609,6 +609,23 @@ fn log_counters(state: &mut State, player: usize, slot: Slot, hp: i16) {
     );
 }
 
+/// The only path for an Energy card `c` that `player` attaches from their hand to their Pokémon
+/// at `slot`, as the turn's attachment or by an effect (public). Then the opponent's Gnawing Curse
+/// puts its damage counters on that Pokémon (not on a Benched one under Battle Cage); a Knock Out
+/// resolves after the action.
+pub(crate) fn attach_from_hand(state: &mut State, player: usize, c: CardId, slot: Slot) {
+    remove_from_hand(state, player, c);
+    let mon = state.players[player].slot_mut(slot).expect("in play");
+    mon.energy.push(c);
+    push_event(state, public_event(EventKind::Attach, player, Some(c), 0));
+    let (opp, n) = (1 - player, passive::hand_attach_counters(state, player));
+    let blocked = shielded(state, opp, player, slot, true)
+        || passive::bench_counters_blocked(state, opp, player, slot);
+    if n > 0 && !blocked {
+        put_counters(state, player, slot, n);
+    }
+}
+
 /// Puts `counters` damage counters on a Pokémon of `player` at once (one Counters event).
 pub(crate) fn put_counters(state: &mut State, player: usize, slot: Slot, counters: u16) {
     state.players[player]

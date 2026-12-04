@@ -665,3 +665,24 @@ fn brilliant_blender_choices_are_private() {
     let row = [discard, 1, token(froakie()), 0];
     assert!(game.observe(1).events.contains(&row));
 }
+
+#[test]
+fn drilbur_search_is_private() {
+    let drilbur = print("TEF", "85");
+    let f = energy(EnergyType::Fighting);
+    let mut s = observe_base(3);
+    s.players[0].hand = vec![drilbur];
+    s.players[0].deck = vec![f, froakie()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayBasic(drilbur)).unwrap();
+    game.step(&Action::Yes).unwrap();
+    // The cards of the deck are the decider's only.
+    assert_ne!(game.observe(0).choices, [0; 64]);
+    assert_eq!(game.observe(1).choices, [0; 64]);
+    game.step(&Action::ChooseCard(f)).unwrap();
+    game.step(&Action::Done).unwrap();
+    // The discarded card is public.
+    let discard = EventKind::Discard as i32 + 1;
+    let row = [discard, 1, token(f), 0];
+    assert!(game.observe(1).events.contains(&row));
+}

@@ -964,15 +964,39 @@ pub(crate) fn team_dark_retaliate(state: &State, player: usize) -> u16 {
     n
 }
 
-/// Fezandipiti: does the Pokémon at (`player`, `slot`) have a working Ability that stops attack
-/// damage to it on a coin flip of heads (it has Energy of the type attached)? The caller flips.
+/// Gnawing Curse: how many damage counters an Energy card that `player` attaches from their hand
+/// puts on that Pokémon, from the working Abilities of the opponent's Pokémon in play.
+pub(crate) fn hand_attach_counters(state: &State, player: usize) -> u16 {
+    let opp = 1 - player;
+    let pl = &state.players[opp];
+    let bench = (0..pl.bench.len()).map(|i| Slot::Bench(i as u8));
+    let mut n = 0;
+    for slot in pl.active.iter().map(|_| Slot::Active).chain(bench) {
+        let mon = pl.slot(slot).expect("in play");
+        for &p in passives(mon) {
+            if let Passive::CountersOnOppHandAttach(k) = p
+                && abilities_on(state, opp, slot)
+            {
+                n += k as u16;
+            }
+        }
+    }
+    n
+}
+
+/// Fezandipiti and Cinccino ex: does the Pokémon at (`player`, `slot`) have a working Ability that
+/// stops attack damage to it on a coin flip of heads (Fezandipiti: it has Energy of the type
+/// attached)? The caller flips.
 pub(crate) fn coin_prevents(state: &State, player: usize, slot: Slot) -> bool {
     let Some(mon) = state.players[player].slot(slot) else {
         return false;
     };
-    let works = |p: &Passive| {
-        matches!(p, Passive::HeadsPreventsDamageWithEnergy(t)
-            if energy::count(state, player, mon, Filter::EnergyOfType(*t)) > 0)
+    let works = |p: &Passive| match p {
+        Passive::HeadsPreventsDamageWithEnergy(t) => {
+            energy::count(state, player, mon, Filter::EnergyOfType(*t)) > 0
+        }
+        Passive::HeadsPreventsDamage => true,
+        _ => false,
     };
     passives(mon).iter().any(works) && abilities_on(state, player, slot)
 }
@@ -1117,29 +1141,40 @@ pub(crate) fn attack_bonus(state: &State, owner: usize, vs_ex: bool) -> u16 {
     n
 }
 
-/// Power Saver: may the Active of `player` attack? Not without enough Pokémon of its owner named
-/// like the holder's text in play, while the Ability works.
-pub(crate) fn attack_allowed(state: &State, player: usize, active: &InPlay) -> bool {
+/// Why the Active of `player` can't attack by its own working Ability, if it can't: Power Saver
+/// (not without enough Pokémon of its owner named like the holder's text in play) or Restricted
+/// Activation (not with fewer than `n` cards in its owner's hand).
+pub(crate) fn attack_forbidden(
+    state: &State,
+    player: usize,
+    active: &InPlay,
+) -> Option<&'static str> {
     let Some(Slot::Active) = locate(state, active).map(|l| l.1) else {
-        return true;
+        return None;
     };
+    let pl = &state.players[player];
     for &p in passives(active) {
-        if let Passive::AttackNeedsNamedInPlay(prefix, n) = p
-            && abilities_on(state, player, Slot::Active)
-        {
-            let pl = &state.players[player];
-            let have = pl
-                .active
-                .iter()
-                .chain(&pl.bench)
-                .filter(|m| m.top().name.starts_with(prefix))
-                .count();
-            if have < n as usize {
-                return false;
+        let why = match p {
+            Passive::AttackNeedsNamedInPlay(prefix, n) => {
+                let have = pl
+                    .active
+                    .iter()
+                    .chain(&pl.bench)
+                    .filter(|m| m.top().name.starts_with(prefix))
+                    .count();
+                (have < n as usize).then_some(
+                    "this Pokémon can't attack without enough Team Rocket's Pokémon in play",
+                )
             }
+            Passive::AttackNeedsHand(n) => (pl.hand.len() < n as usize)
+                .then_some("this Pokémon can't attack without enough cards in hand"),
+            _ => None,
+        };
+        if why.is_some() && abilities_on(state, player, Slot::Active) {
+            return why;
         }
     }
-    true
+    None
 }
 
 /// Step 2: how much less the attacks of player `attacker`'s Active do to the opponent's Active,

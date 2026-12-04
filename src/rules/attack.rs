@@ -67,8 +67,8 @@ pub(crate) fn attack_list(state: &State, player: usize, active: &InPlay) -> Vec<
 fn guard(state: &State, player: usize, active: &InPlay) -> Option<String> {
     let why = if has(active, state.turn, MarkerKind::CantAttack) {
         "this Pokémon can't attack during this turn"
-    } else if !passive::attack_allowed(state, player, active) {
-        "this Pokémon can't attack without enough Team Rocket's Pokémon in play"
+    } else if let Some(why) = passive::attack_forbidden(state, player, active) {
+        why
     } else if active.rotation == Some(Rotation::Asleep) {
         "this Pokémon is Asleep"
     } else if matches!(active.rotation, Some(Rotation::Paralyzed { .. })) {

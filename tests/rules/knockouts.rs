@@ -291,3 +291,49 @@ fn unown_takes_one_more_prize() {
     let game = attack(duel(with_energy(latias(), &[Psychic; 3]), weak), 0);
     assert_eq!(prizes_taken(&game, 0), vec![1]);
 }
+
+#[test]
+fn fainting_spell_knocks_out_attacker_on_heads() {
+    // Dragapult ex's Jet Headbutt (70) Knocks Out Gengar ex 30C 90 (280 HP).
+    let gengar_card = print("30C", "90");
+    let state = |prizes: usize| {
+        let mut gengar = mon(gengar_card);
+        gengar.damage = 210;
+        let mut s = duel(with_energy(dragapult(), &[Water]), gengar);
+        s.players[0].prizes.truncate(prizes);
+        s
+    };
+    let mut game = Game::from_state(state(6), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    // Gengar ex gave 2 Prize cards; its owner promotes before the coin.
+    assert_eq!(game.state.players[0].prizes.len(), 4);
+    assert!(logged(&game, EventKind::CoinFlip).is_empty());
+    let promote = mine(Slot::Bench(0));
+    let after = game.state.clone();
+    // Heads: the Attacking Pokémon is Knocked Out by the effect; Gengar ex's owner takes its 2
+    // Prize cards and the attacker's owner promotes.
+    let mut game = Game::from_state(after.clone(), coin_seed(&after, &promote, true));
+    game.step(&promote).unwrap();
+    assert_eq!(logged(&game, EventKind::CoinFlip), vec![(1, None, 1)]);
+    let kos: Vec<_> = logged(&game, EventKind::KnockOut)
+        .into_iter()
+        .map(|k| (k.0, k.1))
+        .collect();
+    assert_eq!(kos, vec![(1, Some(gengar_card)), (0, Some(dragapult()))]);
+    assert!(game.state.players[0].active.is_none());
+    assert_eq!(game.state.players[1].prizes.len(), 4);
+    assert_eq!(game.legal_actions(), vec![mine(Slot::Bench(0))]);
+    // Tails: the attacker stays.
+    let mut game = Game::from_state(after.clone(), coin_seed(&after, &promote, false));
+    game.step(&promote).unwrap();
+    assert_eq!(
+        game.state.players[0].active.as_ref().unwrap().top_card(),
+        dragapult()
+    );
+    assert_eq!(game.state.players[1].prizes.len(), 6);
+    // Gengar ex's Knock Out takes the last Prize cards: the game is over, no coin.
+    let mut game = Game::from_state(state(2), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.state.result, Some(GameResult::Win(0)));
+    assert!(logged(&game, EventKind::CoinFlip).is_empty());
+}

@@ -5,10 +5,10 @@ use std::mem;
 use rand_chacha::ChaCha8Rng;
 
 use super::{
-    EffectFrame, blocked, choose, choose_or_done, discard_attacker_energy, discard_tool, distinct,
-    energy, energy_owner, fits, frame, has_energy, move_source, next_op, public_event, push_event,
-    reachable, remove_from_hand, shuffle_deck, side_player, slot_actions, take, target_slots,
-    this_slot, zone,
+    EffectFrame, attach_from_hand, blocked, choose, choose_or_done, discard_attacker_energy,
+    discard_tool, distinct, energy, energy_owner, fits, frame, has_energy, move_source, next_op,
+    public_event, push_event, reachable, shuffle_deck, side_player, slot_actions, take,
+    target_slots, this_slot, zone,
 };
 use crate::actions::{Action, Side};
 use crate::cards::CardId;
@@ -68,10 +68,14 @@ fn shielded_for(state: &State, f: &EffectFrame) -> bool {
 /// Takes `c` out of the owner's `z` and attaches it to the Pokémon of `player` at `slot` (public).
 fn attach(state: &mut State, z: Zone, c: CardId, player: usize, slot: Slot) {
     let owner = frame(state).owner;
-    take(state, owner, z, c);
-    let mon = state.players[player].slot_mut(slot).expect("in play");
-    mon.energy.push(c);
-    push_event(state, public_event(EventKind::Attach, player, Some(c), 0));
+    if z == Zone::Hand && player == owner {
+        attach_from_hand(state, owner, c, slot);
+    } else {
+        take(state, owner, z, c);
+        let mon = state.players[player].slot_mut(slot).expect("in play");
+        mon.energy.push(c);
+        push_event(state, public_event(EventKind::Attach, player, Some(c), 0));
+    }
     let f = frame(state);
     f.count += 1;
     f.attached = Some((player, slot));
@@ -445,10 +449,7 @@ pub(super) fn apply(
                 (_, Some((_, s))) => s,
                 _ => unreachable!("a Pokémon was chosen first"),
             };
-            remove_from_hand(state, owner, *c);
-            let mon = state.players[owner].slot_mut(slot).expect("in play");
-            mon.energy.push(*c);
-            push_event(state, public_event(EventKind::Attach, owner, Some(*c), 0));
+            attach_from_hand(state, owner, *c, slot);
             let f = frame(state);
             f.count += 1;
             f.attached = Some((owner, slot));

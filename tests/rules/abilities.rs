@@ -1467,3 +1467,242 @@ fn wonder_kiss_coin_flips_before_the_promotion_and_before_maractus_reacts() {
     game.step(&mine_slot(Slot::Bench(0))).unwrap();
     assert_eq!(damage_on(&game, 0, Slot::Active), 60);
 }
+
+fn victini() -> CardId {
+    print("SSP", "21")
+}
+
+#[test]
+fn victory_cheer_adds_ten_for_evolved_fire() {
+    // Raboot MEG 27 (Stage 1 Fire) Jumping Kick: 40 to 1 of the opponent's Pokémon.
+    let kick = |victinis: usize, at: Slot| {
+        let raboot = with_energy(print("MEG", "27"), &[EnergyType::Fire]);
+        let mut s = setup(raboot, InPlay::new(kangaskhan(), 0));
+        s.players[0].bench = vec![InPlay::new(victini(), 0); victinis];
+        s.players[1].bench = vec![InPlay::new(froakie(), 0)];
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Attack(0)).unwrap();
+        game.step(&choose_slot(Side::Theirs, at)).unwrap();
+        hits(&game, 1)[0].1
+    };
+    assert_eq!(kick(0, Slot::Active), 40);
+    assert_eq!(kick(1, Slot::Active), 50);
+    // Each Victini adds its own 10.
+    assert_eq!(kick(2, Slot::Active), 60);
+    // Only against the Active Pokémon.
+    assert_eq!(kick(1, Slot::Bench(0)), 40);
+    // A Basic Fire Pokémon (Charmander) gets nothing.
+    let basic = |victinis: usize| {
+        let fire = with_energy(charmander(), &[EnergyType::Fire; 3]);
+        let mut s = setup(fire, InPlay::new(kangaskhan(), 0));
+        s.players[0].bench = vec![InPlay::new(victini(), 0); victinis];
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Attack(0)).unwrap();
+        hits(&game, 1)[0].1
+    };
+    assert_eq!(basic(1), basic(0));
+}
+
+fn eelektrik() -> CardId {
+    print("BLK", "31")
+}
+
+#[test]
+fn eelektrik_attaches_lightning_from_discard_to_bench() {
+    let (lightning, fire) = (energy(EnergyType::Lightning), energy(EnergyType::Fire));
+    let mut s = ability_base();
+    s.players[0].bench = vec![InPlay::new(eelektrik(), 0), InPlay::new(froakie(), 0)];
+    s.players[0].discard = vec![lightning, fire, lightning];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    // Only a Basic Lightning Energy, and one must be attached.
+    assert_eq!(options(&game), (vec![lightning], false));
+    game.step(&Action::ChooseCard(lightning)).unwrap();
+    // Only a Benched Pokémon, Eelektrik itself included.
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine_slot(Slot::Bench(0)), mine_slot(Slot::Bench(1))]
+    );
+    game.step(&mine_slot(Slot::Bench(1))).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.bench[1].energy, vec![lightning]);
+    assert_eq!(sorted(me.discard.clone()), sorted(vec![fire, lightning]));
+    assert!(!game.state.flags.energy_attached);
+    // Once per turn.
+    assert!(!can_use(&game, Slot::Bench(0)));
+    // No Basic Lightning Energy in the discard pile: not offered.
+    let mut none = s.clone();
+    none.players[0].discard = vec![fire];
+    assert!(!can_use(&Game::from_state(none, 1), Slot::Bench(0)));
+    // No Benched Pokémon: not offered.
+    let mut alone = s;
+    alone.players[0].active = Some(InPlay::new(eelektrik(), 0));
+    alone.players[0].bench.clear();
+    assert!(!can_use(&Game::from_state(alone, 1), Slot::Active));
+}
+
+/// Gengar ex TEF 104: Gnawing Curse.
+fn gnawing_gengar() -> CardId {
+    print("TEF", "104")
+}
+
+#[test]
+fn gnawing_curse_counters_on_attach_from_hand() {
+    // Player 1 has `gengars` Gnawing Curse Gengar ex on the Bench; player 0 attaches.
+    let curse = |gengars: usize| {
+        let mut s = ability_base();
+        s.players[1].bench = vec![InPlay::new(gnawing_gengar(), 0); gengars];
+        s.players[1].prizes = vec![water(); 6];
+        s
+    };
+    let attach_water = Action::AttachEnergy {
+        card: water(),
+        target: Slot::Active,
+    };
+    // The turn's attachment: 2 damage counters on that Pokémon. My own Gengar ex does nothing.
+    let mut s = curse(1);
+    s.players[0].hand = vec![water()];
+    s.players[0].bench = vec![InPlay::new(gnawing_gengar(), 0)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&attach_water).unwrap();
+    assert_eq!(damage_on(&game, 0, Slot::Active), 20);
+    assert_eq!(
+        logged(&game, EventKind::Counters),
+        vec![(0, Some(charmander()), 20)]
+    );
+    // Two Gengar ex: 4 counters.
+    let mut s = curse(2);
+    s.players[0].hand = vec![water()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&attach_water).unwrap();
+    assert_eq!(damage_on(&game, 0, Slot::Active), 40);
+    // An Ability attaching from the hand (Teal Mask Ogerpon ex's Teal Dance).
+    let grass = energy(EnergyType::Grass);
+    let mut s = curse(1);
+    s.players[0].bench = vec![InPlay::new(print("TWM", "25"), 0)];
+    s.players[0].hand = vec![grass];
+    let mut game = Game::from_state(s, 1);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    game.step(&Action::ChooseCard(grass)).unwrap();
+    assert_eq!(damage_on(&game, 0, Slot::Bench(0)), 20);
+    // An attack attaching from the hand (Mesprit SSP 79 Full Heart, up to 2 in any way).
+    let psychic = energy(EnergyType::Psychic);
+    let mut s = curse(1);
+    s.players[0].active = Some(in_play(print("SSP", "79"), &[psychic]));
+    s.players[0].hand = vec![psychic];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&Action::ChooseCard(psychic)).unwrap();
+    game.step(&mine_slot(Slot::Active)).unwrap();
+    assert_eq!(damage_on(&game, 0, Slot::Active), 20);
+    // From the discard pile (Eelektrik): no counters.
+    let lightning = energy(EnergyType::Lightning);
+    let mut s = curse(1);
+    s.players[0].bench = vec![InPlay::new(eelektrik(), 0)];
+    s.players[0].discard = vec![lightning];
+    let mut game = Game::from_state(s, 1);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    game.step(&Action::ChooseCard(lightning)).unwrap();
+    game.step(&mine_slot(Slot::Bench(0))).unwrap();
+    assert_eq!(game.state.players[0].bench[0].energy, vec![lightning]);
+    assert!(logged(&game, EventKind::Counters).is_empty());
+    // From the deck (Metang's Metal Maker): no counters.
+    let metal = energy(EnergyType::Metal);
+    let mut s = curse(1);
+    s.players[0].bench = vec![InPlay::new(print("TEF", "114"), 0)];
+    s.players[0].deck = vec![metal];
+    let mut game = Game::from_state(s, 1);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    game.step(&Action::ChooseCard(metal)).unwrap();
+    game.step(&mine_slot(Slot::Bench(0))).unwrap();
+    assert_eq!(game.state.players[0].bench[0].energy, vec![metal]);
+    assert!(logged(&game, EventKind::Counters).is_empty());
+    // Battle Cage (PFL 85) keeps the counters off a Benched Pokémon.
+    let mut s = curse(1);
+    s.stadium = Some((print("PFL", "85"), 1));
+    s.players[0].bench = vec![InPlay::new(froakie(), 0)];
+    s.players[0].hand = vec![water()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::AttachEnergy {
+        card: water(),
+        target: Slot::Bench(0),
+    })
+    .unwrap();
+    assert_eq!(damage_on(&game, 0, Slot::Bench(0)), 0);
+    // The counters Knock Out after the action: Gengar ex's owner takes a Prize card.
+    let mut s = curse(1);
+    s.players[0].active.as_mut().unwrap().damage = 60;
+    s.players[0].bench = vec![InPlay::new(froakie(), 0)];
+    s.players[0].hand = vec![water()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&attach_water).unwrap();
+    assert!(game.state.players[0].active.is_none());
+    assert_eq!(game.state.players[1].prizes.len(), 5);
+    assert_eq!(game.legal_actions(), vec![mine_slot(Slot::Bench(0))]);
+}
+
+#[test]
+fn restricted_activation_needs_ten_cards() {
+    let golurk = with_energy(print("DLR", "47"), &[EnergyType::Psychic; 2]);
+    let mut s = setup(golurk, InPlay::new(charmander(), 0));
+    s.players[0].hand = vec![water(); 9];
+    let game = Game::from_state(s.clone(), 1);
+    assert!(!game.legal_actions().contains(&Action::Attack(0)));
+    let why = game.attack_blockers(0)[0].1.clone().unwrap();
+    assert!(why.contains("cards in hand"), "{why}");
+    // 10 cards: it attacks.
+    s.players[0].hand.push(water());
+    let game = Game::from_state(s.clone(), 1);
+    assert!(game.legal_actions().contains(&Action::Attack(0)));
+    assert_eq!(game.attack_blockers(0)[0].1, None);
+    // Its Ability off (the opponent's Active Flutter Mane): it attacks with 9.
+    s.players[0].hand.pop();
+    s.players[1].active = Some(InPlay::new(flutter_mane(), 0));
+    let game = Game::from_state(s, 1);
+    assert!(game.legal_actions().contains(&Action::Attack(0)));
+}
+
+#[test]
+fn mortal_shuriken_places_six_counters() {
+    let greninja = print("CRI", "22");
+    let fire = energy(EnergyType::Fire);
+    let mut s = ability_base();
+    s.players[0].active = Some(InPlay::new(greninja, 0));
+    s.players[0].hand = vec![fire, water(), water()];
+    s.players[1].bench = vec![InPlay::new(froakie(), 0)];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&use_ability(Slot::Active)).unwrap();
+    // The cost: a Basic Water Energy from the hand.
+    assert_eq!(options(&game), (vec![water()], false));
+    game.step(&Action::ChooseCard(water())).unwrap();
+    // Then 1 of the opponent's Pokémon.
+    assert_eq!(
+        game.legal_actions(),
+        vec![
+            choose_slot(Side::Theirs, Slot::Active),
+            choose_slot(Side::Theirs, Slot::Bench(0))
+        ]
+    );
+    game.step(&choose_slot(Side::Theirs, Slot::Active)).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(damage_on(&game, 1, Slot::Active), 60);
+    assert_eq!(
+        logged(&game, EventKind::Counters),
+        vec![(1, Some(charmander()), 60)]
+    );
+    let me = &game.state.players[0];
+    assert_eq!(me.discard, vec![water()]);
+    assert_eq!(sorted(me.hand.clone()), sorted(vec![fire, water()]));
+    // Once per turn.
+    assert!(!can_use(&game, Slot::Active));
+    // On the Bench: not offered.
+    let mut benched = s.clone();
+    benched.players[0].active = Some(InPlay::new(charmander(), 0));
+    benched.players[0].bench = vec![InPlay::new(greninja, 0)];
+    assert!(!can_use(&Game::from_state(benched, 1), Slot::Bench(0)));
+    // No Basic Water Energy in the hand: not offered.
+    let mut dry = s;
+    dry.players[0].hand = vec![fire];
+    assert!(!can_use(&Game::from_state(dry, 1), Slot::Active));
+}

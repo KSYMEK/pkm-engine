@@ -6,7 +6,8 @@ use std::mem::{replace, take};
 use rand_chacha::ChaCha8Rng;
 
 use super::effect::{
-    ability_trigger, can_start, discard_tool, mark_used, offer, program, start, trainer_trigger,
+    ability_trigger, attach_from_hand, can_start, discard_tool, mark_used, offer, program, start,
+    trainer_trigger,
 };
 use super::knockout::resolve_knockouts;
 use super::{MAX_TURNS, attack, bench, energy, marker, passive, setup::remove_from_hand};
@@ -374,12 +375,8 @@ pub(super) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             start(state, rng, cur, Source::Trainer(s));
         }
         Action::AttachEnergy { card, target } => {
-            remove_from_hand(state, cur, *card);
-            if let Some(mon) = state.players[cur].slot_mut(*target) {
-                mon.energy.push(*card);
-            }
+            attach_from_hand(state, cur, *card, *target);
             state.flags.energy_attached = true;
-            push_event(state, public_event(EventKind::Attach, cur, Some(*card), 0));
             attach_trigger(state, rng, *card, *target);
             // Jet Energy: attached to a Benched Pokémon, it switches in.
             let jet = matches!(
@@ -390,6 +387,10 @@ pub(super) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
                 swap_active(state, cur, i);
                 let top = state.players[cur].active.as_ref().map(|m| m.top_card());
                 push_event(state, public_event(EventKind::Switch, cur, top, 0));
+            }
+            // Gnawing Curse may have Knocked it Out.
+            if state.effects.is_empty() {
+                resolve_knockouts(state);
             }
         }
         Action::AttachTool { card, target } => {
