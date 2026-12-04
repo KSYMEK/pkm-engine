@@ -3,8 +3,8 @@
 
 use crate::common::*;
 use pkm_engine::actions::Action;
-use pkm_engine::cards::CardId;
-use pkm_engine::cards::EnergyType::{Fire, Grass, Lightning, Metal, Psychic, Water};
+use pkm_engine::cards::EnergyType::{Fighting, Fire, Grass, Lightning, Metal, Psychic, Water};
+use pkm_engine::cards::{CardId, EnergyType};
 use pkm_engine::effects::PromptKind;
 use pkm_engine::game::Game;
 use pkm_engine::max_hp;
@@ -934,4 +934,94 @@ fn hops_choice_band_lowers_the_cost_and_adds_thirty() {
     // Not a Hop's Pokémon: no discount and no bonus (Fire Claws 30 for 2 Fire).
     assert_eq!(attack(charmander(), band, 2, false), Some(30));
     assert_eq!(attack(charmander(), band, 1, false), None);
+}
+
+fn custom_vest() -> CardId {
+    print("DLR", "91")
+}
+fn sparkling_crystal() -> CardId {
+    print("SCR", "142")
+}
+/// Mega Gallade ex: Fighting, Marvelous Edge 240 for [F, F, C].
+fn mega_gallade() -> CardId {
+    print("CRI", "48")
+}
+/// Mega Absol ex: Basic Darkness, 280 HP, weak to Grass.
+fn mega_absol() -> CardId {
+    print("MEG", "86")
+}
+/// Drakloak: Stage 1, not Tera; Dragon Headbutt costs [Fire, Psychic] like Phantom Dive.
+fn drakloak() -> CardId {
+    print("TWM", "129")
+}
+/// Eevee ex: Basic Tera, Coruscating Quartz 200 for [Fire, Water, Lightning].
+fn eevee_ex() -> CardId {
+    print("PRE", "75")
+}
+fn nighttime_mine() -> CardId {
+    print("ASC", "197")
+}
+
+#[test]
+fn custom_vest_reduces_mega_ex_damage() {
+    // Player 0's `attacker` uses attack `index` on player 1's Active `defender`.
+    let dealt = |attacker: InPlay, index: u8, defender: CardId, vest: bool, jamming: bool| {
+        let held = holding_opt(InPlay::new(defender, 0), vest.then(custom_vest));
+        let mut s = setup(attacker, held);
+        s.stadium = jamming.then_some((tower(), 1));
+        let game = attack_with(s, index);
+        (hits(&game, 1)[0].1, game)
+    };
+    let gallade = || with_energy(mega_gallade(), &[Fighting; 3]);
+    // Marvelous Edge (240) into Dragapult ex: 60 less with the Vest, which stays attached.
+    assert_eq!(dealt(gallade(), 1, dragapult(), false, false).0, 240);
+    let (cut, game) = dealt(gallade(), 1, dragapult(), true, false);
+    assert_eq!(cut, 180);
+    let tool = game.state.players[1].active.as_ref().unwrap().tool;
+    assert_eq!(tool, Some(custom_vest()));
+    // An ex that is not a Mega Evolution: Jet Headbutt (70) is not cut.
+    let jet = with_energy(dragapult(), &[Fire]);
+    assert_eq!(dealt(jet, 0, dragapult(), true, false).0, 70);
+    // A Mega Evolution Pokémon ex holder gets nothing.
+    assert_eq!(dealt(gallade(), 1, mega_absol(), true, false).0, 240);
+    // Off under Jamming Tower.
+    assert_eq!(dealt(gallade(), 1, dragapult(), true, true).0, 240);
+}
+
+#[test]
+fn sparkling_crystal_lowers_tera_attack_cost() {
+    // Can `card` with these Energy use attack `index`, with or without the Crystal?
+    let can_attack = |card: CardId,
+                      attached: &[EnergyType],
+                      index: u8,
+                      crystal: bool,
+                      stadium: Option<CardId>| {
+        let mon = holding_opt(with_energy(card, attached), crystal.then(sparkling_crystal));
+        let mut s = setup(mon, InPlay::new(charmander(), 0));
+        s.stadium = stadium.map(|c| (c, 1));
+        let game = Game::from_state(s, 1);
+        game.legal_actions().contains(&Action::Attack(index))
+    };
+    // Dragapult ex (Tera), Phantom Dive [Fire, Psychic]: 1 Energy of either type is enough.
+    assert!(!can_attack(dragapult(), &[Fire], 1, false, None));
+    assert!(can_attack(dragapult(), &[Fire], 1, true, None));
+    assert!(can_attack(dragapult(), &[Psychic], 1, true, None));
+    assert!(!can_attack(dragapult(), &[], 1, true, None));
+    // Drakloak (not Tera) with the same cost: no discount.
+    assert!(!can_attack(drakloak(), &[Fire], 0, true, None));
+    // Off under Jamming Tower.
+    assert!(!can_attack(dragapult(), &[Fire], 1, true, Some(tower())));
+    // Nighttime Mine first adds a Colorless, then 1 symbol of any type leaves the cost.
+    let mine = Some(nighttime_mine());
+    assert!(!can_attack(dragapult(), &[Fire, Psychic], 1, false, mine));
+    assert!(can_attack(dragapult(), &[Fire, Psychic], 1, true, mine));
+    assert!(!can_attack(dragapult(), &[Fire], 1, true, mine));
+
+    // Eevee ex (Tera) attacks with Fire and Water for [Fire, Water, Lightning].
+    let mon = holding_opt(
+        with_energy(eevee_ex(), &[Fire, Water]),
+        Some(sparkling_crystal()),
+    );
+    let game = attack_with(setup(mon, InPlay::new(dragapult(), 0)), 0);
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 200)]);
 }

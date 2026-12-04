@@ -81,9 +81,17 @@ pub fn programs_of(s: &State, a: &Action) -> Vec<String> {
     // Under an open effect an Attack answers a prompt (Night Joker); the program is not its own.
     let mut out = Vec::new();
     match a {
+        // The attacks of the top card, then (with Relicanth's Memory Dive) those of the cards it
+        // evolved from, newest first (`attack::attack_list`).
         Action::Attack(i) if s.effects.is_empty() => {
-            let m = mon(me, Slot::Active);
-            out.extend(m.and_then(|m| attack_key(&m.top().attacks[*i as usize].text)));
+            let m = mon(me, Slot::Active).expect("an Active attacks");
+            let attack = m
+                .cards
+                .iter()
+                .rev()
+                .flat_map(|&c| &card(c).attacks)
+                .nth(*i as usize);
+            out.extend(attack.and_then(|a| attack_key(&a.text)));
         }
         Action::AttackWith { bench, index } if s.effects.is_empty() => {
             let m = mon(me, Slot::Bench(*bench));

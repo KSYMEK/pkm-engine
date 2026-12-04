@@ -57,6 +57,15 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         Op::SwitchHealEx(_) if f.count == 0 => {
             slot_actions(target_slots(state, f.owner, Target::MyBench, |_| true))
         }
+        // The Benched Pokémon to switch in, then an Energy card of the one that went to the Bench.
+        Op::SwitchMoveEnergy => match f.target {
+            None => slot_actions(target_slots(state, f.owner, Target::MyBench, |_| true)),
+            Some((p, s)) if f.count == 0 => {
+                let benched = state.players[p].slot(s).expect("in play");
+                choose(distinct(&benched.energy, |_| true), false)
+            }
+            Some(_) => Vec::new(),
+        },
         Op::MaySwitchMine if f.count == 0 => {
             let mut out = slot_actions(target_slots(state, f.owner, Target::MyBench, |_| true));
             if !out.is_empty() {
@@ -442,6 +451,27 @@ pub(super) fn apply(
             if ex {
                 heal(state, owner, benched, amount);
             }
+            frame(state).count += 1;
+        }
+        (
+            Op::SwitchMoveEnergy,
+            Action::ChooseSlot {
+                slot: Slot::Bench(i),
+                ..
+            },
+        ) => {
+            switch_in(state, owner, *i);
+            // The Pokémon that just went to the Bench sits where the new Active was.
+            frame(state).target = Some((owner, Slot::Bench(*i)));
+        }
+        (Op::SwitchMoveEnergy, Action::ChooseCard(e)) => {
+            let (p, s) = frame(state).target.expect("the switch came first");
+            let me = &mut state.players[p];
+            let benched = me.slot_mut(s).expect("in play");
+            let pos = benched.energy.iter().position(|x| x == e);
+            benched.energy.remove(pos.expect("energy is attached"));
+            me.active.as_mut().expect("new Active").energy.push(*e);
+            push_event(state, public_event(EventKind::Attach, p, Some(*e), 0));
             frame(state).count += 1;
         }
         (

@@ -383,6 +383,8 @@ pub enum Cond {
     ThisHealedThisTurn,
     /// The Supporter the current player played from the hand this turn has this subtype ("Ancient").
     SupporterPlayedSubtype(&'static str),
+    /// The owner has at most `count` cards in hand.
+    HandAtMostCount(Count),
 }
 
 /// Where found cards go. `Held` keeps them in the effect frame for a later operation.
@@ -1007,6 +1009,12 @@ pub enum Op {
         amount: u16,
         per: Count,
     },
+    /// Choice (`SwitchMine`, then `PromptKind::MoveEnergy`): switch the owner's Active with a
+    /// Benched Pokémon; then 1 Energy card of the Pokémon that went to the Bench moves to the new
+    /// Active (none attached: only the switch) (Zinnia's Trust).
+    SwitchMoveEnergy,
+    /// The owner draws until they hold as many cards as `count` counts (none when they do).
+    DrawUntilCount(Count),
 }
 
 /// What an effect decision asks for (`decision[2]` = kind + 1, see docs/interface.md). The order
@@ -1173,6 +1181,7 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         Op::HeldBasicsToOppBench => PromptKind::LookTop,
         Op::HandToDeckBottomOne => PromptKind::HandToDeckTop,
         Op::DiscardToolAndSpecialChosen => PromptKind::DiscardEnergy,
+        Op::SwitchMoveEnergy => PromptKind::SwitchMine,
         Op::Require(_)
         | Op::FirstTurnSupporter
         | Op::ShuffleDeck
@@ -1265,7 +1274,8 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         | Op::PrizesToDeckAndBack
         | Op::RevealOppTop(_)
         | Op::HeldIntoOppDeck
-        | Op::HeldToDiscard => return None,
+        | Op::HeldToDiscard
+        | Op::DrawUntilCount(_) => return None,
     };
     Some(kind)
 }
@@ -1627,6 +1637,13 @@ pub enum Passive {
     /// card, once however many holders (Togekiss; `knockout::resolve_knockouts`,
     /// `knockout::coin_prizes`).
     ExtraPrizeOnKoCoin,
+    /// Tool: a holder that isn't a Mega Evolution Pokémon ex takes `n` less attack damage from the
+    /// opponent's Mega Evolution Pokémon ex, after Weakness and Resistance (Custom Vest;
+    /// `passive::damage_taken`).
+    NonMegaTakesLessFromMega(u16),
+    /// Tool: the attacks of a Tera holder cost 1 Energy of any type less (Sparkling Crystal;
+    /// `passive::attack_cost`).
+    TeraCostsOneLess,
 }
 
 #[derive(Debug)]

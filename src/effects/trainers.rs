@@ -1461,4 +1461,42 @@ pub(super) fn add_all(m: &mut Table) {
             Op::Draw(Who::Me, 4),
         ]),
     );
+    // Brilliant Blender: a private search; the discarded cards are public
+    add(
+        m,
+        "brilliant_blender_discards_up_to_five",
+        "Search your deck for up to 5 cards and discard them. Then, shuffle your deck.",
+        play(vec![
+            Op::Require(Cond::DeckNotEmpty),
+            search(Zone::Deck, Filter::Any, 5, Dest::Held),
+            Op::HeldToDiscard,
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Philippe
+    add(
+        m,
+        "philippe_attaches_two_metal_from_discard",
+        "Attach up to 2 Basic Metal Energy cards from your discard pile to 1 of your Metal Pokémon.",
+        play(vec![
+            Op::Require(Cond::InZone(
+                Zone::Discard,
+                Filter::BasicEnergyOfType(EnergyType::Metal),
+            )),
+            Op::Require(Cond::HasTarget(Target::MyAnyOfType(EnergyType::Metal))),
+            Op::AttachFromDiscard {
+                max: 2,
+                min: 0,
+                filter: Filter::BasicEnergyOfType(EnergyType::Metal),
+                target: Target::MyAnyOfType(EnergyType::Metal),
+            },
+        ]),
+    );
+    // Zinnia's Trust
+    add(
+        m,
+        "zinnias_trust_switches_and_moves_energy",
+        "Switch your Active Pokémon with 1 of your Benched Pokémon. If you do, move an Energy from the Pokémon you moved to your Bench to the new Active Pokémon.",
+        play(vec![Op::Require(Cond::MyHasBench), Op::SwitchMoveEnergy]),
+    );
 }

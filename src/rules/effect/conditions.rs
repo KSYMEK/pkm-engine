@@ -176,6 +176,7 @@ pub(super) fn holds(state: &State, owner: usize, source: &Source, cond: Cond) ->
             mine > theirs
         }
         Cond::SameHandSize => state.players[owner].hand.len() == opp.hand.len(),
+        Cond::HandAtMostCount(c) => me.hand.len() as u16 <= count(state, owner, source, c),
         Cond::ThisMovedToActiveThisTurn => {
             this_pokemon(state, owner, *source).is_some_and(|m| m.to_active_turn == state.turn)
         }

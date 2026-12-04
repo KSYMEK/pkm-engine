@@ -1,11 +1,15 @@
 //! Stadium rules of the effect table. Keys are copied verbatim from data/cards.json.
 
 use super::{
-    Cond, Dest, Filter, Op, Passive, Table, Target, Who, Zone, add, passive_rule, play, search,
-    stadium_action,
+    Cond, Count, Dest, Filter, Op, Passive, Table, Target, Who, Zone, add, passive_rule, play,
+    search, stadium_action,
 };
 use crate::cards::EnergyType;
 use crate::cards::EnergyType::{Darkness, Grass};
+
+/// Mystery Garden: the Psychic Pokémon of the player who uses it.
+const PSYCHIC_IN_PLAY: Count =
+    Count::Pokemon(Target::MyAny, Filter::PokemonOfType(EnergyType::Psychic));
 
 pub(super) fn add_all(m: &mut Table) {
     // Community Center
@@ -275,5 +279,21 @@ pub(super) fn add_all(m: &mut Table) {
         "postwick_adds_thirty_to_hops_pokemon",
         "Attacks used by Hop's Pokémon (both yours and your opponent's) do 30 more damage to the opponent's Active Pokémon (before applying Weakness and Resistance).",
         passive_rule(Passive::StadiumNamedDealsMore("Hop's ", 30), vec![]),
+    );
+    // Mystery Garden: offered only when the player then draws at least 1 card (hand - 1 <
+    // Psychic Pokémon, that is hand <= Psychic Pokémon).
+    add(
+        m,
+        "mystery_garden_draws_to_psychic_count",
+        "Once during each player's turn, that player may discard an Energy card from their hand in order to draw cards until they have as many cards in their hand as they have Psychic Pokémon in play.",
+        stadium_action(vec![
+            Op::Require(Cond::InZone(Zone::Hand, Filter::Energy)),
+            Op::Require(Cond::HandAtMostCount(PSYCHIC_IN_PLAY)),
+            Op::DiscardFromHand {
+                count: 1,
+                filter: Filter::Energy,
+            },
+            Op::DrawUntilCount(PSYCHIC_IN_PLAY),
+        ]),
     );
 }

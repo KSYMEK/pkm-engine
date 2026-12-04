@@ -162,6 +162,14 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
                 draw_cards(state, owner, n);
             }
         }
+        Op::DrawUntilCount(c) => {
+            let source = frame(state).source;
+            let hand = count(state, owner, &source, c).min(u8::MAX as u16) as u8;
+            let n = missing_cards(state, owner, hand);
+            if n > 0 {
+                draw_cards(state, owner, n);
+            }
+        }
         Op::DiscardHand => {
             for c in mem::take(&mut state.players[owner].hand) {
                 state.players[owner].discard.push(c);

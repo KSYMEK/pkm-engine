@@ -22,6 +22,9 @@ use crate::effects::{
 };
 use crate::state::{Absent, InPlay, Slot, Special, State};
 
+/// A Mega Evolution Pokémon ex (Custom Vest).
+const MEGA_EX: Filter = Filter::AllOf(&[Filter::HasSubtype("MEGA"), Filter::PokemonEx]);
+
 /// What the passive hooks ask about one card.
 struct CardPassives {
     /// Passive triggers of its Abilities.
@@ -913,6 +916,12 @@ pub(crate) fn damage_taken(
     {
         d = d.saturating_sub(n);
     }
+    if let Some(Passive::NonMegaTakesLessFromMega(n)) = tool_passive(state, target)
+        && !fits(MEGA_EX, defender)
+        && attacker_fits(state, attacker, MEGA_EX)
+    {
+        d = d.saturating_sub(n);
+    }
     // Harden ("if that damage is N or less") compares the final damage, after every
     // modifier. A prevention, so no Berry is used up.
     for kind in now(target, state.turn) {
@@ -1204,6 +1213,23 @@ pub(crate) fn attack_cost(
         if let Some(pos) = cost.iter().position(|&e| e == EnergyType::Colorless) {
             cost.to_mut().remove(pos);
         }
+    }
+    // Sparkling Crystal: 1 symbol of any type leaves the cost, one whose removal lets the attached
+    // Energy pay the rest if there is one (after Nighttime Mine; a cost of 0 stays 0).
+    if tool_passive(state, attacker) == Some(Passive::TeraCostsOneLess)
+        && attacker.top().has_subtype("Tera")
+        && !cost.is_empty()
+    {
+        let units = energy::units(state, player, attacker);
+        let payable = |i: usize| {
+            let mut rest = cost.to_vec();
+            rest.remove(i);
+            energy::can_pay(&rest, &units)
+        };
+        let pos = (0..cost.len())
+            .find(|&i| payable(i))
+            .unwrap_or(cost.len() - 1);
+        cost.to_mut().remove(pos);
     }
     // Conkeldurr's Gutsy Swing: ignore all Energy in the cost while it is affected.
     let free =

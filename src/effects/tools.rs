@@ -237,4 +237,18 @@ pub(super) fn add_all(m: &mut Table) {
         "Attacks used by the Hop's Pokémon this card is attached to cost Colorless less and do 30 more damage to your opponent's Active Pokémon (before applying Weakness and Resistance).",
         passive_rule(Passive::NamedCostLessDealsMore("Hop's ", 1, 30), vec![]),
     );
+    // Custom Vest (the hook is `passive::damage_taken`)
+    add(
+        m,
+        "custom_vest_reduces_mega_ex_damage",
+        "If the Pokémon this card is attached to isn't a Mega Evolution Pokémon ex, it takes 60 less damage from attacks from your opponent's Mega Evolution Pokémon ex (after applying Weakness and Resistance).",
+        passive_rule(Passive::NonMegaTakesLessFromMega(60), vec![]),
+    );
+    // Sparkling Crystal (the hook is `passive::attack_cost`)
+    add(
+        m,
+        "sparkling_crystal_lowers_tera_attack_cost",
+        "When the Tera Pokémon this card is attached to uses an attack, that attack costs 1 Energy less. (The Energy can be of any type.)",
+        passive_rule(Passive::TeraCostsOneLess, vec![]),
+    );
 }

@@ -10,7 +10,7 @@ use pkm_engine::testing::{coin_seed, energy, in_main, logged, print};
 
 use crate::common::{
     can_play, charmander, choose_slot, dragapult, froakie, kangaskhan, mine, play_trainer, sorted,
-    theirs, trainer_base, trainer_options, water,
+    theirs, trainer_base, trainer_options, water, with_energy,
 };
 
 fn judge() -> CardId {
@@ -1012,4 +1012,70 @@ fn ruffian_discards_a_tool_and_a_special_energy() {
     s.players[1].bench.clear();
     s.stadium = Some((print("TWM", "153"), 1));
     assert!(!can_play(&Game::from_state(s, 1), ruffian()));
+}
+
+fn zinnias_trust() -> CardId {
+    print("DLR", "103")
+}
+
+#[test]
+fn zinnias_trust_switches_and_moves_energy() {
+    let fire = energy(EnergyType::Fire);
+    let make = |attached: &[EnergyType]| {
+        let mut s = trainer_base(3);
+        s.players[0].active = Some(with_energy(charmander(), attached));
+        s.players[0].bench = vec![InPlay::new(froakie(), 0), InPlay::new(dragapult(), 0)];
+        s.players[0].hand = vec![zinnias_trust()];
+        Game::from_state(s, 1)
+    };
+    let mut game = make(&[EnergyType::Water, EnergyType::Fire]);
+    play_trainer(&mut game, zinnias_trust());
+    assert_eq!(
+        effect_prompt(&game.state).unwrap().kind,
+        PromptKind::SwitchMine
+    );
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine(Slot::Bench(0)), mine(Slot::Bench(1))]
+    );
+    game.step(&mine(Slot::Bench(1))).unwrap();
+    // Then an Energy of the Pokémon that went to the Bench; the move is not optional.
+    assert_eq!(
+        effect_prompt(&game.state).unwrap().kind,
+        PromptKind::MoveEnergy
+    );
+    assert_eq!(trainer_options(&game), (sorted(vec![water(), fire]), false));
+    game.step(&Action::ChooseCard(water())).unwrap();
+    assert!(in_main(&game));
+    let p = &game.state.players[0];
+    let active = p.active.as_ref().unwrap();
+    assert_eq!(
+        (active.top_card(), active.energy.clone()),
+        (dragapult(), vec![water()])
+    );
+    assert_eq!(
+        (p.bench[1].top_card(), p.bench[1].energy.clone()),
+        (charmander(), vec![fire])
+    );
+    assert_eq!(
+        logged(&game, EventKind::Switch),
+        vec![(0, Some(dragapult()), 0)]
+    );
+    assert_eq!(
+        logged(&game, EventKind::Attach),
+        vec![(0, Some(water()), 0)]
+    );
+
+    // An old Active without Energy: only the switch.
+    let mut game = make(&[]);
+    play_trainer(&mut game, zinnias_trust());
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(active_of(&game, 0), froakie());
+    assert!(logged(&game, EventKind::Attach).is_empty());
+
+    // No Bench: not playable.
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![zinnias_trust()];
+    assert!(!can_play(&Game::from_state(s, 1), zinnias_trust()));
 }

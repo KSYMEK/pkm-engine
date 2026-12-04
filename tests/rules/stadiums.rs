@@ -783,3 +783,73 @@ fn postwick_adds_thirty_to_hops_pokemon() {
     // A Stadium is no Tool: Jamming Tower is not involved, but another Stadium replaces it.
     assert_eq!(dealt(0, hops_wooloo(), Some(jamming_tower())), 50);
 }
+
+fn mystery_garden() -> CardId {
+    print("MEG", "122")
+}
+
+/// Latias ex: Basic Psychic.
+fn latias() -> CardId {
+    print("SSP", "76")
+}
+
+#[test]
+fn mystery_garden_draws_to_psychic_count() {
+    let psychic = energy(EnergyType::Psychic);
+    // Player 0 has 3 Psychic Pokémon in play (and a Charmander) and holds `hand`.
+    let make = |hand: Vec<CardId>| {
+        let mut s = trainer_base(3);
+        s.stadium = Some((mystery_garden(), 1));
+        s.players[0].active = Some(InPlay::new(latias(), 0));
+        s.players[0].bench = vec![
+            InPlay::new(latias(), 0),
+            InPlay::new(charmander(), 0),
+            InPlay::new(latias(), 0),
+        ];
+        s.players[0].hand = hand;
+        s.players[1].active = Some(InPlay::new(latias(), 0));
+        s.players[1].bench = vec![InPlay::new(latias(), 0)];
+        s.players[1].hand = vec![psychic];
+        Game::from_state(s, 1)
+    };
+    let mut game = make(vec![psychic]);
+    assert!(game.legal_actions().contains(&Action::UseStadium));
+    game.step(&Action::UseStadium).unwrap();
+    assert_eq!(trainer_options(&game), (vec![psychic], false));
+    game.step(&Action::ChooseCard(psychic)).unwrap();
+    // The Energy is discarded, then 3 cards are drawn: as many as the Psychic Pokémon.
+    assert!(in_main(&game));
+    let p = &game.state.players[0];
+    assert_eq!(p.discard, vec![psychic]);
+    assert_eq!(p.hand, vec![water(); 3]);
+    assert_eq!(
+        logged(&game, EventKind::Discard),
+        vec![(0, Some(psychic), 0)]
+    );
+    // Once per turn.
+    assert!(!game.legal_actions().contains(&Action::UseStadium));
+
+    // The opponent may use it in their turn: 2 Psychic Pokémon, the Energy and the card they drew.
+    game.step(&Action::EndTurn).unwrap();
+    assert_eq!(game.state.current, 1);
+    assert!(game.legal_actions().contains(&Action::UseStadium));
+    game.step(&Action::UseStadium).unwrap();
+    game.step(&Action::ChooseCard(psychic)).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[1].hand, vec![water(); 2]);
+
+    // Energy and 2 other cards: after the discard 1 card is drawn.
+    let mut game = make(vec![psychic, judge(), judge()]);
+    game.step(&Action::UseStadium).unwrap();
+    game.step(&Action::ChooseCard(psychic)).unwrap();
+    assert_eq!(
+        sorted(game.state.players[0].hand.clone()),
+        sorted(vec![judge(), judge(), water()])
+    );
+    // Energy and 3 other cards would draw nothing: not offered.
+    let game = make(vec![psychic, judge(), judge(), judge()]);
+    assert!(!game.legal_actions().contains(&Action::UseStadium));
+    // No Energy card in the hand: not offered.
+    let game = make(vec![judge()]);
+    assert!(!game.legal_actions().contains(&Action::UseStadium));
+}

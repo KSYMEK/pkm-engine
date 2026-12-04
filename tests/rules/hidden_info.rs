@@ -646,3 +646,22 @@ fn janine_and_grand_tree_searches_look_the_same_to_the_opponent() {
     assert_eq!(shown(&hit.observe(1).choices), Vec::<i32>::new());
     assert_eq!(shown(&hit.observe(0).choices).len(), 1);
 }
+
+#[test]
+fn brilliant_blender_choices_are_private() {
+    let blender = print("SSP", "164");
+    let mut s = observe_base(3);
+    s.players[0].hand = vec![blender];
+    s.players[0].deck = vec![charmander(), froakie()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(blender)).unwrap();
+    // The cards of the deck are the decider's only.
+    assert_ne!(game.observe(0).choices, [0; 64]);
+    assert_eq!(game.observe(1).choices, [0; 64]);
+    game.step(&Action::ChooseCard(froakie())).unwrap();
+    game.step(&Action::Done).unwrap();
+    // The discarded card is public.
+    let discard = EventKind::Discard as i32 + 1;
+    let row = [discard, 1, token(froakie()), 0];
+    assert!(game.observe(1).events.contains(&row));
+}

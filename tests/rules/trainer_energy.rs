@@ -395,3 +395,54 @@ fn ns_plan_moves_up_to_two_energy_to_the_active() {
     s.players[0].bench = vec![InPlay::new(froakie(), 0)];
     assert!(!can_play(&Game::from_state(s, 1), ns_plan()));
 }
+
+fn philippe() -> CardId {
+    print("CRI", "79")
+}
+
+/// Beldum: Basic Metal, 70 HP.
+fn beldum() -> CardId {
+    print("TEF", "113")
+}
+
+#[test]
+fn philippe_attaches_two_metal_from_discard() {
+    let metal = energy(EnergyType::Metal);
+    let fire = energy(EnergyType::Fire);
+    let make = |bench: Vec<InPlay>, discard: Vec<CardId>| {
+        let mut s = trainer_base(3);
+        s.players[0].hand = vec![philippe()];
+        s.players[0].bench = bench;
+        s.players[0].discard = discard;
+        Game::from_state(s, 1)
+    };
+    let pile = vec![metal, metal, metal, fire];
+    let bench = vec![InPlay::new(froakie(), 0), InPlay::new(beldum(), 0)];
+    let mut game = make(bench, pile.clone());
+    play_trainer(&mut game, philippe());
+    // Only the Metal Pokémon is a target.
+    assert_eq!(game.legal_actions(), vec![mine(Slot::Bench(1))]);
+    game.step(&mine(Slot::Bench(1))).unwrap();
+    // Only Basic Metal Energy; "up to 2", so `Done` at once.
+    assert_eq!(trainer_options(&game), (vec![metal], true));
+    game.step(&Action::ChooseCard(metal)).unwrap();
+    game.step(&Action::ChooseCard(metal)).unwrap();
+    // Two attached: the effect is over.
+    assert!(in_main(&game));
+    let p = &game.state.players[0];
+    assert_eq!(p.bench[1].energy, vec![metal, metal]);
+    assert_eq!(
+        sorted(p.discard.clone()),
+        sorted(vec![metal, fire, philippe()])
+    );
+    assert_eq!(
+        logged(&game, EventKind::Attach),
+        vec![(0, Some(metal), 0); 2]
+    );
+
+    // No Metal Pokémon, or no Basic Metal Energy in the discard pile: not playable.
+    let game = make(vec![InPlay::new(froakie(), 0)], pile);
+    assert!(!can_play(&game, philippe()));
+    let game = make(vec![InPlay::new(beldum(), 0)], vec![fire]);
+    assert!(!can_play(&game, philippe()));
+}

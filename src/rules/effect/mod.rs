@@ -377,6 +377,7 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         | Op::MarkChosen { .. }
         | Op::ShuffleOppBenchedIntoDeck
         | Op::SwitchHealEx(_)
+        | Op::SwitchMoveEnergy
         | Op::ScoopUpChosen
         | Op::RecoverOne
         | Op::AskOppPrizes
@@ -537,6 +538,10 @@ pub fn effect_prompt(state: &State) -> Option<EffectPrompt> {
     // Devolve: the Pokémon first, then how many cards.
     if matches!(op, Op::Devolve(_)) && f.target.is_some() {
         kind = PromptKind::ChooseMode;
+    }
+    // Zinnia's Trust: the switch first, then the Energy that moves.
+    if op == Op::SwitchMoveEnergy && f.target.is_some() {
+        kind = PromptKind::MoveEnergy;
     }
     // Choices this step took so far, and the most it takes.
     let (count, max) = match op {
@@ -780,6 +785,7 @@ fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
         | Op::RandomToDeck(_)
         | Op::DrawPrizeBonus { .. }
         | Op::DrawUntil { .. }
+        | Op::DrawUntilCount(_)
         | Op::DiscardHand
         | Op::HandToDeckBottom(_)
         | Op::HandsBottomThenCoinDraw
@@ -1098,6 +1104,7 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             | Op::MarkChosen { .. }
             | Op::ShuffleOppBenchedIntoDeck
             | Op::SwitchHealEx(_)
+            | Op::SwitchMoveEnergy
             | Op::ScoopUpChosen
             | Op::RecoverOne
             | Op::AskOppPrizes

@@ -598,3 +598,68 @@ fn accompanying_flute_benches_basics_from_the_opponents_top_five() {
     assert_eq!(game.state.players[1].deck.len(), 10);
     assert_eq!(logged(&game, EventKind::Shuffle), vec![(1, None, 0)]);
 }
+
+fn brilliant_blender() -> CardId {
+    print("SSP", "164")
+}
+
+#[test]
+fn brilliant_blender_discards_up_to_five() {
+    let fire = energy(EnergyType::Fire);
+    let make = || {
+        let mut s = trainer_base(3);
+        s.players[0].hand = vec![brilliant_blender()];
+        s.players[0].deck = vec![
+            charmander(),
+            froakie(),
+            fire,
+            water(),
+            water(),
+            water(),
+            fire,
+        ];
+        Game::from_state(s, 1)
+    };
+    let mut game = make();
+    play_trainer(&mut game, brilliant_blender());
+    // Any card of the deck; `Done` any time, even before the first.
+    assert_eq!(
+        trainer_options(&game),
+        (sorted(vec![charmander(), froakie(), fire, water()]), true)
+    );
+    let picks = [charmander(), froakie(), fire, water(), water()];
+    for c in picks {
+        game.step(&Action::ChooseCard(c)).unwrap();
+    }
+    // The fifth card ended the search; each discarded card is public, then the deck is shuffled.
+    assert!(in_main(&game));
+    let p = &game.state.players[0];
+    assert_eq!(sorted(p.deck.clone()), sorted(vec![water(), fire]));
+    let mut pile = picks.to_vec();
+    pile.push(brilliant_blender());
+    assert_eq!(sorted(p.discard.clone()), sorted(pile));
+    let discards: Vec<_> = picks.iter().map(|&c| (0, Some(c), 0)).collect();
+    assert_eq!(logged(&game, EventKind::Discard), discards);
+    assert_eq!(logged(&game, EventKind::Shuffle), vec![(0, None, 0)]);
+
+    // `Done` after 2: only those 2 are discarded.
+    let mut game = make();
+    play_trainer(&mut game, brilliant_blender());
+    game.step(&Action::ChooseCard(fire)).unwrap();
+    game.step(&Action::ChooseCard(froakie())).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert!(in_main(&game));
+    let p = &game.state.players[0];
+    assert_eq!(
+        sorted(p.discard.clone()),
+        sorted(vec![brilliant_blender(), fire, froakie()])
+    );
+    assert_eq!(p.deck.len(), 5);
+    assert_eq!(logged(&game, EventKind::Shuffle), vec![(0, None, 0)]);
+
+    // An empty deck: not playable.
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![brilliant_blender()];
+    s.players[0].deck.clear();
+    assert!(!can_play(&Game::from_state(s, 1), brilliant_blender()));
+}

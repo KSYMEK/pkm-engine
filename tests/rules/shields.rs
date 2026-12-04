@@ -341,6 +341,11 @@ fn ignore_defender_effects_skips_every_defender_source() {
     let game = attack(ledian, 0, holding(charmander(), sacred), None);
     assert_eq!(hits(&game, 1), vec![(Some(charmander()), 70)]);
     assert_eq!(their_tool(&game), Some(sacred));
+    // Tool: Custom Vest takes 60 less from a Mega Evolution Pokémon ex, except for Spiky Hopper
+    // (Mega Lopunny ex PFL 84, 160).
+    let hopper = with_energy(print("PFL", "84"), &[Water; 2]);
+    let game = attack(hopper, 1, holding(dragapult(), print("DLR", "91")), None);
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 160)]);
     // Acerola's Mischief: the marker stops Pokémon ex, so it is a defender-side source too.
     let mut safe = InPlay::new(charmander(), 0);
     safe.markers.push(marker(MarkerKind::SafeFromEx));
