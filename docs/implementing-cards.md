@@ -223,8 +223,9 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
 
 ## 10. Attacks, Retreat and Pokémon Checkup (one path each)
 
-- **Which attack.** In the Main phase `Attack(n)` indexes `attack::attack_list` (the Active's own attacks plus
-  borrowed ones such as Relicanth's), not just the top card's list.
+- **Which attack.** In the Main phase `Attack(n)` indexes `attack::attack_list` (the Active's own attacks, then
+  the attack printed on a working Tool such as Mega Rayquaza Cap (`Passive::ToolAttack`), then borrowed ones such
+  as Relicanth's), not just the top card's list. An attack printed on a Tool needs its program like any other.
   Evolving is allowed only through `passive::evolve_window`. A healing source that must not work on the
   Active (Yveltal's Life-Locked) is a block inside `effect::heal`; Checkup heals (Snorlax) go through it too.
   `MarkerKind::KnockOutAtEnd` (Slow Crunch) is applied by `marker::knock_out_at_end` at the end of the turn;

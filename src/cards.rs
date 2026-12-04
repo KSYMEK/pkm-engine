@@ -312,14 +312,15 @@ pub fn missing_texts(id: CardId) -> Vec<(&'static str, &'static str)> {
             .filter(|a| !fits(&a.text, is_ability))
             .map(|a| ("ability", a.text.as_str())),
     );
+    // Any supertype: a Tool prints an attack its holder uses (Mega Rayquaza Cap).
+    texts.extend(
+        c.attacks
+            .iter()
+            .filter(|a| !(a.text.is_empty() && a.damage_suffix.is_empty()))
+            .filter(|a| !real_trigger(&a.text, true).is_some_and(on_attack))
+            .map(|a| ("attack", a.text.as_str())),
+    );
     if c.supertype == Supertype::Pokemon {
-        texts.extend(
-            c.attacks
-                .iter()
-                .filter(|a| !(a.text.is_empty() && a.damage_suffix.is_empty()))
-                .filter(|a| !real_trigger(&a.text, true).is_some_and(on_attack))
-                .map(|a| ("attack", a.text.as_str())),
-        );
         texts.extend(c.rules.iter().filter(|r| !pokemon_rule_ok(c, r)).map(rule));
     } else if c.has_subtype("Pokémon Tool") {
         texts.extend(c.rules.iter().filter(|r| !fits(r, is_tool_rule)).map(rule));
@@ -365,8 +366,15 @@ fn implemented_with(
     trigger: impl Fn(&'static str, bool) -> Option<Trigger>,
 ) -> bool {
     let fits = |t: &'static str, ok: fn(Trigger) -> bool| trigger(t, false).is_some_and(ok);
-    // Any supertype: a Trainer with an Ability (Antique fossils) needs its program too.
-    if !c.abilities.iter().all(|a| fits(&a.text, is_ability)) {
+    // Any supertype: a Trainer with an Ability (Antique fossils) needs its program too, and so
+    // does an attack printed on a Tool (Mega Rayquaza Cap).
+    let vanilla = |a: &Attack| a.text.is_empty() && a.damage_suffix.is_empty();
+    if !c.abilities.iter().all(|a| fits(&a.text, is_ability))
+        || !c
+            .attacks
+            .iter()
+            .all(|a| vanilla(a) || trigger(&a.text, true).is_some_and(on_attack))
+    {
         return false;
     }
     if c.has_subtype("Pokémon Tool") {
@@ -379,12 +387,7 @@ fn implemented_with(
                 Some(_) => c.evolves_from.is_some(),
                 None => false,
             };
-            let vanilla = |a: &Attack| a.text.is_empty() && a.damage_suffix.is_empty();
-            playable
-                && c.attacks
-                    .iter()
-                    .all(|a| vanilla(a) || trigger(&a.text, true).is_some_and(on_attack))
-                && c.rules.iter().all(|r| pokemon_rule_ok(c, r))
+            playable && c.rules.iter().all(|r| pokemon_rule_ok(c, r))
         }
         // A Special Energy needs a rule program and a provided type from the effect table.
         Supertype::Energy => {
@@ -651,6 +654,27 @@ mod tests {
         let dragapult = card(find_print("TWM", "130").unwrap());
         assert!(implemented_with(dragapult, attack));
         assert!(!implemented_with(dragapult, play));
+    }
+
+    #[test]
+    fn tool_attacks_need_programs() {
+        // Technical Machine: Fluorite prints an attack that has no program.
+        let fluorite = card(find_print("SSP", "188").unwrap());
+        let text = fluorite.attacks[0].text.as_str();
+        assert!(missing_texts(fluorite.id).contains(&("attack", text)));
+        // Mega Rayquaza Cap: programs for its rules are not enough without one for Delta Gift.
+        let cap = card(find_print("DLR", "100").unwrap());
+        let rules_only =
+            |_: &str, attack: bool| (!attack).then_some(Trigger::Passive(Passive::ExtraHp(100)));
+        assert!(!implemented_with(cap, rules_only));
+        let both = |_: &str, attack: bool| {
+            Some(if attack {
+                Trigger::Attack
+            } else {
+                Trigger::Passive(Passive::ExtraHp(100))
+            })
+        };
+        assert!(implemented_with(cap, both));
     }
 
     #[test]

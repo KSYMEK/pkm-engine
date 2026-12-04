@@ -2,7 +2,7 @@
 
 use super::{EffectFrame, attacker_slot, passive, shielded, side_player, this_slot};
 use crate::actions::{Action, Side};
-use crate::cards::Stage;
+use crate::cards::{Stage, card};
 use crate::effects::Target;
 use crate::state::{InPlay, Slot, Source, State};
 
@@ -31,7 +31,8 @@ pub(super) fn target_slots(
         | Target::MyMegaEx
         | Target::MyHpAtMost(_)
         | Target::MyAnyOfType(_)
-        | Target::MyNamed(_) => (Side::Mine, owner, true, true),
+        | Target::MyNamed(_)
+        | Target::MyWithTool(_) => (Side::Mine, owner, true, true),
         Target::MyActive => (Side::Mine, owner, true, false),
         Target::MyBench
         | Target::MyBenchOfType(_)
@@ -73,6 +74,7 @@ pub(super) fn target_slots(
                 Target::MyBenchOfTypeExcept(t, name) => {
                     passive::types(mon).contains(&t) && mon.top().name != name
                 }
+                Target::MyWithTool(name) => mon.tool.is_some_and(|t| card(t).name == name),
                 _ => true,
             }
     });

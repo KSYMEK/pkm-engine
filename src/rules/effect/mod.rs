@@ -422,7 +422,7 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         | Op::AttachToEach { .. }
         | Op::AttachAny { .. }
         | Op::AttachAnyTimes { .. }
-        | Op::AttachToEachBenchedFromDeck(_)
+        | Op::AttachToEachFromDeck(..)
         | Op::DiscardEnergyFromHealed
         | Op::OppEnergyToHand(_) => attach::options(state, f, op),
         Op::PlaceCounters(..)
@@ -489,7 +489,7 @@ pub fn deck_search_owner(state: &State) -> Option<usize> {
         | Op::AttachAnyTimes {
             zone: Zone::Deck, ..
         }
-        | Op::AttachToEachBenchedFromDeck(_) => Some(f.owner),
+        | Op::AttachToEachFromDeck(..) => Some(f.owner),
         // Janine: the Pokémon are chosen from the board; only the deck card choice is private.
         Op::AttachToEach {
             zone: Zone::Deck, ..
@@ -581,7 +581,7 @@ pub fn effect_prompt(state: &State) -> Option<EffectPrompt> {
         | Op::MoveEnergyToActive(_)
         | Op::AttachAny { .. }
         | Op::AttachAnyTimes { .. }
-        | Op::AttachToEachBenchedFromDeck(_)
+        | Op::AttachToEachFromDeck(..)
         | Op::DiscardEnergyFromHealed
         | Op::OppEnergyToHand(_) => attach::prompt(f, op),
         Op::Search { .. } | Op::SearchEach(_) => deck::prompt(f, op),
@@ -1158,7 +1158,7 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             | Op::DiscardEnergyFromHealed
             | Op::AttachAny { .. }
             | Op::AttachAnyTimes { .. }
-            | Op::AttachToEachBenchedFromDeck(_),
+            | Op::AttachToEachFromDeck(..),
             _,
         ) => attach::apply(state, rng, owner, op, action),
         (

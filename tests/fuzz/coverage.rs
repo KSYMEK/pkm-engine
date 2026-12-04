@@ -5,7 +5,7 @@ use std::fmt;
 
 use pkm_engine::actions::Action;
 use pkm_engine::cards::{CardId, Supertype, all_cards, card, is_implemented};
-use pkm_engine::effects::{Trigger, attack_effect, effect};
+use pkm_engine::effects::{Passive, Trigger, attack_effect, effect, rule_effect};
 use pkm_engine::state::{Slot, Source, State};
 use pkm_engine::testing::print;
 
@@ -81,14 +81,28 @@ pub fn programs_of(s: &State, a: &Action) -> Vec<String> {
     // Under an open effect an Attack answers a prompt (Night Joker); the program is not its own.
     let mut out = Vec::new();
     match a {
-        // The attacks of the top card, then (with Relicanth's Memory Dive) those of the cards it
-        // evolved from, newest first (`attack::attack_list`).
+        // The attacks of the top card, then those of a working Tool that gives its attack (Mega
+        // Rayquaza Cap), then (with Relicanth's Memory Dive) those of the cards it evolved from,
+        // newest first (`attack::attack_list`).
         Action::Attack(i) if s.effects.is_empty() => {
             let m = mon(me, Slot::Active).expect("an Active attacks");
+            let tools_off = s
+                .stadium
+                .and_then(|(c, _)| rule_effect(c))
+                .map(|e| e.trigger)
+                == Some(Trigger::Passive(Passive::ToolsOff));
+            let tool = m.tool.filter(|&t| {
+                !tools_off
+                    && rule_effect(t).map(|e| e.trigger)
+                        == Some(Trigger::Passive(Passive::ToolAttack))
+            });
+            let rest = m.cards.iter().rev().skip(1);
             let attack = m
                 .cards
-                .iter()
-                .rev()
+                .last()
+                .into_iter()
+                .chain(&tool)
+                .chain(rest)
                 .flat_map(|&c| &card(c).attacks)
                 .nth(*i as usize);
             out.extend(attack.and_then(|a| attack_key(&a.text)));

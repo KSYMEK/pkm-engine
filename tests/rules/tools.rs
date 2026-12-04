@@ -1025,3 +1025,88 @@ fn sparkling_crystal_lowers_tera_attack_cost() {
     let game = attack_with(setup(mon, InPlay::new(dragapult(), 0)), 0);
     assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 200)]);
 }
+
+fn rayquaza_cap() -> CardId {
+    print("DLR", "100")
+}
+
+#[test]
+fn mega_rayquaza_cap_grants_delta_gift() {
+    let (fire, grass) = (energy(Fire), energy(Grass));
+    // Charmander (Fire Claws [Fire, Colorless]) holds the Cap with `attached`; on the Bench a
+    // Froakie with a Cap and a Charmander without one.
+    let game_with = |attached: &[EnergyType], stadium: Option<CardId>| {
+        let active = holding(with_energy(charmander(), attached), rayquaza_cap());
+        let mut s = setup(active, InPlay::new(froakie(), 0));
+        let capped = froakie_with(rayquaza_cap());
+        s.players[0].bench = vec![capped, InPlay::new(charmander(), 0)];
+        s.players[0].deck = vec![fire, grass, water(), mist(), charmander()];
+        s.stadium = stadium.map(|c| (c, 1));
+        Game::from_state(s, 1)
+    };
+    let attacks = |game: &Game| {
+        let all = game.legal_actions();
+        all.into_iter()
+            .filter(|a| matches!(a, Action::Attack(_)))
+            .collect::<Vec<_>>()
+    };
+    let names = |game: &Game| {
+        let all = game.attack_blockers(0);
+        all.into_iter().map(|a| a.0).collect::<Vec<_>>()
+    };
+    // 1 Water Energy pays Delta Gift ([Colorless]), the entry after the holder's own attack.
+    let mut game = game_with(&[Water], None);
+    assert_eq!(attacks(&game), vec![Action::Attack(1)]);
+    assert_eq!(names(&game), ["Fire Claws", "Delta Gift"]);
+    game.step(&Action::Attack(1)).unwrap();
+    // The Active first, then the Benched holder; a private deck search for Basic Energy.
+    assert_eq!(
+        trainer_options(&game),
+        (sorted(vec![fire, grass, water()]), true)
+    );
+    assert_ne!(game.observe(0).choices[0], 0);
+    assert!(game.observe(1).choices.iter().all(|&c| c == 0));
+    game.step(&Action::ChooseCard(fire)).unwrap();
+    assert_eq!(trainer_options(&game), (sorted(vec![grass, water()]), true));
+    game.step(&Action::ChooseCard(grass)).unwrap();
+    let me = &game.state.players[0];
+    assert_eq!(me.active.as_ref().unwrap().energy, vec![water(), fire]);
+    assert_eq!(me.bench[0].energy, vec![grass]);
+    assert!(me.bench[1].energy.is_empty());
+    assert_eq!(me.deck.len(), 3);
+    assert_eq!(logged(&game, EventKind::Attach).len(), 2);
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    assert_eq!((game.state.turn, game.state.current), (4, 1));
+    // No Energy: listed, but not legal.
+    let game = game_with(&[], None);
+    assert!(attacks(&game).is_empty());
+    let why = game.attack_blockers(0)[1].1.clone();
+    assert_eq!(why.as_deref(), Some("needs 1 more Energy"));
+    // Off under Jamming Tower: the holder has its own attack only.
+    let game = game_with(&[Water], Some(tower()));
+    assert!(attacks(&game).is_empty());
+    assert_eq!(names(&game), ["Fire Claws"]);
+    // With Relicanth's Memory Dive, the Tool's attack comes before the previous Evolutions'.
+    let stack = [print("MEG", "26"), print("MEG", "27"), print("MEG", "28")];
+    let mut s = setup(
+        holding(evolved(&stack, &[water()]), rayquaza_cap()),
+        InPlay::new(froakie(), 0),
+    );
+    s.players[0].bench = vec![InPlay::new(print("TEF", "84"), 0)];
+    let game = Game::from_state(s, 1);
+    let all = ["Turbo Flare", "Delta Gift", "Jumping Kick", "Wild Kick"];
+    assert_eq!(names(&game), all);
+}
+
+#[test]
+fn mega_rayquaza_cap_keeps_holder_prizes() {
+    // The Cap prints the Mega Evolution ex Rule, but its holder is a Froakie (60 HP, no Rule
+    // Box): Jet Headbutt (70) Knocks it Out for 1 Prize card.
+    let defender = froakie_with(rayquaza_cap());
+    let mut s = setup(with_energy(dragapult(), &[Fire]), defender);
+    s.players[1].bench = vec![InPlay::new(charmander(), 0)];
+    let game = attack_with(s, 0);
+    assert!(game.state.players[1].active.is_none());
+    assert_eq!(game.state.players[0].prizes.len(), 5);
+    assert_eq!(game.state.players[0].hand.len(), 1);
+}

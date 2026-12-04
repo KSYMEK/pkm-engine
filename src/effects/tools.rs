@@ -251,4 +251,19 @@ pub(super) fn add_all(m: &mut Table) {
         "When the Tera Pokémon this card is attached to uses an attack, that attack costs 1 Energy less. (The Energy can be of any type.)",
         passive_rule(Passive::TeraCostsOneLess, vec![]),
     );
+    // Mega Rayquaza Cap (the hook is `attack::attack_list`; Delta Gift is in attacks.rs)
+    add(
+        m,
+        "mega_rayquaza_cap_grants_delta_gift",
+        "The Pokémon this card is attached to can use the attack on this card. (You still need the necessary Energy to use this attack.)",
+        passive_rule(Passive::ToolAttack, vec![]),
+    );
+    // Mega Rayquaza Cap: printed on a Tool, the Mega rule changes nothing (the text is the same on
+    // every Mega Evolution Pokémon ex, where `knockout::prizes_for` reads the card's Prize value).
+    add(
+        m,
+        "mega_rayquaza_cap_keeps_holder_prizes",
+        "Mega Evolution ex Rule: When your Mega Evolution Pokémon ex is Knocked Out, your opponent takes 3 Prize cards.",
+        passive_rule(Passive::NoEffect, vec![]),
+    );
 }

@@ -712,7 +712,19 @@ pub(super) fn add_all(m: &mut Table) {
         attack(vec![
             Op::AttackDamage,
             Op::StopUnless(Cond::HasTarget(Target::MyBench)),
-            Op::AttachToEachBenchedFromDeck(Filter::BasicEnergyOfType(Psychic)),
+            Op::AttachToEachFromDeck(Target::MyBench, Filter::BasicEnergyOfType(Psychic)),
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Mega Rayquaza Cap: Delta Gift (the holder uses it, `attack::attack_list`; it always holds a
+    // Cap, so there is always a search and a shuffle)
+    add(
+        m,
+        "mega_rayquaza_cap_grants_delta_gift",
+        "For each of your Pokémon that has a Mega Rayquaza Cap attached, search your deck for a Basic Energy card and attach it to that Pokémon. Then, shuffle your deck.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::AttachToEachFromDeck(Target::MyWithTool("Mega Rayquaza Cap"), Filter::BasicEnergy),
             Op::ShuffleDeck,
         ]),
     );

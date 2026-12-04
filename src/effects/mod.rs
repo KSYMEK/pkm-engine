@@ -134,6 +134,9 @@ pub enum Target {
     MyNamed(&'static str),
     /// The opponent's Benched Basic Pokémon (Lisia's Appeal).
     OppBenchBasic,
+    /// The owner's Pokémon (Active or Bench) with a Tool of exactly this name attached (Mega
+    /// Rayquaza Cap's Delta Gift).
+    MyWithTool(&'static str),
 }
 
 /// What a turn marker on a Pokémon does during the turn it applies (`state::Marker`).
@@ -966,10 +969,10 @@ pub enum Op {
         filter: Filter,
         target: Target,
     },
-    /// Choice, a deck search (`Done` always, it ends the search): for each of the owner's Benched
-    /// Pokémon in turn, a card passing the filter from the deck is attached to it (Mega
-    /// Gardevoir ex's Overflowing Wishes).
-    AttachToEachBenchedFromDeck(Filter),
+    /// Choice, a deck search (`Done` always, it ends the search): for each of the owner's Pokémon
+    /// of the target in turn, a card passing the filter from the deck is attached to it (Mega
+    /// Gardevoir ex's Overflowing Wishes, Mega Rayquaza Cap's Delta Gift).
+    AttachToEachFromDeck(Target, Filter),
     /// Choice (`PromptKind::DiscardEnergy`): an Energy attached to the Pokémon the last
     /// `HealChosen` healed (`EffectFrame.attached`) goes to the discard pile; nothing when it
     /// healed nothing or the Pokémon has no Energy (Super Potion).
@@ -1179,7 +1182,7 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         Op::AttachAnyTimes {
             zone: Zone::Deck, ..
         }
-        | Op::AttachToEachBenchedFromDeck(_) => PromptKind::Search,
+        | Op::AttachToEachFromDeck(..) => PromptKind::Search,
         Op::AttachAnyTimes {
             zone: Zone::Discard,
             ..
@@ -1670,6 +1673,12 @@ pub enum Passive {
     /// Ability: this Pokémon can't attack unless its owner has `n` or more cards in hand (Mega
     /// Golurk ex's Restricted Activation; `attack::guard`).
     AttackNeedsHand(u8),
+    /// Tool: its holder can use the attacks printed on the Tool (Mega Rayquaza Cap;
+    /// `attack::attack_list`).
+    ToolAttack,
+    /// Tool: a printed rule that does nothing there: the Mega Evolution ex Rule on Mega Rayquaza
+    /// Cap (the holder keeps its own Prize count, `knockout::prizes_for`).
+    NoEffect,
 }
 
 #[derive(Debug)]

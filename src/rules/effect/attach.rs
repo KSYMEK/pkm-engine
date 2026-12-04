@@ -109,11 +109,15 @@ fn plain(f: &EffectFrame, op: Op) -> Op {
 pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
     let me = &state.players[f.owner];
     match plain(f, op) {
-        // The next Benched Pokémon in turn gets a card; `Done` skips only that Pokémon.
-        Op::AttachToEachBenchedFromDeck(filter) => match me.bench.get(f.count as usize) {
-            Some(_) => choose_or_done(distinct(&me.deck, |c| fits(filter, c)), !me.deck.is_empty()),
-            None => Vec::new(),
-        },
+        // The next Pokémon of the target in turn gets a card; `Done` skips only that Pokémon.
+        Op::AttachToEachFromDeck(target, filter) => {
+            match target_slots(state, f.owner, target, |_| true).get(f.count as usize) {
+                Some(_) => {
+                    choose_or_done(distinct(&me.deck, |c| fits(filter, c)), !me.deck.is_empty())
+                }
+                None => Vec::new(),
+            }
+        }
         Op::AttachFromHand {
             max,
             min,
@@ -433,12 +437,13 @@ pub(super) fn apply(
 ) {
     let op = plain(frame(state), op);
     match (op, action) {
-        (Op::AttachToEachBenchedFromDeck(_), Action::ChooseCard(c)) => {
-            let slot = Slot::Bench(frame(state).count);
+        (Op::AttachToEachFromDeck(target, _), Action::ChooseCard(c)) => {
+            let slots = target_slots(state, owner, target, |_| true);
+            let (_, slot) = slots[frame(state).count as usize];
             attach(state, Zone::Deck, *c, owner, slot);
         }
-        // This Benched Pokémon gets nothing; the next one is asked.
-        (Op::AttachToEachBenchedFromDeck(_), Action::Done) => frame(state).count += 1,
+        // This Pokémon gets nothing; the next one is asked.
+        (Op::AttachToEachFromDeck(..), Action::Done) => frame(state).count += 1,
         (Op::AttachFromHand { .. }, Action::ChooseSlot { slot, .. }) => {
             frame(state).target = Some((owner, *slot));
         }
@@ -712,7 +717,7 @@ pub(super) fn prompt(f: &EffectFrame, op: Op) -> (u8, u8) {
     let chosen = |t: Option<(usize, Slot)>| t.is_some() as u8;
     match plain(f, op) {
         // Benched Pokémon done so far; one more may follow.
-        Op::AttachToEachBenchedFromDeck(_) => (f.count, f.count + 1),
+        Op::AttachToEachFromDeck(..) => (f.count, f.count + 1),
         // A Pokémon first (not for `This`), then the cards.
         Op::AttachFromHand {
             max,
