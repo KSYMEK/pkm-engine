@@ -112,15 +112,19 @@ pub(super) fn blocked(state: &State, f: &EffectFrame, player: usize, slot: Slot)
     }
 }
 
-/// Like `blocked`, and Battle Cage: no counters on a Benched Pokémon from an attack or Ability.
+/// Can't this frame put counters on (`player`, `slot`)? Attacks and Abilities: `counters_blocked_by`;
+/// Trainers never; retaliation counters skip shields but not Battle Cage.
 pub(super) fn counters_blocked(state: &State, f: &EffectFrame, player: usize, slot: Slot) -> bool {
-    blocked(state, f, player, slot)
-        || (!matches!(f.source, Source::Trainer(_))
-            && passive::bench_counters_blocked(state, f.owner, player, slot))
+    match f.source {
+        Source::Attack { .. } => counters_blocked_by(state, f.owner, false, player, slot),
+        Source::Ability { .. } => counters_blocked_by(state, f.owner, true, player, slot),
+        Source::Trainer(_) => false,
+        Source::Retaliate(..) => passive::bench_counters_blocked(state, f.owner, player, slot),
+    }
 }
 
-/// Counters `by` puts with an attack (`ability` false) or an Ability on (`player`, `slot`),
-/// without an effect frame: stopped by a shield or by Battle Cage.
+/// Counters `by` puts with an attack (`ability` false) or an Ability on (`player`, `slot`):
+/// stopped by a shield or by Battle Cage. The one check; a new counter shield goes here.
 pub(super) fn counters_blocked_by(
     state: &State,
     by: usize,
