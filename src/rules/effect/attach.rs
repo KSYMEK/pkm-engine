@@ -716,7 +716,7 @@ pub(super) fn apply(
 pub(super) fn prompt(f: &EffectFrame, op: Op) -> (u8, u8) {
     let chosen = |t: Option<(usize, Slot)>| t.is_some() as u8;
     match plain(f, op) {
-        // Benched Pokémon done so far; one more may follow.
+        // Pokémon of the target done so far; one more may follow.
         Op::AttachToEachFromDeck(..) => (f.count, f.count + 1),
         // A Pokémon first (not for `This`), then the cards.
         Op::AttachFromHand {

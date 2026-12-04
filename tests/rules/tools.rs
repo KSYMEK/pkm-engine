@@ -5,11 +5,11 @@ use crate::common::*;
 use pkm_engine::actions::Action;
 use pkm_engine::cards::EnergyType::{Fighting, Fire, Grass, Lightning, Metal, Psychic, Water};
 use pkm_engine::cards::{CardId, EnergyType};
-use pkm_engine::effects::PromptKind;
+use pkm_engine::effects::{MarkerKind, PromptKind};
 use pkm_engine::game::Game;
 use pkm_engine::max_hp;
 use pkm_engine::observe::effect_prompt;
-use pkm_engine::state::{EventKind, InPlay, Slot, State};
+use pkm_engine::state::{EventKind, InPlay, Marker, Slot, State};
 use pkm_engine::testing::{energy, in_main, logged, print};
 
 fn cape() -> CardId {
@@ -1109,4 +1109,21 @@ fn mega_rayquaza_cap_keeps_holder_prizes() {
     assert!(game.state.players[1].active.is_none());
     assert_eq!(game.state.players[0].prizes.len(), 5);
     assert_eq!(game.state.players[0].hand.len(), 1);
+}
+
+#[test]
+fn delta_gift_costs_more_under_drum_beating() {
+    // Delta Gift is the holder's own attack: Rillaboom's Drum Beating marker makes it cost
+    // [Colorless, Colorless] for Charmander holding the Cap.
+    let can_gift = |n: usize| {
+        let mut mon = holding(with_energy(charmander(), &vec![Water; n]), rayquaza_cap());
+        mon.markers.push(Marker {
+            kind: MarkerKind::AttackAndRetreatCostMore(1),
+            turn: 3,
+        });
+        let game = Game::from_state(setup(mon, InPlay::new(froakie(), 0)), 1);
+        game.legal_actions().contains(&Action::Attack(1))
+    };
+    assert!(!can_gift(1));
+    assert!(can_gift(2));
 }
