@@ -161,10 +161,9 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         Op::DiscardEnergyThis { count, filter } if f.count < count => {
             choose(energy_of(state, f.owner, Slot::Active, filter), false)
         }
-        Op::EnergyToHand if f.count == 0 => choose(
-            energy_of(state, f.owner, Slot::Active, Filter::Energy),
-            false,
-        ),
+        Op::EnergyToHand(filter) if f.count == 0 => {
+            choose(energy_of(state, f.owner, Slot::Active, filter), false)
+        }
         // After Yes (count 1): which attached Energy, one at a time.
         Op::MayShuffleEnergyThis(_) if f.count > 0 => choose(
             energy_of(state, f.owner, Slot::Active, Filter::Energy),
@@ -534,7 +533,7 @@ pub(super) fn apply(
             discard_attacker_energy(state, owner, *e);
             frame(state).count += 1;
         }
-        (Op::EnergyToHand, Action::ChooseCard(e)) => {
+        (Op::EnergyToHand(_), Action::ChooseCard(e)) => {
             let me = &mut state.players[owner];
             let active = me.active.as_mut().expect("attacker exists");
             let pos = active

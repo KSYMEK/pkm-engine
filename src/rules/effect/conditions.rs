@@ -63,6 +63,7 @@ pub(super) fn holds(state: &State, owner: usize, source: &Source, cond: Cond) ->
             .any(|m| m.top().stage() == Some(Stage::Stage2)),
         Cond::KoDuringOppLastTurn => state.ko_last_turn[owner],
         Cond::KoByAttackLastTurn => state.ko_by_attack_last[owner],
+        Cond::UsedAttackLastTurn(name) => state.attack_names_last[owner].contains(&name),
         Cond::KoNamedByAttackLastTurn(prefix) => state.ko_attack_cards_last[owner]
             .iter()
             .any(|&c| card(c).name.starts_with(prefix)),

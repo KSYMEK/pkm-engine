@@ -531,3 +531,27 @@ fn gemstone_mimicry_copies_tera_attack() {
     assert_eq!(logged(&game, EventKind::Attack).len(), 1);
     assert!(logged(&game, EventKind::Damage).is_empty());
 }
+
+#[test]
+fn a_copied_chaos_crawler_counts_and_is_blocked() {
+    // Giratina DLR 45 has only Chaos Crawler: copied in turn 3, it can't be copied in turn 5.
+    let giratina = print("DLR", "45");
+    let mut s = seek(giratina, InPlay::new(kangaskhan(), 0));
+    // Under the Water card drawn in turn 5.
+    let n = s.players[0].deck.len();
+    s.players[0].deck.insert(n - 2, giratina);
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(damage_on(&game, 1, Slot::Active), 120);
+    game.step(&Action::EndTurn).unwrap();
+    // Turn 5: the next Giratina on top is discarded, and nothing is asked.
+    assert_eq!(game.state.turn, 5);
+    let top = *game.state.players[0].deck.last().unwrap();
+    assert_eq!(top, giratina);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.state.turn, 6);
+    assert_eq!(damage_on(&game, 1, Slot::Active), 120);
+    let attacks = logged(&game, EventKind::Attack);
+    assert_eq!(attacks[2..], [(0, Some(slowking()), 0)]);
+}

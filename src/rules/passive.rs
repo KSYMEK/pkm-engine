@@ -325,6 +325,15 @@ pub(crate) fn recover_immune(state: &mut State) {
     }
 }
 
+/// Does the Pokémon at (`owner`, `slot`) "have an Ability": one printed and working
+/// (`abilities_on`)? Freezing Shroud, Law of the Underworld.
+pub(crate) fn has_working_ability(state: &State, owner: usize, slot: Slot) -> bool {
+    state.players[owner]
+        .slot(slot)
+        .is_some_and(|mon| !mon.top().abilities.is_empty())
+        && abilities_on(state, owner, slot)
+}
+
 /// Does the Pokémon at (`owner`, `slot`) have its Abilities? Off for Evolution Pokémon under
 /// Legendary Pyroduct, and for Pokémon ex (not Future) while an Active Pokémon with a working
 /// Initialization is in play. The recursion ends: Iron Thorns ex is Future, Pyroduct a Stadium.
@@ -805,6 +814,13 @@ pub(crate) fn damage_taken(
                 return (0, false);
             }
             MarkerKind::SafeFromEx if attacker_fits(state, attacker, Filter::PokemonEx) => {
+                return (0, false);
+            }
+            MarkerKind::PreventDamageFromBasicNonColorless
+                if state.players[attacker].active.as_ref().is_some_and(|a| {
+                    plays_as_basic(a) && types(a).iter().any(|&t| t != EnergyType::Colorless)
+                }) =>
+            {
                 return (0, false);
             }
             _ => {}

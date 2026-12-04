@@ -6,7 +6,8 @@ use rand_chacha::ChaCha8Rng;
 use super::effect::{heal, put_counters};
 use super::marker::has;
 use super::passive::{
-    abilities_on, bench_counters_blocked, checkup_extra, has_passive, passives, recover_immune,
+    abilities_on, bench_counters_blocked, checkup_extra, has_passive, has_working_ability,
+    passives, recover_immune,
 };
 use crate::effects::{MarkerKind, Passive};
 use crate::state::{EventKind, Rotation, Slot, State, public_event, push_event};
@@ -120,10 +121,7 @@ fn freezing_shroud(state: &mut State) {
     for p in 0..2 {
         for s in slots(state, p) {
             let mon = state.players[p].slot(s).expect("in play");
-            if mon.top().abilities.is_empty()
-                || mon.top().name == name
-                || !abilities_on(state, p, s)
-            {
+            if mon.top().name == name || !has_working_ability(state, p, s) {
                 continue;
             }
             let theirs = if bench_counters_blocked(state, 1 - p, p, s) {

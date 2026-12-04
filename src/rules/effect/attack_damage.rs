@@ -4,14 +4,15 @@ use rand_chacha::ChaCha8Rng;
 
 use super::count as total;
 use super::{
-    EffectFrame, attacker_slot, count, deal_attack_damage, deal_own_damage,
-    discard_attacker_energy, energy, fits, flip_coin, flip_coins, frame, holds, next_op, now,
-    program, push_frame, put_counters, shielded, slot_actions, target_slots, this_slot,
+    EffectFrame, attacker_slot, cant_use, count, deal_attack_damage, deal_own_damage,
+    discard_attacker_energy, energy, fits, flip_coin, flip_coins, frame, holds, log_attack,
+    next_op, now, program, push_frame, put_counters, shielded, slot_actions, target_slots,
+    this_slot,
 };
 use crate::actions::{Action, Side};
 use crate::cards::{CardId, EnergyType, card};
 use crate::effects::{Filter, MarkerKind, Op, Target};
-use crate::state::{EventKind, Slot, Source, State, public_event, push_event};
+use crate::state::{Slot, Source, State};
 
 /// Bench slots of `owner` with an attack `Op::CopyBenchAttack(prefix)` may use, as `AttackWith`.
 fn bench_attacks(state: &State, owner: usize, prefix: &str) -> Vec<Action> {
@@ -20,7 +21,7 @@ fn bench_attacks(state: &State, owner: usize, prefix: &str) -> Vec<Action> {
         if !mon.top().name.starts_with(prefix) {
             continue;
         }
-        for (i, attack) in mon.top().attacks.iter().enumerate() {
+        for i in 0..mon.top().attacks.len() {
             let source = Source::Attack {
                 card: mon.top_card(),
                 index: i as u8,
@@ -28,7 +29,7 @@ fn bench_attacks(state: &State, owner: usize, prefix: &str) -> Vec<Action> {
             // A copied Night Joker would copy again, forever.
             let usable = program(&source)
                 .is_some_and(|p| !p.iter().any(|op| matches!(op, Op::CopyBenchAttack(_))));
-            if usable && !locked_attack(state, owner, &attack.name) {
+            if usable && !locked_attack(state, owner, mon.top_card(), i as u8) {
                 out.push(Action::AttackWith {
                     bench: b as u8,
                     index: i as u8,
@@ -49,7 +50,7 @@ fn opp_attacks(state: &State, owner: usize, filter: Filter) -> Vec<Action> {
         return Vec::new();
     }
     let mut out = Vec::new();
-    for (i, attack) in active.top().attacks.iter().enumerate() {
+    for i in 0..active.top().attacks.len() {
         let source = Source::Attack {
             card: active.top_card(),
             index: i as u8,
@@ -62,18 +63,25 @@ fn opp_attacks(state: &State, owner: usize, filter: Filter) -> Vec<Action> {
                 )
             })
         });
-        if usable && !locked_attack(state, owner, &attack.name) {
+        if usable && !locked_attack(state, owner, active.top_card(), i as u8) {
             out.push(Action::Attack(i as u8));
         }
     }
     out
 }
 
-/// Can the owner's Active not use the attack `name` this turn (`MarkerKind::CantUseAttack`)?
-fn locked_attack(state: &State, owner: usize, name: &str) -> bool {
-    state.players[owner].active.as_ref().is_some_and(|a| {
+/// Can the owner's Active not use attack `i` of `text_card` this turn: a `CantUseAttack` marker
+/// for its name, or its own text (`Op::CantUseIf`, as in `attack::blocker`)?
+fn locked_attack(state: &State, owner: usize, text_card: CardId, i: u8) -> bool {
+    let name = card(text_card).attacks[i as usize].name.as_str();
+    let marked = state.players[owner].active.as_ref().is_some_and(|a| {
         now(a, state.turn).any(|k| matches!(k, MarkerKind::CantUseAttack(n) if n == name))
-    })
+    });
+    let source = Source::Attack {
+        card: text_card,
+        index: i,
+    };
+    marked || program(&source).is_some_and(|ops| cant_use(state, owner, &source, ops))
 }
 
 /// Options of an attack damage choice op right now.
@@ -107,7 +115,7 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         // Even a single attack is a question (the card is public, so is the choice).
         Op::CopyAttack => match f.discarded {
             Some(c) if fits(Filter::PokemonNoRuleBox, c) => (0..card(c).attacks.len() as u8)
-                .filter(|&i| !locked_attack(state, f.owner, &card(c).attacks[i as usize].name))
+                .filter(|&i| !locked_attack(state, f.owner, c, i))
                 .map(Action::Attack)
                 .collect(),
             _ => Vec::new(),
@@ -116,8 +124,8 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         Op::DamageRepeat { times, target, .. } if f.chosen.len() < times as usize => {
             slot_actions(target_slots(state, f.owner, target, |_| true))
         }
-        Op::DamageToByCounters(_) if f.chosen.is_empty() => {
-            slot_actions(target_slots(state, f.owner, Target::OppAny, |_| true))
+        Op::DamageToByCounters(_, target) if f.chosen.is_empty() => {
+            slot_actions(target_slots(state, f.owner, target, |_| true))
         }
         Op::DamageToFlips { per, .. } => {
             if !f.chosen.is_empty() || total(state, f.owner, &f.source, per) == 0 {
@@ -317,7 +325,7 @@ pub(super) fn apply(
             deal_attack_damage(state, rng, owner, *slot, amount * heads, ignore);
             frame(state).chosen.push((1 - owner, *slot));
         }
-        (Op::DamageToByCounters(amount), Action::ChooseSlot { slot, .. }) => {
+        (Op::DamageToByCounters(amount, _), Action::ChooseSlot { slot, .. }) => {
             let (ignore, owner) = (frame(state).ignore, frame(state).owner);
             let target = state.players[1 - owner]
                 .slot(*slot)
@@ -370,8 +378,7 @@ pub(super) fn apply(
             // end of the turn wait for the outer frame (`finish`). No cost, no Confusion flip.
             let copied = frame(state).discarded.expect("a Pokémon was discarded");
             next_op(state);
-            let event = public_event(EventKind::Attack, owner, Some(copied), *i as i16);
-            push_event(state, event);
+            log_attack(state, owner, copied, *i);
             let source = Source::Attack {
                 card: copied,
                 index: *i,
@@ -386,8 +393,7 @@ pub(super) fn apply(
                 .expect("the opponent has an Active")
                 .top_card();
             next_op(state);
-            let event = public_event(EventKind::Attack, owner, Some(copied), *i as i16);
-            push_event(state, event);
+            log_attack(state, owner, copied, *i);
             let source = Source::Attack {
                 card: copied,
                 index: *i,
@@ -398,8 +404,7 @@ pub(super) fn apply(
             // Like `CopyAttack`: a nested frame of the same attacker, no cost, no Confusion flip.
             let copied = state.players[owner].bench[*bench as usize].top_card();
             next_op(state);
-            let event = public_event(EventKind::Attack, owner, Some(copied), *index as i16);
-            push_event(state, event);
+            log_attack(state, owner, copied, *index);
             let source = Source::Attack {
                 card: copied,
                 index: *index,
@@ -415,7 +420,7 @@ pub(super) fn apply(
 pub(super) fn prompt(f: &EffectFrame, op: Op) -> (u8, u8) {
     match op {
         Op::DamageTo { targets, .. } => (f.chosen.len() as u8, targets),
-        Op::DamageToPer { .. } | Op::DamageToFlips { .. } | Op::DamageToByCounters(_) => {
+        Op::DamageToPer { .. } | Op::DamageToFlips { .. } | Op::DamageToByCounters(..) => {
             (f.chosen.len() as u8, 1)
         }
         Op::DamageRepeat { times, .. } => (f.chosen.len() as u8, times),

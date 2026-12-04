@@ -79,8 +79,9 @@ fn guard(state: &State, player: usize, active: &InPlay) -> Option<String> {
     Some(why.to_string())
 }
 
-/// Why attack `i` printed on `text_card` can't be used by `player`'s Active (paid by `units`): a
-/// `CantUseAttack` marker or its cost (`passive::attack_cost`, which effects may change).
+/// Why attack `i` printed on `text_card` can't be used by `player`'s Active (paid by `units`): the
+/// first turn, its own text (`Op::CantUseIf`), a `CantUseAttack` marker or its cost
+/// (`passive::attack_cost`, which effects may change).
 fn blocker(
     state: &State,
     player: usize,
@@ -90,11 +91,17 @@ fn blocker(
     units: &[Unit],
 ) -> Option<String> {
     let attack = &card(text_card).attacks[i as usize];
+    let ops = attack_effect_at(text_card, i).map_or(&[][..], |e| &e.ops);
     // Volbeat's Quick Sign may be used in the first turn.
-    let first_turn_ok =
-        attack_effect_at(text_card, i).is_some_and(|e| e.ops.contains(&Op::AttackFirstTurn));
-    if state.turn == 1 && !first_turn_ok {
+    if state.turn == 1 && !ops.contains(&Op::AttackFirstTurn) {
         return Some("the player who goes first can't attack in their first turn".to_string());
+    }
+    let source = Source::Attack {
+        card: text_card,
+        index: i,
+    };
+    if effect::cant_use(state, player, &source, ops) {
+        return Some("this attack's text forbids using it now".to_string());
     }
     if has(
         active,
@@ -146,20 +153,26 @@ pub(super) fn apply_with(state: &mut State, rng: &mut ChaCha8Rng, bench: u8, ind
     begin_attack(state, rng, text_card, index);
 }
 
-/// Attack event (card = text_card, value = index), an `AttackFlip` marker's coin, Confusion,
-/// then the Source::Attack frame. The frame deals the damage (`Op::AttackDamage`); when it
-/// finishes, the attack ends (`end_attack`). Only the outermost attack starts here; a copied one
-/// is a nested frame (`Op::CopyAttack`).
+/// The one record of an attack being used, also a copied one and one a coin then stops: the
+/// public Attack event (card = text_card, value = index) and its name in `TurnFlags::attack_names`.
+pub(super) fn log_attack(state: &mut State, player: usize, text_card: CardId, index: u8) {
+    let event = public_event(EventKind::Attack, player, Some(text_card), index as i16);
+    push_event(state, event);
+    let name = card(text_card).attacks[index as usize].name.as_str();
+    state.flags.attack_names.push(name);
+}
+
+/// Attack event (`log_attack`), an `AttackFlip` marker's coin, Confusion, then the Source::Attack
+/// frame. The frame deals the damage (`Op::AttackDamage`); when it finishes, the attack ends
+/// (`end_attack`). Only the outermost attack starts here; a copied one is a nested frame
+/// (`Op::CopyAttack`).
 pub(super) fn begin_attack(state: &mut State, rng: &mut ChaCha8Rng, text_card: CardId, index: u8) {
     assert!(
         state.effects.is_empty(),
         "an attack starts from the Main phase"
     );
     let cur = state.current;
-    push_event(
-        state,
-        public_event(EventKind::Attack, cur, Some(text_card), index as i16),
-    );
+    log_attack(state, cur, text_card, index);
     let attacker = state.players[cur].active.as_ref().expect("attacker exists");
     let coin = has(attacker, state.turn, MarkerKind::AttackFlip);
     let confused = attacker.rotation == Some(Rotation::Confused);

@@ -1025,3 +1025,166 @@ fn tail_generator_attaches_up_to_the_energy_on_their_pokemon() {
     game.step(&Action::Attack(0)).unwrap();
     assert_eq!((game.state.turn, game.state.current), (4, 1));
 }
+
+/// Mega Greninja ex CRI 22: Ninja Spinner 120+ for [W, W].
+fn greninja() -> CardId {
+    print("CRI", "22")
+}
+
+#[test]
+fn ninja_spinner_returns_water_for_eighty() {
+    // Its cost needs a Water Energy attached, so the question always has one to take.
+    let fire = energy(EnergyType::Fire);
+    let attacker = with_energy(greninja(), &[Water, Water, EnergyType::Fire]);
+    let s = setup(attacker, InPlay::new(kangaskhan(), 0));
+    // Yes: a Water Energy (never the Fire one) goes to the hand, and the attack does 80 more.
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.legal_actions(), vec![Action::Yes, Action::Done]);
+    game.step(&Action::Yes).unwrap();
+    assert_eq!(game.legal_actions(), vec![Action::ChooseCard(water())]);
+    game.step(&Action::ChooseCard(water())).unwrap();
+    assert_eq!(damage_on(&game, 1, Slot::Active), 200);
+    let me = &game.state.players[0];
+    assert_eq!(me.hand, vec![water()]);
+    assert_eq!(me.active.as_ref().unwrap().energy, vec![water(), fire]);
+    // Done: 120, and the Energy stays.
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert_eq!(damage_on(&game, 1, Slot::Active), 120);
+    assert!(game.state.players[0].hand.is_empty());
+}
+
+/// Beedrill ex CRI 3: Rumbling Bees 110× for [G].
+fn beedrill() -> CardId {
+    print("CRI", "3")
+}
+
+/// Mega Eelektross ex ASC 61: Split Bomb, Disaster Shock 190 for [L, L, L]; 350 HP.
+fn eelektross() -> CardId {
+    print("ASC", "61")
+}
+
+#[test]
+fn beedrill_ex_counts_beedrill_names() {
+    // No plain Beedrill is legal: 3 Beedrill ex of mine count; Kakuna and their Beedrill ex don't.
+    let attacker = with_energy(beedrill(), &[EnergyType::Grass]);
+    let mut s = setup(attacker, InPlay::new(eelektross(), 0));
+    let kakuna = InPlay::new(print("CRI", "2"), 0);
+    let bee = InPlay::new(beedrill(), 0);
+    s.players[0].bench = vec![bee.clone(), kakuna, bee.clone()];
+    s.players[1].bench = vec![bee];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(damage_on(&game, 1, Slot::Active), 330);
+}
+
+/// Giratina DLR 45: Chaos Crawler 120 for [P, P, C], Retreat Cost 3.
+fn giratina() -> InPlay {
+    with_energy(print("DLR", "45"), &[Psychic; 3])
+}
+
+#[test]
+fn chaos_crawler_blocks_next_turn() {
+    let forbidden = Some("this attack's text forbids using it now".to_string());
+    let crawler = |game: &Game, p: usize| {
+        let blockers = game.attack_blockers(p);
+        assert_eq!(blockers[0].0, "Chaos Crawler");
+        blockers[0].1.clone()
+    };
+    let mut s = setup(giratina(), giratina());
+    s.players[0].bench = vec![giratina()];
+    let mut game = Game::from_state(s, 1);
+    // Turn 3: 120 to their Giratina.
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(damage_on(&game, 1, Slot::Active), 120);
+    // Turn 4: my Chaos Crawler doesn't stop theirs, and theirs does nothing to my Giratina.
+    assert_eq!(game.state.turn, 4);
+    assert_eq!(crawler(&game, 1), None);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(damage_on(&game, 0, Slot::Active), 0);
+    // Turn 5: neither this Giratina nor the other one can use it.
+    assert_eq!(game.state.turn, 5);
+    assert_eq!(crawler(&game, 0), forbidden);
+    assert!(!game.legal_actions().contains(&Action::Attack(0)));
+    game.step(&Action::Retreat { to: 0 }).unwrap();
+    while !game.state.pending.is_empty() {
+        let pay = game.legal_actions()[0].clone();
+        game.step(&pay).unwrap();
+    }
+    assert_eq!(
+        game.state.players[0].active.as_ref().unwrap().energy.len(),
+        3
+    );
+    assert_eq!(crawler(&game, 0), forbidden);
+    assert!(!game.legal_actions().contains(&Action::Attack(0)));
+    game.step(&Action::EndTurn).unwrap();
+    // Turn 6: they used it in turn 4.
+    assert_eq!(crawler(&game, 1), forbidden);
+    game.step(&Action::EndTurn).unwrap();
+    // Turn 7: I did not use it in turn 5, so it is back.
+    assert_eq!(game.state.turn, 7);
+    assert_eq!(crawler(&game, 0), None);
+    assert!(game.legal_actions().contains(&Action::Attack(0)));
+}
+
+#[test]
+fn mega_eelektross_may_paralyze() {
+    // Its cost (L, L, L) needs 2 Lightning Energy cards, so the question can always be paid.
+    let lightning = energy(Lightning);
+    let attacker = with_energy(eelektross(), &[Lightning; 3]);
+    let s = setup(attacker, InPlay::new(kangaskhan(), 0));
+    // After the damage, Yes discards 2 Lightning Energy and Paralyzes their Active.
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(damage_on(&game, 1, Slot::Active), 190);
+    assert_eq!(game.legal_actions(), vec![Action::Yes, Action::Done]);
+    game.step(&Action::Yes).unwrap();
+    game.step(&Action::ChooseCard(lightning)).unwrap();
+    game.step(&Action::ChooseCard(lightning)).unwrap();
+    let me = &game.state.players[0];
+    assert_eq!(me.discard, vec![lightning; 2]);
+    assert_eq!(me.active.as_ref().unwrap().energy, vec![lightning]);
+    let theirs = game.state.players[1].active.as_ref().unwrap();
+    assert!(matches!(theirs.rotation, Some(Rotation::Paralyzed { .. })));
+    // Done: no discard, no Paralysis.
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(1)).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert!(game.state.players[0].discard.is_empty());
+    assert_eq!(
+        game.state.players[1].active.as_ref().unwrap().rotation,
+        None
+    );
+}
+
+/// Terapagos ex SCR 128: Unified Beatdown 30× for [C, C], Crown Opal 180 for [G, W, L].
+fn terapagos(types: &[EnergyType]) -> InPlay {
+    with_energy(print("SCR", "128"), types)
+}
+
+#[test]
+fn unified_beatdown_counts_bench_not_turn_one_second() {
+    let bench = vec![InPlay::new(charmander(), 0); 3];
+    let mut s = setup(terapagos(&[Water, Water]), InPlay::new(kangaskhan(), 0));
+    s.players[0].bench = bench.clone();
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(damage_on(&game, 1, Slot::Active), 90);
+    // Player 1 went second: not in their first turn (turn 2), with the reason; in turn 4 it can.
+    let mut s = setup(InPlay::new(kangaskhan(), 0), terapagos(&[Water, Water]));
+    s.players[1].bench = bench;
+    (s.turn, s.current) = (2, 1);
+    let game = Game::from_state(s.clone(), 1);
+    assert!(!game.legal_actions().contains(&Action::Attack(0)));
+    let blockers = game.attack_blockers(1);
+    assert_eq!(blockers[0].0, "Unified Beatdown");
+    assert_eq!(
+        blockers[0].1,
+        Some("this attack's text forbids using it now".to_string())
+    );
+    s.turn = 4;
+    let game = Game::from_state(s, 1);
+    assert!(game.legal_actions().contains(&Action::Attack(0)));
+}

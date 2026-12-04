@@ -129,6 +129,20 @@ pub(super) fn execute(state: &mut State, owner: usize, op: Op) {
                 put_counters(state, p, s, n as u16);
             }
         }
+        Op::CountersOnAbilities(n) => {
+            let f = state.effects.last().expect("an effect is running");
+            let mut slots = target_slots(state, owner, Target::MyAny, |_| true);
+            slots.extend(target_slots(state, owner, Target::OppAny, |_| true));
+            let slots: Vec<(usize, Slot)> = slots
+                .into_iter()
+                .map(|(side, slot)| (side_player(side, owner), slot))
+                .filter(|&(p, s)| passive::has_working_ability(state, p, s))
+                .filter(|&(p, s)| !counters_blocked(state, f, p, s))
+                .collect();
+            for (p, s) in slots {
+                put_counters(state, p, s, n as u16);
+            }
+        }
         Op::Heal {
             amount,
             target: Target::This,

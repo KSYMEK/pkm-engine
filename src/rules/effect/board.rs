@@ -345,7 +345,7 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
         // Read by `passive::attack_cost`.
         Op::NoCostWhenAffected => {}
         // Read by `attack::blocker`.
-        Op::AttackFirstTurn => {}
+        Op::AttackFirstTurn | Op::CantUseIf(_) => {}
         Op::DevolveOpp => devolve_opp(state, rng, owner),
         Op::ShuffleThisIntoDeck => shuffle_this_into_deck(state, rng, owner),
         Op::ReturnThisToHand => {

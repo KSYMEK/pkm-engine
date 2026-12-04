@@ -416,6 +416,8 @@ pub struct TurnFlags {
     pub attacks: u8,
     /// The end-of-turn Tool effect (Powerglass) had its chance this turn.
     pub end_of_turn_done: bool,
+    /// The names of the attacks used this turn, copied ones too (`attack::log_attack`).
+    pub attack_names: Vec<&'static str>,
 }
 
 /// Card kinds that neither decklist has (`Game::new`, `rules::absent`). No card enters a game
@@ -488,6 +490,9 @@ pub struct State {
     pub prizes_taken_last: [u8; 2],
     /// By owner: that player's Legacy Energy already cut a Prize card this game.
     pub legacy_used: [bool; 2],
+    /// By player: the names of the attacks that player used during their last turn (set from
+    /// `TurnFlags::attack_names` in `turn::close_turn`; Chaos Crawler). Not observed.
+    pub attack_names_last: [Vec<&'static str>; 2],
     /// Energy ids an attack's effects discarded that go back to the attacker after the attack
     /// (Boomerang Energy). The cards lie in the discard until then; this is not a zone.
     pub reattach: Vec<CardId>,

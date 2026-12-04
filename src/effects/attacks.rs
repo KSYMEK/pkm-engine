@@ -5,7 +5,7 @@ use super::{
     search,
 };
 use crate::cards::EnergyType;
-use crate::cards::EnergyType::{Grass, Lightning, Psychic};
+use crate::cards::EnergyType::{Grass, Lightning, Psychic, Water};
 use crate::state::Special;
 
 /// "Has Team Rocket in its name": every current card uses the "Team Rocket's " prefix.
@@ -963,7 +963,10 @@ pub(super) fn add_all(m: &mut Table) {
         m,
         "stealthy_slash_damages_by_the_counters_on_the_chosen_pokemon",
         "This attack does 30 damage to 1 of your opponent's Pokémon for each damage counter on that Pokémon. (Don't apply Weakness and Resistance for Benched Pokémon.)",
-        attack(vec![Op::AttackDamage, Op::DamageToByCounters(30)]),
+        attack(vec![
+            Op::AttackDamage,
+            Op::DamageToByCounters(30, Target::OppAny),
+        ]),
     );
     // Maractus: Lively Needles
     add(
@@ -1134,6 +1137,134 @@ pub(super) fn add_all(m: &mut Table) {
                 target: Target::This,
             },
             Op::ShuffleDeck,
+        ]),
+    );
+    // Mega Greninja ex: Ninja Spinner. ponytail: asked even with no Water Energy to take, which
+    // its Water cost rules out today; gate the MayFor if a cost changer ever removes Water.
+    add(
+        m,
+        "ninja_spinner_returns_water_for_eighty",
+        "You may put a Water Energy attached to this Pokémon into your hand and have this attack do 80 more damage.",
+        attack(vec![
+            Op::MayFor { bonus: 80, ops: 1 },
+            Op::EnergyToHand(Filter::EnergyOfType(Water)),
+            Op::AttackDamage,
+        ]),
+    );
+    // Beedrill ex: Rumbling Bees ("Beedrill" and "Beedrill ex" are the only legal names it fits)
+    add(
+        m,
+        "beedrill_ex_counts_beedrill_names",
+        "This attack does 110 damage for each of your Beedrill and Beedrill ex in play.",
+        attack(vec![
+            Op::Times(Count::Pokemon(
+                Target::MyAny,
+                Filter::NamePrefix("Beedrill"),
+            )),
+            Op::AttackDamage,
+        ]),
+    );
+    // Cofagrigus: Law of the Underworld
+    add(
+        m,
+        "law_of_the_underworld_counters_on_ability_holders",
+        "Put 6 damage counters on each Pokémon that has an Ability (both yours and your opponent's).",
+        attack(vec![Op::AttackDamage, Op::CountersOnAbilities(6)]),
+    );
+    // Cofagrigus: Extended Damagriiigus
+    add(
+        m,
+        "extended_damagriiigus_moves_all_counters",
+        "Move all damage counters from 1 of your Benched Pokémon to 1 of your opponent's Pokémon.",
+        attack(vec![
+            Op::AttackDamage,
+            // `max: u8::MAX` without `repeat` moves all of them.
+            Op::MoveCounters {
+                max: u8::MAX,
+                from: Target::MyBench,
+                to: Target::OppAny,
+                repeat: false,
+            },
+        ]),
+    );
+    // Giratina: Chaos Crawler (the hook is `attack::blocker`)
+    add(
+        m,
+        "chaos_crawler_blocks_next_turn",
+        "During your opponent's next turn, prevent all damage from attacks done to this Pokémon. If 1 of your Pokémon used Chaos Crawler during your last turn, this attack can't be used.",
+        attack(vec![
+            Op::CantUseIf(&[Cond::UsedAttackLastTurn("Chaos Crawler")]),
+            Op::AttackDamage,
+            Op::Mark {
+                target: Target::This,
+                kind: MarkerKind::PreventDamage(None),
+                when: When::OppNext,
+            },
+        ]),
+    );
+    // Mega Eelektross ex: Split Bomb
+    add(
+        m,
+        "mega_eelektross_hits_two_for_sixty",
+        "This attack does 60 damage to each of 2 of your opponent's Pokémon. (Don't apply Weakness and Resistance for Benched Pokémon.)",
+        attack(vec![
+            Op::AttackDamage,
+            Op::DamageTo {
+                amount: 60,
+                targets: 2,
+                target: Target::OppAny,
+            },
+        ]),
+    );
+    // Mega Eelektross ex: Disaster Shock. ponytail: asked even with fewer than 2 Lightning Energy
+    // cards, which its L L L cost rules out today; gate the MayFor if a cost changer ever does not.
+    add(
+        m,
+        "mega_eelektross_may_paralyze",
+        "You may discard 2 Lightning Energy from this Pokémon and make your opponent's Active Pokémon Paralyzed.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::MayFor { bonus: 0, ops: 2 },
+            Op::DiscardEnergyThis {
+                count: 2,
+                filter: Filter::EnergyOfType(Lightning),
+            },
+            Op::Inflict(Special::Paralyzed, Target::OppActive),
+        ]),
+    );
+    // Team Rocket's Sneasel: Strike the Sleeper
+    add(
+        m,
+        "team_rocket_sneasel_snipes_per_counter",
+        "This attack does 20 damage to 1 of your opponent's Benched Pokémon for each damage counter on that Pokémon. (Don't apply Weakness and Resistance for Benched Pokémon.)",
+        attack(vec![
+            Op::AttackDamage,
+            Op::DamageToByCounters(20, Target::OppBench),
+        ]),
+    );
+    // Terapagos ex: Unified Beatdown (the hook is `attack::blocker`)
+    add(
+        m,
+        "unified_beatdown_counts_bench_not_turn_one_second",
+        "If you go second, you can't use this attack during your first turn. This attack does 30 damage for each of your Benched Pokémon.",
+        attack(vec![
+            Op::CantUseIf(&[Cond::WentSecond, Cond::MyFirstTurn]),
+            Op::Times(Count::Benched(Who::Me)),
+            Op::AttackDamage,
+        ]),
+    );
+    // Terapagos ex: Crown Opal
+    add(
+        m,
+        "crown_opal_blocks_basic_non_colorless",
+        "During your opponent's next turn, prevent all damage done to this Pokémon by attacks from Basic non-Colorless Pokémon.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::Mark {
+                target: Target::This,
+                kind: MarkerKind::PreventDamageFromBasicNonColorless,
+                when: When::OppNext,
+            },
         ]),
     );
 }

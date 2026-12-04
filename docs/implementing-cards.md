@@ -258,6 +258,11 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   `Count::OppPrizesTakenLastTurn` reads `State::prizes_taken_last`, set in `turn::close_turn`.
 - **Torment.** `Op::LockOppAttack` asks the attacker (kind 25, answered with `Attack(i)`, public); the marker
   `CantUseAttack` ends when that Pokémon leaves the Active Spot or evolves. A shield (Mist Energy) skips the question.
+- **An attack's own "can't be used".** `Op::CantUseIf(conds)` runs as nothing; `attack::blocker` (and a copy's
+  choice, `attack_damage::locked_attack`) refuses the attack while every condition holds. Every attack, copied
+  ones and ones a coin then stops, is recorded once by `attack::log_attack` (the Attack event and
+  `TurnFlags::attack_names`); `turn::close_turn` moves the names to `State::attack_names_last`
+  (`Cond::UsedAttackLastTurn`; not observed).
 
 ## 11. Hands, Tools, evolving and modes (one path each)
 

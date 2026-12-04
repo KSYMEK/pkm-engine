@@ -181,6 +181,9 @@ pub enum MarkerKind {
     /// It is Knocked Out at the end of the turn the marker applies to (Pinsir's Slow Crunch;
     /// `marker::knock_out_at_end`).
     KnockOutAtEnd,
+    /// No attack damage reaches it from a Basic Pokémon in play (fossils too) with a type other
+    /// than Colorless (Terapagos ex's Crown Opal; `passive::damage_taken`).
+    PreventDamageFromBasicNonColorless,
 }
 
 /// When a marker applies: "during your opponent's next turn" (turn + 1) or "during your next
@@ -385,6 +388,9 @@ pub enum Cond {
     SupporterPlayedSubtype(&'static str),
     /// The owner has at most `count` cards in hand.
     HandAtMostCount(Count),
+    /// One of the owner's Pokémon used an attack with this name (also a copied one) during the
+    /// owner's last turn (`State::attack_names_last`).
+    UsedAttackLastTurn(&'static str),
 }
 
 /// Where found cards go. `Held` keeps them in the effect frame for a later operation.
@@ -660,8 +666,9 @@ pub enum Op {
         count: u8,
         filter: Filter,
     },
-    /// Choice: an Energy attached to this Pokémon goes to the owner's hand (public).
-    EnergyToHand,
+    /// Choice: an Energy passing the filter attached to this Pokémon goes to the owner's hand
+    /// (public).
+    EnergyToHand(Filter),
     /// Choice: an Energy passing the filter moves from a Pokémon of `from` (no choice for
     /// `This`) to a different Pokémon of `to`. The Energy waits in the frame's `held`.
     MoveEnergy {
@@ -792,9 +799,10 @@ pub enum Op {
         per: Count,
         target: Target,
     },
-    /// Like `DamageTo` with 1 target of `OppAny`, for `amount` times the damage counters on the
-    /// chosen Pokémon (Greninja ex's Stealthy Slash); no Weakness or Resistance for the Benched.
-    DamageToByCounters(u16),
+    /// Like `DamageTo` with 1 target of `target` (`OppAny`, `OppBench`), for `amount` times the
+    /// damage counters on the chosen Pokémon (Greninja ex's Stealthy Slash); no Weakness or
+    /// Resistance for the Benched.
+    DamageToByCounters(u16, Target),
     /// Bonus op, a choice: the owner discards up to `max` Energy cards from their Benched Pokémon,
     /// one at a time (a Pokémon, then a card; `Done` ends); `per` more attack damage for each.
     MayDiscardBenchEnergy {
@@ -1016,6 +1024,13 @@ pub enum Op {
     SwitchMoveEnergy,
     /// The owner draws until they hold as many cards as `count` counts (none when they do).
     DrawUntilCount(Count),
+    /// Runs as nothing: this attack can't be used while every condition holds (`attack::blocker`;
+    /// Giratina's Chaos Crawler, Terapagos ex's Unified Beatdown).
+    CantUseIf(&'static [Cond]),
+    /// No choice: `n` damage counters on each Pokémon in play, the owner's first, that has a working
+    /// Ability (`passive::has_working_ability`) and that `counters_blocked` allows; one Counters
+    /// event each (Cofagrigus's Law of the Underworld).
+    CountersOnAbilities(u8),
 }
 
 /// What an effect decision asks for (`decision[2]` = kind + 1, see docs/interface.md). The order
@@ -1102,9 +1117,7 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         Op::DamageTo { .. }
         | Op::DamageToPer { .. }
         | Op::DamageToFlips { .. }
-        | Op::DamageToByCounters(_) => {
-            PromptKind::DamageTo
-        }
+        | Op::DamageToByCounters(..) => PromptKind::DamageTo,
         Op::MayDiscardEnergyFromMine(_) | Op::MayDiscardBenchEnergy { .. } => {
             PromptKind::DiscardEnergy
         }
@@ -1121,7 +1134,7 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         } => PromptKind::Heal,
         Op::HealChosen { .. } => PromptKind::Heal,
         Op::SwitchHealEx(_) => PromptKind::SwitchMine,
-        Op::DiscardEnergyThis { .. } | Op::EnergyToHand => PromptKind::DiscardEnergy,
+        Op::DiscardEnergyThis { .. } | Op::EnergyToHand(_) => PromptKind::DiscardEnergy,
         Op::MoveEnergy { .. } | Op::MoveEnergyAnyToThis(_) => PromptKind::MoveEnergy,
         Op::MultiplyCounters { .. } => PromptKind::PlaceCounters,
         Op::DamageRepeat { .. } => PromptKind::DamageTo,
@@ -1276,7 +1289,9 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         | Op::RevealOppTop(_)
         | Op::HeldIntoOppDeck
         | Op::HeldToDiscard
-        | Op::DrawUntilCount(_) => return None,
+        | Op::DrawUntilCount(_)
+        | Op::CantUseIf(_)
+        | Op::CountersOnAbilities(_) => return None,
     };
     Some(kind)
 }
@@ -2013,6 +2028,7 @@ mod tests {
                     | Op::MayDiscardStadium
                     | Op::StopUnless(_)
                     | Op::AttackFirstTurn
+                    | Op::CantUseIf(_)
             )
     }
 

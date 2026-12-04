@@ -19,7 +19,7 @@ use std::mem;
 
 use rand_chacha::ChaCha8Rng;
 
-use super::attack::end_attack;
+use super::attack::{end_attack, log_attack};
 use super::checkup::flip_coin;
 use super::damage::{attack_name, deal_attack_damage, deal_own_damage, shielded};
 use super::energy;
@@ -303,6 +303,15 @@ pub(crate) fn can_start(state: &State, owner: usize, source: &Source, ops: &[Op]
     true
 }
 
+/// True when an attack's text forbids it now: every condition of one of its `CantUseIf` holds
+/// (`attack::blocker`).
+pub(crate) fn cant_use(state: &State, owner: usize, source: &Source, ops: &[Op]) -> bool {
+    ops.iter().any(|op| match op {
+        Op::CantUseIf(conds) => conds.iter().all(|&c| holds(state, owner, source, c)),
+        _ => false,
+    })
+}
+
 /// `ChooseCard` per card, then `Done` if allowed; nothing at all when there are no cards.
 fn choose(cards: Vec<CardId>, done: bool) -> Vec<Action> {
     if cards.is_empty() {
@@ -401,7 +410,7 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         | Op::MayDiscardEnergyFromMine(_)
         | Op::MayDiscardBenchEnergy { .. }
         | Op::DiscardEnergyThis { .. }
-        | Op::EnergyToHand
+        | Op::EnergyToHand(_)
         | Op::MayShuffleEnergyThis(_)
         | Op::MoveEnergy { .. }
         | Op::MoveEnergyAnyToThis(_)
@@ -429,7 +438,7 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         | Op::CopyAttack
         | Op::DamageToPer { .. }
         | Op::DamageToFlips { .. }
-        | Op::DamageToByCounters(_)
+        | Op::DamageToByCounters(..)
         | Op::DamageRepeat { .. } => attack_damage::options(state, f, op),
         Op::RareCandy
         | Op::EvolveFromDeck(_)
@@ -579,7 +588,7 @@ pub fn effect_prompt(state: &State) -> Option<EffectPrompt> {
         Op::DamageTo { .. }
         | Op::DamageToPer { .. }
         | Op::DamageToFlips { .. }
-        | Op::DamageToByCounters(_)
+        | Op::DamageToByCounters(..)
         | Op::DamageRepeat { .. } => attack_damage::prompt(f, op),
         Op::RareCandy
         | Op::EvolveFromDeck(_)
@@ -816,7 +825,8 @@ fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
         | Op::CountersUntilHp { .. }
         | Op::HealDealt
         | Op::CountersOnAttackerThenDiscardTool(_)
-        | Op::CountersOn { .. } => counters::execute(state, owner, op),
+        | Op::CountersOn { .. }
+        | Op::CountersOnAbilities(_) => counters::execute(state, owner, op),
         Op::FlipOrStop
         | Op::FlipOrStopOnHeads
         | Op::AttackDamage
@@ -847,6 +857,7 @@ fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
         | Op::LockEvolveNextTurn
         | Op::NoCostWhenAffected
         | Op::AttackFirstTurn
+        | Op::CantUseIf(_)
         | Op::DevolveOpp
         | Op::ShuffleThisIntoDeck
         | Op::ReturnThisToHand
@@ -1135,7 +1146,7 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             | Op::AttachFromDiscard { .. }
             | Op::AttachToEach { .. }
             | Op::DiscardEnergyThis { .. }
-            | Op::EnergyToHand
+            | Op::EnergyToHand(_)
             | Op::MayShuffleEnergyThis(_)
             | Op::MoveEnergy { .. }
             | Op::MoveEnergyAnyToThis(_)
@@ -1167,7 +1178,7 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             | Op::CopyOppActiveAttack(_)
             | Op::DamageToPer { .. }
             | Op::DamageToFlips { .. }
-            | Op::DamageToByCounters(_)
+            | Op::DamageToByCounters(..)
             | Op::DamageRepeat { .. },
             _,
         ) => attack_damage::apply(state, rng, owner, op, action),

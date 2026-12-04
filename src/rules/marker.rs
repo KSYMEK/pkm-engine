@@ -85,6 +85,7 @@ pub(crate) fn column(kind: MarkerKind) -> i16 {
         | MarkerKind::TakesLessFrom(..)
         | MarkerKind::AttackAndRetreatCostMore(_)
         | MarkerKind::NoWeakness
-        | MarkerKind::KnockOutAtEnd => 9,
+        | MarkerKind::KnockOutAtEnd
+        | MarkerKind::PreventDamageFromBasicNonColorless => 9,
     }
 }

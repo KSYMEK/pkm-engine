@@ -533,3 +533,67 @@ fn oil_salvo_spreads_six_hits() {
     );
     assert_eq!(game.state.turn, 4);
 }
+
+/// Mega Greninja ex CRI 22: Water, 350 HP, weak to Lightning.
+fn greninja() -> InPlay {
+    InPlay::new(print("CRI", "22"), 0)
+}
+
+#[test]
+fn mega_eelektross_hits_two_for_sixty() {
+    // Mega Eelektross ex ASC 61 Split Bomb: 60 to 2 different Pokémon, Weakness only on the Active.
+    let attacker = || with_energy(print("ASC", "61"), &[EnergyType::Lightning; 2]);
+    let mut s = setup(attacker(), greninja());
+    s.players[1].bench = vec![greninja(), InPlay::new(kangaskhan(), 0)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    let all = vec![
+        attack_theirs(Slot::Active),
+        attack_theirs(Slot::Bench(0)),
+        attack_theirs(Slot::Bench(1)),
+    ];
+    assert_eq!(game.legal_actions(), all);
+    game.step(&attack_theirs(Slot::Active)).unwrap();
+    // The same Pokémon can't be chosen twice.
+    assert_eq!(game.legal_actions(), all[1..].to_vec());
+    game.step(&attack_theirs(Slot::Bench(0))).unwrap();
+    assert_eq!(damage_on(&game, 1, Slot::Active), 120);
+    assert_eq!(damage_on(&game, 1, Slot::Bench(0)), 60);
+    assert_eq!(damage_on(&game, 1, Slot::Bench(1)), 0);
+    assert_eq!(game.state.turn, 4);
+    // Only 1 Pokémon: 1 target.
+    let mut game = Game::from_state(setup(attacker(), greninja()), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.legal_actions(), vec![attack_theirs(Slot::Active)]);
+    game.step(&attack_theirs(Slot::Active)).unwrap();
+    assert_eq!(damage_on(&game, 1, Slot::Active), 120);
+    assert_eq!(game.state.turn, 4);
+}
+
+#[test]
+fn team_rocket_sneasel_snipes_per_counter() {
+    // Team Rocket's Sneasel DRI 128 Strike the Sleeper: 20 for each counter on 1 of their Benched
+    // Pokémon; Latias ex is weak to Darkness, but not on the Bench.
+    let attacker = || with_energy(print("DRI", "128"), &[EnergyType::Darkness; 2]);
+    let mut hurt = InPlay::new(latias(), 0);
+    hurt.damage = 40;
+    let mut active = InPlay::new(kangaskhan(), 0);
+    active.damage = 50;
+    let mut s = setup(attacker(), active);
+    s.players[1].bench = vec![hurt, InPlay::new(charmander(), 0)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(1)).unwrap();
+    // Only the Bench, damaged or not.
+    assert_eq!(
+        game.legal_actions(),
+        vec![attack_theirs(Slot::Bench(0)), attack_theirs(Slot::Bench(1))]
+    );
+    game.step(&attack_theirs(Slot::Bench(0))).unwrap();
+    assert_eq!(damage_on(&game, 1, Slot::Bench(0)), 120);
+    assert_eq!(damage_on(&game, 1, Slot::Active), 50);
+    // No Bench: nothing is asked.
+    let mut game = Game::from_state(setup(attacker(), InPlay::new(kangaskhan(), 0)), 1);
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(game.state.turn, 4);
+    assert_eq!(damage_on(&game, 1, Slot::Active), 0);
+}

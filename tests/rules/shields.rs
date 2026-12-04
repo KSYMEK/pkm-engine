@@ -365,6 +365,12 @@ fn ignore_defender_effects_skips_every_defender_source() {
         .push(marker(MarkerKind::TakesLessFrom(100, Filter::Evolution)));
     let game = attack(drill(), 1, blocked, None);
     assert_eq!(hits(&game, 1), vec![(Some(charmander()), 150)]);
+    // Terapagos ex's Crown Opal marker stops the Basic Water Veluza, except for Sonic Edge.
+    let mut opal = InPlay::new(charmander(), 0);
+    opal.markers
+        .push(marker(MarkerKind::PreventDamageFromBasicNonColorless));
+    let game = attack(veluza(), 0, opal, None);
+    assert_eq!(hits(&game, 1), vec![(Some(charmander()), 220)]);
     // Cinccino ex's Smooth Coat: no coin.
     let cinccino = print("CRI", "73");
     let game = attack(drill(), 1, InPlay::new(cinccino, 0), None);

@@ -454,3 +454,66 @@ fn strange_hacking_moves_at_most_60_counters_at_a_time() {
     assert_eq!(damage_on(&game, 1, Slot::Bench(0)), 0);
     assert_eq!(damage_on(&game, 1, Slot::Bench(1)), 270);
 }
+
+#[test]
+fn law_of_the_underworld_counters_on_ability_holders() {
+    // Cofagrigus SSP 83 (no Ability) Law of the Underworld: 6 counters on each Pokémon with a
+    // working Ability, both sides: my Latias ex, their Mega Kangaskhan ex and Fezandipiti ex.
+    let attack = |stadium: Option<CardId>| {
+        let mut s = setup(
+            with_energy(print("SSP", "83"), &[Psychic]),
+            mon(kangaskhan()),
+        );
+        s.players[0].bench = vec![mon(latias()), mon(charmander())];
+        s.players[1].bench = vec![mon(fezandipiti()), mon(charmander())];
+        s.stadium = stadium.map(|c| (c, 1));
+        let game = go(s, 0);
+        let (me, them) = (&game.state.players[0], &game.state.players[1]);
+        let mons = [me.active.as_ref().unwrap(), &me.bench[0], &me.bench[1]];
+        let more = [
+            them.active.as_ref().unwrap(),
+            &them.bench[0],
+            &them.bench[1],
+        ];
+        mons.iter()
+            .chain(&more)
+            .map(|m| m.damage)
+            .collect::<Vec<u16>>()
+    };
+    assert_eq!(attack(None), vec![0, 60, 0, 60, 60, 0]);
+    // Team Rocket's Watchtower: the Colorless Mega Kangaskhan ex has no Ability.
+    assert_eq!(attack(Some(print("DRI", "180"))), vec![0, 60, 0, 0, 60, 0]);
+    // Battle Cage keeps the counters off their Bench only.
+    assert_eq!(attack(Some(battle_cage())), vec![0, 60, 0, 60, 0, 0]);
+}
+
+#[test]
+fn extended_damagriiigus_moves_all_counters() {
+    // Cofagrigus WHT 40: all counters of 1 of my Benched Pokémon to 1 of theirs.
+    let mut s = setup(
+        with_energy(print("WHT", "40"), &[Psychic, Water]),
+        mon(kangaskhan()),
+    );
+    s.players[0].bench = vec![mon(charmander()), damaged(charmander(), 70)];
+    s.players[1].bench = vec![mon(froakie())];
+    let mut game = go(s.clone(), 0);
+    // Only my damaged Benched Pokémon, then any of theirs; all 7 move at once.
+    assert_eq!(game.legal_actions(), vec![mine(Slot::Bench(1))]);
+    game.step(&mine(Slot::Bench(1))).unwrap();
+    assert_eq!(
+        game.legal_actions(),
+        vec![theirs(Slot::Active), theirs(Slot::Bench(0))]
+    );
+    game.step(&theirs(Slot::Active)).unwrap();
+    assert_eq!(game.legal_actions(), vec![Action::ChooseNumber(7)]);
+    game.step(&Action::ChooseNumber(7)).unwrap();
+    assert_eq!(damage_on(&game, 0, Slot::Bench(1)), 0);
+    assert_eq!(damage_on(&game, 1, Slot::Active), 70);
+    assert_eq!(game.state.turn, 4);
+    // Patrat's Watchful Eye (theirs): nothing is asked, nothing moves.
+    s.players[1].bench.push(mon(print("CRI", "70")));
+    let game = go(s, 0);
+    assert_eq!(game.state.turn, 4);
+    assert_eq!(damage_on(&game, 0, Slot::Bench(1)), 70);
+    assert_eq!(damage_on(&game, 1, Slot::Active), 0);
+}

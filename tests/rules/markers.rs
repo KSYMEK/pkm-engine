@@ -6,8 +6,9 @@ use pkm_engine::cards::CardId;
 use pkm_engine::cards::EnergyType::{
     Darkness, Fighting, Fire, Grass, Lightning, Metal, Psychic, Water,
 };
+use pkm_engine::effects::MarkerKind;
 use pkm_engine::game::Game;
-use pkm_engine::state::{EventKind, InPlay, Slot, State};
+use pkm_engine::state::{EventKind, InPlay, Marker, Slot, State};
 use pkm_engine::testing::{coin_seed, in_main, logged, print};
 
 fn seedot() -> CardId {
@@ -663,4 +664,46 @@ fn metal_defender_removes_the_weakness_for_the_next_turn() {
     let mut game = Game::from_state(s, 1);
     game.step(&Action::Attack(0)).unwrap();
     assert_eq!(hits(&game, 1), vec![(Some(print("SSP", "130")), 60)]);
+}
+
+#[test]
+fn crown_opal_blocks_basic_non_colorless() {
+    // Terapagos ex SCR 128 Crown Opal (180) on Reshiram ex WHT 20 (Basic Fire, 230 HP).
+    let terapagos = with_energy(print("SCR", "128"), &[Grass, Water, Lightning]);
+    let reshiram = with_energy(print("WHT", "20"), &[Fire, Fire]);
+    let mut game = Game::from_state(setup(terapagos.clone(), reshiram), 1);
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(damage_on(&game, 1, Slot::Active), 180);
+    let opal = MarkerKind::PreventDamageFromBasicNonColorless;
+    let me = game.state.players[0].active.as_ref().unwrap();
+    assert_eq!(
+        me.markers,
+        vec![Marker {
+            kind: opal,
+            turn: 4
+        }]
+    );
+    // Their next turn: Reshiram ex's Slash (50) does nothing; the turn after, all of it.
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(damage_on(&game, 0, Slot::Active), 0);
+    game.step(&Action::EndTurn).unwrap();
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(damage_on(&game, 0, Slot::Active), 50);
+    // The marker in their turn: a Basic Colorless Patrat WHT 72 (Gnaw 10) and a Stage 1 Fire
+    // Charmeleon ASC 21 (Heat Blast 50) do all of their damage.
+    let hit = |attacker: InPlay, index: u8| {
+        let mut shielded = terapagos.clone();
+        shielded.markers = vec![Marker {
+            kind: opal,
+            turn: 4,
+        }];
+        let mut s = setup(shielded, attacker);
+        (s.turn, s.current) = (4, 1);
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Attack(index)).unwrap();
+        damage_on(&game, 0, Slot::Active)
+    };
+    assert_eq!(hit(with_energy(print("WHT", "72"), &[Fire]), 1), 10);
+    assert_eq!(hit(with_energy(print("ASC", "21"), &[Fire, Fire]), 0), 50);
+    assert_eq!(hit(with_energy(charmander(), &[Fire, Fire]), 0), 0);
 }

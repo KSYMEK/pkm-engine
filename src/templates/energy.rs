@@ -149,7 +149,7 @@ pub(super) fn template(key: &str, p: &[u16]) -> Option<(&'static str, Vec<Op>)> 
         ),
         ("Put an Energy attached to this Pokémon into your hand.", []) => (
             "icicle_loop_puts_an_energy_into_the_hand",
-            vec![dmg, Op::EnergyToHand],
+            vec![dmg, Op::EnergyToHand(Filter::Energy)],
         ),
         // Energy acceleration from the deck: to any of my Pokémon, this one, my Benched ones.
         (
