@@ -1614,8 +1614,10 @@ pub enum Op {
     /// Choice (`PromptKind::HeldToHand`): one of the cards the frame's `DiscardTopTimes` just put
     /// in the owner's discard pile (its last `times` cards) goes into the owner's hand, a public
     /// ToHand: the card leaves a public zone. Nothing is asked when none was discarded (Morpeko's
-    /// Select a Snack). Between its `DiscardTopTimes` and it, no op may set `times` or put cards
-    /// in the owner's discard pile.
+    /// Select a Snack). It reads the `times` that `DiscardTopTimes` wrote, which counts only the
+    /// cards passing that op's filter: that op must use `Filter::Any`, so `times` is every card it
+    /// discarded. Between its `DiscardTopTimes` and it, no op may set `times` or put cards in the
+    /// owner's discard pile.
     DiscardedOneToHand,
     /// Choice (`PromptKind::ChooseNextEffect`): the next of several effects that wait at the same
     /// time. Only in the program of a `Source::Rule` frame (`RuleStep`).

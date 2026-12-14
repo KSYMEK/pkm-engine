@@ -376,8 +376,8 @@ pub struct EffectFrame {
     ///   flipped, the damage comes next (Backtrack Badge may ask in between);
     /// - `TurnOppPrizeUp` for `RevealRandomOppHand`: 1 when a Prize card turned face up, else 0
     ///   (Team Rocket's Bother-Bot);
-    /// - `DiscardTopTimes` for `DiscardedOneToHand`: how many cards went to the discard pile (the
-    ///   last ones there; Morpeko's Select a Snack).
+    /// - `DiscardTopTimes` (with `Filter::Any`) for `DiscardedOneToHand`: how many cards went to
+    ///   the discard pile (the last ones there; Morpeko's Select a Snack).
     ///
     /// An op that reads `times` for its own meaning must not follow an op that sets it (each op's
     /// doc says so).
