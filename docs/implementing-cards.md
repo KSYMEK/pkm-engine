@@ -313,6 +313,7 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   See section 13 for blocked effects and the engine guard for unlimited Abilities.
   An attack's "this Pokémon" (`Target::This`) is the attacking Pokémon wherever it is now (`effect::this_slot`,
   by `attacked_turn`): Kilowattrel ex's Return Charge switches first, as printed, then attaches to it on the Bench.
+  Ops (`this_slot`) and conditions (`this_pokemon`) find it through the same `effect::source_slot`.
 - **Attaching and sweeping.** Whether a card may be attached: `energy::can_attach`. Every attach and move option
   of an effect (`attach::fits_on`; Zinnia's Trust in `board.rs`) leaves out a Pokémon the card may not go onto,
   and a card that may go nowhere: Team Rocket's Energy only onto a Team Rocket's Pokémon. With no card that may

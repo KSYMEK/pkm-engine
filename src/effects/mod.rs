@@ -105,8 +105,8 @@ pub enum Filter {
 /// Which Pokémon in play an operation may pick, relative to the effect's owner.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Target {
-    /// The effect's own Pokémon (an attack's: the owner's Active; an Ability's: its slot).
-    /// Never a choice.
+    /// The effect's own Pokémon (an attack's: the attacking Pokémon wherever it is now; an
+    /// Ability's: its slot; `effect::source_slot`). Never a choice.
     This,
     OppActive,
     OppAny,

@@ -594,7 +594,7 @@ pub(super) fn apply(
                     break;
                 }
                 paid += units_of(state, owner, Slot::Active, e);
-                discard_attacker_energy(state, owner, e);
+                discard_attacker_energy(state, owner, Slot::Active, e);
             }
             frame(state).bonus += bonus;
             next_op(state);

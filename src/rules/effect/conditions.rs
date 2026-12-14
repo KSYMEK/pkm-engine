@@ -5,7 +5,7 @@ use std::iter::once;
 use super::targets::{has_subtype, hurt_slots, reachable_counters};
 use super::{
     PRIZE_COUNT, attacker_slot, candy_slots, energy, evolve, evolves_onto, fits, has_energy,
-    passive, players, recoverable, removable_cards, target_slots, zone,
+    passive, players, recoverable, removable_cards, source_slot, target_slots, zone,
 };
 use crate::cards::{CardId, EnergyType, Stage, card, provides};
 use crate::effects::{Cond, Count, Filter, Target};
@@ -20,14 +20,10 @@ fn in_play(p: &PlayerState) -> Vec<&InPlay> {
     p.active.iter().chain(&p.bench).collect()
 }
 
-/// The Pokémon whose attack or Ability started the effect; none for a Trainer.
+/// The Pokémon whose attack or Ability started the effect (`source_slot`, as the ops' "this
+/// Pokémon"); none for a Trainer.
 fn this_pokemon(state: &State, owner: usize, source: Source) -> Option<&InPlay> {
-    let me = &state.players[owner];
-    match source {
-        Source::Trainer(_) | Source::Retaliate(..) | Source::Rule(..) => None,
-        Source::Attack { .. } => me.active.as_ref(),
-        Source::Ability { slot, .. } => me.slot(slot),
-    }
+    source_slot(state, owner, source).and_then(|s| state.players[owner].slot(s))
 }
 
 pub(super) fn holds(state: &State, owner: usize, source: &Source, cond: Cond) -> bool {

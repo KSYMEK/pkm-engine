@@ -1092,11 +1092,11 @@ fn draw_cards(state: &mut State, player: usize, n: u8) {
     push_event(state, public_event(EventKind::Draw, player, None, n as i16));
 }
 
-/// The one path for an attack effect discarding the attacker's Energy (Discard event).
-fn discard_attacker_energy(state: &mut State, owner: usize, e: CardId) {
+/// The one path for an attack effect discarding the attacker's Energy, the attacker being at
+/// `slot` (Discard event).
+fn discard_attacker_energy(state: &mut State, owner: usize, slot: Slot, e: CardId) {
     let mon = state.players[owner]
-        .active
-        .as_mut()
+        .slot_mut(slot)
         .expect("attacker exists");
     let pos = mon
         .energy
@@ -1107,10 +1107,7 @@ fn discard_attacker_energy(state: &mut State, owner: usize, e: CardId) {
     state.players[owner].discard.push(e);
     push_event(state, public_event(EventKind::Discard, owner, Some(e), 0));
     // Boomerang Energy's passive (see passive.rs: it has no board-reading hook there).
-    let mon = state.players[owner]
-        .active
-        .as_ref()
-        .expect("attacker exists");
+    let mon = state.players[owner].slot(slot).expect("attacker exists");
     let goes_back = match rule_effect(e).map(|x| x.trigger) {
         Some(Trigger::Passive(Passive::ReturnAfterAttack)) => true,
         // Nitro Fire Energy: only when its Pokémon is of that type.
@@ -1194,15 +1191,23 @@ fn flip_coins(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, coins: u8) 
     heads
 }
 
-/// The slot of the frame's own Pokémon (`Target::This`): an Ability's Pokémon, or the attacking
-/// Pokémon wherever it is now (`attacked_turn`: Kilowattrel ex's Return Charge switches it to the
-/// Bench first, then attaches to it), else the Active.
-fn this_slot(state: &State, f: &EffectFrame) -> Slot {
-    match f.source {
-        Source::Ability { slot, .. } => slot,
-        Source::Attack { .. } => attacker_slot(state, 1 - f.owner).map_or(Slot::Active, |(_, s)| s),
-        _ => Slot::Active,
+/// The slot of the Pokémon whose attack or Ability started `owner`'s effect from `source`, the one
+/// path for "this Pokémon": an Ability's Pokémon, or the attacking Pokémon wherever it is now
+/// (`attacked_turn`: Kilowattrel ex's Return Charge switches it to the Bench first, then attaches
+/// to it), else the Active. `None` for a Trainer, a reaction or a rule.
+fn source_slot(state: &State, owner: usize, source: Source) -> Option<Slot> {
+    match source {
+        Source::Ability { slot, .. } => Some(slot),
+        Source::Attack { .. } => {
+            Some(attacker_slot(state, 1 - owner).map_or(Slot::Active, |(_, s)| s))
+        }
+        _ => None,
     }
+}
+
+/// The slot of the frame's own Pokémon (`Target::This`, `source_slot`); the Active for a Trainer.
+fn this_slot(state: &State, f: &EffectFrame) -> Slot {
+    source_slot(state, f.owner, f.source).unwrap_or(Slot::Active)
 }
 
 /// An op that needs no choice.

@@ -116,7 +116,7 @@ fn matching_energy(state: &State, owner: usize, filter: Filter) -> usize {
 /// own Energy goes through `discard_attacker_energy`.
 fn discard_own_energy(state: &mut State, owner: usize, slot: Slot, e: CardId) {
     if slot == Slot::Active {
-        discard_attacker_energy(state, owner, e);
+        discard_attacker_energy(state, owner, slot, e);
         return;
     }
     let mon = state.players[owner].slot_mut(slot).expect("in play");
@@ -257,25 +257,29 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         Op::MayDiscardBenchEnergy { .. } => Vec::new(),
         // This Pokémon's cards; `Done` any time, the cap ends the question.
         Op::MayDiscardEnergyThis { max, filter } if f.count < max => {
-            choose(energy_of(state, f.owner, Slot::Active, filter), true)
+            choose(energy_of(state, f.owner, this_slot(state, f), filter), true)
         }
         Op::MayDiscardEnergyThis { .. } => Vec::new(),
-        Op::DiscardEnergyThis { count, filter } if f.count < count => {
-            choose(energy_of(state, f.owner, Slot::Active, filter), false)
-        }
+        Op::DiscardEnergyThis { count, filter } if f.count < count => choose(
+            energy_of(state, f.owner, this_slot(state, f), filter),
+            false,
+        ),
         Op::EnergyToHand(filter)
             if f.count == 0 && !passive::in_play_to_hand_locked(state, f.owner) =>
         {
-            choose(energy_of(state, f.owner, Slot::Active, filter), false)
+            choose(
+                energy_of(state, f.owner, this_slot(state, f), filter),
+                false,
+            )
         }
         // After Yes (count 1): which attached Energy, one at a time.
         Op::MayShuffleEnergyThis(_) if f.count > 0 => choose(
-            energy_of(state, f.owner, Slot::Active, Filter::Energy),
+            energy_of(state, f.owner, this_slot(state, f), Filter::Energy),
             false,
         ),
         Op::MayShuffleEnergyThis(n) => {
             let units = |a: &InPlay| energy::units(state, f.owner, a).len();
-            if me.active.as_ref().map_or(0, units) >= n as usize {
+            if me.slot(this_slot(state, f)).map_or(0, units) >= n as usize {
                 vec![Action::Yes, Action::Done]
             } else {
                 Vec::new()
@@ -649,7 +653,7 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
                 None => Vec::new(),
             };
             for e in all {
-                discard_attacker_energy(state, owner, e);
+                discard_attacker_energy(state, owner, Slot::Active, e);
             }
         }
         Op::HeldToolToThis => {
@@ -705,7 +709,7 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
             };
             let mut discarded = 0;
             for e in gone {
-                discard_attacker_energy(state, owner, e);
+                discard_attacker_energy(state, owner, Slot::Active, e);
                 discarded += 1;
             }
             if times {
@@ -862,20 +866,22 @@ pub(super) fn apply(
         (Op::DiscardEnergyThis { .. }, Action::ChooseCard(e)) => {
             // The attacker's own Energy: Boomerang Energy comes back after the attack. The count
             // is in units.
-            let units = units_of(state, owner, Slot::Active, *e);
-            discard_attacker_energy(state, owner, *e);
+            let slot = this_slot(state, top(state));
+            let units = units_of(state, owner, slot, *e);
+            discard_attacker_energy(state, owner, slot, *e);
             let f = frame(state);
             f.count = f.count.saturating_add(units);
         }
         (Op::EnergyToHand(_), Action::ChooseCard(e)) => {
+            let slot = this_slot(state, top(state));
             let me = &mut state.players[owner];
-            let active = me.active.as_mut().expect("attacker exists");
-            let pos = active
+            let mon = me.slot_mut(slot).expect("attacker exists");
+            let pos = mon
                 .energy
                 .iter()
                 .position(|x| x == e)
                 .expect("energy is attached");
-            active.energy.remove(pos);
+            mon.energy.remove(pos);
             me.hand.push(*e);
             push_event(state, public_event(EventKind::ToHand, owner, Some(*e), 0));
             frame(state).count += 1;
@@ -883,20 +889,20 @@ pub(super) fn apply(
         (Op::MayShuffleEnergyThis(_), Action::Yes) => frame(state).count = 1,
         (Op::MayShuffleEnergyThis(n), Action::ChooseCard(e)) => {
             // The chosen Energy waits in `held`; the last one sends them all into the deck.
-            let active = state.players[owner]
-                .active
-                .as_mut()
+            let slot = this_slot(state, top(state));
+            let mon = state.players[owner]
+                .slot_mut(slot)
                 .expect("attacker exists");
-            let pos = active
+            let pos = mon
                 .energy
                 .iter()
                 .position(|x| x == e)
                 .expect("energy is attached");
-            let c = active.energy.remove(pos);
+            let c = mon.energy.remove(pos);
             frame(state).held.push(c);
             // Paid in units: the held cards are counted on the Pokémon they left.
             let held = &state.effects.last().expect("an effect is running").held;
-            let units = |&h: &CardId| units_of(state, owner, Slot::Active, h) as usize;
+            let units = |&h: &CardId| units_of(state, owner, slot, h) as usize;
             if held.iter().map(units).sum::<usize>() >= n as usize {
                 let held = mem::take(&mut frame(state).held);
                 state.players[owner].deck.extend(held);
@@ -1114,7 +1120,8 @@ pub(super) fn apply(
             f.count = f.count.saturating_add(units);
         }
         (Op::MayDiscardEnergyThis { .. }, Action::ChooseCard(e)) => {
-            discard_attacker_energy(state, owner, *e);
+            let slot = this_slot(state, top(state));
+            discard_attacker_energy(state, owner, slot, *e);
             frame(state).count += 1;
         }
         (
