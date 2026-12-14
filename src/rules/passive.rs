@@ -1081,7 +1081,7 @@ pub(crate) fn damage_taken(
         }
     }
     // Klinklang (per working holder) and Aurorus (once): the target has an Energy of the type.
-    let mut once: Vec<Passive> = Vec::new();
+    let mut once: Vec<Passive> = Vec::new(); // allocates only on the first push
     for at in slots_of(state, player) {
         let holder = pl.slot(at).expect("in play");
         for &p in passives(holder) {
@@ -1503,7 +1503,7 @@ pub(crate) fn attack_bonus(state: &State, owner: usize, defender: &InPlay) -> u1
     }
     let holders = pl.active.iter().chain(&pl.bench).enumerate();
     // "Doesn't stack" bonuses already counted.
-    let mut once: Vec<Passive> = Vec::new();
+    let mut once: Vec<Passive> = Vec::new(); // allocates only on the first push
     for (i, holder) in holders {
         let slot = if i == 0 {
             Slot::Active

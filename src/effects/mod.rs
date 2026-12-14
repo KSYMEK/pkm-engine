@@ -520,8 +520,10 @@ pub enum Cond {
     /// An earlier `DiscardAttached` of this frame discarded a Pokémon Tool (N's Joltik).
     DiscardedTool,
     /// The frame's `times` (the heads of the last coin op) is between the two numbers, both
-    /// included.
+    /// included. No coin flipped yet reads as 0 heads.
     HeadsBetween(u8, u8),
+    /// One of the opponent's Pokémon in play is evolved (Archeops's Ancient Wing).
+    OppHasEvolved,
 }
 
 /// Where found cards go. `Held` keeps them in the effect frame for a later operation.
@@ -1484,7 +1486,7 @@ pub enum Op {
         opp: bool,
         max_energy: u8,
     },
-    /// Bonus op: flip `coins` coins (all of them); the attack does `bonus[heads]` more damage.
+    /// Bonus op: flip `coins` coins (all of them, at most 3); the attack does `bonus[heads]` more damage.
     FlipBonusByHeads {
         coins: u8,
         bonus: [u16; 4],

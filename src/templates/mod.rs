@@ -261,8 +261,8 @@ mod tests {
                 templated += 1;
                 let has = |f: fn(&Op) -> bool| ops.iter().any(f);
                 let what = format!("{} {}: {}", c.name, a.name, a.text);
-                // `FlipPerTimes`, `DiscardAllThis { times }`, `MayDiscardEnergyThis` and a `DiscardUpTo` with printed damage end in the
-                // text's damage.
+                // `FlipPerTimes`, `DiscardAllThis { times }`, `MayDiscardEnergyThis` and a
+                // `DiscardUpTo` with printed damage end in the text's damage.
                 if has(|op| {
                     matches!(
                         op,

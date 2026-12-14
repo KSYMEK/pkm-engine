@@ -2641,6 +2641,10 @@ pub(super) fn add_all(m: &mut Table) {
             ACT,
             vec![
                 Op::Require(Cond::ThisIsActive),
+                Op::Require(Cond::CountAtLeast(
+                    Count::Energy(Target::OppActive, Filter::Energy),
+                    1,
+                )),
                 Op::FlipOrStop,
                 Op::DiscardEnergyFrom(Target::OppActive, Filter::Energy),
             ],
@@ -2655,6 +2659,7 @@ pub(super) fn add_all(m: &mut Table) {
             ACT,
             vec![
                 Op::Require(Cond::ThisIsActive),
+                Op::Require(Cond::CountAtLeast(Count::DamageCounters(Target::This), 1)),
                 Op::Heal {
                     amount: 50,
                     target: Target::This,
@@ -3168,6 +3173,7 @@ pub(super) fn add_all(m: &mut Table) {
             ACT,
             vec![
                 Op::Require(Cond::ThisIsActive),
+                Op::Require(Cond::OppHasEvolved),
                 Op::DevolveChosenToHand(Target::OppAny),
             ],
         ),

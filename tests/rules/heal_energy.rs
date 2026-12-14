@@ -848,6 +848,15 @@ fn wishiwashi_heals_itself_from_the_active_spot() {
 }
 
 #[test]
+fn wishiwashi_is_not_offered_when_it_has_no_damage() {
+    let mut s = ability_base();
+    s.players[0].active = Some(InPlay::new(print("DLR", "29"), 0));
+    assert!(!can_use(&Game::from_state(s.clone(), 1), Slot::Active));
+    s.players[0].active.as_mut().unwrap().damage = 10;
+    assert!(can_use(&Game::from_state(s, 1), Slot::Active));
+}
+
+#[test]
 fn leaflet_blessings_attaches_a_grass_energy_to_the_bench_and_heals_it() {
     let grass = energy(Grass);
     let board = || {

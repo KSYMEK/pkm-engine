@@ -335,6 +335,7 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
             frame(state).bonus += per * heads;
         }
         Op::FlipBonusByHeads { coins, bonus } => {
+            debug_assert!(coins <= 3, "bonus has 4 entries: 0..=3 heads");
             let heads = flip_coins(state, rng, owner, coins);
             frame(state).bonus += bonus[(heads as usize).min(3)];
         }

@@ -1272,6 +1272,22 @@ fn electrified_incisors_puts_eight_counters_when_energy_is_attached_from_their_h
     let mut game = incisors(weak);
     game.step(&attach(water, Slot::Active)).unwrap();
     assert_eq!(logged(&game, EventKind::KnockOut).len(), 1);
+    // The marker's counters are an attack effect: a shield against attack effects stops them,
+    // while Ability shields (Gnawing Curse's kind) do not apply to them.
+    let mut game = incisors(mon(dragapult()));
+    let shield = Marker {
+        kind: MarkerKind::PreventEffects,
+        turn: 4,
+    };
+    game.state.players[1]
+        .active
+        .as_mut()
+        .unwrap()
+        .markers
+        .push(shield);
+    game.step(&attach(water, Slot::Active)).unwrap();
+    assert_eq!(active(&game, 1).damage, 10);
+    assert!(logged(&game, EventKind::Counters).is_empty());
     // The marker lasts for turn 4 only.
     let mut game = incisors(mon(dragapult()));
     end_turn(&mut game);

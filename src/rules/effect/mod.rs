@@ -763,17 +763,30 @@ pub(crate) fn attach_from_hand(state: &mut State, player: usize, c: CardId, slot
     if marker::has(mon, state.turn, MarkerKind::HandAttachEndsTurn) {
         state.step = TurnStep::Checkup;
     }
-    let (opp, mut n) = (1 - player, passive::hand_attach_counters(state, player));
-    // Pachirisu's Mega Static: the markers on the Pokémon itself add theirs.
+    let opp = 1 - player;
+    // Gnawing Curse is an Ability; Pachirisu's Mega Static marker on the Pokémon itself is an
+    // attack effect, so each is stopped by its own kind of shield.
+    let mut marked = 0;
     if let Some(mon) = state.players[player].slot(slot) {
         for kind in marker::now(mon, state.turn) {
             if let MarkerKind::HandAttachCounters(c) = kind {
-                n += c as u16;
+                marked += c as u16;
             }
         }
     }
-    if n > 0 && !counters_blocked_by(state, opp, true, player, slot) {
-        put_counters(state, player, slot, n);
+    let curse = passive::hand_attach_counters(state, player);
+    let ability = if counters_blocked_by(state, opp, true, player, slot) {
+        0
+    } else {
+        curse
+    };
+    let attack = if counters_blocked_by(state, opp, false, player, slot) {
+        0
+    } else {
+        marked
+    };
+    if ability + attack > 0 {
+        put_counters(state, player, slot, ability + attack);
     }
     // Magearna's Auto Heal, after the counters.
     let healed = passive::hand_attach_heal(state, player);

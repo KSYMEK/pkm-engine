@@ -3241,6 +3241,16 @@ fn rampardos_discards_an_opponents_energy_on_heads() {
 }
 
 #[test]
+fn rampardos_is_not_offered_when_their_active_has_no_energy() {
+    let mut s = ability_base();
+    s.players[0].active = Some(InPlay::new(print("PBL", "45"), 0));
+    s.players[1].active.as_mut().unwrap().energy.clear();
+    assert!(!can_use(&Game::from_state(s.clone(), 1), Slot::Active));
+    s.players[1].active.as_mut().unwrap().energy = vec![water()];
+    assert!(can_use(&Game::from_state(s, 1), Slot::Active));
+}
+
+#[test]
 fn meowscarada_switches_itself_in_from_the_bench() {
     let meowscarada = print("JTG", "18");
     let mut s = ability_base();

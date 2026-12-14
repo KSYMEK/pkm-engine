@@ -1171,11 +1171,8 @@ fn archeops_devolves_one_evolved_opposing_pokemon_into_their_hand() {
     assert_eq!(opp.discard, vec![dreepy, water()]);
     assert_eq!(game.state.players[0].prizes.len(), 5);
 
-    // Nothing evolved: nothing happens, but the Ability is used up.
-    let mut game = Game::from_state(board(vec![basics()]), 1);
-    game.step(&use_ability(Slot::Active)).unwrap();
-    assert!(in_main(&game));
-    assert!(game.state.players[1].hand.is_empty());
+    // Nothing evolved: not offered (see `archeops_is_not_offered_without_...`).
+    let game = Game::from_state(board(vec![basics()]), 1);
     assert!(!can_use(&game, Slot::Active));
 
     // Not in the Active Spot: not offered.
@@ -1447,4 +1444,27 @@ fn miraculous_shine_devolves_each_evolved_pokemon_of_theirs_into_their_hand() {
     game.step(&Action::Attack(0)).unwrap();
     assert!(to_hand(&game).is_empty());
     assert_eq!(game.state.turn, 4);
+}
+
+#[test]
+fn archeops_is_not_offered_without_an_evolved_opposing_pokemon() {
+    let mut s = setup(InPlay::new(archeops(), 1), InPlay::new(charmander(), 0));
+    s.players[1].bench = vec![InPlay::new(froakie(), 0)];
+    assert!(!can_use(&Game::from_state(s.clone(), 1), Slot::Active));
+    s.players[1].bench = vec![evolved(&[charmander(), print("PFL", "12")], &[])];
+    assert!(can_use(&Game::from_state(s, 1), Slot::Active));
+}
+
+#[test]
+fn rare_candy_is_not_playable_under_a_pokemon_with_a_potent_glare() {
+    // Team Rocket's Arbok: no Pokémon with an Ability (Alakazam's Psychic Draw) from the hand.
+    let mut s = board(abra());
+    s.players[0].hand = vec![rare_candy(), alakazam()];
+    assert!(can_play(&Game::from_state(s.clone(), 1), rare_candy()));
+    let mut locked = s.clone();
+    locked.players[1].active = Some(InPlay::new(print("DRI", "113"), 0));
+    assert!(!can_play(&Game::from_state(locked, 1), rare_candy()));
+    // On the Bench it does nothing.
+    s.players[1].bench = vec![InPlay::new(print("DRI", "113"), 0)];
+    assert!(can_play(&Game::from_state(s, 1), rare_candy()));
 }
