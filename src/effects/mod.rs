@@ -864,8 +864,9 @@ pub enum Op {
     /// Pokémon in play passing it (`BasicPokemon`: a Basic Pokémon, `Target::MyBasic`); the discarded
     /// card takes its place and keeps everything on it.
     SwapWithDiscard(Filter),
-    /// Choice: a Pokémon of the opponent with a Tool or Special Energy, then that card; or the
-    /// Stadium in play (`ChooseCard`). The card goes to its owner's discard pile.
+    /// Choice: a Pokémon of the opponent with a Tool or Special Energy, then that card (its first
+    /// Tool stands for all its Tools, which go together); or the Stadium in play (`ChooseCard`).
+    /// The cards go to their owner's discard pile.
     DiscardToolSpecialOrStadium,
     /// Every card of the hand of `Who` (`Opp`) is revealed: a public Reveal each, ascending by id.
     RevealHand(Who),
@@ -1181,8 +1182,8 @@ pub enum Op {
     /// their deck (the owner alone sees it) (Kofu).
     HandToDeckBottomOne,
     /// Choice (`PromptKind::DiscardEnergy`): 1 Pokémon of the opponent with a Tool or Special
-    /// Energy; its Tool is discarded (which one is a `ChooseCard` if it has two), then 1 Special
-    /// Energy of it (Ruffian).
+    /// Energy; its Tools are discarded (all of them: "a Pokémon Tool" of a Pokémon with two is
+    /// both), then 1 Special Energy of it (Ruffian).
     DiscardToolAndSpecialChosen,
     /// No choice: the opponent's Active gets both Special Conditions (Lilligant's Bemusing Aroma).
     InflictTwo(Special, Special),

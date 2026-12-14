@@ -137,7 +137,8 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
                 passive::fits_mon(state, filter, m)
             })),
         },
-        // A Pokémon with a Tool or Special Energy, then one of those cards; or the Stadium.
+        // A Pokémon with a Tool or Special Energy, then one of those cards; or the Stadium. "A
+        // Pokémon Tool" is all of its Tools (ruling 277): its first Tool stands for them.
         Op::DiscardToolSpecialOrStadium => match f.target {
             None => {
                 let slots = target_slots(state, f.owner, Target::OppAny, |m| {
@@ -150,7 +151,12 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
                 out
             }
             Some((p, s)) => match state.players[p].slot(s) {
-                Some(mon) => choose(distinct(&removable_cards(mon), |_| true), false),
+                Some(mon) => {
+                    let first = mon.tools.first();
+                    let cards = removable_cards(mon);
+                    let one = |c: &CardId| !mon.tools.contains(c) || Some(c) == first;
+                    choose(distinct(&cards, |c| one(&c)), false)
+                }
                 None => Vec::new(),
             },
         },
@@ -180,8 +186,8 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         Op::DiscardTools { .. } => Vec::new(),
         // The opponent answers (`chooser`).
         Op::AskOppPrizes if f.count == 0 => vec![Action::Yes, Action::Done],
-        // A Pokémon of the opponent with a Tool or Special Energy, then which Tool if it has two
-        // (`count` 0: no Tool discarded yet), then one of its Special Energy.
+        // A Pokémon of the opponent with a Tool or Special Energy (its Tools are discarded when it
+        // is chosen), then one of its Special Energy.
         Op::DiscardToolAndSpecialChosen => match f.target {
             None => {
                 let slots = target_slots(state, f.owner, Target::OppAny, |m| {
@@ -190,7 +196,6 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
                 slot_actions(reachable(state, f, slots))
             }
             Some((p, s)) => match state.players[p].slot(s) {
-                Some(mon) if f.count == 0 => choose(distinct(&mon.tools, |_| true), false),
                 Some(mon) => {
                     let special = |&c: &CardId| fits(Filter::SpecialEnergy, c);
                     choose(distinct(&mon.energy, |c| special(&c)), false)
@@ -878,23 +883,12 @@ pub(super) fn apply(
             draw_cards(state, owner, 4);
             next_op(state);
         }
+        // "A Pokémon Tool" is all of its Tools (ruling 277); a Special Energy is picked next (or
+        // nothing is left to do).
         (Op::DiscardToolAndSpecialChosen, Action::ChooseSlot { side, slot }) => {
             let p = side_player(*side, owner);
             frame(state).target = Some((p, *slot));
-            // One Tool goes at once (two: which one is the next choice); a Special Energy is picked
-            // next (or nothing is left to do).
-            let two = state.players[p]
-                .slot(*slot)
-                .is_some_and(|m| m.tools.len() > 1);
-            if !two {
-                discard_tools(state, p, *slot);
-                frame(state).count = 1;
-            }
-        }
-        (Op::DiscardToolAndSpecialChosen, Action::ChooseCard(c)) if frame(state).count == 0 => {
-            let (p, s) = frame(state).target.expect("a Pokémon was chosen");
-            discard_tool(state, p, s, *c);
-            frame(state).count = 1;
+            discard_tools(state, p, *slot);
         }
         (Op::DiscardToolAndSpecialChosen, Action::ChooseCard(c)) => {
             let (p, s) = frame(state).target.expect("a Pokémon was chosen");
@@ -936,7 +930,7 @@ pub(super) fn apply(
                     // A lower HP (Hero's Cape) knocks out at the end of the effect (`finish`).
                     let mon = state.players[p].slot_mut(s).expect("in play");
                     if mon.tools.contains(c) {
-                        discard_tool(state, p, s, *c);
+                        discard_tools(state, p, s);
                     } else {
                         let pos = mon.energy.iter().position(|x| x == c);
                         mon.energy.remove(pos.expect("energy is attached"));

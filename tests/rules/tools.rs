@@ -2126,44 +2126,47 @@ fn two_tools_target(trainer: CardId) -> Game {
     game
 }
 
+/// "Discard a Pokémon Tool" from a Pokémon with two Tools discards both
+/// (https://compendium.pokegym.net/ruling/277/).
 #[test]
-fn blowtorch_offers_both_tools_of_a_rotom() {
+fn blowtorch_discards_both_tools_of_a_rotom() {
     let mut game = two_tools_target(print("PFL", "86"));
     game.step(&Action::ChooseCard(energy(Fire))).unwrap();
     game.step(&theirs(Slot::Active)).unwrap();
+    // One choice stands for its Tools, the other for the Special Energy.
     let jet = print("SSP", "252");
-    assert_eq!(
-        options(&game),
-        (sorted(vec![balloon(), helmet(), jet]), false)
-    );
-    game.step(&Action::ChooseCard(helmet())).unwrap();
+    assert_eq!(options(&game), (sorted(vec![balloon(), jet]), false));
+    game.step(&Action::ChooseCard(balloon())).unwrap();
     assert!(in_main(&game));
     let active = game.state.players[1].active.as_ref().unwrap();
-    assert_eq!(active.tools, vec![balloon()]);
-    assert_eq!(game.state.players[1].discard, vec![helmet()]);
+    assert!(active.tools.is_empty());
+    assert_eq!(active.energy, vec![energy(Fire), jet]);
+    assert_eq!(game.state.players[1].discard, vec![balloon(), helmet()]);
 }
 
 #[test]
-fn ruffian_asks_which_tool_then_the_special_energy() {
+fn ruffian_discards_both_tools_then_the_special_energy() {
     let jet = print("SSP", "252");
     let mut game = two_tools_target(print("JTG", "157"));
     assert_eq!(game.legal_actions(), vec![theirs(Slot::Active)]);
     game.step(&theirs(Slot::Active)).unwrap();
-    assert_eq!(options(&game), (sorted(vec![balloon(), helmet()]), false));
+    // No Tool choice: both go at once; the Special Energy is next.
+    assert_eq!(game.legal_actions(), vec![Action::ChooseCard(jet)]);
     assert_eq!(
         effect_prompt(&game.state).map(|p| p.kind),
         Some(PromptKind::DiscardEnergy)
     );
-    game.step(&Action::ChooseCard(helmet())).unwrap();
-    assert_eq!(game.legal_actions(), vec![Action::ChooseCard(jet)]);
     game.step(&Action::ChooseCard(jet)).unwrap();
     assert!(in_main(&game));
     let active = game.state.players[1].active.as_ref().unwrap();
     assert_eq!(
         (active.tools.clone(), active.energy.clone()),
-        (vec![balloon()], vec![energy(Fire)])
+        (vec![], vec![energy(Fire)])
     );
-    assert_eq!(game.state.players[1].discard, vec![helmet(), jet]);
+    assert_eq!(
+        game.state.players[1].discard,
+        vec![balloon(), helmet(), jet]
+    );
 }
 
 #[test]

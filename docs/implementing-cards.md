@@ -721,11 +721,13 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   decision, and of several the oldest turned up first (in the game the player taking it chooses; it is almost
   always the one they want). Redeemable Ticket puts every Prize card, face-up ones too, into the deck, and the new
   ones are face down. Bother-Bot needs a face-down Prize card or a hand card of the opponent (ruling 2167); with only
-  one of them it switches nothing: it only turns a Prize card up, or only reveals the hand card; the hand card switched in stays face up; Trainer shields (Cetitan ex, Fraxure) protect Pokémon in
-  play, not Prize cards or the hand, so they don't stop it.
+  one of them it switches nothing: it only turns a Prize card up, or only reveals the hand card; the hand card
+  switched in stays face up; Trainer shields (Cetitan ex, Fraxure) protect Pokémon in play, not Prize cards or the
+  hand, so they don't stop it.
 - Rotom ex's Multi Adapter [C]: both Tools work and add up, two copies of one Tool too, but two copies of a
   Technical Machine give its attack once. "For each Pokémon Tool attached" (Gadget Show) counts every Tool; Tool
-  Scrapper and Minccino may take both Tools of one Pokémon; Ruffian asks which Tool before the Special Energy.
+  Scrapper and Minccino may take both Tools of one Pokémon; Ruffian and Blowtorch discard both Tools of the chosen
+  Pokémon, with no Tool choice ("a Pokémon Tool" is every Tool attached, ruling 277).
   Every damage-reducing Berry is used while the damage is still above 0, but only the first Survival Brace. When
   the Ability goes away, the owner chooses the Tool to discard; a lower HP (Hero's Cape) then Knocks Out at once.
   When Rotom ex itself is Knocked Out, that discard comes after its owner promotes a new Active Pokémon [C].
