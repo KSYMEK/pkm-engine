@@ -205,7 +205,9 @@ pub(super) fn holds(state: &State, owner: usize, source: &Source, cond: Cond) ->
             let heads = state.effects.last().and_then(|f| f.times).unwrap_or(0);
             (lo as u16..=hi as u16).contains(&heads)
         }
-        Cond::OppHasEvolved => in_play(opp).iter().any(|m| m.cards.len() > 1),
+        Cond::OppHasEvolved => in_play(opp)
+            .iter()
+            .any(|m| evolved_fits(Filter::Pokemon, m)),
         Cond::DiscardedTool => state.effects.last().is_some_and(|f| f.discarded.is_some()),
         Cond::HasEvolved(f) => in_play(me).iter().any(|m| evolved_fits(f, m)),
         Cond::AttachedToActive => state
