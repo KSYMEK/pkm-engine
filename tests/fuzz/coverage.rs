@@ -82,8 +82,9 @@ pub fn programs_of(s: &State, a: &Action) -> Vec<String> {
     let mut out = Vec::new();
     match a {
         // The attacks of the top card, then those of a working Tool that gives its attack (Mega
-        // Rayquaza Cap, Core Memory to its named holder), then (with Relicanth's Memory Dive)
-        // those of the cards it evolved from, newest first (`attack::attack_list`).
+        // Rayquaza Cap, a Technical Machine, Core Memory to its named holder), then (with
+        // Relicanth's Memory Dive) those of the cards it evolved from, newest first
+        // (`attack::attack_list`).
         Action::Attack(i) if s.effects.is_empty() => {
             let m = mon(me, Slot::Active).expect("an Active attacks");
             let tools_off = s
@@ -94,7 +95,9 @@ pub fn programs_of(s: &State, a: &Action) -> Vec<String> {
             let tool = m.tool.filter(|&t| {
                 !tools_off
                     && match rule_effect(t).map(|e| e.trigger) {
-                        Some(Trigger::Passive(Passive::ToolAttack)) => true,
+                        Some(Trigger::Passive(
+                            Passive::ToolAttack | Passive::ToolAttackUntilEndOfTurn,
+                        )) => true,
                         Some(Trigger::Passive(Passive::ToolAttackFor(name))) => {
                             m.top().name == name
                         }

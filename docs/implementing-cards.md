@@ -233,9 +233,9 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
 ## 10. Attacks, Retreat and Pokémon Checkup (one path each)
 
 - **Which attack.** In the Main phase `Attack(n)` indexes `attack::attack_list` (the Active's own attacks, then
-  the attack printed on a working Tool such as Mega Rayquaza Cap (`Passive::ToolAttack`; Core Memory only for its named
-  holder, `Passive::ToolAttackFor`), then borrowed ones such
-  as Relicanth's), not just the top card's list. An attack printed on a Tool needs its program like any other.
+  the attack printed on a working Tool such as Mega Rayquaza Cap (`Passive::ToolAttack`; a Technical Machine,
+  `Passive::ToolAttackUntilEndOfTurn`; Core Memory only for its named holder, `Passive::ToolAttackFor`), then
+  borrowed ones such as Relicanth's), not just the top card's list. An attack printed on a Tool needs its program like any other.
   Evolving is allowed only through `passive::evolve_window`; an Ability that evolves early is one arm of
   `passive::evolves_early` (Eevee's, Luxio's Fighting Roar). Evolving a Pokémon ex by name through an
   Ability (Eevee ex's Rainbow DNA) is `passive::rainbow_dna`, asked only by the Evolve action, never by

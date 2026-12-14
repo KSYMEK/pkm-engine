@@ -1361,7 +1361,7 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
 mod tests {
     use super::*;
     use crate::cards::EnergyType;
-    use crate::effects::Cond;
+    use crate::effects::{Cond, Count};
     use crate::state::{Rotation, Slot};
     use crate::testing::{blank_state, energy, print};
     use rand::SeedableRng;
@@ -1399,6 +1399,7 @@ mod tests {
             index: 0,
         };
         let dark = Cond::ThisHasEnergy(EnergyType::Darkness);
+        let tera_damaged = Cond::CountAtLeast(Count::DamageCounters(Target::MySubtype("Tera")), 1);
         // No condition holds on `base()`.
         let cases: Vec<Case> = vec![
             (Cond::MyHasBench, trainer, |s| {
@@ -1432,6 +1433,11 @@ mod tests {
             (dark, ability, |s| {
                 let mut m = mon("ASC", "20");
                 m.energy.push(energy(EnergyType::Darkness));
+                s.players[0].bench.push(m);
+            }),
+            (tera_damaged, trainer, |s| {
+                let mut m = mon("TWM", "130"); // Dragapult ex, a Tera Pokémon
+                m.damage = 10;
                 s.players[0].bench.push(m);
             }),
         ];

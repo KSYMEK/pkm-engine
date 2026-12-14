@@ -248,6 +248,10 @@ pub(super) fn counted(
             let named = me.bench.iter().filter(|m| m.top().name.starts_with(prefix));
             named.map(|m| (owner, m)).collect()
         }
+        Target::MySubtype(s) => {
+            let with = in_play(me).into_iter().filter(|m| m.top().has_subtype(s));
+            with.map(|m| (owner, m)).collect()
+        }
         other => panic!("{other:?} is not counted"),
     }
 }

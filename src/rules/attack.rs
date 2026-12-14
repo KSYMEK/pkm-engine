@@ -46,9 +46,9 @@ pub(super) fn legal_actions(state: &State, out: &mut Vec<Action>) {
 }
 
 /// The attacks `player`'s Active can use, as (card they are printed on, index there): those of its
-/// top card, then those of a working Tool that gives its attack (Mega Rayquaza Cap, or Core Memory
-/// to its named holder), then, with a working Relicanth, those of its previous Evolutions from the
-/// top down.
+/// top card, then those of a working Tool that gives its attack (Mega Rayquaza Cap, a Technical
+/// Machine, or Core Memory to its named holder), then, with a working Relicanth, those of its
+/// previous Evolutions from the top down.
 /// `Attack(n)` is entry `n`; at most `MAX_ATTACKS` (4, the action space) are offered. A card prints
 /// at most 2 attacks, so the Tool's always fits.
 // ponytail: a stack with more than 4 attacks loses the last ones; widen the action space then.
