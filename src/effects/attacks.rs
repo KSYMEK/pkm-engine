@@ -1656,4 +1656,176 @@ pub(super) fn add_all(m: &mut Table) {
             },
         ]),
     );
+    // Durant
+    add(
+        m,
+        "bite_together_needs_a_named_pokemon_on_the_bench",
+        "If Durant is on your Bench, this attack does 20 more damage.",
+        attack(vec![
+            Op::BonusDamage(
+                20,
+                Cond::CountAtLeast(
+                    Count::Pokemon(Target::MyBench, Filter::NamePrefix("Durant")),
+                    1,
+                ),
+            ),
+            Op::AttackDamage,
+        ]),
+    );
+    // Mightyena
+    add(
+        m,
+        "hunting_pack_needs_a_named_pokemon_on_the_bench",
+        "If Mightyena is on your Bench, this attack does 90 more damage.",
+        attack(vec![
+            Op::BonusDamage(
+                90,
+                Cond::CountAtLeast(
+                    Count::Pokemon(Target::MyBench, Filter::NamePrefix("Mightyena")),
+                    1,
+                ),
+            ),
+            Op::AttackDamage,
+        ]),
+    );
+    // Serperior: Solar Coiling
+    add(
+        m,
+        "solar_coiling_needs_rosas_encouragement_in_the_discard",
+        "If Rosa's Encouragement is in your discard pile, this attack does 150 more damage.",
+        attack(vec![
+            Op::BonusDamage(
+                150,
+                Cond::InZone(Zone::Discard, Filter::NamePrefix("Rosa's Encouragement")),
+            ),
+            Op::AttackDamage,
+        ]),
+    );
+    // Ethan's Pinsir: Rallying Horn
+    add(
+        m,
+        "rallying_horn_needs_an_ethans_pokemon_ko_by_attack",
+        "If any of your Ethan's Pokémon were Knocked Out by damage from an attack during your opponent's last turn, this attack does 100 more damage.",
+        attack(vec![
+            Op::BonusDamage(100, Cond::KoNamedByAttackLastTurn("Ethan's ")),
+            Op::AttackDamage,
+        ]),
+    );
+    // Vikavolt: Giga Railgun
+    add(
+        m,
+        "giga_railgun_needs_voltaic_energy",
+        "If this Pokémon has no Voltaic Lightning Energy attached, this attack does nothing.",
+        attack(vec![
+            Op::StopUnless(Cond::CountAtLeast(
+                Count::HasEnergy(Target::This, Filter::NamePrefix("Voltaic Lightning Energy")),
+                1,
+            )),
+            Op::AttackDamage,
+        ]),
+    );
+    // Falinks
+    add(
+        m,
+        "all_out_attack_needs_form_ranks_last_turn",
+        "If this Pokémon used Form Ranks during your last turn, this attack does 90 more damage.",
+        attack(vec![
+            Op::BonusDamage(90, Cond::UsedAttackLastTurn("Form Ranks")),
+            Op::AttackDamage,
+        ]),
+    );
+    // Weezing
+    add(
+        m,
+        "crazy_blast_needs_pervasive_gas_last_turn",
+        "If this Pokémon used Pervasive Gas during your last turn, this attack does 120 more damage.",
+        attack(vec![
+            Op::BonusDamage(120, Cond::UsedAttackLastTurn("Pervasive Gas")),
+            Op::AttackDamage,
+        ]),
+    );
+    // Togedemaru ex
+    add(
+        m,
+        "spiky_rolling_needs_itself_last_turn",
+        "If this Pokémon used Spiky Rolling during your last turn, this attack does 80 more damage.",
+        attack(vec![
+            Op::BonusDamage(80, Cond::UsedAttackLastTurn("Spiky Rolling")),
+            Op::AttackDamage,
+        ]),
+    );
+    // Leavanny: Healing Wrapping
+    add(
+        m,
+        "healing_wrapping_heals_each_basic",
+        "Heal 100 damage from each of your Basic Pokémon.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::HealEach {
+                amount: 100,
+                target: Target::MyBasic,
+            },
+        ]),
+    );
+    // Meloetta: Soothing Melody
+    add(
+        m,
+        "soothing_melody_heals_a_benched_psychic_pokemon",
+        "Heal 120 damage from 1 of your Benched Psychic Pokémon.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::HealChosen {
+                amount: 120,
+                target: Target::MyBenchOfType(Psychic),
+                recover: false,
+                energy_to_hand: false,
+            },
+        ]),
+    );
+    // Mega Floette ex: Gentle Light
+    add(
+        m,
+        "gentle_light_heals_every_pokemon",
+        "Heal 30 damage from each Pokémon (both yours and your opponent's).",
+        attack(vec![
+            Op::AttackDamage,
+            Op::HealEach {
+                amount: 30,
+                target: Target::Any,
+            },
+        ]),
+    );
+    // Grafaiai: Miraculous Paint
+    add(
+        m,
+        "miraculous_paint_chooses_a_special_condition_on_heads",
+        "Flip a coin. If heads, choose a Special Condition. Your opponent's Active Pokémon is now affected by that Special Condition.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::FlipOrStop,
+            Op::ChooseMode(5),
+            Op::Inflict(Special::Poisoned, Target::OppActive),
+            Op::Inflict(Special::Burned, Target::OppActive),
+            Op::Inflict(Special::Asleep, Target::OppActive),
+            Op::Inflict(Special::Confused, Target::OppActive),
+            Op::Inflict(Special::Paralyzed, Target::OppActive),
+        ]),
+    );
+    // Pikachu: Charge-Up Dash (a literal: the template guard reads "flip until tails" as an "x" attack)
+    add(
+        m,
+        "charge_up_dash_attaches_basic_energy_per_heads",
+        "Flip a coin until you get tails. Search your deck for an amount of Basic Lightning Energy up to the number of heads and attach it to this Pokémon. Then, shuffle your deck.",
+        attack(vec![
+            Op::FlipUntilTailsTimes,
+            Op::AttackDamage,
+            Op::AttachAnyTimes {
+                zone: Zone::Deck,
+                per: 1,
+                filter: Filter::BasicEnergyOfType(Lightning),
+                target: Target::This,
+            },
+            Op::ShuffleDeck,
+        ]),
+    );
 }

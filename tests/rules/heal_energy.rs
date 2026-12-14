@@ -159,6 +159,124 @@ fn heal_templates() {
     attacker.poisoned = true;
     let game = attack(setup(attacker, with_energy(froakie(), &[])), 1);
     assert!(game.state.players[0].active.as_ref().unwrap().poisoned);
+
+    // Alolan Exeggutor 30C 2 Mega Drain: the same text without the final period (150, heal 50).
+    let mut exeggutor = with_energy(print("30C", "2"), &[Grass, Water, Water, Water]);
+    exeggutor.damage = 80;
+    let game = attack(setup(exeggutor, with_energy(charmander(), &[])), 0);
+    assert_eq!(heals(&game), vec![(0, Some(print("30C", "2")), 50)]);
+    assert_eq!(damage_of(&game, 0, Slot::Active), 30);
+}
+
+#[test]
+fn healing_wrapping_heals_each_basic() {
+    // Leavanny WHT 3 (Evolution) heals 100 from each of my Basic Pokémon, Active and Bench; its own
+    // damage and other Evolutions stay.
+    let mut leavanny = with_energy(print("WHT", "3"), &[Grass]);
+    leavanny.damage = 50;
+    let mut s = setup(leavanny, with_energy(kangaskhan(), &[]));
+    let mut basic = InPlay::new(charmander(), 0);
+    basic.damage = 130;
+    let mut evolved = InPlay::new(dragapult(), 0);
+    evolved.cards = vec![print("TWM", "128"), print("TWM", "129"), dragapult()];
+    evolved.damage = 90;
+    let mut light = InPlay::new(froakie(), 0);
+    light.damage = 30;
+    s.players[0].bench = vec![basic, evolved, light];
+    let game = attack(s, 0);
+    assert_eq!(damage_of(&game, 0, Slot::Active), 50);
+    assert_eq!(damage_of(&game, 0, Slot::Bench(0)), 30);
+    assert_eq!(damage_of(&game, 0, Slot::Bench(1)), 90);
+    assert_eq!(damage_of(&game, 0, Slot::Bench(2)), 0);
+    let values: Vec<i16> = heals(&game).iter().map(|h| h.2).collect();
+    assert_eq!(values, vec![100, 30]);
+    // Nobody damaged: no Heal event.
+    let game = attack(
+        setup(
+            with_energy(print("WHT", "3"), &[Grass]),
+            with_energy(kangaskhan(), &[]),
+        ),
+        0,
+    );
+    assert!(heals(&game).is_empty());
+}
+
+#[test]
+fn soothing_melody_heals_a_benched_psychic_pokemon() {
+    // Meloetta PFL 40: 120 from 1 of my Benched Psychic Pokémon; only damaged Psychic ones count.
+    let (psychic_a, psychic_b) = (print("SSP", "76"), print("PFL", "40"));
+    let mut s = setup(
+        with_energy(print("PFL", "40"), &[Psychic]),
+        with_energy(kangaskhan(), &[]),
+    );
+    let mut hurt_psychic = InPlay::new(psychic_a, 0);
+    hurt_psychic.damage = 150;
+    let mut hurt_fire = InPlay::new(charmander(), 0);
+    hurt_fire.damage = 50;
+    let mut other_psychic = InPlay::new(psychic_b, 0);
+    other_psychic.damage = 20;
+    s.players[0].bench = vec![
+        hurt_fire,
+        hurt_psychic,
+        other_psychic,
+        InPlay::new(psychic_b, 0),
+    ];
+    s.players[0].active.as_mut().unwrap().damage = 40;
+    let mut game = attack(s, 0);
+    assert_eq!(
+        effect_prompt(&game.state).map(|p| p.kind),
+        Some(PromptKind::Heal)
+    );
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine(Slot::Bench(1)), mine(Slot::Bench(2))]
+    );
+    game.step(&mine(Slot::Bench(1))).unwrap();
+    assert_eq!(damage_of(&game, 0, Slot::Bench(1)), 30);
+    assert_eq!(damage_of(&game, 0, Slot::Active), 40);
+    assert_eq!(heals(&game), vec![(0, Some(psychic_a), 120)]);
+    // No damaged Psychic Pokémon on the Bench: no decision.
+    let mut s = setup(
+        with_energy(print("PFL", "40"), &[Psychic]),
+        with_energy(kangaskhan(), &[]),
+    );
+    let mut fire = InPlay::new(charmander(), 0);
+    fire.damage = 50;
+    s.players[0].bench = vec![fire];
+    let game = attack(s, 0);
+    assert!(effect_prompt(&game.state).is_none());
+    assert!(heals(&game).is_empty());
+}
+
+#[test]
+fn gentle_light_heals_every_pokemon() {
+    // Mega Floette ex CRI 35: 30 from each Pokémon of both players, Bench included.
+    let mut s = setup(
+        with_energy(print("CRI", "35"), &[Psychic]),
+        with_energy(kangaskhan(), &[]),
+    );
+    s.players[0].active.as_mut().unwrap().damage = 20;
+    s.players[1].active.as_mut().unwrap().damage = 100;
+    let mut mine_b = InPlay::new(charmander(), 0);
+    mine_b.damage = 60;
+    let mut theirs_b = InPlay::new(froakie(), 0);
+    theirs_b.damage = 10;
+    s.players[0].bench = vec![mine_b];
+    s.players[1].bench = vec![theirs_b, InPlay::new(charmander(), 0)];
+    let game = attack(s, 0);
+    assert_eq!(damage_of(&game, 0, Slot::Active), 0);
+    assert_eq!(damage_of(&game, 0, Slot::Bench(0)), 30);
+    assert_eq!(damage_of(&game, 1, Slot::Active), 70);
+    assert_eq!(damage_of(&game, 1, Slot::Bench(0)), 0);
+    assert_eq!(damage_of(&game, 1, Slot::Bench(1)), 0);
+    let values: Vec<(u8, i16)> = heals(&game).iter().map(|h| (h.0, h.2)).collect();
+    assert_eq!(values, vec![(0, 20), (0, 30), (1, 30), (1, 10)]);
+    // Nobody damaged: nothing is healed.
+    let s = setup(
+        with_energy(print("CRI", "35"), &[Psychic]),
+        with_energy(kangaskhan(), &[]),
+    );
+    assert!(heals(&attack(s, 0)).is_empty());
 }
 
 #[test]

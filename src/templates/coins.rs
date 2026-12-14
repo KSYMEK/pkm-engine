@@ -1,7 +1,7 @@
 //! Attack templates that flip coins and nothing else.
 
 use super::small;
-use crate::effects::{Cond, Op};
+use crate::effects::{Cond, Dest, Filter, Op, Zone, search};
 
 /// The attack program of a key of this family, and the test that checks it; `None` when
 /// no arm fits.
@@ -49,6 +49,18 @@ pub(super) fn template(key: &str, p: &[u16]) -> Option<(&'static str, Vec<Op>)> 
         ) => (
             "until_tails_bonus_counts_every_head",
             vec![Op::FlipUntilTailsBonus(*n), dmg],
+        ),
+        (
+            "Flip a coin. If heads, search your deck for a card and put it into your hand. Then, shuffle your deck.",
+            [],
+        ) => (
+            "strolls_so_much_searches_a_card_on_heads",
+            vec![
+                dmg,
+                Op::FlipOrStop,
+                search(Zone::Deck, Filter::Any, 1, Dest::Hand),
+                Op::ShuffleDeck,
+            ],
         ),
         _ => return None,
     };

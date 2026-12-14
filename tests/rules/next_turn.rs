@@ -3,10 +3,10 @@
 
 use crate::common::*;
 use pkm_engine::actions::Action;
-use pkm_engine::cards::CardId;
 use pkm_engine::cards::EnergyType::{
     Darkness, Fighting, Fire, Grass, Lightning, Metal, Psychic, Water,
 };
+use pkm_engine::cards::{CardId, EnergyType};
 use pkm_engine::effects::MarkerKind;
 use pkm_engine::game::Game;
 use pkm_engine::state::{EventKind, InPlay, Marker, Slot, State};
@@ -623,4 +623,52 @@ fn blank_state_for_roxie() -> State {
     let mut s = setup(mon(charmander()), with_energy(charmander(), &[Water]));
     s.players[1].bench = vec![mon(froakie())];
     s
+}
+
+/// Player 0 uses attack `first` in turn 3, passes turn 4, then uses attack `second` in turn 5
+/// against Dragapult ex; the damage of the second one.
+fn two_turns(card: CardId, types: &[EnergyType], first: u8, second: u8) -> Option<i16> {
+    let s = setup(with_energy(card, types), mon(dragapult()));
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(first)).unwrap();
+    if game.state.turn == 3 {
+        // Form Ranks asks which Basic Pokémon to bench: there is none, so only `Done`.
+        assert_eq!(game.legal_actions(), vec![Action::Done]);
+        game.step(&Action::Done).unwrap();
+    }
+    game.step(&Action::EndTurn).unwrap();
+    assert_eq!((game.state.turn, game.state.current), (5, 0));
+    let before = hits(&game, 1).len();
+    game.step(&Action::Attack(second)).unwrap();
+    hits(&game, 1).get(before).map(|d| d.1)
+}
+
+#[test]
+fn all_out_attack_needs_form_ranks_last_turn() {
+    // Falinks SCR 88: All-Out Attack (30, +90 if it used Form Ranks during my last turn).
+    let falinks = print("SCR", "88");
+    assert_eq!(two_turns(falinks, &[Water; 2], 0, 1), Some(120));
+    // Another attack (itself) last turn: no bonus. Same attack twice in a row: no bonus either.
+    assert_eq!(two_turns(falinks, &[Water; 2], 1, 1), Some(30));
+    // Only my own last turn counts: the opponent's Form Ranks does nothing for me.
+    let mut s = setup(with_energy(falinks, &[Water; 2]), mon(dragapult()));
+    s.attack_names_last[1] = vec!["Form Ranks"];
+    let game = attack(s, 1);
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 30)]);
+}
+
+#[test]
+fn crazy_blast_needs_pervasive_gas_last_turn() {
+    // Weezing JTG 92: Crazy Blast (50, +120 if it used Pervasive Gas during my last turn).
+    let weezing = print("JTG", "92");
+    assert_eq!(two_turns(weezing, &[Darkness; 2], 0, 1), Some(170));
+    assert_eq!(two_turns(weezing, &[Darkness; 2], 1, 1), Some(50));
+}
+
+#[test]
+fn spiky_rolling_needs_itself_last_turn() {
+    // Togedemaru ex ASC 149: Spiky Rolling (80, +80 if it used Spiky Rolling during my last turn).
+    let togedemaru = print("ASC", "149");
+    assert_eq!(two_turns(togedemaru, &[Metal; 2], 1, 1), Some(160));
+    assert_eq!(two_turns(togedemaru, &[Metal; 2], 0, 1), Some(80));
 }

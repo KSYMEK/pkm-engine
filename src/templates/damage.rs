@@ -185,7 +185,9 @@ pub(super) fn template(key: &str, p: &[u16]) -> Option<(&'static str, Vec<Op>)> 
             [n],
         ) => (EXTRA, hits_each(n, Target::OppAny)),
         // Healing. "this Pokémon" never asks; "1 of your Pokémon" asks which (damaged) one.
-        ("Heal # damage from this Pokémon.", [n]) => (HEAL, heals(n, Target::This)),
+        ("Heal # damage from this Pokémon." | "Heal # damage from this Pokémon", [n]) => {
+            (HEAL, heals(n, Target::This))
+        }
         ("Heal # damage from # of your Pokémon.", [n, 1]) => (HEAL, heals(n, Target::MyAny)),
         ("Heal # damage from each of your Pokémon.", [n]) => (
             "shining_feathers_heals_each_of_my_pokemon",

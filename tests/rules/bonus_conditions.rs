@@ -8,7 +8,7 @@ use pkm_engine::cards::EnergyType::{
 use pkm_engine::cards::{CardId, EnergyType, all_cards};
 use pkm_engine::game::Game;
 use pkm_engine::state::{EventKind, InPlay, Rotation, Slot, State};
-use pkm_engine::testing::energy;
+use pkm_engine::testing::{energy, in_play};
 use pkm_engine::testing::{logged, print};
 
 /// The attacker (with `types` attached) against `defender`.
@@ -688,4 +688,156 @@ fn chain_crazed_poisoned_bonus() {
 /// The attacker (with `types` attached) against Dragapult ex, which has no Weakness.
 fn duel_dragapult(card: CardId, types: &[EnergyType]) -> State {
     vs(card, types, mon(dragapult()))
+}
+
+/// Plays `potion` (heals the Active) and then attack `index` of the Active; the damage the
+/// opponent took.
+fn after_a_heal(mut s: State, index: u8) -> Option<i16> {
+    let potion = print("TWM", "147");
+    s.players[0].hand = vec![potion];
+    s.players[0].active.as_mut().unwrap().damage = 30;
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(potion)).unwrap();
+    game.step(&Action::Attack(index)).unwrap();
+    hits(&game, 1).first().map(|d| d.1)
+}
+
+#[test]
+fn healed_this_turn_template_adds_the_bonus() {
+    // Vileplume PFL 3 Lively Flower (60 + 120) and Lurantis ex PBL 4 Lively Cutter (60 + 200).
+    for (card, index, base, more) in [
+        (print("PFL", "3"), 1, 60, 120),
+        (print("PBL", "4"), 0, 60, 200),
+    ] {
+        let s = duel(card, &[Grass]);
+        assert_eq!(after_a_heal(s.clone(), index), Some(base + more));
+        // Damaged but not healed: no bonus.
+        let mut hurt = s;
+        hurt.players[0].active.as_mut().unwrap().damage = 30;
+        assert_eq!(hit(&hurt, index), Some(base));
+    }
+}
+
+/// Attack 0 of `card` (with `types`) after it retreated from the Bench into the Active Spot;
+/// `None`: not moved, the Active Spot was its already.
+fn after_a_move(card: CardId, types: &[EnergyType], moved: bool) -> Option<i16> {
+    let mut s = setup(
+        with_energy(charmander(), &[EnergyType::Water]),
+        mon(kangaskhan()),
+    );
+    s.players[0].bench.push(with_energy(card, types));
+    let mut game = Game::from_state(s, 1);
+    if moved {
+        game.step(&Action::Retreat { to: 0 }).unwrap();
+    } else {
+        let mut s = duel(card, types);
+        s.players[0].bench.push(mon(charmander()));
+        game = Game::from_state(s, 1);
+    }
+    game.step(&Action::Attack(0)).unwrap();
+    hits(&game, 1).first().map(|d| d.1)
+}
+
+#[test]
+fn moved_to_active_template_adds_the_bonus() {
+    // Revavroom ex SFA 15 Accelerator Flash (20 + 120), Keldeo ex WHT 30 Gale Thrust (30 + 90) and
+    // Rayquaza ASC 153 Breakthrough Assault (20 + 90).
+    let cases = [
+        (print("SFA", "15"), vec![EnergyType::Metal], 20, 120),
+        (print("WHT", "30"), vec![Water, Water], 30, 90),
+        (print("ASC", "153"), vec![Lightning, Lightning], 20, 90),
+    ];
+    for (card, types, base, more) in cases {
+        assert_eq!(after_a_move(card, &types, true), Some(base + more));
+        assert_eq!(after_a_move(card, &types, false), Some(base));
+    }
+}
+
+#[test]
+fn bite_together_needs_a_named_pokemon_on_the_bench() {
+    // Durant WHT 70 Bite Together (20, +20 with a Durant on the Bench).
+    let durant = print("WHT", "70");
+    let mut s = duel(durant, &[Water]);
+    assert_eq!(hit(&s, 0), Some(20));
+    s.players[0].bench = vec![mon(charmander())];
+    assert_eq!(hit(&s, 0), Some(20));
+    s.players[0].bench.push(mon(durant));
+    assert_eq!(hit(&s, 0), Some(40));
+}
+
+#[test]
+fn hunting_pack_needs_a_named_pokemon_on_the_bench() {
+    // Mightyena TWM 114 Hunting Pack (30, +90 with a Mightyena on the Bench).
+    let mightyena = print("TWM", "114");
+    let mut s = duel(mightyena, &[Darkness]);
+    assert_eq!(hit(&s, 0), Some(30));
+    s.players[0].bench = vec![mon(print("TWM", "113"))];
+    assert_eq!(hit(&s, 0), Some(30));
+    s.players[0].bench.push(mon(mightyena));
+    assert_eq!(hit(&s, 0), Some(120));
+}
+
+#[test]
+fn solar_coiling_needs_rosas_encouragement_in_the_discard() {
+    // Serperior POR 6 Solar Coiling (100, +150 with Rosa's Encouragement POR 84 in my discard pile).
+    let rosa = print("POR", "84");
+    let mut s = duel(print("POR", "6"), &[Grass, Grass, Grass]);
+    assert_eq!(hit(&s, 1), Some(100));
+    s.players[1].discard = vec![rosa];
+    assert_eq!(hit(&s, 1), Some(100)); // only mine counts
+    s.players[0].hand = vec![rosa];
+    assert_eq!(hit(&s, 1), Some(100)); // in the hand is not in the discard pile
+    s.players[0].hand = Vec::new();
+    s.players[0].discard = vec![charmander(), rosa];
+    assert_eq!(hit(&s, 1), Some(250));
+}
+
+#[test]
+fn rallying_horn_needs_an_ethans_pokemon_ko_by_attack() {
+    // Ethan's Pinsir DRI 1 Rallying Horn (70, +100 when an Ethan's Pokémon (Cyndaquil DRI 32) was
+    // Knocked Out by damage from an attack during the opponent's last turn).
+    let cyndaquil = print("DRI", "32");
+    let mut s = duel(print("DRI", "1"), &[Water; 3]);
+    assert_eq!(hit(&s, 1), Some(70));
+    s.ko_attack_cards_last[0] = vec![charmander()];
+    assert_eq!(hit(&s, 1), Some(70));
+    s.ko_attack_cards_last[0] = vec![cyndaquil];
+    assert_eq!(hit(&s, 1), Some(170));
+    s.ko_attack_cards_last[0] = Vec::new();
+    s.ko_cards_last[0] = vec![cyndaquil];
+    assert_eq!(hit(&s, 1), Some(70));
+}
+
+#[test]
+fn aero_chase_needs_a_retreat_cost_of_two() {
+    // Talonflame SCR 123 Aero Chase (110, +110 when their Active's Retreat Cost is 2 or more).
+    let talonflame = print("SCR", "123");
+    let falinks = print("SCR", "88"); // Retreat Cost 2
+    assert_eq!(
+        hit(&vs(talonflame, &[Water; 2], mon(falinks)), 0),
+        Some(220)
+    );
+    assert_eq!(
+        hit(&vs(talonflame, &[Water; 2], mon(charmander())), 0),
+        Some(110)
+    );
+}
+
+#[test]
+fn giga_railgun_needs_voltaic_energy() {
+    // Vikavolt PBL 26 Giga Railgun (260): nothing without a Voltaic Lightning Energy PBL 84 attached.
+    let vikavolt = print("PBL", "26");
+    let voltaic = print("PBL", "84");
+    let none = duel(vikavolt, &[Lightning, Lightning]);
+    assert_eq!(hit(&none, 1), None);
+    let with_voltaic = setup(
+        in_play(vikavolt, &[voltaic, energy(Lightning)]),
+        mon(kangaskhan()),
+    );
+    // Voltaic Lightning Energy adds 20 for Lightning Pokémon.
+    assert_eq!(hit(&with_voltaic, 1), Some(280));
+    // Voltaic Lightning Energy on the Bench does not count.
+    let mut bench = duel(vikavolt, &[Lightning, Lightning]);
+    bench.players[0].bench = vec![in_play(charmander(), &[voltaic])];
+    assert_eq!(hit(&bench, 1), None);
 }

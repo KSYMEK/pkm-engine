@@ -2,13 +2,13 @@
 
 use crate::common::*;
 use pkm_engine::actions::Action;
-use pkm_engine::cards::EnergyType::{Darkness, Fighting, Fire, Grass, Psychic, Water};
+use pkm_engine::cards::EnergyType::{Darkness, Fighting, Fire, Grass, Lightning, Psychic, Water};
 use pkm_engine::cards::{CardId, EnergyType};
 use pkm_engine::effects::PromptKind;
 use pkm_engine::game::Game;
 use pkm_engine::observe::effect_prompt;
 use pkm_engine::state::{Decision, EventKind, InPlay, Rotation, Slot, State};
-use pkm_engine::testing::{coin_seed, logged, print};
+use pkm_engine::testing::{coin_seed, energy, logged, options, print};
 
 /// The attacker (with `types` attached) in the Active Spot against Mega Kangaskhan ex.
 fn duel(card: CardId, types: &[EnergyType]) -> State {
@@ -406,5 +406,97 @@ fn backtrack_badge_reflips_attack_coins() {
     s.stadium = Some((print("TWM", "153"), 1));
     let game = forced(&s, 0, &[true, false]);
     assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 250)]);
+    assert_eq!(game.state.turn, 4);
+}
+
+#[test]
+fn charge_up_dash_attaches_basic_energy_per_heads() {
+    // Pikachu 30C 42: flip until tails; up to that many Basic Lightning Energy from the deck onto
+    // this Pokémon; shuffle.
+    let (lightning, fire) = (energy(Lightning), energy(Fire));
+    let mut s = duel(print("30C", "42"), &[Water]);
+    s.players[0].deck = vec![lightning, lightning, lightning, fire, froakie()];
+    let seed_with = |want: i16| (0..2048).find(|&seed| heads(&run(&s, 0, seed).1) == want);
+    // 2 heads: up to 2; only Basic Lightning Energy is offered (not Fire, not a Pokémon).
+    let mut game = run(&s, 0, seed_with(2).unwrap()).0;
+    assert_eq!(options(&game), (vec![lightning], true));
+    game.step(&Action::ChooseCard(lightning)).unwrap();
+    game.step(&Action::ChooseCard(lightning)).unwrap();
+    let held = game.state.players[0]
+        .active
+        .as_ref()
+        .unwrap()
+        .energy
+        .clone();
+    assert_eq!(held, vec![water(), lightning, lightning]);
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    assert_eq!(game.state.turn, 4);
+    // Tails first: nothing to attach, the attack just ends.
+    let game = run(&s, 0, seed_with(0).unwrap()).0;
+    assert_eq!(game.state.turn, 4);
+    assert_eq!(
+        game.state.players[0].active.as_ref().unwrap().energy.len(),
+        1
+    );
+    // No Basic Lightning Energy in the deck: only `Done` is offered.
+    let mut empty = s.clone();
+    empty.players[0].deck = vec![fire, froakie()];
+    let mut game = run(&empty, 0, seed_with(2).unwrap()).0;
+    assert_eq!(options(&game), (vec![], true));
+    game.step(&Action::Done).unwrap();
+    assert_eq!(game.state.turn, 4);
+    assert_eq!(
+        game.state.players[0].active.as_ref().unwrap().energy.len(),
+        1
+    );
+}
+
+#[test]
+fn strolls_so_much_searches_a_card_on_heads() {
+    // Gimmighoul 30C 81: flip a coin; on heads search the deck for any card; shuffle.
+    let s = {
+        let mut s = duel(print("30C", "81"), &[Water]);
+        s.players[0].deck = vec![water(), charmander(), froakie()];
+        s
+    };
+    let heads_seed = coin_seed(&s, &Action::Attack(0), true);
+    let mut game = run(&s, 0, heads_seed).0;
+    assert_eq!(
+        options(&game),
+        (sorted(vec![water(), charmander(), froakie()]), true)
+    );
+    game.step(&Action::ChooseCard(charmander())).unwrap();
+    assert_eq!(game.state.players[0].hand, vec![charmander()]);
+    assert_eq!(game.state.players[0].deck.len(), 2);
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    assert_eq!(game.state.turn, 4);
+    // Tails: nothing is offered, the hand stays empty and the deck is not shuffled.
+    let tails_seed = coin_seed(&s, &Action::Attack(0), false);
+    let game = run(&s, 0, tails_seed).0;
+    assert_eq!(game.state.turn, 4);
+    assert!(game.state.players[0].hand.is_empty());
+    assert!(logged(&game, EventKind::Shuffle).is_empty());
+}
+
+#[test]
+fn miraculous_paint_chooses_a_special_condition_on_heads() {
+    // Grafaiai MEG 92: 90, then on heads the owner chooses one of the five conditions.
+    let s = duel(print("MEG", "92"), &[Darkness, Water]);
+    let heads_seed = coin_seed(&s, &Action::Attack(0), true);
+    let mut game = run(&s, 0, heads_seed).0;
+    assert_eq!(
+        game.legal_actions(),
+        (0..5).map(Action::ChooseNumber).collect::<Vec<_>>()
+    );
+    game.step(&Action::ChooseNumber(4)).unwrap();
+    let theirs = game.state.players[1].active.as_ref().unwrap();
+    assert!(matches!(theirs.rotation, Some(Rotation::Paralyzed { .. })));
+    assert!(!theirs.poisoned && !theirs.burned);
+    assert_eq!(logged(&game, EventKind::Condition).len(), 1);
+    assert_eq!(damage_to_kangaskhan(&game), Some(90));
+    // Tails: the damage only, no choice and no condition.
+    let tails_seed = coin_seed(&s, &Action::Attack(0), false);
+    let game = run(&s, 0, tails_seed).0;
+    assert!(logged(&game, EventKind::Condition).is_empty());
     assert_eq!(game.state.turn, 4);
 }

@@ -356,6 +356,24 @@ pub(super) fn template(key: &str, p: &[u16]) -> Option<(&'static str, Vec<Op>)> 
             let hurt = at_least(Count::Damaged(Target::MyBench), &1)?;
             (BOARD, bonus_if(n, hurt))
         }
+        (
+            "If the Retreat Cost of your opponent's Active Pokémon is ColorlessColorless or more, this attack does # more damage.",
+            [n],
+        ) => (
+            "aero_chase_needs_a_retreat_cost_of_two",
+            bonus_if(n, at_least(Count::OppRetreatCost, &2)?),
+        ),
+        (
+            "If this Pokémon moved from your Bench to the Active Spot this turn, this attack does # more damage.",
+            [n],
+        ) => (
+            "moved_to_active_template_adds_the_bonus",
+            bonus_if(n, Cond::ThisMovedToActiveThisTurn),
+        ),
+        ("If this Pokémon was healed during this turn, this attack does # more damage.", [n]) => (
+            "healed_this_turn_template_adds_the_bonus",
+            bonus_if(n, Cond::ThisHealedThisTurn),
+        ),
         ("If you have any Metal Pokémon on your Bench, this attack does # more damage.", [n]) => {
             let metal = Count::Pokemon(Target::MyBench, Filter::PokemonOfType(EnergyType::Metal));
             (BOARD, bonus_if(n, at_least(metal, &1)?))
