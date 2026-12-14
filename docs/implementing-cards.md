@@ -744,7 +744,7 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   starts the op over (a bonus counts from zero); `Done` keeps the Badge for later in the turn. All the coins of an attack
   are flipped again (ruling 2416), so `DamageFlipEach` and `DamageToFlips` flip every coin before dealing damage and
   the Badge asks in between (Tauros's Target Together keeps its chosen Pokémon).
-- Face-up Prize cards (Team Rocket's Bother-Bot, Crescent Purge) [C]: face-down Prize cards look alike, so "turn 1 of
+- Face-up Prize cards (Team Rocket's Bother-Bot, Crescent Purge): face-down Prize cards look alike, so "turn 1 of
   … face-down Prize cards face up" turns a random one, with no decision. While the taker has a face-up Prize card
   and any other, they pick each Prize card they take, one at a time (`PromptKind::TakePrize`; not when they take
   every one left): a face-up one, or `Done` for a face-down one, which one staying hidden
@@ -754,7 +754,7 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   switches nothing: it only turns a Prize card up, or only reveals the hand card; the hand card switched in stays
   face up; Trainer shields (Cetitan ex, Fraxure) protect Pokémon in play, not Prize cards or the hand, so they
   don't stop it.
-- Rotom ex's Multi Adapter [C]: both Tools work and add up, two copies of one Tool too, but two copies of a
+- Rotom ex's Multi Adapter: both Tools work and add up, two copies of one Tool too, but two copies of a
   Technical Machine give its attack once. "For each Pokémon Tool attached" (Gadget Show) counts every Tool; Tool
   Scrapper and Minccino may take both Tools of one Pokémon; Ruffian and Blowtorch discard both Tools of the chosen
   Pokémon, with no Tool choice ("a Pokémon Tool" is every Tool attached, ruling 277: an attack ruling; Trainers
