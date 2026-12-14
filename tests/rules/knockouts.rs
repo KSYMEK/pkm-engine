@@ -107,6 +107,38 @@ fn knock_out_effect_ignores_a_raised_max_hp() {
     assert_eq!(game.state.ko_by_attack, [false, false]);
 }
 
+/// Answers every promotion with the first Benched Pokémon; the players asked, in order.
+fn promoters(game: &mut Game) -> Vec<usize> {
+    let mut out = Vec::new();
+    while promotes_next(game) {
+        out.push(game.state.decision_player());
+        game.step(&mine(Slot::Bench(0))).unwrap();
+    }
+    out
+}
+
+#[test]
+fn after_a_double_knock_out_the_next_player_promotes_first() {
+    // During my turn: Annihilape SSP 100's Destined Fight Knocks Out both Actives. They play
+    // next, so they promote first.
+    let ape = with_energy(print("SSP", "100"), &[Fighting, Fighting]);
+    let mut game = attack(duel(ape, mon(charmander())), 1);
+    assert_eq!(promoters(&mut game), vec![1, 0]);
+    // At the Pokémon Checkup after my turn: both Poisoned Actives have 10 HP left. They play
+    // next, so they promote first too; then their turn starts.
+    let mut s = duel(mon(charmander()), mon(charmander()));
+    for p in &mut s.players {
+        let a = p.active.as_mut().unwrap();
+        a.damage = 70;
+        a.set_poisoned(true);
+    }
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::EndTurn).unwrap();
+    assert_eq!(logged(&game, EventKind::KnockOut).len(), 2);
+    assert_eq!(promoters(&mut game), vec![1, 0]);
+    assert_eq!((game.state.current, in_main(&game)), (1, true));
+}
+
 #[test]
 fn both_actives_knocked_out_take_prizes_both_ways() {
     // Annihilape SSP 100 Destined Fight (index 1).
@@ -115,7 +147,8 @@ fn both_actives_knocked_out_take_prizes_both_ways() {
     assert_eq!(logged(&game, EventKind::KnockOut).len(), 2);
     assert_eq!(prizes_taken(&game, 0), vec![1]);
     assert_eq!(prizes_taken(&game, 1), vec![1]);
-    // Both promote, the current player first.
+    // Both promote, the player whose turn is next first.
+    assert_eq!(game.state.decision_player(), 1);
     assert_eq!(game.legal_actions().len(), 1);
     // Both with 1 Prize card left: a tie.
     let mut s = duel(ape(), mon(charmander()));
@@ -363,8 +396,8 @@ fn fainting_spell_knocks_out_attacker_on_heads() {
     let s = state(6);
     let jet = Action::Attack(0);
     // Heads: Fainting Spell (a Knock Out reaction) comes before the Prize cards, and Knocks Out
-    // the Attacking Pokémon too. Each player takes 2 Prize cards, then both promote, the current
-    // player first.
+    // the Attacking Pokémon too. Each player takes 2 Prize cards, then both promote, the player
+    // whose turn is next first.
     let mut game = Game::from_state(s.clone(), coin_seed(&s, &jet, true));
     game.step(&jet).unwrap();
     assert_eq!(logged(&game, EventKind::CoinFlip), vec![(1, None, 1)]);
@@ -376,6 +409,8 @@ fn fainting_spell_knocks_out_attacker_on_heads() {
     assert!(game.state.players[0].active.is_none());
     assert_eq!(game.state.players[0].prizes.len(), 4);
     assert_eq!(game.state.players[1].prizes.len(), 4);
+    assert_eq!(game.state.decision_player(), 1);
+    game.step(&mine(Slot::Bench(0))).unwrap();
     assert_eq!(game.state.decision_player(), 0);
     assert_eq!(game.legal_actions(), vec![mine(Slot::Bench(0))]);
     // Tails: the attacker stays, and only Gengar ex's owner promotes.
@@ -525,17 +560,17 @@ fn photon_cord_answers_only_the_opponents_attack() {
     game.step(&mine(Slot::Bench(0))).unwrap();
     game.step(&Action::ChooseCard(lightning)).unwrap();
     game.step(&Action::ChooseCard(lightning)).unwrap();
-    // Then each player takes 1 Prize card, and both promote, the current player first.
+    // Then each player takes 1 Prize card, and both promote, the player whose turn is next first.
     assert_eq!(prizes_taken(&game, 0), vec![1]);
     assert_eq!(prizes_taken(&game, 1), vec![1]);
-    assert_eq!(game.state.decision_player(), 0);
+    assert_eq!(game.state.decision_player(), 1);
     assert!(promotes_next(&game));
     assert_eq!(
         sorted(game.state.players[0].discard.clone()),
         sorted(vec![miraidon(), lightning, lightning])
     );
     game.step(&mine(Slot::Bench(0))).unwrap();
-    assert_eq!(game.state.decision_player(), 1);
+    assert_eq!(game.state.decision_player(), 0);
     assert!(promotes_next(&game));
     game.step(&mine(Slot::Bench(0))).unwrap();
     assert!(in_main(&game));

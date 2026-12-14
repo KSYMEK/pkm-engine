@@ -659,15 +659,16 @@ pub(crate) fn apply_next_reaction(state: &mut State, action: &Action) {
 }
 
 /// The last step of the Knock Out process (`rules::advance`, after `settle` and the Bench and Tool
-/// limits): each player with no Active Pokémon and a Bench promotes, the current player first
-/// (pushed last). True if one is asked.
+/// limits): each player with no Active Pokémon and a Bench promotes. Both at once: the player
+/// whose turn is next first (pushed last; at the Checkup `current` is still the player whose turn
+/// ended), per the rulebook's Knock Out steps. True if one is asked.
 pub(crate) fn promote(state: &mut State) -> bool {
     let mut asked = false;
     if state.turn == 0 {
         // Setup fills the Active Spots itself.
         return false;
     }
-    for player in [1 - state.current, state.current] {
+    for player in [state.current, 1 - state.current] {
         let p = &state.players[player];
         if p.active.is_none() && !p.bench.is_empty() {
             state.pending.push(Pending {

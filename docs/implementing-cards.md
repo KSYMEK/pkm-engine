@@ -259,7 +259,7 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   current player order them (`knockout::next_reactions`). Once no frame is open, `knockout::settle` (top of
   `advance_steps`) takes the owed Prize cards (the current player first), flips the Wonder Kiss coins (Togekiss)
   and runs the win check (`check_prize_win`, the only one). Then `advance_steps` applies the Bench and Tool
-  limits and last asks for the promotions (`knockout::promote`, the current player first).
+  limits and last asks for the promotions (`knockout::promote`; both at once: the player whose turn is next first).
 - **A Knocked Out Pokémon's cards.** A reaction that takes from them is `Trigger::OnKnockedOutCards` (Heavy Baton,
   Photon Cord, Diver's Catch). `resolve_knockouts` keeps that Pokémon's cards out of the discard pile in the `held`
   of the first of its card reactions to resolve (a reaction the current player picks first takes them along,
@@ -761,9 +761,10 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   the Ability goes away, the owner chooses the Tool to discard; a lower HP (Hero's Cape) then Knocks Out at once.
   When Rotom ex itself is Knocked Out, that discard comes after the Prize cards and before the promotion.
 - A Knock Out goes in this order: its reactions (Heavy Baton, Photon Cord, `OnKnockedOut` Abilities and Tools,
-  Diver's Catch, in the current player's order), the Prize cards (and the Wonder Kiss coin), the Bench and Tool limits, the promotions. A win
-  is checked once all of it and every running effect are over: each player counts their win conditions (took
-  their last Prize card, the opponent has no Pokémon in play); more conditions wins, the same number is a tie
-  (https://compendium.pokegym.net/ruling/1832/). A printed "you win the game" wins at once.
+  Diver's Catch, in the current player's order), the Prize cards (and the Wonder Kiss coin), the Bench and Tool
+  limits, the promotions (both Actives Knocked Out at once: the player whose turn is next promotes first, also at
+  the Pokémon Checkup). A win is checked once all of it and every running effect are over: each player counts
+  their win conditions (took their last Prize card, the opponent has no Pokémon in play); more conditions wins,
+  the same number is a tie (https://compendium.pokegym.net/ruling/1832/). A printed "you win the game" wins at once.
 - For a rules doubt, check the rules compendium at https://compendium.pokegym.net/ first, then ask the
   maintainers; never guess.
