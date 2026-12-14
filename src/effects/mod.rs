@@ -595,9 +595,10 @@ pub enum Op {
         filter: Filter,
     },
     /// Up to `max` matching cards, one choice at a time. `distinct_types`: no two with the same
-    /// energy type. `up_to` ("up to", "a card" of a named kind): a deck search may stop early
-    /// (`Done`); a discard search may once the floor of its source is taken (`floor`; at least 1
-    /// with `Filter::Any`). Without `up_to`, every card it can take is taken.
+    /// energy type. `up_to` ("up to", "a card" of a named kind): a deck search for a named kind
+    /// may stop early (`Done`); any other search may once the floor of its source is taken
+    /// (`floor`; at least 1 with `Filter::Any`). Without `up_to`, every card it can take is taken
+    /// ("search your deck for 2 cards").
     Search {
         zone: Zone,
         filter: Filter,

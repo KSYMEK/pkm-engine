@@ -625,10 +625,10 @@ fn brilliant_blender_discards_up_to_five() {
     };
     let mut game = make();
     play_trainer(&mut game, brilliant_blender());
-    // Any card of the deck; `Done` any time, even before the first.
+    // Any card of the deck, at least one ("up to 5 cards" of any kind): no `Done` yet.
     assert_eq!(
         trainer_options(&game),
-        (sorted(vec![charmander(), froakie(), fire, water()]), true)
+        (sorted(vec![charmander(), froakie(), fire, water()]), false)
     );
     let picks = [charmander(), froakie(), fire, water(), water()];
     for c in picks {

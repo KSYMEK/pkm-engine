@@ -260,10 +260,11 @@ fn if_you_go_first_attacks_work_on_the_first_turn() {
     game.step(&Action::Attack(0)).unwrap();
     let mut all = vec![fire, water, froakie()];
     all.sort();
+    // "A card" of any kind: one is taken, no `Done`.
     let mut options = game.legal_actions();
     options.sort_by_key(|a| format!("{a:?}"));
-    assert_eq!(options.len(), 4);
-    assert!(options.contains(&Action::Done));
+    assert_eq!(options.len(), 3);
+    assert!(!options.contains(&Action::Done));
     for c in &all {
         assert!(options.contains(&Action::ChooseCard(*c)));
     }

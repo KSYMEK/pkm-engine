@@ -572,7 +572,9 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
 - "Up to X" depends on the source (rulebook update of February 2026): an attack, or a Supporter an attack uses
   (Supernatural Shapeshifter), may choose 0 to X; a Trainer, a Tool or an Ability chooses 1 to X while there is
   at least 1 to choose (Gwynn, Perrin, Eri, Tool Scrapper, N's Plan, Heavy Baton, Photon Cord). A search of the
-  discard pile for any card (no kind named) takes at least 1. "Any amount" / "any number" may be 0
+  deck or the discard pile for any card (no kind named) takes at least 1, or exactly N ("search your deck for 2
+  cards", or as many as there are) without "up to"; a deck search for a named kind may find nothing (`Done`
+  always). "Any amount" / "any number" may be 0
   (`max: u8::MAX`). Programs write the printed floor (`min`: "up to" is 0, "a" or "N" is that number) and
   `effect::floor` raises it: the one place for this rule. Text without "up to" or "may" takes as many as it can
   (`search_all`). "Choose 1 or both" (`Op::ChooseOneOrBoth`: Great Haul Net, Pyro Dance, Buddy Boost) never

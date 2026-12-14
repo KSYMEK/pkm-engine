@@ -1174,8 +1174,9 @@ fn amulet_of_hope_searches_on_knock_out() {
     assert_eq!(game.state.decision_player(), 1);
     assert_eq!(game.observe(0).choices, [0; 64]);
     assert_ne!(game.observe(1).choices, [0; 64]);
+    // "Up to 3 cards" of any kind: at least one, so no `Done` yet.
     let all = sorted(vec![charmander(), fire, grass, water()]);
-    assert_eq!(trainer_options(&game), (all, true));
+    assert_eq!(trainer_options(&game), (all, false));
     for c in [charmander(), fire, grass] {
         game.step(&Action::ChooseCard(c)).unwrap();
     }

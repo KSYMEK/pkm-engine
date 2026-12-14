@@ -1225,7 +1225,7 @@ pub(super) fn add_all(m: &mut Table) {
         "Search your deck for 2 cards, shuffle your deck, then put those cards on top of it in any order.",
         attack(vec![
             Op::AttackDamage,
-            search(Zone::Deck, Filter::Any, 2, Dest::Held),
+            search_all(Zone::Deck, Filter::Any, 2, Dest::Held),
             Op::ShuffleDeck,
             Op::HeldBackInOrder(Who::Me),
         ]),

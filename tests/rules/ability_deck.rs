@@ -415,10 +415,10 @@ fn thwackey_searches_with_festival_lead_active() {
     let mut game = Game::from_state(s, 1);
     assert!(can_use(&game, Slot::Bench(0)));
     game.step(&use_ability(Slot::Bench(0))).unwrap();
-    // Any card; the deck is hidden, so Done is always offered.
+    // "A card" of any kind: one is taken (rulebook update of February 2026), no `Done`.
     assert_eq!(
         options(&game),
-        (sorted(vec![water(), lillie(), charmander()]), true)
+        (sorted(vec![water(), lillie(), charmander()]), false)
     );
     game.step(&Action::ChooseCard(lillie())).unwrap();
     assert!(in_main(&game));

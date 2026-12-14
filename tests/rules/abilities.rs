@@ -1398,9 +1398,10 @@ fn final_chain_searches_for_any_card_when_knocked_out_by_an_attack() {
     // Private: the attacker sees no candidates, the owner sees the deck's cards.
     assert_eq!(game.observe(0).choices, [0; 64]);
     assert_ne!(game.observe(1).choices, [0; 64]);
+    // "A card" of any kind: one is taken, no `Done`.
     assert_eq!(
         options(&game),
-        (sorted(vec![froakie(), charmander(), water()]), true)
+        (sorted(vec![froakie(), charmander(), water()]), false)
     );
     game.step(&Action::ChooseCard(froakie())).unwrap();
     assert!(in_main(&game));

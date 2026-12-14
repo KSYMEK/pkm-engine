@@ -249,7 +249,10 @@ fn talon_hunt_may_take_up_to_two_cards() {
         logged(&game, EventKind::Damage),
         vec![(1, Some(kangaskhan()), 150)]
     );
-    assert_eq!(options(&game), (every.clone(), true));
+    // "You may search": Yes or Done first; once searching, at least one card of any kind.
+    assert_eq!(game.legal_actions(), vec![Action::Yes, Action::Done]);
+    game.step(&Action::Yes).unwrap();
+    assert_eq!(options(&game), (every.clone(), false));
     game.step(&Action::ChooseCard(water())).unwrap();
     game.step(&Action::ChooseCard(water())).unwrap();
     assert_eq!(game.state.turn, 4);
@@ -269,11 +272,19 @@ fn talon_hunt_may_take_up_to_two_cards() {
     s.players[0].deck = deck;
     let mut game = Game::from_state(s, 1);
     game.step(&Action::Attack(0)).unwrap();
-    assert_eq!(options(&game), (every, true));
+    assert_eq!(game.legal_actions(), vec![Action::Yes, Action::Done]);
+    let mut taken = game.clone();
     game.step(&Action::Done).unwrap();
     assert_eq!(game.state.turn, 4);
     assert!(game.state.players[0].hand.is_empty());
-    assert_eq!(logged(&game, EventKind::Shuffle), vec![(0, None, 0)]);
+    // No search, no shuffle.
+    assert!(logged(&game, EventKind::Shuffle).is_empty());
+    // Searching takes exactly one card.
+    taken.step(&Action::Yes).unwrap();
+    assert_eq!(options(&taken), (every, false));
+    taken.step(&Action::ChooseCard(charmander())).unwrap();
+    assert_eq!(taken.state.players[0].hand, vec![charmander()]);
+    assert_eq!(logged(&taken, EventKind::Shuffle), vec![(0, None, 0)]);
     assert!(in_main(&game));
 }
 

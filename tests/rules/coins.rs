@@ -483,9 +483,10 @@ fn strolls_so_much_searches_a_card_on_heads() {
     };
     let heads_seed = coin_seed(&s, &Action::Attack(0), true);
     let mut game = run(&s, 0, heads_seed).0;
+    // "A card" of any kind: one is taken, no `Done`.
     assert_eq!(
         options(&game),
-        (sorted(vec![water(), charmander(), froakie()]), true)
+        (sorted(vec![water(), charmander(), froakie()]), false)
     );
     game.step(&Action::ChooseCard(charmander())).unwrap();
     assert_eq!(game.state.players[0].hand, vec![charmander()]);
@@ -665,10 +666,10 @@ fn all_you_can_grab_searches_a_card_per_heads() {
         .expect("a seed with two heads");
     let mut game = Game::from_state(s.clone(), two);
     game.step(&Action::Attack(0)).unwrap();
-    // Every distinct card of the deck, and `Done`.
+    // Every distinct card of the deck; "up to" for any card: at least one, so no `Done` yet.
     let (cards, done) = options(&game);
     assert_eq!(cards, sorted(deck.clone()));
-    assert!(done);
+    assert!(!done);
     game.step(&Action::ChooseCard(dragapult())).unwrap();
     game.step(&Action::ChooseCard(froakie())).unwrap();
     // Two heads, two cards: the search is over.
@@ -680,12 +681,13 @@ fn all_you_can_grab_searches_a_card_per_heads() {
     assert_eq!(game.state.players[0].deck.len(), 3);
     assert_eq!(logged(&game, EventKind::Shuffle), vec![(0, None, 0)]);
 
-    // "Up to": the player may stop early.
+    // "Up to": the player may stop after the first.
     let mut game = Game::from_state(s, two);
     game.step(&Action::Attack(0)).unwrap();
+    game.step(&Action::ChooseCard(froakie())).unwrap();
     game.step(&Action::Done).unwrap();
-    assert!(game.state.players[0].hand.is_empty());
-    assert_eq!(game.state.players[0].deck.len(), 5);
+    assert_eq!(game.state.players[0].hand, vec![froakie()]);
+    assert_eq!(game.state.players[0].deck.len(), 4);
     assert_eq!(logged(&game, EventKind::Shuffle), vec![(0, None, 0)]);
 }
 

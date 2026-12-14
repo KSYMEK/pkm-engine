@@ -552,16 +552,21 @@ fn time_manipulation_puts_two_chosen_cards_on_top_known_to_the_owner() {
     let before = s.cards_of(0).len();
     let mut game = Game::from_state(s, 1);
     game.step(&Action::Attack(0)).unwrap();
+    // "2 cards" of any kind: exactly 2 (rulebook update of February 2026), no `Done`.
     assert_eq!(
         options(&game),
         (
             sorted(vec![water(), froakie(), charmander(), ultra_ball()]),
-            true
+            false
         )
     );
     pick(&mut game, ultra_ball());
     // The held card is still counted.
     assert_eq!(game.state.cards_of(0).len(), before);
+    assert_eq!(
+        options(&game),
+        (sorted(vec![water(), froakie(), charmander()]), false)
+    );
     pick(&mut game, froakie());
     // Put back in an order of my choice: the first chosen goes on top, the last card under it.
     pick(&mut game, froakie());
@@ -578,12 +583,13 @@ fn time_manipulation_puts_two_chosen_cards_on_top_known_to_the_owner() {
     assert_eq!((theirs.deck_top, theirs.deck_top_2), (0, 0));
     assert_eq!(game.state.turn, 4);
 
-    // `Done` after one card: that one goes on top; an empty deck: nothing happens.
-    let mut game = go(with_deck(dialga, vec![water(), froakie()]), 0);
+    // A 1-card deck: that card is taken and goes back on top; an empty deck: nothing happens.
+    let mut game = go(with_deck(dialga, vec![froakie()]), 0);
+    assert_eq!(options(&game), (vec![froakie()], false));
     pick(&mut game, froakie());
-    game.step(&Action::Done).unwrap();
-    assert_eq!(game.state.players[0].deck.last(), Some(&froakie()));
+    assert_eq!(game.state.players[0].deck, vec![froakie()]);
     assert_eq!(game.observe(0).deck_top, token(froakie()));
+    assert_eq!(game.state.turn, 4);
     let game = go(with_deck(dialga, vec![]), 0);
     assert_eq!(game.state.turn, 4);
 }

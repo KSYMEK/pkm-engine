@@ -1480,9 +1480,10 @@ fn breezy_gift_shuffles_eldegoss_into_the_deck_and_takes_three_cards() {
     // Eldegoss and its Energy are in the deck, so they can be found.
     assert_eq!(game.state.players[0].deck.len(), 4);
     assert!(game.state.players[0].active.is_none());
+    // "Up to 3 cards" of any kind: at least one, so no `Done` yet.
     let (cards, done) = options(&game);
     assert_eq!(cards, sorted(vec![charmander(), eldegoss, water()]));
-    assert!(done);
+    assert!(!done);
     game.step(&Action::ChooseCard(eldegoss)).unwrap();
     game.step(&Action::ChooseCard(charmander())).unwrap();
     game.step(&Action::ChooseCard(water())).unwrap();
@@ -1497,10 +1498,11 @@ fn breezy_gift_shuffles_eldegoss_into_the_deck_and_takes_three_cards() {
     game.step(&mine(Slot::Bench(0))).unwrap();
     assert!(game.state.players[0].active.is_some());
     assert_eq!((game.state.turn, game.state.current), (4, 1));
-    // The player may stop early.
+    // The player may stop after the first.
     let mut game = Game::from_state(s, 1);
     game.step(&Action::Attack(0)).unwrap();
     game.step(&Action::ChooseCard(water())).unwrap();
+    assert!(options(&game).1);
     game.step(&Action::Done).unwrap();
     assert_eq!(game.state.players[0].hand, vec![water()]);
     assert_eq!(game.state.players[0].deck.len(), 3);

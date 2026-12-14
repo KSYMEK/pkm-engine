@@ -10,6 +10,15 @@ fn to_hand(filter: Filter, max: u8) -> Vec<Op> {
     vec![Op::AttackDamage, find, Op::ShuffleDeck]
 }
 
+/// Attack: the damage, then "you may" search the deck for up to `max` cards of any kind (at least
+/// one once searching) into the hand, and a shuffle.
+fn may_search_any(max: u8) -> Vec<Op> {
+    may_after(vec![
+        search(Zone::Deck, Filter::Any, max, Dest::Hand),
+        Op::ShuffleDeck,
+    ])
+}
+
 /// Attack: the damage, then up to `max` Basic Pokémon from the deck onto the Bench, a shuffle.
 fn to_bench(max: u8) -> Vec<Op> {
     let find = search(Zone::Deck, Filter::BasicPokemon, max, Dest::Bench);
@@ -207,15 +216,12 @@ pub(super) fn template(key: &str, p: &[u16]) -> Option<(&'static str, Vec<Op>)> 
             [n],
         ) => (
             "talon_hunt_may_take_up_to_two_cards",
-            to_hand(Filter::Any, small(n)?),
+            may_search_any(small(n)?),
         ),
         (
             "You may search your deck for a card and put it into your hand. Then, shuffle your deck.",
             [],
-        ) => (
-            "talon_hunt_may_take_up_to_two_cards",
-            to_hand(Filter::Any, 1),
-        ),
+        ) => ("talon_hunt_may_take_up_to_two_cards", may_search_any(1)),
         (
             "Discard # Basic % Energy cards from your hand. If you can't discard # cards in this way, this attack does nothing.",
             [n, t, m],

@@ -85,10 +85,10 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
                     && (!distinct_types || new_type(c))
                     && may_put(f, dest, c)
             });
-            // A deck search may fail (hidden zone). With no "up to" every card it can take is
-            // taken. A discard "up to" has the floor of its source (`floor`), and at least 1 when
-            // it names no kind of card (rulebook update of February 2026).
-            if z == Zone::Deck && up_to {
+            // A deck search for a named kind may fail (hidden zone). With no "up to" every card it
+            // can take is taken. Any other "up to" has the floor of its source (`floor`), and at
+            // least 1 when it names no kind of card (rulebook update of February 2026).
+            if z == Zone::Deck && up_to && filter != Filter::Any {
                 choose_or_done(found, !me.deck.is_empty())
             } else if !up_to {
                 choose(found, false)
