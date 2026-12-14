@@ -147,10 +147,10 @@ fn prizes_of_knocked_out(state: &State, player: usize) -> usize {
 
 /// The Knock Out reactions, found before any Pokémon leaves play, as (owner, source, cards). For
 /// each Pokémon Knocked Out by damage from an attack: its `OnKnockedOut` Tool and Abilities while
-/// they work (Amulet of Hope; Maractus, Pecharunt), then the `OnKnockedOutCards` ones (Heavy
-/// Baton, Photon Cord, Diver's Catch) with `cards` = its slot, whose cards they take. Frames are
-/// pushed in this order, so the last resolves first: the Tool moves Energy, then its Abilities,
-/// then Diver's Catch takes what is left.
+/// they work (Amulet of Hope; Maractus, Pecharunt; Flygon's `OnEvolveOrKnockedOut`), then the
+/// `OnKnockedOutCards` ones (Heavy Baton, Photon Cord, Diver's Catch) with `cards` = its slot,
+/// whose cards they take. Frames are pushed in this order, so the last resolves first: the Tool
+/// moves Energy, then its Abilities, then Diver's Catch takes what is left.
 fn knocked_out_reactions(state: &State) -> Vec<(usize, Source, Option<Slot>)> {
     let mut found = Vec::new();
     for owner in 0..2 {
@@ -187,6 +187,10 @@ fn knocked_out_reactions(state: &State) -> Vec<(usize, Source, Option<Slot>)> {
                     let source = Source::Ability { slot, card, index };
                     match ability_trigger(card, index) {
                         Some(Trigger::OnKnockedOut { active_only }) if !active_only || active => {
+                            found.push((owner, source, None));
+                        }
+                        // Ruling: "you may" is not asked; the frame runs like Maractus's.
+                        Some(Trigger::OnEvolveOrKnockedOut) if active => {
                             found.push((owner, source, None));
                         }
                         Some(Trigger::OnKnockedOutCards(KoCards::Active(retreat)))
@@ -286,6 +290,7 @@ fn discard_knocked_out(
             knocked_out(state, m)
                 && m.hit_by_attack
                 && passive::has_passive(state, player, s, Passive::KoToHand)
+                && !passive::in_play_to_hand_locked(state, player)
         })
         .collect();
     let mut gone: Vec<(Slot, InPlay)> = Vec::new();

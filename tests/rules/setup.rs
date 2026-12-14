@@ -178,3 +178,33 @@ fn cinderace_never_replaces_the_basic_for_the_mulligan() {
     }
     assert!(saw_both);
 }
+
+#[test]
+fn palafin_ex_is_never_put_into_play_at_setup() {
+    let palafin_ex = print("TWM", "61");
+    let deck = Deck::parse("1 Charmander ASC 20\n4 Palafin ex TWM 61\n55 Basic Fire Energy SVE 2")
+        .unwrap();
+    let (_, water) = decks();
+    let (mut saw_it, mut mulligans) = (false, 0);
+    for seed in 0..30 {
+        let mut game = Game::new(&deck, &water, seed).unwrap();
+        game.step(&Action::GoFirst).unwrap();
+        // A hand with Palafin ex but no Charmander is a mulligan: every opening hand has it.
+        let me = &game.state.players[0];
+        assert!(me.hand.contains(&print("ASC", "20")), "seed {seed}");
+        saw_it |= me.hand.contains(&palafin_ex);
+        mulligans += me.mulligans;
+        while game.state.turn == 0 {
+            let acts = game.legal_actions();
+            assert!(
+                !acts.contains(&Action::ChooseCard(palafin_ex)),
+                "seed {seed}"
+            );
+            game.step(&acts[0]).unwrap();
+        }
+        let me = &game.state.players[0];
+        assert_eq!(me.active.as_ref().unwrap().top_card(), print("ASC", "20"));
+        assert!(me.bench.is_empty());
+    }
+    assert!(saw_it && mulligans > 0);
+}

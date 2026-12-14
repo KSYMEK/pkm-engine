@@ -3276,4 +3276,51 @@ pub(super) fn add_all(m: &mut Table) {
             ],
         ),
     );
+    // Palafin TWM 60: Zero to Hero (the hooks are `turn::after_swap` and `Dest::SwapThis`)
+    add(
+        m,
+        "zero_to_hero_switches_in_palafin_ex_from_the_deck",
+        "Once during your turn, when this Pokémon moves from the Active Spot to the Bench, you may search your deck for a Palafin ex and switch it with this Pokémon. Any attached cards, damage counters, Special Conditions, turns in play, and any other effects remain on the new Pokémon. If you switched a Pokémon in this way, put this card into your deck. Then, shuffle your deck.",
+        ability(
+            Trigger::OnMove {
+                to_active: false,
+                named: None,
+            },
+            vec![
+                Op::Require(Cond::DeckNotEmpty),
+                search(
+                    Zone::Deck,
+                    Filter::NamePrefix("Palafin ex"),
+                    1,
+                    Dest::SwapThis,
+                ),
+                Op::ShuffleDeck,
+            ],
+        ),
+    );
+    // Palafin ex: Hero's Spirit (the hook is `passive::may_enter_play`)
+    add(
+        m,
+        "hero_spirit_puts_palafin_ex_into_play_only_by_zero_to_hero",
+        "Put this Pokémon into play only with the effect of Palafin's Zero to Hero Ability.",
+        ability(
+            Trigger::Passive(Passive::OnlyFromEffect("Zero to Hero")),
+            vec![],
+        ),
+    );
+    // Flygon: Sandy Flapping (the hooks are `turn::offer_abilities` and
+    // `knockout::knocked_out_reactions`)
+    add(
+        m,
+        "sandy_flapping_mills_two_on_evolving_or_on_a_knock_out_in_the_active_spot",
+        "Once during your turn, when you play this Pokémon from your hand to evolve 1 of your Pokémon, you may use this Ability. You may also use this Ability if this Pokémon is in the Active Spot and is Knocked Out by damage from an attack from your opponent's Pokémon. Discard the top 2 cards of your opponent's deck.",
+        ability(Trigger::OnEvolveOrKnockedOut, vec![Op::MillOpp(2)]),
+    );
+    // Milotic: Mentally Calm (the hook is `passive::in_play_to_hand_locked`)
+    add(
+        m,
+        "mentally_calm_keeps_the_opponents_pokemon_out_of_their_hand",
+        "Your opponent's Pokémon in play and all attached cards can't be put into your opponent's hand.",
+        ability(Trigger::Passive(Passive::OppInPlayNoHand), vec![]),
+    );
 }

@@ -275,6 +275,7 @@ fn is_ability(t: Trigger) -> bool {
             | Trigger::OnKnockedOut { .. }
             | Trigger::OnMove { .. }
             | Trigger::OnKnockedOutCards(_)
+            | Trigger::OnEvolveOrKnockedOut
             | Trigger::Passive(_)
     )
 }

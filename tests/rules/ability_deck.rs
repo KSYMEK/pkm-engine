@@ -9,8 +9,8 @@ use pkm_engine::testing::{
 };
 
 use crate::common::{
-    ability_base, can_use, charmander, choose_slot, froakie, kangaskhan, mine, sorted, use_ability,
-    water,
+    ability_base, can_use, charmander, choose_slot, evolved, froakie, kangaskhan, mine, setup,
+    sorted, use_ability, water,
 };
 
 fn drakloak() -> CardId {
@@ -1550,4 +1550,138 @@ fn flustered_leap_discards_the_deck_bottom_and_puts_psyduck_on_top() {
 
 fn froakie_mon() -> InPlay {
     InPlay::new(froakie(), 0)
+}
+
+fn palafin() -> CardId {
+    print("TWM", "60")
+}
+
+fn palafin_ex() -> CardId {
+    print("TWM", "61")
+}
+
+fn finizen() -> CardId {
+    print("TWM", "59")
+}
+
+#[test]
+fn zero_to_hero_switches_in_palafin_ex_from_the_deck() {
+    // Palafin (Retreat Cost 1, put into play in turn 2) is Active with 2 Water and 30 damage;
+    // Finizen waits on the Bench.
+    let board = |deck: Vec<CardId>| {
+        let mut s = ability_base();
+        let mut mon = evolved(&[finizen(), palafin()], &[water(), water()]);
+        mon.damage = 30;
+        mon.turn_played = 2;
+        s.players[0].active = Some(mon);
+        s.players[0].bench = vec![InPlay::new(finizen(), 0)];
+        s.players[0].deck = deck;
+        s
+    };
+    let mut game = Game::from_state(board(vec![water(), palafin_ex(), water()]), 1);
+    // Not an Ability to use: it waits for a move to the Bench.
+    assert!(!can_use(&game, Slot::Active));
+    game.step(&Action::Retreat { to: 0 }).unwrap();
+    assert_eq!(game.legal_actions(), vec![Action::Yes, Action::Done]);
+    game.step(&Action::Yes).unwrap();
+    // The hidden deck: Palafin ex, and `Done`.
+    assert_eq!(options(&game), (vec![palafin_ex()], true));
+    game.step(&Action::ChooseCard(palafin_ex())).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    // Only the top card changed: the Energy left after the retreat, the damage and the turn stay.
+    let new = &me.bench[0];
+    assert_eq!(new.cards, vec![finizen(), palafin_ex()]);
+    assert_eq!(new.energy, vec![water()]);
+    assert_eq!((new.damage, new.turn_played), (30, 2));
+    assert_eq!(
+        sorted(me.deck.clone()),
+        sorted(vec![water(), water(), palafin()])
+    );
+    assert_eq!(
+        logged(&game, EventKind::Ability),
+        vec![(0, Some(palafin()), 0)]
+    );
+    assert_eq!(
+        logged(&game, EventKind::Reveal),
+        vec![(0, Some(palafin_ex()), 0)]
+    );
+    assert_eq!(logged(&game, EventKind::Shuffle), vec![(0, None, 0)]);
+    // Not played or evolved: no Bench or Evolve event.
+    assert!(logged(&game, EventKind::Evolve).is_empty());
+    assert!(logged(&game, EventKind::Bench).is_empty());
+
+    // Declined: Palafin stays, nothing is shuffled.
+    let mut game = Game::from_state(board(vec![water(), palafin_ex()]), 1);
+    game.step(&Action::Retreat { to: 0 }).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].bench[0].top_card(), palafin());
+    assert!(logged(&game, EventKind::Shuffle).is_empty());
+
+    // No Palafin ex in the deck: only `Done`; the search still shuffles.
+    let mut game = Game::from_state(board(vec![water(); 3]), 1);
+    game.step(&Action::Retreat { to: 0 }).unwrap();
+    game.step(&Action::Yes).unwrap();
+    assert_eq!(game.legal_actions(), vec![Action::Done]);
+    game.step(&Action::Done).unwrap();
+    assert_eq!(game.state.players[0].bench[0].top_card(), palafin());
+    assert_eq!(logged(&game, EventKind::Shuffle), vec![(0, None, 0)]);
+
+    // An empty deck: nothing to search, nothing is offered.
+    let mut game = Game::from_state(board(Vec::new()), 1);
+    game.step(&Action::Retreat { to: 0 }).unwrap();
+    assert!(in_main(&game));
+}
+
+#[test]
+fn hero_spirit_puts_palafin_ex_into_play_only_by_zero_to_hero() {
+    let evolve = |c| Action::Evolve {
+        card: c,
+        target: Slot::Bench(0),
+    };
+    // From the hand: the other Palafin may evolve Finizen, Palafin ex may not.
+    let mut s = ability_base();
+    s.players[0].bench = vec![InPlay::new(finizen(), 0)];
+    s.players[0].hand = vec![palafin_ex(), palafin()];
+    let actions = Game::from_state(s.clone(), 1).legal_actions();
+    assert!(actions.contains(&evolve(palafin())));
+    assert!(!actions.contains(&evolve(palafin_ex())));
+
+    // Grand Tree evolves from the deck: Palafin ex is not offered.
+    s.players[0].hand.clear();
+    s.stadium = Some((print("SCR", "136"), 0));
+    s.players[0].deck = vec![palafin_ex(), palafin(), water()];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::UseStadium).unwrap();
+    assert_eq!(options(&game), (vec![palafin()], true));
+    s.players[0].deck = vec![palafin_ex(), water()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::UseStadium).unwrap();
+    assert_eq!(game.legal_actions(), vec![Action::Done]);
+    game.step(&Action::Done).unwrap();
+    assert_eq!(game.state.players[0].bench[0].cards, vec![finizen()]);
+
+    // Ditto's Surprisingly Transform switches in any other Pokémon, never Palafin ex.
+    let ditto = in_play(print("30C", "115"), &[water(), water()]);
+    let mut s = setup(ditto, InPlay::new(kangaskhan(), 0));
+    s.players[0].deck = vec![palafin_ex(), froakie()];
+    let heads = coin_seed(&s, &Action::Attack(0), true);
+    let mut game = Game::from_state(s, heads);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(options(&game), (vec![froakie()], true));
+
+    // Kingdra ex's King's Order benches Water Pokémon from the discard pile, not Palafin ex.
+    let kingdra = in_play(print("SFA", "12"), &[water()]);
+    let mut s = setup(kingdra, InPlay::new(kangaskhan(), 0));
+    s.players[0].discard = vec![palafin_ex(), froakie()];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(options(&game), (vec![froakie()], false));
+    // Only Palafin ex there: nothing to choose, nothing is benched.
+    s.players[0].discard = vec![palafin_ex()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert!(game.state.players[0].bench.is_empty());
+    assert_eq!(game.state.players[0].discard, vec![palafin_ex()]);
 }

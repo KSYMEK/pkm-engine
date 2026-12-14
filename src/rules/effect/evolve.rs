@@ -45,7 +45,9 @@ fn salvatore_slots(state: &State, owner: usize, c: CardId) -> Vec<(Side, Slot)> 
 fn skip_stage(state: &State, f: &EffectFrame, c: CardId) -> bool {
     let me = &state.players[f.owner];
     me.slot(this_slot(f)).is_some_and(|mon| {
-        passive::plays_as_basic(mon) && basics_of(c) == Some(mon.top().name.as_str())
+        passive::plays_as_basic(mon)
+            && basics_of(c) == Some(mon.top().name.as_str())
+            && passive::may_enter_play(c, None)
     })
 }
 
@@ -113,7 +115,14 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         // Archeops: an evolved Pokémon of the target that the effect reaches.
         Op::DevolveChosenToHand(target) => {
             let slots = target_slots(state, f.owner, target, |m| m.cards.len() > 1);
-            slot_actions(reachable(state, f, slots))
+            let open = |&(side, _): &(Side, Slot)| {
+                !passive::in_play_to_hand_locked(state, side_player(side, f.owner))
+            };
+            slot_actions(reachable(
+                state,
+                f,
+                slots.into_iter().filter(open).collect(),
+            ))
         }
         // The Pokémon `EvolveFromDeck(MyBasic)` just evolved (`attached`), once more.
         Op::EvolveAgainFromDeck => match f.attached.and_then(|(p, s)| state.players[p].slot(s)) {
@@ -124,6 +133,7 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             None => Vec::new(),
         },
         // An evolved Pokémon of the filter, then how many cards to take off it.
+        Op::Devolve(_) if passive::in_play_to_hand_locked(state, f.owner) => Vec::new(),
         Op::Devolve(filter) => match f.target {
             None => slot_actions(target_slots(state, f.owner, Target::MyAny, |m| {
                 evolved_fits(state, filter, m)
@@ -170,6 +180,10 @@ pub(super) fn execute(state: &mut State, owner: usize, op: Op) {
 /// the conditions end through the one stage-change path, and a different top card has unused
 /// Abilities.
 fn top_to_hand(state: &mut State, p: usize, slot: Slot) {
+    // Milotic: the card stays.
+    if passive::in_play_to_hand_locked(state, p) {
+        return;
+    }
     let mon = state.players[p].slot_mut(slot).expect("in play");
     let top = mon.cards.pop().expect("an evolved Pokémon");
     mon.ability_used_turn = [0; 2];

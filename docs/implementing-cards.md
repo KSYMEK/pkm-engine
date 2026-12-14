@@ -218,7 +218,9 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   `knockout::take_prize` is the only path that takes a Prize card (Okidogi's count reads it).
   `MarkerKind::ExtraPrizes(n)` (Ribombee's Plentiful Pollen) is read there too, only for a Knock Out by attack
   damage. `Passive::KoToHand` (Gengar) is handled in `knockout::discard_knocked_out`.
-  `Trigger::OnKnockedOut` reactions (Maractus, Pecharunt, and a working Tool such as Amulet of Hope) are frames pushed by `resolve_knockouts`; the Wonder
+  `Trigger::OnKnockedOut` reactions (Maractus, Pecharunt, and a working Tool such as Amulet of Hope) are frames pushed by `resolve_knockouts`;
+  Flygon's `Trigger::OnEvolveOrKnockedOut` is offered like `OnEvolveFromHand` and runs there like
+  `OnKnockedOut { active_only: true }`, without asking its "you may" (ruling). The Wonder
   Kiss coin (Togekiss) is flipped at the top of `advance_steps`, before a promotion and before those frames,
   except for a player who has a card reaction below: their `OnKnockedOut` frames start at once, before the
   coin, and they promote after them (see the next item).
@@ -423,9 +425,22 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
 - **Moving damage counters.** `Op::MoveCounters` does nothing, and a card whose only effect it is cannot be
   played, while an Ability with `Passive::CountersCantMove` (Patrat) is in play; the check is
   `passive::counters_cant_move`, called from the counters executor and from playability.
+- **From play into the hand.** `passive::in_play_to_hand_locked(state, player)` (Milotic's
+  `Passive::OppInPlayNoHand`) is the one check of every path that puts a Pokémon in play or its attached
+  cards into its owner's hand: Scoop Up, `ReturnThisToHand`, devolving into the hand, Energy to the hand
+  (`EnergyToHand`, `EnergyThisTo(Hand)`, `EnergyToHandFrom`, `OppEnergyToHand`, Wally's Compassion), Diver's
+  Catch and Infinite Shadow. `effect::to_locked_hand` stops an effect that starts with such an op (like
+  Patrat) and a `MayFor` covering one (no free bonus). Nitro Fire and Boomerang Energy come back from the
+  discard pile, so they are not stopped.
+- **Entering play.** `passive::may_enter_play(card, by)` is the one check of every way a card is put into
+  play: setup and the mulligan (`setup::is_basic`), `PlayBasic`, evolving (`turn::evolves_onto`, the Evolve
+  action, Rare Candy, Pidove), and effects that put a card onto a Bench or in place of a Pokémon
+  (`deck::may_put`: `Search`, `HeldSearch`, `HeldBasicsToOppBench`, `FromOppHand`; `SwapWithDiscard`).
+  Palafin ex (`Passive::OnlyFromEffect`) passes only for the Ability it names.
 - **Milling the opponent.** `Op::MillOpp` discards through `deck::mill_opp_top`, the one path for "your opponent
-  discards cards from your deck": a Pokémon with `Passive::MillBack(n)` (Ferrothorn) discarded that way makes the
-  attacker discard its top `n` cards. Other discards from the deck do not trigger it.
+  discards cards from your deck": a Pokémon with `Passive::MillBack(n)` (Ferrothorn) discarded that way in the
+  miller's turn makes the miller discard its top `n` cards (not Flygon's mill after a Knock Out, in its owner's
+  opponent's turn). Other discards from the deck do not trigger it.
 - **Looking at the bottom of the deck.** `Op::LookBottom(n)` is `LookTop` from the other end (private reveal,
   cards go to `held`).
 - **"Choose 1".** `Op::ChooseMode` (kind 22, answered with `ChooseNumber(i)`): list the modes in the
@@ -483,8 +498,9 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
     instead of `FlipUntilTailsTimes` when the text's damage is printed and the flips come after `AttackDamage`; the latter is a
     bonus op that multiplies the damage), `RevealTopTimes`, `RevealFromHand`, `PlaceOwnCountersForDamage`.
   - Knock Outs and boards: `KnockOutChosen`, `KnockOutEachHpAtMost`, `ShuffleOppIntoDeck`, `ShuffleMyBenchedIntoDeck`,
-    `ScoopUpBench`, `DevolveToHand` (the top card goes to the hand; `turn::end_conditions_on_stage_change`; a Knock Out resolves after), `SwapThisWithHeld`
-    (Ditto: keeps Special Conditions, unlike evolving), `DamageEachPer { amount, target, per }`.
+    `ScoopUpBench`, `DevolveToHand` (the top card goes to the hand; `turn::end_conditions_on_stage_change`; a Knock Out resolves after),
+    `DamageEachPer { amount, target, per }`. `Search` with `Dest::SwapThis` puts the found card in place of this Pokémon's top
+    card (Ditto, Palafin: keeps Special Conditions, unlike evolving; the old card goes into the deck).
   - Looking: `LookOppPrize`, `LookOppTop(n)` (the cards wait in `held`, private to the owner), `HeldBackInOrder(who)` (held
     cards back on top of a deck, the first one chosen on top; also Deduction Kit, Ciphermaniac, Raifort, Time Manipulation).
   - Attacks: `CopyOppAnyAttack` (never offers an attack that copies an attack), `CostIfDamaged`, `LockThisAttackUntilLeaves`.

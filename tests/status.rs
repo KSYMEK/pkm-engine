@@ -111,7 +111,7 @@ fn status_cards_lists_missing_texts_per_card() {
         assert!(["attack", "ability", "rule"].contains(&fields[1]), "{line}");
     }
     assert!(lines.contains(
-        &"Milotic\tability\tYour opponent's Pokémon in play and all attached cards can't be put into your opponent's hand."
+        &"Team Rocket's Bother-Bot\trule\tTurn 1 of your opponent's face-down Prize cards face up and choose a random card from your opponent's hand. Your opponent reveals that card. You may have your opponent switch those cards. (That Prize card remains face up for the rest of the game.)"
     ));
     assert!(!lines.iter().any(|l| l.starts_with("Ultra Ball\t")));
 }

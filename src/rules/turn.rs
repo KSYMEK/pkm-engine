@@ -126,6 +126,7 @@ fn offer_abilities(state: &mut State, player: usize, slot: Slot, c: CardId, evol
         let name_limit = match ability_trigger(c, index) {
             Some(Trigger::OnBenchFromHand { name_limit }) if !evolved => name_limit,
             Some(Trigger::OnEvolveFromHand { name_limit }) if evolved => name_limit,
+            Some(Trigger::OnEvolveOrKnockedOut) if evolved => None,
             _ => continue,
         };
         if name_limit.is_some_and(|n| state.flags.ability_names_used.iter().any(|u| u == n))
@@ -145,9 +146,11 @@ fn offer_abilities(state: &mut State, player: usize, slot: Slot, c: CardId, evol
     }
 }
 
-/// Does the evolution card `c` evolve from the Pokémon `mon` (by name)?
+/// Does the evolution card `c` evolve from the Pokémon `mon` (by name), and may it be put into
+/// play so (`passive::may_enter_play`)?
 pub(crate) fn evolves_onto(c: CardId, mon: &InPlay) -> bool {
     card(c).evolves_from.as_deref() == Some(mon.top().name.as_str())
+        && passive::may_enter_play(c, None)
 }
 
 /// The one path for evolving (the Evolve action, Rare Candy, effects that evolve from the deck):
@@ -338,6 +341,7 @@ pub(super) fn legal_actions(state: &State) -> Vec<Action> {
         let benchable = |c| {
             (card(c).is_basic_pokemon() || from_hand_ability(state, c).is_some())
                 && !passive::hand_locked(state, state.current, c)
+                && passive::may_enter_play(c, None)
         };
         for c in unique_in_hand(state, benchable) {
             out.push(Action::PlayBasic(c));
@@ -391,6 +395,7 @@ pub(super) fn legal_actions(state: &State) -> Vec<Action> {
     }
     let evolutions = unique_in_hand(state, |c| {
         matches!(card(c).stage(), Some(Stage::Stage1 | Stage::Stage2))
+            && passive::may_enter_play(c, None)
     });
     for c in evolutions {
         for target in in_play_slots(state) {

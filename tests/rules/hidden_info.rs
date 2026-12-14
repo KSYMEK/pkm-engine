@@ -1780,3 +1780,41 @@ fn pleasing_present_shows_the_opponents_hand_only_to_them() {
     assert_eq!(game.legal_actions(), vec![Action::Done]);
     assert_eq!(game.observe(0).decision, [8, token(delibird), attach]);
 }
+
+#[test]
+fn zero_to_hero_search_is_private_until_palafin_ex_is_on_the_board() {
+    let (finizen, palafin, palafin_ex) =
+        (print("TWM", "59"), print("TWM", "60"), print("TWM", "61"));
+    let water = energy(EnergyType::Water);
+    let reveal = EventKind::Reveal as i32 + 1;
+    // Palafin (Retreat Cost 1) retreats to the Bench, and its Ability is used.
+    let step = |deck: Vec<CardId>| {
+        let mut s = observe_base(3);
+        let mut mon = in_play(palafin, &[water]);
+        mon.cards = vec![finizen, palafin];
+        s.players[0].active = Some(mon);
+        s.players[0].bench = vec![InPlay::new(charmander(), 0)];
+        s.players[0].deck = deck;
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Retreat { to: 0 }).unwrap();
+        game.step(&Action::Yes).unwrap();
+        game
+    };
+    let (mut hit, miss) = (step(vec![water, palafin_ex]), step(vec![water, water]));
+    assert_eq!(deck_search_owner(&hit.state), Some(0));
+    assert_eq!(hit.observe(0).choices[..2], [token(palafin_ex), 0]);
+    // The opponent can't tell a deck with Palafin ex from one without.
+    assert_eq!(hit.observe(1), miss.observe(1));
+    hit.step(&Action::ChooseCard(palafin_ex)).unwrap();
+    // On the board, both players see it.
+    for player in [0, 1] {
+        let obs = hit.observe(player);
+        let shown: Vec<i32> = obs
+            .events
+            .iter()
+            .filter(|r| r[0] == reveal)
+            .map(|r| r[2])
+            .collect();
+        assert_eq!(shown, vec![token(palafin_ex)]);
+    }
+}

@@ -542,6 +542,10 @@ pub enum Dest {
     OppBench,
     /// Into the opponent's deck, which is shuffled (`FromOppHand` only).
     DeckShuffle,
+    /// In place of the top card of the Pokémon whose effect runs (damage, Energy, Tool,
+    /// conditions, markers and turns in play stay); the old card goes into the deck (`Search`
+    /// only; Ditto's Surprisingly Transform, Palafin's Zero to Hero).
+    SwapThis,
 }
 
 /// One step of an effect program.
@@ -1322,10 +1326,6 @@ pub enum Op {
     /// Choice (`PromptKind::Heal`): 1 of the opponent's Pokémon of `target` (`OppAny`) its effects
     /// reach and every card on it go into their deck, which is shuffled (Shiftry's Reversing Gust).
     ShuffleOppIntoDeck(Target),
-    /// No choice: the held Pokémon card replaces the top card of this Pokémon (damage, Energy,
-    /// Tool, conditions, markers and turns in play stay) and the old card goes into the deck.
-    /// Nothing happens when nothing is held (Ditto's Surprisingly Transform).
-    SwapThisWithHeld,
     /// No choice: flip a coin until tails; the frame's `times` is the number of heads. Unlike
     /// `FlipUntilTailsTimes` it stands after `AttackDamage` and never multiplies the damage.
     FlipUntilTailsHeads,
@@ -1854,7 +1854,6 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         | Op::LockPoisonedRetreatNextTurn
         | Op::UseDiscardedSupporter
         | Op::MillOppTimes
-        | Op::SwapThisWithHeld
         | Op::FlipUntilTailsHeads
         | Op::CostIfDamaged(_)
         | Op::DevolveToHand(_)
@@ -1927,6 +1926,9 @@ pub enum Trigger {
     /// after it, so Energy moved to the Bench can reach the next Active (Heavy Baton, Miraidon's
     /// Photon Cord, Huntail's Diver's Catch).
     OnKnockedOutCards(KoCards),
+    /// Ability: offered like `OnEvolveFromHand`, and also run (without a question) like
+    /// `OnKnockedOut { active_only: true }` (Flygon's Sandy Flapping).
+    OnEvolveOrKnockedOut,
 }
 
 /// Which Knocked Out Pokémon an `OnKnockedOutCards` reaction takes cards from.
@@ -2461,6 +2463,12 @@ pub enum Passive {
     /// Ability: as long as this Pokémon has the named Tool attached, it is of exactly these types
     /// (`passive::types`; Iron Treads).
     IsTypesWithTool(&'static str, &'static [EnergyType]),
+    /// Ability: this card is put into play only by the effect of the named Ability
+    /// (`passive::may_enter_play`; Palafin ex's Hero's Spirit, "Zero to Hero").
+    OnlyFromEffect(&'static str),
+    /// Ability: the opponent's Pokémon in play and their attached cards can't be put into the
+    /// opponent's hand (`passive::in_play_to_hand_locked`; Milotic's Mentally Calm).
+    OppInPlayNoHand,
 }
 
 #[derive(Debug)]
@@ -2783,6 +2791,7 @@ mod tests {
                     | Trigger::OnDamagedActive
                     | Trigger::OnKnockedOut { .. }
                     | Trigger::OnKnockedOutCards(_)
+                    | Trigger::OnEvolveOrKnockedOut
             ) {
                 let any = e.ops.iter().any(|op| matches!(op, Op::Require(_)));
                 assert!(!any, "Require in an attack or reaction program: {text}");

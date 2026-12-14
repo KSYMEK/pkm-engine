@@ -43,6 +43,13 @@ fn fits_here(state: &State, f: &EffectFrame, filter: Filter, c: CardId) -> bool 
     fits(Filter::Pokemon, c) && card(c).types.iter().any(|t| attached.contains(t))
 }
 
+/// May this effect put card `c` where `dest` puts it? The Bench and a swap put it into play
+/// (`passive::may_enter_play`: Palafin ex only by Zero to Hero).
+pub(super) fn may_put(f: &EffectFrame, dest: Dest, c: CardId) -> bool {
+    !matches!(dest, Dest::Bench | Dest::OppBench | Dest::SwapThis)
+        || passive::may_enter_play(c, Some(f.source))
+}
+
 /// Options of a deck choice op right now.
 pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
     let me = &state.players[f.owner];
@@ -55,7 +62,8 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             if !room {
                 return Vec::new();
             }
-            choose_or_done(distinct(&f.held, |c| fits(filter, c)), !f.held.is_empty())
+            let found = distinct(&f.held, |c| fits(filter, c) && may_put(f, dest, c));
+            choose_or_done(found, !f.held.is_empty())
         }
         Op::Search {
             zone: z,
@@ -74,6 +82,7 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
                 fits_here(state, f, filter, c)
                     && recoverable(z, c)
                     && (!distinct_types || new_type(c))
+                    && may_put(f, dest, c)
             });
             // A deck search may fail (hidden zone); a card in the public discard must be taken,
             // but "up to" with more than one lets the player stop after the first.
@@ -116,10 +125,17 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             if state.players[opp].bench.len() >= passive::bench_limit(state, opp) {
                 return Vec::new();
             }
-            choose(distinct(&f.held, |c| fits(Filter::BasicPokemon, c)), true)
+            let found = distinct(&f.held, |c| {
+                fits(Filter::BasicPokemon, c) && may_put(f, Dest::OppBench, c)
+            });
+            choose(found, true)
         }
         // The held cards are a Knocked Out Pokémon's, public: asked only when one passes.
-        Op::MayHeldToHand(filter) if f.held.iter().any(|&c| fits(filter, c)) => {
+        // Milotic: the Knocked Out Pokémon's cards are still in play.
+        Op::MayHeldToHand(filter)
+            if f.held.iter().any(|&c| fits(filter, c))
+                && !passive::in_play_to_hand_locked(state, f.owner) =>
+        {
             vec![Action::Yes, Action::Done]
         }
         _ => Vec::new(),
@@ -141,9 +157,13 @@ fn discard_top(state: &mut State, player: usize) -> Option<CardId> {
 
 /// The one path for "discard from the opponent's deck": their top card goes to their discard pile
 /// (public); `None` for an empty deck. Ferrothorn's Startling Drop: the card discarded from their
-/// deck answers by discarding from the attacker's. Plain discards, so no answer to the answer.
+/// deck answers by discarding from the attacker's, only in the miller's turn ("during your
+/// opponent's turn"; not Flygon's Knock Out mill). Plain discards, so no answer to the answer.
 fn mill_opp_top(state: &mut State, owner: usize) -> Option<CardId> {
     let c = discard_top(state, 1 - owner)?;
+    if state.current != owner {
+        return Some(c);
+    }
     let back = passive::card_passives(c).iter().find_map(|p| match p {
         Passive::MillBack(k) => Some(*k),
         _ => None,
@@ -403,6 +423,17 @@ pub(super) fn apply(state: &mut State, owner: usize, source: Source, op: Op, act
                     }
                 }
                 Dest::Held => frame(state).held.push(*c),
+                Dest::SwapThis => {
+                    let slot = this_slot(frame(state));
+                    let me = &mut state.players[owner];
+                    let mon = me.slot_mut(slot).expect("this Pokémon is in play");
+                    let old = mem::replace(mon.cards.last_mut().expect("never empty"), *c);
+                    me.deck.push(old);
+                    // The new card is on the board now, so both players see it.
+                    if !reveals(&source) {
+                        push_event(state, public_event(EventKind::Reveal, owner, Some(*c), 0));
+                    }
+                }
                 Dest::AttachThis => unreachable!("only HeldSearch attaches to this Pokémon"),
                 Dest::Discard | Dest::DeckBottom | Dest::OppBench | Dest::DeckShuffle => {
                     unreachable!("Search never discards, shuffles in or benches for the opponent")

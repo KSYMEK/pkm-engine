@@ -2062,8 +2062,7 @@ pub(super) fn add_all(m: &mut Table) {
         attack(vec![
             Op::AttackDamage,
             Op::FlipOrStop,
-            search(Zone::Deck, Filter::Pokemon, 1, Dest::Held),
-            Op::SwapThisWithHeld,
+            search(Zone::Deck, Filter::Pokemon, 1, Dest::SwapThis),
             Op::ShuffleDeck,
         ]),
     );

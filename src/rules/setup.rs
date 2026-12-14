@@ -2,7 +2,7 @@
 
 use rand_chacha::ChaCha8Rng;
 
-use super::passive::card_passives;
+use super::passive::{card_passives, may_enter_play};
 use super::{MAX_BENCH, OPENING_HAND, PRIZE_COUNT, shuffle};
 use crate::actions::Action;
 use crate::cards::{CardId, card};
@@ -16,7 +16,13 @@ use crate::state::{
 // ponytail: the Ability is optional, so a hand with only Cinderace may start with it or mulligan;
 // the mulligan loop in `deal` runs before any decision, so that choice would need a rework of it.
 fn can_start(c: CardId) -> bool {
-    card(c).is_basic_pokemon() || card_passives(c).contains(&Passive::StartActiveFromHand)
+    is_basic(c) || card_passives(c).contains(&Passive::StartActiveFromHand)
+}
+
+/// A Basic Pokémon that may be put into play at setup (`passive::may_enter_play`); a hand without
+/// one is a mulligan.
+fn is_basic(c: CardId) -> bool {
+    card(c).is_basic_pokemon() && may_enter_play(c, None)
 }
 
 /// One `ChooseCard` per distinct Pokémon in hand passing `ok` (duplicates do not multiply actions).
@@ -38,7 +44,7 @@ pub(super) fn legal_actions(state: &State, player: usize, decision: Decision) ->
         Decision::SetupBench => {
             let mut out = Vec::new();
             if state.players[player].bench.len() < MAX_BENCH {
-                out.extend(in_hand(state, player, |c| card(c).is_basic_pokemon()));
+                out.extend(in_hand(state, player, is_basic));
             }
             out.push(Action::Done);
             out
@@ -57,10 +63,7 @@ pub(super) fn draw(state: &mut State, player: usize, n: usize) {
 }
 
 fn has_basic(state: &State, player: usize) -> bool {
-    state.players[player]
-        .hand
-        .iter()
-        .any(|&c| card(c).is_basic_pokemon())
+    state.players[player].hand.iter().any(|&c| is_basic(c))
 }
 
 pub(super) fn remove_from_hand(state: &mut State, player: usize, c: CardId) {

@@ -7,8 +7,8 @@ use rand_chacha::ChaCha8Rng;
 use super::{
     EffectFrame, attach_from_hand, blocked, choose, choose_or_done, discard_attacker_energy,
     discard_card, discard_tool, distinct, energy, energy_owner, fits, frame, has_energy,
-    move_source, next_op, open_to_hand_energy, public_event, push_event, reachable, shuffle_deck,
-    side_player, slot_actions, take, takes_ko_cards, target_slots, this_slot, zone,
+    move_source, next_op, open_to_hand_energy, passive, public_event, push_event, reachable,
+    shuffle_deck, side_player, slot_actions, take, takes_ko_cards, target_slots, this_slot, zone,
 };
 use crate::actions::{Action, Side};
 use crate::cards::CardId;
@@ -209,7 +209,9 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         Op::DiscardEnergyThis { count, filter } if f.count < count => {
             choose(energy_of(state, f.owner, Slot::Active, filter), false)
         }
-        Op::EnergyToHand(filter) if f.count == 0 => {
+        Op::EnergyToHand(filter)
+            if f.count == 0 && !passive::in_play_to_hand_locked(state, f.owner) =>
+        {
             choose(energy_of(state, f.owner, Slot::Active, filter), false)
         }
         // After Yes (count 1): which attached Energy, one at a time.
@@ -371,13 +373,22 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         },
         // A Pokémon with a matching Energy card that the effect reaches (a Trainer shield such as
         // Fraxure's keeps it out), then one of those cards.
+        // Milotic: not from a Pokémon whose owner's hand is locked.
         Op::EnergyToHandFrom(t, filter) => match energy_owner(state, f, t) {
-            None => slot_actions(reachable(
-                state,
-                f,
-                slots_with_energy(state, f.owner, t, filter),
-            )),
-            Some((p, s)) if f.count == 0 => choose(energy_of(state, p, s, filter), false),
+            None => {
+                let slots = slots_with_energy(state, f.owner, t, filter);
+                let open = |&(side, _): &(Side, Slot)| {
+                    !passive::in_play_to_hand_locked(state, side_player(side, f.owner))
+                };
+                slot_actions(reachable(
+                    state,
+                    f,
+                    slots.into_iter().filter(open).collect(),
+                ))
+            }
+            Some((p, s)) if f.count == 0 && !passive::in_play_to_hand_locked(state, p) => {
+                choose(energy_of(state, p, s, filter), false)
+            }
             Some(_) => Vec::new(),
         },
         // A held card first (`discarded` remembers it), then the Pokémon it goes to. The cards
@@ -513,7 +524,10 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             let Some(active) = opp.active.as_ref() else {
                 return Vec::new();
             };
-            if f.count >= n || shielded_for(state, f) {
+            if f.count >= n
+                || shielded_for(state, f)
+                || passive::in_play_to_hand_locked(state, 1 - f.owner)
+            {
                 return Vec::new();
             }
             choose(distinct(&active.energy, |_| true), false)
@@ -591,6 +605,8 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
                 frame(state).times = Some(discarded);
             }
         }
+        // Milotic: the Energy stays.
+        Op::EnergyThisTo(Zone::Hand) if passive::in_play_to_hand_locked(state, owner) => {}
         Op::EnergyThisTo(z) => {
             let active = state.players[owner].active.as_mut();
             let all = active.map(|a| mem::take(&mut a.energy)).unwrap_or_default();

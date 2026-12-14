@@ -3437,3 +3437,197 @@ fn mep_psyduck_damp_blocks_self_ko_abilities_on_both_sides() {
         assert!(!can_use(&game, Slot::Active));
     }
 }
+
+fn flygon() -> CardId {
+    print("PFL", "53")
+}
+
+#[test]
+fn sandy_flapping_mills_two_on_evolving_or_on_a_knock_out_in_the_active_spot() {
+    let evolve = Action::Evolve {
+        card: flygon(),
+        target: Slot::Bench(0),
+    };
+    let mut s = ability_base();
+    s.players[0].bench = vec![InPlay::new(print("PFL", "52"), 0)];
+    s.players[0].hand = vec![flygon()];
+    // The top of a deck is its last card.
+    s.players[1].deck = vec![lillie(), water(), dark()];
+    let mut game = Game::from_state(s.clone(), 1);
+    // Not an Ability to use: offered once Flygon evolved from the hand.
+    game.step(&evolve).unwrap();
+    assert_eq!(game.legal_actions(), vec![Action::Yes, Action::Done]);
+    game.step(&Action::Yes).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[1].deck, vec![lillie()]);
+    assert_eq!(game.state.players[1].discard, vec![dark(), water()]);
+    assert_eq!(
+        logged(&game, EventKind::Ability),
+        vec![(0, Some(flygon()), 0)]
+    );
+    assert_eq!(
+        logged(&game, EventKind::Discard),
+        vec![(1, Some(dark()), 0), (1, Some(water()), 0)]
+    );
+    assert!(!can_use(&game, Slot::Bench(0)));
+    // Declined: nothing is discarded.
+    let mut game = Game::from_state(s, 1);
+    game.step(&evolve).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert_eq!(game.state.players[1].deck.len(), 3);
+    assert!(logged(&game, EventKind::Discard).is_empty());
+
+    // Their Flygon (150 HP) is the defender; my deck is [Lillie, Ferrothorn, Dark].
+    let ferrothorn = print("CRI", "63");
+    let board = |flygon_damage: u16| {
+        let mut mon = InPlay::new(flygon(), 0);
+        mon.damage = flygon_damage;
+        let mut s = setup(with_energy(dragapult(), &[EnergyType::Water]), mon);
+        s.players[0].deck = vec![lillie(), dark(), ferrothorn];
+        s.players[1].bench = vec![InPlay::new(charmander(), 0)];
+        s
+    };
+    let promote = |game: &mut Game| {
+        while !game.state.pending.is_empty() {
+            game.step(&mine_slot(Slot::Bench(0))).unwrap();
+        }
+    };
+    // Knocked Out in the Active Spot by Jet Headbutt (70): my top 2 cards, without a question.
+    // Ferrothorn's Startling Drop answers only in its owner's opponent's turn: their deck keeps
+    // its 10 cards but for the draw of their turn.
+    let mut game = Game::from_state(board(80), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    promote(&mut game);
+    assert_eq!(game.state.players[0].deck, vec![lillie()]);
+    assert_eq!(game.state.players[0].discard, vec![ferrothorn, dark()]);
+    assert_eq!(game.state.players[1].deck.len(), 9);
+    assert!(logged(&game, EventKind::Discard).contains(&(0, Some(ferrothorn), 0)));
+    // Not Knocked Out: nothing.
+    let mut game = Game::from_state(board(0), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.state.players[0].deck.len(), 3);
+    // Knocked Out by Poison at the Pokémon Checkup, not by an attack: nothing.
+    let mut s = board(140);
+    s.players[1].active.as_mut().unwrap().poisoned = true;
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::EndTurn).unwrap();
+    promote(&mut game);
+    assert!(game.state.players[1].active.as_ref().unwrap().top_card() == charmander());
+    assert_eq!(game.state.players[0].deck.len(), 3);
+    // Knocked Out on the Bench by Kaboom Needles (50 to each): nothing. Ferrothorn 30C 104 also
+    // Knocks itself Out.
+    let needles = with_energy(print("30C", "104"), &[EnergyType::Metal; 2]);
+    let mut s = setup(needles, InPlay::new(kangaskhan(), 0));
+    s.players[0].bench = vec![InPlay::new(charmander(), 0)];
+    s.players[0].deck = vec![lillie(), dark(), water()];
+    let mut mon = InPlay::new(flygon(), 0);
+    mon.damage = 100;
+    s.players[1].bench = vec![mon];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(1)).unwrap();
+    promote(&mut game);
+    assert!(game.state.players[1].discard.contains(&flygon()));
+    assert_eq!(game.state.players[0].deck.len(), 3);
+}
+
+fn milotic() -> InPlay {
+    InPlay::new(print("TWM", "50"), 0)
+}
+
+#[test]
+fn mentally_calm_keeps_the_opponents_pokemon_out_of_their_hand() {
+    // Scoop Up Cyclone: not playable against their Milotic; mine does not stop me.
+    let cyclone = print("TWM", "162");
+    let mut s = ability_base();
+    s.players[0].hand = vec![cyclone];
+    s.players[0].bench = vec![milotic()];
+    assert!(
+        Game::from_state(s.clone(), 1)
+            .legal_actions()
+            .contains(&Action::PlayTrainer(cyclone))
+    );
+    s.players[0].bench.clear();
+    s.players[1].bench = vec![milotic()];
+    assert!(
+        !Game::from_state(s, 1)
+            .legal_actions()
+            .contains(&Action::PlayTrainer(cyclone))
+    );
+
+    // Meowth ex's Tuck Tail: the damage, but Meowth ex stays with its Energy.
+    let meowth_ex = in_play(meowth(), &[water(); 3]);
+    let mut s = setup(meowth_ex, InPlay::new(kangaskhan(), 0));
+    s.players[1].bench = vec![milotic()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 60)]);
+    let me = &game.state.players[0];
+    assert_eq!(me.active.as_ref().unwrap().energy, vec![water(); 3]);
+    assert!(me.hand.is_empty());
+
+    // Mega Greninja ex's Ninja Spinner: the Water can't go to the hand, so no bonus is offered.
+    let greninja = in_play(print("CRI", "22"), &[water(); 2]);
+    let mut s = setup(greninja, InPlay::new(kangaskhan(), 0));
+    s.players[1].bench = vec![milotic()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.state.turn, 4);
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 120)]);
+    assert_eq!(
+        game.state.players[0].active.as_ref().unwrap().energy,
+        vec![water(); 2]
+    );
+
+    // My Milotic stops my Claydol's Devolution Ray: Drakloak stays evolved, the damage stays.
+    let fighting = energy(EnergyType::Fighting);
+    let claydol = in_play(print("CRI", "47"), &[fighting]);
+    let (dreepy, drakloak) = (print("TWM", "128"), drakloak());
+    let mut s = setup(claydol, evolved(&[dreepy, drakloak], &[]));
+    s.players[0].bench = vec![milotic()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    let theirs = &game.state.players[1];
+    assert_eq!(
+        theirs.active.as_ref().unwrap().cards,
+        vec![dreepy, drakloak]
+    );
+    assert_eq!(theirs.active.as_ref().unwrap().damage, 50);
+    assert_eq!(theirs.hand.len(), 1);
+
+    // Gengar's Infinite Shadow: Knocked Out, it goes to the discard pile instead.
+    let gengar = print("POR", "50");
+    let mut mon = InPlay::new(gengar, 0);
+    mon.damage = 60;
+    let mut s = setup(with_energy(dragapult(), &[EnergyType::Water]), mon);
+    s.players[0].bench = vec![milotic()];
+    s.players[1].bench = vec![InPlay::new(charmander(), 0)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&mine_slot(Slot::Bench(0))).unwrap();
+    let theirs = &game.state.players[1];
+    assert!(theirs.discard.contains(&gengar));
+    assert!(!theirs.hand.contains(&gengar));
+
+    // Huntail's Diver's Catch: the Knocked Out Froakie's Water is not offered for their hand.
+    let froakie_mon = in_play(froakie(), &[water(), water()]);
+    let mut s = setup(with_energy(dragapult(), &[EnergyType::Water]), froakie_mon);
+    s.players[0].bench = vec![milotic()];
+    s.players[1].bench = vec![InPlay::new(huntail(), 0)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert!(promotes_next(&game));
+    let theirs = &game.state.players[1];
+    assert!(theirs.hand.is_empty());
+    assert_eq!(
+        sorted(theirs.discard.clone()),
+        sorted(vec![froakie(), water(), water()])
+    );
+
+    // Archeops's Ancient Wing can't start against my own Milotic's lock on their hand.
+    let mut s = ability_base();
+    s.players[0].active = Some(InPlay::new(print("WHT", "51"), 0));
+    s.players[1].active = Some(evolved(&[dreepy, drakloak], &[]));
+    assert!(can_use(&Game::from_state(s.clone(), 1), Slot::Active));
+    s.players[0].bench = vec![milotic()];
+    assert!(!can_use(&Game::from_state(s, 1), Slot::Active));
+}

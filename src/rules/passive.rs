@@ -20,7 +20,7 @@ use crate::cards::{CardId, EnergyType, Stage, all_cards, card};
 use crate::effects::{
     Filter, MarkerKind, Op, Passive, Trigger, attack_effect_at, effect, rule_effect,
 };
-use crate::state::{Absent, InPlay, Slot, Special, State};
+use crate::state::{Absent, InPlay, Slot, Source, Special, State};
 
 /// A Mega Evolution Pokémon ex (Custom Vest).
 const MEGA_EX: Filter = Filter::AllOf(&[Filter::HasSubtype("MEGA"), Filter::PokemonEx]);
@@ -537,6 +537,23 @@ pub(crate) fn self_ko_blocked(state: &State) -> bool {
 /// Does a working Patrat of either player stop damage counters from being moved?
 pub(crate) fn counters_cant_move(state: &State) -> bool {
     (0..2).any(|p| any_in_play(state, p, Passive::CountersCantMove))
+}
+
+/// Milotic's Mentally Calm: may `player`'s Pokémon in play and their attached cards not go into
+/// `player`'s hand? The one check of every way from play into the hand.
+pub(crate) fn in_play_to_hand_locked(state: &State, player: usize) -> bool {
+    any_in_play(state, 1 - player, Passive::OppInPlayNoHand)
+}
+
+/// May card `c` be put into play by `by` (`None`: from the hand, at setup, by evolving)? Palafin
+/// ex's Hero's Spirit allows only the Ability it names; a rule of the card, not of a Pokémon in
+/// play, so no Ability lock lifts it. The one check of every way a card enters play.
+pub(crate) fn may_enter_play(c: CardId, by: Option<Source>) -> bool {
+    card_passives(c).iter().all(|p| match p {
+        Passive::OnlyFromEffect(name) => matches!(by, Some(Source::Ability { card: a, index, .. })
+            if card(a).abilities.get(index as usize).is_some_and(|x| x.name == *name)),
+        _ => true,
+    })
 }
 
 /// Does `player` have a Tera Pokémon in play?

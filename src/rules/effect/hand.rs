@@ -5,6 +5,7 @@ use std::mem;
 use rand::RngExt;
 use rand_chacha::ChaCha8Rng;
 
+use super::deck::may_put;
 use super::{
     EffectFrame, choose, choose_or_done, count, discard_card, distinct, draw_cards, fits,
     flip_coin, frame, holds, next_op, passive, players, private_event, public_event, push_event,
@@ -117,9 +118,14 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             Vec::new()
         }
         Op::FromOppHand {
-            max, min, filter, ..
+            max,
+            min,
+            filter,
+            dest,
         } if f.count < max => choose(
-            distinct(&state.players[1 - f.owner].hand, |c| fits(filter, c)),
+            distinct(&state.players[1 - f.owner].hand, |c| {
+                fits(filter, c) && may_put(f, dest, c)
+            }),
             f.count >= min,
         ),
         Op::DrawUntil { hand, may: true } if f.count == 0 => {

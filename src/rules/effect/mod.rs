@@ -281,7 +281,7 @@ fn candy_slots(state: &State, owner: usize, c: CardId) -> Vec<(Side, Slot)> {
         return Vec::new();
     };
     // Potent Glare: a Pokémon with an Ability can't be played from the hand, Rare Candy included.
-    if passive::hand_locked(state, owner, c) {
+    if passive::hand_locked(state, owner, c) || !passive::may_enter_play(c, None) {
         return Vec::new();
     }
     target_slots(state, owner, Target::MyBasic, |m| {
@@ -347,10 +347,30 @@ pub(crate) fn can_start(state: &State, owner: usize, source: &Source, ops: &[Op]
             }
             // Patrat: an effect that only moves damage counters can't start.
             Op::MoveCounters { .. } if passive::counters_cant_move(state) => return false,
+            // Milotic: nor one that starts by putting cards from play into a locked hand.
+            op if to_locked_hand(state, owner, *op) => return false,
             _ => break,
         }
     }
     true
+}
+
+/// Would `op` put cards from play into a hand Milotic locks (`passive::in_play_to_hand_locked`)?
+/// For `can_start` and `MayFor`; the ops check the lock themselves too.
+fn to_locked_hand(state: &State, owner: usize, op: Op) -> bool {
+    let locked = |p| passive::in_play_to_hand_locked(state, p);
+    match op {
+        Op::ScoopUpChosen
+        | Op::ScoopUpBench
+        | Op::ReturnThisToHand
+        | Op::Devolve(_)
+        | Op::EnergyToHand(_)
+        | Op::EnergyThisTo(Zone::Hand) => locked(owner),
+        Op::DevolveChosenToHand(Target::OppAny | Target::OppActive)
+        | Op::EnergyToHandFrom(Target::OppAny | Target::OppActive, _)
+        | Op::OppEnergyToHand(_) => locked(1 - owner),
+        _ => false,
+    }
 }
 
 /// True when an attack's text forbids it now: every condition of one of its `CantUseIf` holds, or
@@ -543,7 +563,15 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             })
             .map(Action::ChooseNumber)
             .collect(),
-        // "You may ...".
+        // "You may ...", not when the op it covers would put cards into a hand Milotic locks (no
+        // free bonus).
+        Op::MayFor { ops: 1.., .. }
+            if ops(&f.source)
+                .get(f.pc as usize + 1)
+                .is_some_and(|&next| to_locked_hand(state, f.owner, next)) =>
+        {
+            Vec::new()
+        }
         Op::MayFor { .. } => vec![Action::Yes, Action::Done],
         _ => Vec::new(),
     }
@@ -1128,7 +1156,6 @@ fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
         | Op::DiscardStadium
         | Op::KnockOut(_)
         | Op::KnockOutEachHpAtMost(_)
-        | Op::SwapThisWithHeld
         | Op::DiscardPokemon(_)
         | Op::TeamAttackLock { .. }
         | Op::SwitchThisToActive

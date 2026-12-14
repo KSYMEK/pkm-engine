@@ -109,7 +109,12 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         }
         // The Pokémon in the discard pile first, then the Pokémon it replaces (of the same kind).
         Op::SwapWithDiscard(filter) => match f.discarded {
-            None => choose(distinct(&me.discard, |c| fits(filter, c)), false),
+            None => choose(
+                distinct(&me.discard, |c| {
+                    fits(filter, c) && passive::may_enter_play(c, Some(f.source))
+                }),
+                false,
+            ),
             Some(_) if filter == Filter::BasicPokemon => {
                 slot_actions(target_slots(state, f.owner, Target::MyBasic, |_| true))
             }
@@ -174,7 +179,10 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             vec![Action::Yes, Action::Done]
         }
         Op::MayShuffleThisIntoDeck if f.count == 0 => vec![Action::Yes, Action::Done],
-        Op::ScoopUpChosen | Op::ScoopUpBench if f.count == 0 => {
+        // Milotic: none of the owner's Pokémon may go into their hand.
+        Op::ScoopUpChosen | Op::ScoopUpBench
+            if f.count == 0 && !passive::in_play_to_hand_locked(state, f.owner) =>
+        {
             let target = match op {
                 Op::ScoopUpBench => Target::MyBench,
                 _ => Target::MyAny,
@@ -273,24 +281,6 @@ fn shuffle_this_into_deck(state: &mut State, rng: &mut ChaCha8Rng, owner: usize)
     me.deck.extend(mon.energy);
     me.deck.extend(mon.tool);
     shuffle_deck(state, rng, owner);
-}
-
-/// The held Pokémon card takes the place of this Pokémon's top card; the old card goes into the
-/// deck (a `ShuffleDeck` follows). Everything else on the Pokémon stays. Nothing happens when
-/// no card is held.
-fn swap_this_with_held(state: &mut State, owner: usize) {
-    let f = frame(state);
-    let slot = this_slot(f);
-    let Some(new) = f.held.pop() else {
-        return;
-    };
-    let mon = state.players[owner]
-        .slot_mut(slot)
-        .expect("this Pokémon is in play");
-    let old = mem::replace(mon.cards.last_mut().expect("a stack is never empty"), new);
-    state.players[owner].deck.push(old);
-    // The new card is on the board now, so both players see it.
-    push_event(state, public_event(EventKind::Reveal, owner, Some(new), 0));
 }
 
 /// This Pokémon (the Ability's holder) leaves play: its Energy, Tool and any cards under its top
@@ -559,6 +549,8 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
         }
         Op::ShuffleThisIntoDeck => shuffle_this_into_deck(state, rng, owner),
         Op::ThisToDeckTop => this_to_deck_top(state, owner),
+        // Milotic: the attacker stays.
+        Op::ReturnThisToHand if passive::in_play_to_hand_locked(state, owner) => {}
         Op::ReturnThisToHand => {
             let me = &mut state.players[owner];
             let mon = me.active.take().expect("the attacker is Active");
@@ -582,7 +574,6 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
                 }
             }
         }
-        Op::SwapThisWithHeld => swap_this_with_held(state, owner),
         Op::KnockOut(target) => {
             let (player, slot) = match target {
                 Target::This => (owner, this_slot(frame(state))),

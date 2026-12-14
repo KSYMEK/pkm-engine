@@ -340,11 +340,13 @@ pub(super) fn apply(state: &mut State, owner: usize, op: Op, action: &Action) {
                 // `DiscardEnergyFromHealed` reads it (Super Potion).
                 frame(state).attached = Some((p, *slot));
             }
+            // Milotic: the Energy stays.
+            let to_hand = energy_to_hand && !passive::in_play_to_hand_locked(state, p);
             let mon = state.players[p].slot_mut(*slot).expect("in play");
             if recover {
                 mon.recover_all();
             }
-            if energy_to_hand && healed > 0 {
+            if to_hand && healed > 0 {
                 let energy = mem::take(&mut mon.energy);
                 for e in energy {
                     state.players[p].hand.push(e);
