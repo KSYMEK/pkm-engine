@@ -1207,6 +1207,7 @@ fn amulet_of_hope_searches_on_knock_out() {
     s.players[0].prizes = vec![water()];
     let mut game = attack_with(s, 0);
     assert!(!game.is_over());
+    game.step(&Action::ChooseCard(water())).unwrap();
     game.step(&Action::Done).unwrap();
     assert!(game.is_over());
     assert!(game.state.effects.is_empty());

@@ -648,8 +648,8 @@ fn the_current_player_orders_the_knock_out_reactions() {
     game.step(&Action::Yes).unwrap();
     assert_eq!(all_cards(&game), before);
     assert_eq!(game.state.players[1].hand, vec![water(); 3]);
-    // Then Heavy Baton has only the Grass left to move.
-    assert_eq!(options(&game), (vec![grass], true));
+    // Then Heavy Baton has only the Grass left to move (at least one: a Tool's "up to").
+    assert_eq!(options(&game), (vec![grass], false));
     game.step(&Action::ChooseCard(grass)).unwrap();
     game.step(&mine(Slot::Bench(1))).unwrap();
     assert!(promotes_next(&game));
@@ -711,12 +711,14 @@ fn knocked_out_cards_go_to_each_reaction_in_turn() {
     let mut game = attack(s, 0);
     assert_eq!(game.result(), None);
     game.step(&Action::ChooseCard(heavy_baton)).unwrap();
+    game.step(&Action::ChooseCard(grass)).unwrap();
+    game.step(&mine(Slot::Bench(0))).unwrap();
     game.step(&Action::Done).unwrap();
     assert_eq!(game.legal_actions(), vec![Action::Yes, Action::Done]);
     game.step(&Action::Done).unwrap();
     assert_eq!(game.result(), Some(GameResult::Win(0)));
     assert!(game.state.effects.is_empty());
-    let all = vec![print("DRI", "60"), water(), grass, heavy_baton];
+    let all = vec![print("DRI", "60"), water(), heavy_baton];
     assert_eq!(sorted(game.state.players[1].discard.clone()), sorted(all));
     // Togekiss's Wonder Kiss coin comes with the Prize cards, after Heavy Baton: heads takes the
     // last Prize card, and the cards Heavy Baton left go to the discard pile.
@@ -726,14 +728,16 @@ fn knocked_out_cards_go_to_each_reaction_in_turn() {
     let mut s = setup(with_energy(print("SSP", "72"), &[Water; 3]), snorlax);
     s.players[1].bench = vec![mon(froakie())];
     s.players[0].prizes.truncate(2);
-    let game = attack(s, 0);
+    let mut game = attack(s, 0);
+    game.step(&Action::ChooseCard(water())).unwrap();
+    game.step(&mine(Slot::Bench(0))).unwrap();
     assert!(logged(&game, EventKind::CoinFlip).is_empty());
     let heads = coin_seed(&game.state, &Action::Done, true);
     let mut game = Game::from_state(game.state.clone(), heads);
     game.step(&Action::Done).unwrap();
     assert_eq!(game.result(), Some(GameResult::Win(0)));
     assert!(game.state.effects.is_empty());
-    let all = vec![print("TWM", "136"), water(), grass, heavy_baton];
+    let all = vec![print("TWM", "136"), grass, heavy_baton];
     assert_eq!(sorted(game.state.players[1].discard.clone()), sorted(all));
 }
 
@@ -835,6 +839,8 @@ fn a_nested_attack_knock_out_feeds_heavy_baton_then_divers_catch() {
         Action::ChooseCard(snorlax),
         Action::Attack(1),
         Action::ChooseCard(baton),
+        Action::ChooseCard(water()),
+        mine(Slot::Bench(1)),
         Action::Done,
         Action::Done,
     ] {
