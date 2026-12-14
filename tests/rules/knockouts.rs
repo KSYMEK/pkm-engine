@@ -245,12 +245,20 @@ fn durable_body_survives_on_heads() {
     let game = attack(s, 0);
     assert_eq!(hits(&game, 1), vec![(Some(ape), 30)]);
     assert!(logged(&game, EventKind::CoinFlip).is_empty());
-    // Survival Brace works first at full HP: no coin, the Brace is used up.
+    // With Survival Brace at full HP, the owner orders them: the coin first (best for them,
+    // https://compendium.pokegym.net/ruling/1014/). Heads saves it and the Brace stays; tails,
+    // the Brace saves it and is used up.
+    let brace = print("TWM", "164");
     let mut braced = mon(ape);
-    braced.tools = vec![print("TWM", "164")];
-    let game = attack(duel(blade(), braced), 0);
-    assert_eq!(hits(&game, 1), vec![(Some(ape), 140)]);
-    assert!(logged(&game, EventKind::CoinFlip).is_empty());
+    braced.tools = vec![brace];
+    let s = duel(blade(), braced);
+    for (heads, tools) in [(true, vec![brace]), (false, vec![])] {
+        let mut game = Game::from_state(s.clone(), coin_seed(&s, &attack0, heads));
+        game.step(&attack0).unwrap();
+        assert_eq!(hits(&game, 1), vec![(Some(ape), 140)]);
+        assert_eq!(logged(&game, EventKind::CoinFlip).len(), 1);
+        assert_eq!(game.state.players[1].active.as_ref().unwrap().tools, tools);
+    }
 }
 
 fn briar() -> CardId {

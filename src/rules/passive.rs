@@ -1521,9 +1521,9 @@ pub(crate) fn coin_prevents(state: &State, player: usize, slot: Slot) -> bool {
 }
 
 /// Step 6: attack damage `d` that would Knock the Pokémon at (`player`, `slot`) Out. At full HP it
-/// keeps 10 HP instead, by its Ability (Sturdy) or else one of its Tools (the first Survival
-/// Brace). Otherwise Durable Body flips a coin (the holder's player flips; heads: 10 HP left). Only
-/// one of them applies, the full-HP ones first. Returns the damage and the Tool used up.
+/// keeps 10 HP instead by its Ability (Sturdy); else Durable Body flips a coin (the holder's player
+/// flips; heads: 10 HP left); else, at full HP, one of its Tools (the first Survival Brace). Only
+/// one of them applies. Returns the damage and the Tool used up.
 pub(crate) fn survives(
     state: &mut State,
     rng: &mut ChaCha8Rng,
@@ -1538,20 +1538,22 @@ pub(crate) fn survives(
     if d == 0 || d < left {
         return (d, None);
     }
-    if mon.damage == 0 {
-        if has_passive(state, player, slot, Passive::SurvivesAtFullHp) {
-            return (left.saturating_sub(10), None);
-        }
-        let tools = tool_passives(state, mon);
-        if let Some(i) = tools
-            .iter()
-            .position(|&p| p == Some(Passive::SurvivesAtFullHp))
-        {
-            return (left.saturating_sub(10), Some(mon.tools[i]));
-        }
+    let full = mon.damage == 0;
+    if full && has_passive(state, player, slot, Passive::SurvivesAtFullHp) {
+        return (left.saturating_sub(10), None);
     }
+    let tools = tool_passives(state, mon);
+    let brace = tools
+        .iter()
+        .position(|&p| p == Some(Passive::SurvivesAtFullHp))
+        .map(|i| mon.tools[i]);
+    // The owner orders Durable Body and Survival Brace: the coin first, so heads keeps the Brace.
+    // ponytail: never worse for the owner, so there is no decision
     if has_passive(state, player, slot, Passive::SurvivesOnHeads) && flip_coin(state, rng, player) {
         return (left.saturating_sub(10), None);
+    }
+    if full && brace.is_some() {
+        return (left.saturating_sub(10), brace);
     }
     (d, None)
 }

@@ -265,7 +265,7 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   of the first of its card reactions to resolve; `effect::finish` hands what the frame leaves to the next one, then
   to the discard pile. Heavy Baton and Photon Cord are not pushed when no Benched Pokémon stays in play.
 - **Coin-flip survival.** A "flip a coin to stay at 10 HP" Ability (Annihilape's Durable Body) lives in
-  `survives` (step 6), after Sturdy and Survival Brace; the coin is a public event from the game RNG, so
+  `survives` (step 6), after Sturdy and before Survival Brace; the coin is a public event from the game RNG, so
   `deal_attack_damage` and `survives` take `rng` and flip only when the hit would be a Knock Out.
 - **Coin-flip prevention.** "Flip a coin. If heads, prevent that damage" (Fezandipiti, Cinccino ex) is
   `passive::coin_prevents`, right after `damage_taken` in the same `Ignore` block; no coin when the damage is 0.
@@ -691,8 +691,9 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   Knocks Out the Active; it adds to Unown's and to "more Prize cards" Abilities.
 - Brave Bangle and Maximum Belt work only against an Active `ex`, and are off under Jamming Tower.
 - Iron Crown ex's Cobalt Command adds +20 per working Ability, for Future Pokémon other than Iron Crown ex.
-- Durable Body flips only when the damage would Knock Out the Pokémon, after Sturdy and Survival Brace; no coin if
-  one of them already saved it.
+- Durable Body flips only when the damage would Knock Out the Pokémon, after Sturdy (no coin if it saved it) and
+  before Survival Brace: the owner orders them (https://compendium.pokegym.net/ruling/1014/), and the coin first is
+  never worse for them, so there is no decision. Heads keeps the Brace; tails, the Brace saves it at full HP.
 - Gale Thrust counts every move from the Bench to the Active Spot this turn: retreat, Switch, Prime Catcher and
   promotion after a Knock Out. A move made before the Pokémon evolved does not count (ruling 2265).
 - "Once during your turn, when this Pokémon moves ..." Abilities (`Trigger::OnMove`) are offered after the

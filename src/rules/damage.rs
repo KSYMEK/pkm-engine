@@ -23,8 +23,8 @@ use crate::state::{EventKind, Slot, Source, State, public_event, push_event};
 /// 4. the defender's side, all in `passive::damage_taken`: markers, Abilities, Tool, Bench
 ///    shields, Stadium;
 /// 5. a Benched Tera Pokémon takes nothing (so step 4 is not run for it: no Berry is used up);
-/// 6. Knocked Out: at full HP 10 HP are left (`passive::survives`: Sturdy, Survival Brace), else
-///    Durable Body flips a coin (`rng`), heads leaves 10 HP.
+/// 6. Knocked Out: 10 HP are left (`passive::survives`) at full HP by Sturdy, else on heads by
+///    Durable Body's coin (`rng`), else at full HP by Survival Brace.
 ///
 /// A used-up Tool (Berry, Survival Brace) is discarded after the Damage event.
 /// `ignore` skips Weakness and/or Resistance (step 3) or the whole defender's side (step 4).
