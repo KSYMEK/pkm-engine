@@ -380,7 +380,10 @@ mod tests {
     use std::fs;
 
     use crate::MAX_TURNS;
-    use crate::observe::{FlatObs, flatten};
+    use crate::observe::{
+        DECISION_FEATS, DECK_SIZE, EVENT_FEATS, EVENT_ROWS, FlatObs, GLOBAL_FEATS, MAX_CHOICES,
+        MAX_DISCARD, MAX_ENERGY, MAX_HAND, POKEMON_FEATS, PRIZES, SLOTS, STACK, flatten,
+    };
     use crate::state::InPlay;
     use crate::testing::{blank_state, print};
 
@@ -405,22 +408,23 @@ mod tests {
     /// Row `i` of a batch as a one-row `FlatObs`.
     fn obs_row(f: &FlatObs, i: usize) -> FlatObs {
         let r = |v: &Vec<i32>, len: usize| v[i * len..(i + 1) * len].to_vec();
+        let feats = 2 * SLOTS * POKEMON_FEATS;
         FlatObs {
-            hand: r(&f.hand, 60),
-            discard: r(&f.discard, 120),
-            decklist: r(&f.decklist, 60),
-            deck_cards: r(&f.deck_cards, 60),
-            pokemon: r(&f.pokemon, 90),
-            energy: r(&f.energy, 288),
-            pokemon_feats: f.pokemon_feats[i * 612..(i + 1) * 612].to_vec(),
-            global: f.global[i * 29..(i + 1) * 29].to_vec(),
+            hand: r(&f.hand, MAX_HAND),
+            discard: r(&f.discard, 2 * MAX_DISCARD),
+            decklist: r(&f.decklist, DECK_SIZE),
+            deck_cards: r(&f.deck_cards, DECK_SIZE),
+            pokemon: r(&f.pokemon, 2 * SLOTS * STACK),
+            energy: r(&f.energy, 2 * SLOTS * MAX_ENERGY),
+            pokemon_feats: f.pokemon_feats[i * feats..(i + 1) * feats].to_vec(),
+            global: f.global[i * GLOBAL_FEATS..(i + 1) * GLOBAL_FEATS].to_vec(),
             stadium: r(&f.stadium, 1),
-            decision: r(&f.decision, 3),
-            choices: r(&f.choices, 64),
-            events: r(&f.events, 128),
+            decision: r(&f.decision, DECISION_FEATS),
+            choices: r(&f.choices, MAX_CHOICES),
+            events: r(&f.events, EVENT_ROWS * EVENT_FEATS),
             deck_top: r(&f.deck_top, 1),
             deck_top_2: r(&f.deck_top_2, 1),
-            prizes: r(&f.prizes, 12),
+            prizes: r(&f.prizes, 2 * PRIZES),
         }
     }
 
@@ -456,7 +460,7 @@ mod tests {
 
     /// Basic Box and N's Zoroark against Dragapult, attacking whenever possible: rows (written
     /// over the same per-env buffer every step) still equal `Game::observe`, including the
-    /// turn markers in `pokemon_feats` 19-28 and `deck_cards` during a deck search.
+    /// turn markers in `pokemon_feats` 19-31 and `deck_cards` during a deck search.
     #[test]
     fn marker_and_search_rows_match_game_observe() {
         let dragapult = deck("decks/meta/dragapult.txt");
@@ -474,9 +478,11 @@ mod tests {
                 let expected = flatten(&[e.game.observe(e.game.decision_player())]);
                 assert_eq!(obs_row(&batch.obs, i), expected);
                 assert_eq!(row(&batch, i), e.game.action_mask());
-                searches += (batch.obs.deck_cards[i * 60] != 0) as usize;
-                let feats = &batch.obs.pokemon_feats[i * 612..(i + 1) * 612];
-                markers += feats.chunks(34).filter(|f| f[19..] != [0.0; 15]).count();
+                searches += (batch.obs.deck_cards[i * DECK_SIZE] != 0) as usize;
+                let w = 2 * SLOTS * POKEMON_FEATS;
+                let feats = &batch.obs.pokemon_feats[i * w..(i + 1) * w];
+                let marked = |f: &&[f32]| f[19..32] != [0.0; 13];
+                markers += feats.chunks(POKEMON_FEATS).filter(marked).count();
             }
             let mut actions = random_legal(&batch, n, &mut rng);
             for (i, a) in actions.iter_mut().enumerate() {
@@ -640,7 +646,7 @@ mod tests {
                 assert_eq!(batch.reward[i * 2] + batch.reward[i * 2 + 1], 0.0);
                 assert!(batch.reward[i * 2].abs() <= 1.0 && batch.reward[i * 2 + 1].abs() <= 1.0);
                 assert!(!batch.truncated[i], "a normal game end is not truncated");
-                let g = &batch.obs.global[i * 25..(i + 1) * 25];
+                let g = &batch.obs.global[i * GLOBAL_FEATS..(i + 1) * GLOBAL_FEATS];
                 let t = g[0];
                 assert!(t <= 2.0 && (t == 0.0 || (g[8] == 6.0 && g[9] == 6.0)));
                 return;
