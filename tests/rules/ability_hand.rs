@@ -444,3 +444,82 @@ fn excited_turbo_attaches_fire_to_bench() {
     // No Basic Fire Energy in hand: not offered.
     assert!(!can_use(&board(bench(), vec![water()]), Slot::Active));
 }
+
+fn delphox() -> CardId {
+    print("CRI", "13")
+}
+
+fn jellicent() -> CardId {
+    print("DLR", "28")
+}
+
+#[test]
+fn delphox_discards_a_fire_energy_and_draws_to_seven() {
+    let board = |hand: Vec<CardId>| {
+        let mut s = ability_base();
+        s.players[0].bench.push(InPlay::new(delphox(), 0));
+        s.players[0].hand = hand;
+        s.players[0].deck = vec![water(); 10];
+        Game::from_state(s, 1)
+    };
+    // No Basic Fire Energy card in hand: not offered.
+    assert!(!can_use(&board(vec![water(), grass()]), Slot::Bench(0)));
+
+    let mut game = board(vec![fire(), water(), fire(), grass()]);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    // Only a Basic Fire Energy card pays.
+    assert_eq!(game.legal_actions(), vec![Action::ChooseCard(fire())]);
+    game.step(&Action::ChooseCard(fire())).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.discard, vec![fire()]);
+    assert_eq!(me.hand.len(), 7);
+    assert_eq!(me.deck.len(), 10 - 4);
+    assert!(!can_use(&game, Slot::Bench(0)));
+
+    // Already 7 or more after the discard: nothing is drawn.
+    let mut game = board(vec![fire(); 8]);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    game.step(&Action::ChooseCard(fire())).unwrap();
+    assert_eq!(game.state.players[0].hand.len(), 7);
+    assert_eq!(game.state.players[0].deck.len(), 10);
+}
+
+#[test]
+fn jellicent_draws_then_may_put_a_card_on_the_bottom() {
+    let board = |deck: Vec<CardId>| {
+        let mut s = ability_base();
+        s.players[0].bench.push(InPlay::new(jellicent(), 0));
+        s.players[0].hand = vec![grass()];
+        s.players[0].deck = deck;
+        Game::from_state(s, 1)
+    };
+    // An empty deck: not offered (it would draw nothing).
+    assert!(!can_use(&board(vec![]), Slot::Bench(0)));
+
+    let mut game = board(vec![water(), fire()]);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    // The card was drawn; now the question.
+    assert_eq!(game.legal_actions(), vec![Action::Yes, Action::Done]);
+    assert_eq!(
+        sorted(game.state.players[0].hand.clone()),
+        sorted(vec![grass(), fire()])
+    );
+    game.step(&Action::Yes).unwrap();
+    assert_eq!(options(&game), (sorted(vec![grass(), fire()]), false));
+    game.step(&Action::ChooseCard(grass())).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.hand, vec![fire()]);
+    // The bottom of the deck is its first card.
+    assert_eq!(me.deck, vec![grass(), water()]);
+    assert!(!can_use(&game, Slot::Bench(0)));
+
+    // Done: keeps the drawn card.
+    let mut game = board(vec![water(), fire()]);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].hand.len(), 2);
+    assert_eq!(game.state.players[0].deck, vec![water()]);
+}

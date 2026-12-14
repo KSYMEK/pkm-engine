@@ -9,7 +9,7 @@
 use crate::cards::EnergyType;
 use crate::effects::{Cond, Count, Filter, MarkerKind, Op, Passive, Target, Trigger, When};
 
-use abilities::{EVOLVE_ONCE, EVOLVE_WHEN, REACTION, TAKES_LESS};
+use abilities::{ACT_MAY, EVOLVE_ONCE, EVOLVE_WHEN, REACTION, TAKES_LESS};
 
 mod abilities;
 mod board;
@@ -174,6 +174,9 @@ pub(crate) fn ability_template(key: &str, p: &[u16]) -> Option<(&'static str, Tr
         }
         (k, [1, rest @ ..]) if k.starts_with(EVOLVE_WHEN) => {
             return abilities::evolve_template(&k[EVOLVE_WHEN.len()..], rest);
+        }
+        (k, p) if k.starts_with(ACT_MAY) => {
+            return abilities::activated_template(&k[ACT_MAY.len()..], p);
         }
         _ => return None,
     };
@@ -348,6 +351,14 @@ mod tests {
                         evolving += 1;
                         assert!(a.text.contains("from your hand to evolve 1 of"), "{what}");
                         assert!(!ops.is_empty(), "{what}");
+                    }
+                    // Once-per-turn Abilities: leading `Require`s, then the heal.
+                    Trigger::Activated { .. } => {
+                        assert!(matches!(ops.first(), Some(Op::Require(_))), "{what}");
+                        match ops.last() {
+                            Some(Op::Heal { amount, .. }) => assert!(*amount > 0, "{what}"),
+                            _ => panic!("not an activated template op: {what}"),
+                        }
                     }
                     _ => panic!("not a templated Ability: {what}"),
                 }

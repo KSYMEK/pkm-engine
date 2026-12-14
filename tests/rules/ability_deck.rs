@@ -816,3 +816,229 @@ fn buzzing_boost_after_moving_to_active() {
         vec![grass]
     );
 }
+
+fn nincada() -> CardId {
+    print("MEG", "16")
+}
+
+fn ninjask() -> CardId {
+    print("MEG", "17")
+}
+
+fn shedinja() -> CardId {
+    print("MEG", "61")
+}
+
+fn wurmple() -> CardId {
+    print("ASC", "11")
+}
+
+fn silcoon() -> CardId {
+    print("ASC", "12")
+}
+
+fn cascoon() -> CardId {
+    print("ASC", "14")
+}
+
+fn rapidash() -> CardId {
+    print("DRI", "30")
+}
+
+fn morpeko() -> CardId {
+    print("TWM", "72")
+}
+
+fn sawsbuck() -> CardId {
+    print("TEF", "17")
+}
+
+fn jamming_tower() -> CardId {
+    print("TWM", "153")
+}
+
+fn gravity_mountain() -> CardId {
+    print("SSP", "177")
+}
+
+/// Turn 3: my Active `basic` (put into play on turn 1) evolves into `evolution` from my hand;
+/// `bench` Froakie sit on my Bench. The Ability's offer is open.
+fn evolving(basic: CardId, evolution: CardId, bench: usize, deck: Vec<CardId>) -> Game {
+    let mut s = ability_base();
+    s.players[0].active = Some(InPlay::new(basic, 1));
+    s.players[0].hand = vec![evolution];
+    s.players[0].bench = vec![InPlay::new(froakie(), 0); bench];
+    s.players[0].deck = deck;
+    let mut game = Game::from_state(s, 1);
+    let target = Slot::Active;
+    game.step(&Action::Evolve {
+        card: evolution,
+        target,
+    })
+    .unwrap();
+    game
+}
+
+#[test]
+fn ninjask_puts_a_shedinja_onto_the_bench_when_evolving() {
+    let deck = vec![water(), shedinja(), shedinja(), lillie()];
+    let mut game = evolving(nincada(), ninjask(), 0, deck.clone());
+    assert_eq!(game.legal_actions(), vec![Action::Yes, Action::Done]);
+    game.step(&Action::Yes).unwrap();
+    // The Shedinja is a Stage 1: it goes onto the Bench anyway. Two copies are one option.
+    assert_eq!(options(&game), (vec![shedinja()], true));
+    game.step(&Action::ChooseCard(shedinja())).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.bench.len(), 1);
+    assert_eq!(me.bench[0].top_card(), shedinja());
+    assert_eq!(
+        sorted(me.deck.clone()),
+        sorted(vec![water(), shedinja(), lillie()])
+    );
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    assert_eq!(
+        logged(&game, EventKind::Bench),
+        vec![(0, Some(shedinja()), 0)]
+    );
+
+    // Done declines: no search, no shuffle.
+    let mut game = evolving(nincada(), ninjask(), 0, deck.clone());
+    game.step(&Action::Done).unwrap();
+    assert!(in_main(&game));
+    assert!(game.state.players[0].bench.is_empty());
+    assert!(logged(&game, EventKind::Shuffle).is_empty());
+
+    // A full Bench (5 Pokémon): not offered.
+    let game = evolving(nincada(), ninjask(), 5, deck);
+    assert!(in_main(&game));
+    // No Shedinja in the deck: the search may find nothing (the deck is hidden).
+    let mut game = evolving(nincada(), ninjask(), 0, vec![water(), lillie()]);
+    game.step(&Action::Yes).unwrap();
+    assert_eq!(game.legal_actions(), vec![Action::Done]);
+    game.step(&Action::Done).unwrap();
+    assert!(in_main(&game));
+    assert!(game.state.players[0].bench.is_empty());
+}
+
+#[test]
+fn silcoon_puts_a_silcoon_or_a_cascoon_onto_the_bench_when_evolving() {
+    let deck = vec![water(), silcoon(), cascoon(), shedinja()];
+    let mut game = evolving(wurmple(), silcoon(), 0, deck.clone());
+    game.step(&Action::Yes).unwrap();
+    assert_eq!(options(&game), (sorted(vec![silcoon(), cascoon()]), true));
+    game.step(&Action::ChooseCard(cascoon())).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.bench.len(), 1);
+    assert_eq!(me.bench[0].top_card(), cascoon());
+    assert_eq!(
+        sorted(me.deck.clone()),
+        sorted(vec![water(), silcoon(), shedinja()])
+    );
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    // A full Bench: not offered.
+    assert!(in_main(&evolving(wurmple(), silcoon(), 5, deck)));
+}
+
+#[test]
+fn rapidash_draws_a_card() {
+    let board = |deck: Vec<CardId>| {
+        let mut s = ability_base();
+        s.players[0].bench.push(InPlay::new(rapidash(), 0));
+        s.players[0].deck = deck;
+        Game::from_state(s, 1)
+    };
+    // An empty deck: not offered.
+    assert!(!can_use(&board(vec![]), Slot::Bench(0)));
+    let mut game = board(vec![water(), fire()]);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(
+        (me.hand.clone(), me.deck.clone()),
+        (vec![fire()], vec![water()])
+    );
+    // Once per turn.
+    assert!(!can_use(&game, Slot::Bench(0)));
+}
+
+#[test]
+fn morpeko_looks_at_the_top_card_and_may_discard_it() {
+    let board = |deck: Vec<CardId>| {
+        let mut s = ability_base();
+        s.players[0].bench.push(InPlay::new(morpeko(), 0));
+        s.players[0].deck = deck;
+        Game::from_state(s, 1)
+    };
+    // An empty deck: not offered.
+    assert!(!can_use(&board(vec![]), Slot::Bench(0)));
+
+    let mut game = board(vec![water(), fire()]);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    assert_eq!(game.legal_actions(), vec![Action::Yes, Action::Done]);
+    game.step(&Action::Yes).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(
+        (me.discard.clone(), me.deck.clone()),
+        (vec![fire()], vec![water()])
+    );
+    assert_eq!(
+        logged(&game, EventKind::Discard),
+        vec![(0, Some(fire()), 0)]
+    );
+    assert!(!can_use(&game, Slot::Bench(0)));
+
+    // Done: the card goes back on top, the deck is unchanged.
+    let mut game = board(vec![water(), fire()]);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert!(me.discard.is_empty());
+    assert_eq!(me.deck, vec![water(), fire()]);
+    assert!(logged(&game, EventKind::Discard).is_empty());
+    assert!(!can_use(&game, Slot::Bench(0)));
+}
+
+#[test]
+fn sawsbuck_finds_a_stadium() {
+    let board = |deck: Vec<CardId>| {
+        let mut s = ability_base();
+        s.players[0].bench.push(InPlay::new(sawsbuck(), 0));
+        s.players[0].deck = deck;
+        Game::from_state(s, 1)
+    };
+    // An empty deck: not offered.
+    assert!(!can_use(&board(vec![]), Slot::Bench(0)));
+
+    let mut game = board(vec![
+        water(),
+        jamming_tower(),
+        gravity_mountain(),
+        jamming_tower(),
+    ]);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    assert_eq!(
+        options(&game),
+        (sorted(vec![jamming_tower(), gravity_mountain()]), true)
+    );
+    game.step(&Action::ChooseCard(gravity_mountain())).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.hand, vec![gravity_mountain()]);
+    assert_eq!(
+        sorted(me.deck.clone()),
+        sorted(vec![water(), jamming_tower(), jamming_tower()])
+    );
+    // "Reveal": the card found is public.
+    assert_eq!(public_reveals(&game), vec![Some(gravity_mountain())]);
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    assert!(!can_use(&game, Slot::Bench(0)));
+
+    // No Stadium in the deck: the search may find nothing; Done still shuffles.
+    let mut game = board(vec![water(), fire()]);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    assert_eq!(game.legal_actions(), vec![Action::Done]);
+}

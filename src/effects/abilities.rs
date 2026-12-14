@@ -1,7 +1,8 @@
 //! Ability programs of the effect table. Keys are copied verbatim from data/cards.json.
 
 use super::{
-    ACT, Cond, Dest, Filter, Op, Passive, Table, Target, Trigger, Who, Zone, ability, add, search,
+    ACT, Cond, Count, Dest, Filter, Op, Passive, Table, Target, Trigger, Who, Zone, ability, add,
+    search,
 };
 use crate::cards::EnergyType;
 use crate::cards::EnergyType::{
@@ -1643,6 +1644,239 @@ pub(super) fn add_all(m: &mut Table) {
                     target: Target::This,
                 },
                 Op::ShuffleDeck,
+            ],
+        ),
+    );
+    // Ludicolo: Excited Heal
+    add(
+        m,
+        "ludicolo_heals_sixty_only_with_a_grass_mega_ex_in_play",
+        "Once during your turn, if you have any Grass Mega Evolution Pokémon ex in play, you may use this Ability. Heal 60 damage from 1 of your Pokémon.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::InPlay(Filter::MegaExOfType(Grass))),
+                Op::Require(Cond::MyPokemonHasDamage),
+                Op::Heal {
+                    amount: 60,
+                    target: Target::MyAny,
+                },
+            ],
+        ),
+    );
+    // Silvally: Call a Buddy
+    add(
+        m,
+        "silvally_finds_a_supporter_only_with_an_empty_hand",
+        "Once during your turn, if you have no cards in your hand, you may use this Ability. Search your deck for a Supporter card, reveal it, and put it into your hand. Then, shuffle your deck.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::CountAtMost(Count::Hand(Who::Me), 0)),
+                Op::Require(Cond::DeckNotEmpty),
+                search(Zone::Deck, Filter::Supporter, 1, Dest::Hand),
+                Op::ShuffleDeck,
+            ],
+        ),
+    );
+    // Heliolisk: Frilled Generator
+    add(
+        m,
+        "heliolisk_attaches_lightning_to_itself_after_canari",
+        "Once during your turn, if you played Canari from your hand this turn, you may use this Ability. Search your deck for up to 2 Basic Lightning Energy cards and attach them to this Pokémon. Then, shuffle your deck.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::SupporterPlayed("Canari")),
+                Op::Require(Cond::DeckNotEmpty),
+                Op::AttachAny {
+                    zone: Zone::Deck,
+                    max: 2,
+                    min: 0,
+                    filter: Filter::BasicEnergyOfType(Lightning),
+                    target: Target::This,
+                },
+                Op::ShuffleDeck,
+            ],
+        ),
+    );
+    // Crobat (SFA 29): Shadowy Envoy
+    add(
+        m,
+        "crobat_draws_to_eight_after_janines_secret_art",
+        "Once during your turn, if you played Janine's Secret Art from your hand this turn, you may draw cards until you have 8 cards in your hand.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::SupporterPlayed("Janine's Secret Art")),
+                Op::DrawUntil {
+                    hand: 8,
+                    may: false,
+                },
+            ],
+        ),
+    );
+    // Magneton: Overvolt Discharge
+    add(
+        m,
+        "magneton_attaches_three_basic_energy_to_lightning_pokemon_then_knocks_itself_out",
+        "Once during your turn, you may attach up to 3 Basic Energy cards from your discard pile to your Lightning Pokémon in any way you like. If you use this Ability, this Pokémon is Knocked Out.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::InZone(Zone::Discard, Filter::BasicEnergy)),
+                Op::AttachAny {
+                    zone: Zone::Discard,
+                    max: 3,
+                    min: 1,
+                    filter: Filter::BasicEnergy,
+                    target: Target::MyAnyOfType(Lightning),
+                },
+                Op::KnockOut(Target::This),
+            ],
+        ),
+    );
+    // Delphox: Flaring Magic
+    add(
+        m,
+        "delphox_discards_a_fire_energy_and_draws_to_seven",
+        "Once during your turn, you may discard a Basic Fire Energy card from your hand in order to use this Ability. Draw cards until you have 7 cards in your hand.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::InZone(Zone::Hand, Filter::BasicEnergyOfType(Fire))),
+                Op::DiscardFromHand {
+                    count: 1,
+                    filter: Filter::BasicEnergyOfType(Fire),
+                },
+                Op::DrawUntil {
+                    hand: 7,
+                    may: false,
+                },
+            ],
+        ),
+    );
+    // Rapidash: Hurried Gait
+    add(
+        m,
+        "rapidash_draws_a_card",
+        "Once during your turn, you may draw a card.",
+        ability(
+            ACT,
+            vec![Op::Require(Cond::DeckNotEmpty), Op::Draw(Who::Me, 1)],
+        ),
+    );
+    // Florges: Captivating Invitation
+    add(
+        m,
+        "florges_gusts_and_confuses_the_new_active_on_heads",
+        "Once during your turn, you may flip a coin. If heads, switch in 1 of your opponent's Benched Pokémon to the Active Spot, and the new Active Pokémon is now Confused.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::OppHasBench),
+                Op::FlipOrStop,
+                Op::Gust,
+                Op::Inflict(Special::Confused, Target::OppActive),
+            ],
+        ),
+    );
+    // Morpeko: Snack Seek
+    add(
+        m,
+        "morpeko_looks_at_the_top_card_and_may_discard_it",
+        "Once during your turn, you may look at the top card of your deck. You may discard that card.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::DeckNotEmpty),
+                Op::LookTop(1),
+                Op::MayFor { bonus: 0, ops: 1 },
+                Op::HeldToDiscard,
+                Op::HeldToDeckTop,
+            ],
+        ),
+    );
+    // Blissey ex: Happy Switch
+    add(
+        m,
+        "blissey_ex_moves_a_basic_energy_to_another_pokemon",
+        "Once during your turn, you may move a Basic Energy from 1 of your Pokémon to another of your Pokémon.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::MyHasBench),
+                Op::Require(Cond::MyPokemonHasEnergy(Filter::BasicEnergy)),
+                Op::MoveEnergy {
+                    from: Target::MyAny,
+                    to: Target::MyAny,
+                    filter: Filter::BasicEnergy,
+                },
+            ],
+        ),
+    );
+    // Sawsbuck: Changing Seasons
+    add(
+        m,
+        "sawsbuck_finds_a_stadium",
+        "Once during your turn, you may search your deck for a Stadium card, reveal it, and put it into your hand. Then, shuffle your deck.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::DeckNotEmpty),
+                search(Zone::Deck, Filter::Stadium, 1, Dest::Hand),
+                Op::ShuffleDeck,
+            ],
+        ),
+    );
+    // Samurott: Torrential Whirlpool
+    add(
+        m,
+        "samurott_switches_both_active_pokemon",
+        "Once during your turn, you may switch your Active Pokémon with 1 of your Benched Pokémon. If you do, switch out your opponent's Active Pokémon to the Bench. (Your opponent chooses the new Active Pokémon.)",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::MyHasBench),
+                Op::SwitchMine(Target::MyBench),
+                Op::OppChoosesNewActive,
+            ],
+        ),
+    );
+    // Pawmot: Generator's Touch
+    add(
+        m,
+        "pawmot_attaches_lightning_from_the_discard_pile",
+        "Once during your turn, you may use this Ability. Attach a Basic Lightning Energy card from your discard pile to 1 of your Pokémon.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::InZone(
+                    Zone::Discard,
+                    Filter::BasicEnergyOfType(Lightning),
+                )),
+                Op::AttachAny {
+                    zone: Zone::Discard,
+                    max: 1,
+                    min: 1,
+                    filter: Filter::BasicEnergyOfType(Lightning),
+                    target: Target::MyAny,
+                },
+            ],
+        ),
+    );
+    // Jellicent (DLR 28): Deep Sea Draw
+    add(
+        m,
+        "jellicent_draws_then_may_put_a_card_on_the_bottom",
+        "Once during your turn, you may use this Ability. Draw a card. If you do, you may put a card from your hand on the bottom of your deck.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::DeckNotEmpty),
+                Op::Draw(Who::Me, 1),
+                Op::MayFor { bonus: 0, ops: 1 },
+                Op::HandToDeckBottomOne,
             ],
         ),
     );

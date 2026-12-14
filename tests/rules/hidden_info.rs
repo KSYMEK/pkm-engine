@@ -834,3 +834,58 @@ fn love_ball_search_is_private() {
         );
     }
 }
+
+/// Snack Seek looks at the top card for its owner only; the card it discards is public.
+#[test]
+fn snack_seek_top_card_is_private_until_discarded() {
+    let morpeko = print("TWM", "72");
+    let fire = energy(EnergyType::Fire);
+    let reveal = EventKind::Reveal as i32 + 1;
+    let reveals = |rows: &[[i32; 4]; 32]| rows.iter().filter(|r| r[0] == reveal).count();
+    let mut s = observe_base(3);
+    s.players[0].bench.push(InPlay::new(morpeko, 0));
+    s.players[0].deck = vec![froakie(), fire];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::UseAbility {
+        slot: Slot::Bench(0),
+        index: 0,
+    })
+    .unwrap();
+    let (mine, theirs) = (game.observe(0), game.observe(1));
+    assert_eq!(reveals(&mine.events), 1);
+    assert_eq!(reveals(&theirs.events), 0);
+    assert_eq!(theirs.choices, [0; 64]);
+
+    game.step(&Action::Yes).unwrap();
+    let discard = EventKind::Discard as i32 + 1;
+    assert_eq!(game.observe(0).events[31], [discard, 0, token(fire), 0]);
+    assert_eq!(game.observe(1).events[31], [discard, 1, token(fire), 0]);
+}
+
+/// Sawsbuck's search candidates are the owner's only; the Stadium found is revealed to both.
+#[test]
+fn changing_seasons_find_is_public() {
+    let (sawsbuck, tower) = (print("TEF", "17"), print("TWM", "153"));
+    let reveal = EventKind::Reveal as i32 + 1;
+    let reveals = |rows: &[[i32; 4]; 32]| -> Vec<i32> {
+        rows.iter()
+            .filter(|r| r[0] == reveal)
+            .map(|r| r[2])
+            .collect()
+    };
+    let mut s = observe_base(3);
+    s.players[0].bench.push(InPlay::new(sawsbuck, 0));
+    s.players[0].deck = vec![froakie(), tower];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::UseAbility {
+        slot: Slot::Bench(0),
+        index: 0,
+    })
+    .unwrap();
+    assert_eq!(game.observe(0).choices[..2], [token(tower), 0]);
+    assert_eq!(game.observe(1).choices, [0; 64]);
+    game.step(&Action::ChooseCard(tower)).unwrap();
+    for player in [0, 1] {
+        assert_eq!(reveals(&game.observe(player).events), vec![token(tower)]);
+    }
+}

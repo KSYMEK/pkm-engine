@@ -1893,7 +1893,7 @@ fn ability(trigger: Trigger, ops: Vec<Op>) -> Effect {
 }
 
 /// "Once during your turn", with no name limit.
-const ACT: Trigger = Trigger::Activated {
+pub(crate) const ACT: Trigger = Trigger::Activated {
     once_per_turn: true,
     name_limit: None,
 };

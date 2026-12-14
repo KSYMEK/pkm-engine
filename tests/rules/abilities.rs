@@ -1831,3 +1831,474 @@ fn fermented_juice_heals_thirty() {
     // Nothing damaged: not offered.
     assert!(!can_use(&board(vec![grass], 0), Slot::Active));
 }
+
+fn ludicolo() -> CardId {
+    print("PFL", "7")
+}
+
+fn mega_heracross() -> CardId {
+    print("PFL", "4")
+}
+
+fn silvally() -> CardId {
+    print("PBL", "70")
+}
+
+fn judge() -> CardId {
+    print("SVI", "176")
+}
+
+fn heliolisk() -> CardId {
+    print("ASC", "64")
+}
+
+fn canari() -> CardId {
+    print("ASC", "185")
+}
+
+fn crobat() -> CardId {
+    print("SFA", "29")
+}
+
+fn janines_secret_art() -> CardId {
+    print("SFA", "59")
+}
+
+fn magneton() -> CardId {
+    print("SSP", "59")
+}
+
+fn magnemite() -> CardId {
+    print("SSP", "58")
+}
+
+fn florges() -> CardId {
+    print("TWM", "88")
+}
+
+fn shuppet() -> CardId {
+    print("PBL", "33")
+}
+
+fn swadloon() -> CardId {
+    print("WHT", "2")
+}
+
+fn alcremie_ex() -> CardId {
+    print("JTG", "75")
+}
+
+fn blissey_ex() -> CardId {
+    print("TWM", "134")
+}
+
+fn samurott() -> CardId {
+    print("WHT", "23")
+}
+
+fn pawmot() -> CardId {
+    print("DLR", "39")
+}
+
+fn lightning() -> CardId {
+    energy(EnergyType::Lightning)
+}
+
+#[test]
+fn ludicolo_heals_sixty_only_with_a_grass_mega_ex_in_play() {
+    let mut s = ability_base();
+    s.players[0].bench.push(InPlay::new(ludicolo(), 0));
+    s.players[0].active.as_mut().unwrap().damage = 80;
+    // No Grass Mega Evolution Pokémon ex: not offered.
+    assert!(!can_use(&Game::from_state(s.clone(), 1), Slot::Bench(0)));
+    s.players[0].bench.push(InPlay::new(mega_heracross(), 0));
+    let mut game = Game::from_state(s.clone(), 1);
+    assert!(can_use(&game, Slot::Bench(0)));
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    // Only a damaged Pokémon can be healed.
+    assert_eq!(
+        game.legal_actions(),
+        vec![choose_slot(Side::Mine, Slot::Active)]
+    );
+    game.step(&mine_slot(Slot::Active)).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(damage_on(&game, 0, Slot::Active), 20);
+    assert_eq!(
+        logged(&game, EventKind::Heal),
+        vec![(0, Some(charmander()), 60)]
+    );
+    // Once per turn.
+    assert!(!can_use(&game, Slot::Bench(0)));
+    // Nothing damaged: not offered.
+    s.players[0].active.as_mut().unwrap().damage = 0;
+    assert!(!can_use(&Game::from_state(s, 1), Slot::Bench(0)));
+}
+
+#[test]
+fn silvally_finds_a_supporter_only_with_an_empty_hand() {
+    let board = |hand: Vec<CardId>, deck: Vec<CardId>| {
+        let mut s = ability_base();
+        s.players[0].bench.push(InPlay::new(silvally(), 0));
+        s.players[0].hand = hand;
+        s.players[0].deck = deck;
+        Game::from_state(s, 1)
+    };
+    let deck = vec![water(), lillie(), judge(), charmander()];
+    // A card in hand: not offered. An empty deck: not offered.
+    assert!(!can_use(
+        &board(vec![water()], deck.clone()),
+        Slot::Bench(0)
+    ));
+    assert!(!can_use(&board(vec![], vec![]), Slot::Bench(0)));
+
+    let mut game = board(vec![], deck);
+    assert!(can_use(&game, Slot::Bench(0)));
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    assert_eq!(options(&game), (sorted(vec![lillie(), judge()]), true));
+    game.step(&Action::ChooseCard(judge())).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.hand, vec![judge()]);
+    assert_eq!(
+        sorted(me.deck.clone()),
+        sorted(vec![water(), lillie(), charmander()])
+    );
+    // "Reveal": the card found is public.
+    assert_eq!(
+        logged(&game, EventKind::Reveal),
+        vec![(0, Some(judge()), 0)]
+    );
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    assert!(!can_use(&game, Slot::Bench(0)));
+}
+
+#[test]
+fn heliolisk_attaches_lightning_to_itself_after_canari() {
+    let board = |supporter: Option<CardId>| {
+        let mut s = ability_base();
+        s.players[0].bench.push(InPlay::new(heliolisk(), 0));
+        s.players[0].deck = vec![water(), lightning(), lightning(), lightning()];
+        s.flags.supporter = supporter;
+        Game::from_state(s, 1)
+    };
+    // No Supporter, or another one, played this turn: not offered.
+    assert!(!can_use(&board(None), Slot::Bench(0)));
+    assert!(!can_use(&board(Some(janines_secret_art())), Slot::Bench(0)));
+
+    let mut game = board(Some(canari()));
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    assert_eq!(
+        game.legal_actions(),
+        vec![Action::ChooseCard(lightning()), Action::Done]
+    );
+    game.step(&Action::ChooseCard(lightning())).unwrap();
+    game.step(&Action::ChooseCard(lightning())).unwrap();
+    // Up to 2, all on Heliolisk: not on the Active.
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.bench[0].energy, vec![lightning(); 2]);
+    assert!(me.active.as_ref().unwrap().energy.is_empty());
+    assert_eq!(sorted(me.deck.clone()), sorted(vec![water(), lightning()]));
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    assert!(!can_use(&game, Slot::Bench(0)));
+
+    // Fewer with Done.
+    let mut game = board(Some(canari()));
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert!(game.state.players[0].bench[0].energy.is_empty());
+}
+
+#[test]
+fn crobat_draws_to_eight_after_janines_secret_art() {
+    let board = |supporter: Option<CardId>| {
+        let mut s = ability_base();
+        s.players[0].bench.push(InPlay::new(crobat(), 0));
+        s.players[0].hand = vec![water(); 3];
+        s.flags.supporter = supporter;
+        Game::from_state(s, 1)
+    };
+    assert!(!can_use(&board(None), Slot::Bench(0)));
+    assert!(!can_use(&board(Some(canari())), Slot::Bench(0)));
+
+    let mut game = board(Some(janines_secret_art()));
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!((me.hand.len(), me.deck.len()), (8, 5));
+    assert!(!can_use(&game, Slot::Bench(0)));
+}
+
+#[test]
+fn magneton_attaches_three_basic_energy_to_lightning_pokemon_then_knocks_itself_out() {
+    let fire = energy(EnergyType::Fire);
+    let board = |discard: Vec<CardId>| {
+        let mut s = ability_base();
+        s.players[0].bench = vec![
+            InPlay::new(magneton(), 0),
+            InPlay::new(magnemite(), 0),
+            InPlay::new(froakie(), 0),
+        ];
+        s.players[0].discard = discard;
+        s.players[1].prizes = vec![water(); 6];
+        Game::from_state(s, 1)
+    };
+    // No Basic Energy card in the discard pile: not offered.
+    assert!(!can_use(&board(vec![charmander()]), Slot::Bench(0)));
+
+    let mut game = board(vec![water(), water(), fire, charmander()]);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    // At least 1: no Done yet. Only Basic Energy cards.
+    assert_eq!(options(&game), (sorted(vec![water(), fire]), false));
+    game.step(&Action::ChooseCard(water())).unwrap();
+    // Only my Lightning Pokémon: Magneton and Magnemite, not the Active or Froakie.
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine_slot(Slot::Bench(0)), mine_slot(Slot::Bench(1))]
+    );
+    game.step(&mine_slot(Slot::Bench(1))).unwrap();
+    assert_eq!(options(&game), (sorted(vec![water(), fire]), true));
+    game.step(&Action::ChooseCard(fire)).unwrap();
+    game.step(&mine_slot(Slot::Bench(1))).unwrap();
+    game.step(&Action::Done).unwrap();
+
+    // Magneton is Knocked Out by an effect: one Prize card for the opponent; Magnemite keeps them.
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.bench.len(), 2);
+    assert_eq!(me.bench[0].top_card(), magnemite());
+    assert_eq!(me.bench[0].energy, vec![water(), fire]);
+    assert!(me.discard.contains(&magneton()));
+    assert_eq!(game.state.players[1].prizes.len(), 5);
+    assert_eq!(me.discard.iter().filter(|&&c| c == water()).count(), 1);
+}
+
+#[test]
+fn florges_gusts_and_confuses_the_new_active_on_heads() {
+    let board = |bench: Vec<InPlay>| {
+        let mut s = ability_base();
+        s.players[0].bench.push(InPlay::new(florges(), 0));
+        s.players[1].bench = bench;
+        s
+    };
+    // No Benched Pokémon to switch in: not offered.
+    assert!(!can_use(
+        &Game::from_state(board(vec![]), 1),
+        Slot::Bench(0)
+    ));
+
+    let s = board(vec![
+        InPlay::new(froakie(), 0),
+        InPlay::new(kangaskhan(), 0),
+    ]);
+    let tails = coin_seed(&s, &use_ability(Slot::Bench(0)), false);
+    let mut game = Game::from_state(s.clone(), tails);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(
+        game.state.players[1].active.as_ref().unwrap().top_card(),
+        charmander()
+    );
+    assert!(!can_use(&game, Slot::Bench(0)));
+
+    let heads = coin_seed(&s, &use_ability(Slot::Bench(0)), true);
+    let mut game = Game::from_state(s.clone(), heads);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    assert_eq!(
+        game.legal_actions(),
+        vec![
+            choose_slot(Side::Theirs, Slot::Bench(0)),
+            choose_slot(Side::Theirs, Slot::Bench(1)),
+        ]
+    );
+    game.step(&choose_slot(Side::Theirs, Slot::Bench(1)))
+        .unwrap();
+    assert!(in_main(&game));
+    let opp = &game.state.players[1];
+    let new_active = opp.active.as_ref().unwrap();
+    assert_eq!(new_active.top_card(), kangaskhan());
+    assert_eq!(new_active.rotation, Some(Rotation::Confused));
+    // The Pokémon that went to the Bench is not Confused.
+    assert_eq!(opp.bench[1].top_card(), charmander());
+    assert_eq!(opp.bench[1].rotation, None);
+
+    // An Active that effects of Abilities can't reach (Shuppet): no switch and no Confusion.
+    let mut s = s;
+    s.players[1].active = Some(InPlay::new(shuppet(), 0));
+    let mut game = Game::from_state(s, heads);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    assert!(in_main(&game));
+    let opp = &game.state.players[1];
+    assert_eq!(opp.active.as_ref().unwrap().top_card(), shuppet());
+    assert_eq!(opp.active.as_ref().unwrap().rotation, None);
+    assert!(opp.bench.iter().all(|m| m.rotation.is_none()));
+}
+
+#[test]
+fn swadloon_heals_twenty_from_the_active() {
+    let board = |active: u16, bench: u16| {
+        let mut s = ability_base();
+        s.players[0].active.as_mut().unwrap().damage = active;
+        let mut hurt = InPlay::new(froakie(), 0);
+        hurt.damage = bench;
+        s.players[0].bench = vec![InPlay::new(swadloon(), 0), hurt];
+        Game::from_state(s, 1)
+    };
+    let mut game = board(50, 30);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    // No choice: the Active is healed, the Bench is not.
+    assert!(in_main(&game));
+    assert_eq!(damage_on(&game, 0, Slot::Active), 30);
+    assert_eq!(damage_on(&game, 0, Slot::Bench(1)), 30);
+    assert_eq!(
+        logged(&game, EventKind::Heal),
+        vec![(0, Some(charmander()), 20)]
+    );
+    assert!(!can_use(&game, Slot::Bench(0)));
+    // Less damage than 20: all of it. A damaged Bench does not count: not offered.
+    let mut game = board(10, 30);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    assert_eq!(damage_on(&game, 0, Slot::Active), 0);
+    assert!(!can_use(&board(0, 30), Slot::Bench(0)));
+}
+
+#[test]
+fn alcremie_ex_heals_thirty_from_one_pokemon() {
+    let board = |active: u16, bench: u16| {
+        let mut s = ability_base();
+        s.players[0].active.as_mut().unwrap().damage = active;
+        let mut hurt = InPlay::new(froakie(), 0);
+        hurt.damage = bench;
+        s.players[0].bench = vec![InPlay::new(alcremie_ex(), 0), hurt];
+        Game::from_state(s, 1)
+    };
+    let mut game = board(20, 50);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine_slot(Slot::Active), mine_slot(Slot::Bench(1))]
+    );
+    game.step(&mine_slot(Slot::Bench(1))).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(damage_on(&game, 0, Slot::Bench(1)), 20);
+    assert_eq!(damage_on(&game, 0, Slot::Active), 20);
+    assert!(!can_use(&game, Slot::Bench(0)));
+    // Nothing damaged: not offered.
+    assert!(!can_use(&board(0, 0), Slot::Bench(0)));
+}
+
+#[test]
+fn blissey_ex_moves_a_basic_energy_to_another_pokemon() {
+    let fire = energy(EnergyType::Fire);
+    let board = |active: Vec<CardId>| {
+        let mut s = ability_base();
+        s.players[0].active.as_mut().unwrap().energy = active;
+        s.players[0].bench = vec![InPlay::new(blissey_ex(), 0), InPlay::new(froakie(), 0)];
+        Game::from_state(s, 1)
+    };
+    // No Basic Energy on any Pokémon: not offered.
+    assert!(!can_use(&board(vec![]), Slot::Bench(0)));
+    // Blissey ex alone has nobody to move it to: not offered.
+    let mut s = ability_base();
+    let mut alone = InPlay::new(blissey_ex(), 0);
+    alone.energy = vec![water()];
+    s.players[0].active = Some(alone);
+    assert!(!can_use(&Game::from_state(s, 1), Slot::Active));
+
+    let mut game = board(vec![water(), fire]);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    game.step(&mine_slot(Slot::Active)).unwrap();
+    game.step(&Action::ChooseCard(water())).unwrap();
+    game.step(&mine_slot(Slot::Bench(1))).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.active.as_ref().unwrap().energy, vec![fire]);
+    assert_eq!(me.bench[1].energy, vec![water()]);
+    // Once per turn, even with Energy left to move.
+    assert!(!can_use(&game, Slot::Bench(0)));
+}
+
+#[test]
+fn samurott_switches_both_active_pokemon() {
+    let board = |mine_bench: bool, theirs_bench: bool| {
+        let mut s = ability_base();
+        s.players[0].bench = vec![InPlay::new(samurott(), 0)];
+        if mine_bench {
+            s.players[0].bench.push(InPlay::new(froakie(), 0));
+        }
+        if theirs_bench {
+            s.players[1].bench = vec![InPlay::new(froakie(), 0), InPlay::new(kangaskhan(), 0)];
+        }
+        Game::from_state(s, 1)
+    };
+    // Samurott alone: nothing to switch with, not offered.
+    let mut s = ability_base();
+    s.players[0].active = Some(InPlay::new(samurott(), 0));
+    s.players[1].bench = vec![InPlay::new(froakie(), 0)];
+    assert!(!can_use(&Game::from_state(s, 1), Slot::Active));
+
+    let mut game = board(true, true);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    // I may pick Samurott too (any Benched Pokémon).
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine_slot(Slot::Bench(0)), mine_slot(Slot::Bench(1))]
+    );
+    game.step(&mine_slot(Slot::Bench(1))).unwrap();
+    assert_eq!(
+        game.state.players[0].active.as_ref().unwrap().top_card(),
+        froakie()
+    );
+    // Then my opponent chooses their new Active.
+    assert_eq!(game.decision_player(), 1);
+    let theirs_bench = |i| mine_slot(Slot::Bench(i));
+    assert_eq!(game.legal_actions(), vec![theirs_bench(0), theirs_bench(1)]);
+    game.step(&theirs_bench(1)).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.current, 0);
+    let opp = &game.state.players[1];
+    assert_eq!(opp.active.as_ref().unwrap().top_card(), kangaskhan());
+    assert_eq!(opp.bench[1].top_card(), charmander());
+    assert!(!can_use(&game, Slot::Bench(0)));
+
+    // No Benched Pokémon on their side: only mine is switched.
+    let mut game = board(true, false);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    game.step(&mine_slot(Slot::Bench(1))).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(
+        game.state.players[0].active.as_ref().unwrap().top_card(),
+        froakie()
+    );
+    assert_eq!(
+        game.state.players[1].active.as_ref().unwrap().top_card(),
+        charmander()
+    );
+}
+
+#[test]
+fn pawmot_attaches_lightning_from_the_discard_pile() {
+    let board = |discard: Vec<CardId>| {
+        let mut s = ability_base();
+        s.players[0].bench = vec![InPlay::new(pawmot(), 0)];
+        s.players[0].discard = discard;
+        Game::from_state(s, 1)
+    };
+    // Only Basic Lightning Energy counts.
+    assert!(!can_use(&board(vec![water()]), Slot::Bench(0)));
+    let mut game = board(vec![water(), lightning(), lightning()]);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    assert_eq!(game.legal_actions(), vec![Action::ChooseCard(lightning())]);
+    game.step(&Action::ChooseCard(lightning())).unwrap();
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine_slot(Slot::Active), mine_slot(Slot::Bench(0))]
+    );
+    game.step(&mine_slot(Slot::Active)).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.active.as_ref().unwrap().energy, vec![lightning()]);
+    assert_eq!(me.discard, vec![water(), lightning()]);
+    // One card, once per turn.
+    assert!(!can_use(&game, Slot::Bench(0)));
+}

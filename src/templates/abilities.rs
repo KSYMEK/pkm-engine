@@ -1,7 +1,7 @@
 //! Ability templates: damage reactions and "when you play this Pokémon to evolve" offers.
 
 use super::small;
-use crate::effects::{Cond, Filter, Op, Target, Trigger, Who};
+use crate::effects::{ACT, Cond, Dest, Filter, Op, Target, Trigger, Who, Zone, search};
 use crate::state::Special::{Burned, Confused, Poisoned};
 
 /// The test of the "takes N less" Ability template (`tests/rules/shields.rs`).
@@ -84,6 +84,37 @@ pub(super) fn evolve_template(rest: &str, p: &[u16]) -> Option<(&'static str, Tr
             };
             (EVOLVE_TEST, vec![counters])
         }
+        (
+            "Search your deck for a Shedinja and put it onto your Bench. Then, shuffle your deck.",
+            [],
+        ) => {
+            let find = search(Zone::Deck, Filter::NamePrefix("Shedinja"), 1, Dest::Bench);
+            (
+                "ninjask_puts_a_shedinja_onto_the_bench_when_evolving",
+                vec![
+                    Op::Require(Cond::MyBenchSpace),
+                    Op::Require(Cond::DeckNotEmpty),
+                    find,
+                    Op::ShuffleDeck,
+                ],
+            )
+        }
+        (
+            "Search your deck for a Silcoon or a Cascoon and put it onto your Bench. Then, shuffle your deck.",
+            [],
+        ) => {
+            let either =
+                Filter::AnyOf(&[Filter::NamePrefix("Silcoon"), Filter::NamePrefix("Cascoon")]);
+            (
+                "silcoon_puts_a_silcoon_or_a_cascoon_onto_the_bench_when_evolving",
+                vec![
+                    Op::Require(Cond::MyBenchSpace),
+                    Op::Require(Cond::DeckNotEmpty),
+                    search(Zone::Deck, either, 1, Dest::Bench),
+                    Op::ShuffleDeck,
+                ],
+            )
+        }
         _ => return None,
     };
     let trigger = Trigger::OnEvolveFromHand { name_limit: None };
@@ -91,3 +122,38 @@ pub(super) fn evolve_template(rest: &str, p: &[u16]) -> Option<(&'static str, Tr
 }
 
 const EVOLVE_TEST: &str = "evolution_ability_templates";
+
+/// The start of the once-per-turn Ability texts that say "you may" right away. A text that says
+/// "you may use this Ability." first is its own arm (the match is on the whole rest).
+pub(super) const ACT_MAY: &str = "Once during your turn, you may ";
+
+/// The rest of a once-per-turn Ability text: what the Ability does.
+pub(super) fn activated_template(
+    rest: &str,
+    p: &[u16],
+) -> Option<(&'static str, Trigger, Vec<Op>)> {
+    let (test, ops) = match (rest, p) {
+        ("heal # damage from your Active Pokémon.", [n]) => (
+            "swadloon_heals_twenty_from_the_active",
+            vec![
+                Op::Require(Cond::HasHealTarget(Target::MyActive, false)),
+                Op::Heal {
+                    amount: *n,
+                    target: Target::MyActive,
+                },
+            ],
+        ),
+        ("heal # damage from # of your Pokémon.", [n, 1]) => (
+            "alcremie_ex_heals_thirty_from_one_pokemon",
+            vec![
+                Op::Require(Cond::MyPokemonHasDamage),
+                Op::Heal {
+                    amount: *n,
+                    target: Target::MyAny,
+                },
+            ],
+        ),
+        _ => return None,
+    };
+    Some((test, ACT, ops))
+}
