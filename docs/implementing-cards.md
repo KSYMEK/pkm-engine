@@ -329,12 +329,15 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   attack frame (`attack_damage::frame_coins`, `FlipBranch`); `Yes` puts back the frame's `CoinStart` (pc, stopped,
   bonus, times, mode_end) and flips again, once per turn (`TurnFlags::coins_reflipped`, not observed).
 - **Evolving.** Every evolution (Evolve action, Rare Candy, from the deck) goes through
-  `turn::evolve`; it clears conditions and attack-effect markers and offers `OnEvolveFromHand` Abilities.
+  `turn::evolve`; it ends what the next item says and offers `OnEvolveFromHand` Abilities.
 - **What ends on an evolve or devolve.** Every evolve and devolve path (`turn::evolve`, `Op::Devolve`,
   `Op::DevolveOpp`, and any new devolve op) calls `turn::end_conditions_on_stage_change` once its top
   card changed, never `InPlay::clear_conditions` or `end_attack_effects` itself: Special Conditions end,
   evolving keeps a Trainer's protection (`SafeFromEx`), devolving ends every marker, and a Confused
-  Pokémon stays Confused under Dizzying Valley.
+  Pokémon stays Confused under Dizzying Valley, with its Confusion damage counters. Poison and Confusion
+  end only through `InPlay::set_poisoned` / `set_rotation` (`recover_all` calls them), which drop the
+  damage counters `Op::ConditionCounters` set (`InPlay::poison_counters` / `confusion_counters`, not
+  observed).
 - **Moving damage counters.** `Op::MoveCounters` does nothing, and a card whose only effect it is cannot be
   played, while an Ability with `Passive::CountersCantMove` (Patrat) is in play; the check is
   `passive::counters_cant_move`, called from the counters executor and from playability.
@@ -439,8 +442,9 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
 - An attack that uses a Supporter's effect (Supernatural Shapeshifter, Look-Alike Show) uses it only when the card
   could be played from its user's hand now, other than the one-Supporter-a-turn rule. The effect is the attack's and
   still the Supporter's, so an effect shield against attacks (Mist Energy) and a shield against the opponent's
-  Supporters (Fraxure) both stop it. Haughty Order offers only Pokémon with an attack that could be used, and not
-  attacks that copy an attack themselves.
+  Supporters (Fraxure) both stop it. The card is not played, so "instead of discarding it" (Caretaker, Tate & Liza's
+  Training) moves nothing. Haughty Order offers only Pokémon with an attack that could be used, and not attacks
+  that copy an attack themselves.
 - Backtrack Badge: the Confusion coin and an `AttackFlip` marker's coin are not "coins for an attack"; flipping again
   starts the op over (a bonus counts from zero); `Done` keeps the Badge for later in the turn; ops that deal damage
   between coins (`DamageFlipEach`, `DamageToFlips`) never ask.

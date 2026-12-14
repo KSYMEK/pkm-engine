@@ -113,11 +113,13 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
         } => {
             let drew = n > 0 && !state.players[owner].deck.is_empty();
             draw_cards(state, owner, n);
-            let source = frame(state).source;
+            let f = frame(state);
+            let (source, used) = (f.source, f.by_attack);
             let Source::Trainer(played) = source else {
                 panic!("only a Trainer keeps itself");
             };
-            let named = holds(state, owner, &source, Cond::StadiumNamed(stadium));
+            // An attack that uses the card's effect did not play it: it keeps nothing.
+            let named = !used && holds(state, owner, &source, Cond::StadiumNamed(stadium));
             let pos = state.players[owner]
                 .discard
                 .iter()

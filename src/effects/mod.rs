@@ -1127,7 +1127,8 @@ pub enum Op {
     TrainerCoinNextTurn,
     /// Draw `n` cards. If any were drawn and a Stadium with `stadium` in its name is in play, the
     /// played Trainer card goes from the discard pile back to the hand (`to_deck` false) or into
-    /// the deck, which is then shuffled (`to_deck` true) (Caretaker, Tate & Liza's Training).
+    /// the deck, which is then shuffled (`to_deck` true) (Caretaker, Tate & Liza's Training). Not
+    /// when an attack uses its effect (`EffectFrame::by_attack`): the card was not played.
     DrawKeepTrainer {
         n: u8,
         stadium: &'static str,

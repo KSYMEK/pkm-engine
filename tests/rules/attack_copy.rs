@@ -1050,3 +1050,29 @@ fn a_used_effect_may_end_the_game() {
     assert_eq!(game.result(), Some(GameResult::Win(0)));
     assert!(game.state.effects.is_empty() && game.state.pending.is_empty());
 }
+
+/// A used Supporter is not played, so "instead of discarding it" does not apply: Tate & Liza's
+/// Training stays in the discard pile (Supernatural Shapeshifter), and Caretaker stays in their
+/// hand while the attacker's own copy in the discard pile does not move (Look-Alike Show).
+#[test]
+fn a_used_supporter_does_not_keep_itself() {
+    let (tate, pyroduct) = (print("DLR", "102"), print("DLR", "94"));
+    let mut s = shapeshift(Some(tate));
+    s.stadium = Some((pyroduct, 1));
+    let game = attacked(s);
+    let me = &game.state.players[0];
+    assert_eq!(me.hand.len(), 2);
+    assert_eq!(me.discard, vec![tate]);
+
+    let (caretaker, center) = (print("TWM", "144"), print("TWM", "146"));
+    let mut s = look_alike(&[caretaker], false);
+    s.stadium = Some((center, 1));
+    s.players[0].discard = vec![caretaker];
+    let mut game = attacked(s);
+    game.step(&Action::ChooseCard(caretaker)).unwrap();
+    let me = &game.state.players[0];
+    assert_eq!(me.hand.len(), 2);
+    assert_eq!(me.discard, vec![caretaker]);
+    assert!(game.state.players[1].hand.contains(&caretaker));
+    assert_eq!(game.state.turn, 4);
+}
