@@ -1,7 +1,8 @@
 //! Attack templates that put Special Conditions on a Pokémon.
 
-use super::{COMPOSED, small, then};
-use crate::effects::{Op, Target, Who};
+use super::{COMPOSED, at_least, at_most, small, then};
+use crate::cards::EnergyType;
+use crate::effects::{Cond, Count, Filter, Op, Target, Who};
 use crate::state::Special;
 use crate::state::Special::{Asleep, Burned, Confused, Paralyzed, Poisoned};
 
@@ -100,6 +101,32 @@ pub(super) fn template(key: &str, p: &[u16]) -> Option<(&'static str, Vec<Op>)> 
             "Your opponent's Active Pokémon is now Confused. Put # damage counters instead of # on that Pokémon for this Special Condition.",
             [n, 3],
         ) => (CONFUSION_COUNTERS, with_counters(Confused, n)?),
+        // A condition that must hold after the damage.
+        (
+            "If you have exactly # Prize card remaining, your opponent's Active Pokémon is now Paralyzed.",
+            [1],
+        ) => {
+            let left = Count::PrizesLeft(Who::Me);
+            let ops = vec![
+                Op::AttackDamage,
+                Op::StopUnless(at_least(left, &1)?),
+                Op::StopUnless(at_most(left, &1)?),
+                Op::Inflict(Paralyzed, Target::OppActive),
+            ];
+            (
+                "electrifying_chance_paralyzes_with_exactly_one_prize_left",
+                ops,
+            )
+        }
+        ("If your opponent's Active Pokémon is a Dragon Pokémon, it is now Paralyzed.", []) => {
+            let dragon = Filter::PokemonOfType(EnergyType::Dragon);
+            let ops = vec![
+                Op::AttackDamage,
+                Op::StopUnless(Cond::OppActiveFits(dragon)),
+                Op::Inflict(Paralyzed, Target::OppActive),
+            ];
+            ("ice_age_paralyzes_a_dragon_pokemon", ops)
+        }
         // The attacker itself.
         ("This Pokémon is now Confused.", []) => (
             "attack_conditions_hit_their_targets",

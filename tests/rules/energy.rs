@@ -5,9 +5,11 @@ use pkm_engine::actions::Action;
 use pkm_engine::cards::{CardId, EnergyType, provides};
 use pkm_engine::game::Game;
 use pkm_engine::state::{Decision, EventKind, InPlay, Slot, State};
-use pkm_engine::testing::{energy, in_main, in_play, logged, print};
+use pkm_engine::testing::{energy, in_main, in_play, logged, options, print};
 
-use crate::common::{charmander, evolved, fezandipiti, hits, kangaskhan, setup, theirs, water};
+use crate::common::{
+    charmander, evolved, fezandipiti, froakie, hits, kangaskhan, mine, setup, sorted, theirs, water,
+};
 
 fn prism() -> CardId {
     print("BLK", "86")
@@ -282,4 +284,76 @@ fn either_type_filters_count_units_once() {
     let stage1 = evolved(&dragapult_line[..2], &[neo_upper()]);
     assert_eq!(storm(&[fire, lightning, water()], Some(stage2)), hit(200));
     assert_eq!(storm(&[fire, lightning, water()], Some(stage1)), hit(100));
+}
+
+#[test]
+fn sunny_assist_moves_all_energy_to_a_chosen_benched_pokemon() {
+    // Castform Sunny Form SSP 20 Sunny Assist (1, [R, C]): 50, then all its Energy go to 1 of
+    // my Benched Pokémon.
+    let castform = print("SSP", "20");
+    let (fire, grass) = (energy(EnergyType::Fire), energy(EnergyType::Grass));
+    let mut s = setup(
+        in_play(castform, &[fire, fire, grass]),
+        InPlay::new(charmander(), 0),
+    );
+    s.players[0].bench = vec![InPlay::new(charmander(), 0), InPlay::new(froakie(), 0)];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(game.state.players[1].active.as_ref().unwrap().damage, 50);
+    // Which Benched Pokémon: the Active is not an option.
+    assert_eq!(game.legal_actions().len(), 2);
+    assert!(game.legal_actions().contains(&mine(Slot::Bench(1))));
+    game.step(&mine(Slot::Bench(1))).unwrap();
+    // Then its cards, one at a time, no `Done`, until none is left (`n: u8::MAX`: all).
+    for (card, left) in [
+        (fire, vec![fire, grass]),
+        (grass, vec![fire, grass]),
+        (fire, vec![fire]),
+    ] {
+        assert_eq!(options(&game), (sorted(left), false));
+        game.step(&Action::ChooseCard(card)).unwrap();
+    }
+    let me = &game.state.players[0];
+    assert!(me.active.as_ref().unwrap().energy.is_empty());
+    assert!(me.bench[0].energy.is_empty());
+    assert_eq!(
+        sorted(me.bench[1].energy.clone()),
+        sorted(vec![fire, fire, grass])
+    );
+    assert_eq!(logged(&game, EventKind::Attach).len(), 3);
+    assert_eq!((game.state.turn, game.state.current), (4, 1));
+    // No Bench: only the damage.
+    s.players[0].bench.clear();
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(
+        game.state.players[0].active.as_ref().unwrap().energy.len(),
+        3
+    );
+    assert!(logged(&game, EventKind::Attach).is_empty());
+    assert_eq!(game.state.turn, 4);
+}
+
+#[test]
+fn backfire_puts_two_fire_energy_into_the_hand() {
+    // Volcanion MEG 25 Backfire (1, [R, R, C]): 130, then 2 Fire Energy attached to it go to
+    // the hand, one choice at a time; the Water stays.
+    let (fire, water) = (energy(EnergyType::Fire), energy(EnergyType::Water));
+    let s = setup(
+        in_play(print("MEG", "25"), &[fire, fire, water]),
+        in_play(print("MEG", "104"), &[]),
+    );
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(game.legal_actions(), vec![Action::ChooseCard(fire)]);
+    game.step(&Action::ChooseCard(fire)).unwrap();
+    assert_eq!(game.legal_actions(), vec![Action::ChooseCard(fire)]);
+    game.step(&Action::ChooseCard(fire)).unwrap();
+    assert_eq!(game.state.players[0].hand, vec![fire, fire]);
+    assert_eq!(
+        game.state.players[0].active.as_ref().unwrap().energy,
+        vec![water]
+    );
+    assert_eq!(logged(&game, EventKind::ToHand).len(), 2);
+    assert_eq!((game.state.turn, game.state.current), (4, 1));
 }

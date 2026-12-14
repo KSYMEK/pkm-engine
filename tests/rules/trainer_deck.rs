@@ -912,3 +912,111 @@ fn raifort_discards_some_of_the_top_five_and_reorders_the_rest() {
     s.players[0].deck.clear();
     assert!(!can_play(&Game::from_state(s, 1), raifort()));
 }
+
+/// Player 0 attacks with `attacker` (given Energy); both decks are `deck` (top = last card).
+fn look_attack(attacker: CardId, types: &[EnergyType], index: u8, deck: Vec<CardId>) -> Game {
+    let mut s = trainer_base(3);
+    let mut mon = InPlay::new(attacker, 0);
+    mon.energy = types.iter().map(|&t| energy(t)).collect();
+    s.players[0].active = Some(mon);
+    s.players[0].deck = deck;
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(index)).unwrap();
+    game
+}
+
+/// Ten cards, top last: the top 8 hold a Charmander and a Froakie, the 2 below hold Froakies.
+fn ten_cards() -> Vec<CardId> {
+    let (w, c, f) = (water(), charmander(), froakie());
+    vec![f, f, w, w, c, w, w, w, w, f]
+}
+
+#[test]
+fn look_at_the_top_and_bench_the_pokemon_found() {
+    // Reuniclus TEF 72 Summoning Gate (0, [C], top 8), Tatsugiri ex SSP 142 Cinnabar Lure
+    // (1, [R, W, D], top 10) and Mega Delphox ex PBL 8 Trick Portal (0, [R], top 9): any number
+    // of the Pokémon looked at go onto the Bench, the rest back into the deck, then a shuffle.
+    let (c, f) = (charmander(), froakie());
+    let mut game = look_attack(print("TEF", "72"), &[EnergyType::Water], 0, ten_cards());
+    // Only the top 8 are seen: the 2 Froakie at the bottom are not.
+    assert_eq!(trainer_options(&game), (sorted(vec![c, f]), true));
+    // Only the owner sees what was looked at.
+    assert!(game.observe(1).choices.iter().all(|&t| t == 0));
+    game.step(&Action::ChooseCard(f)).unwrap();
+    game.step(&Action::ChooseCard(c)).unwrap();
+    // The rest of the cards looked at are not Pokémon: only Done is left.
+    assert_eq!(game.legal_actions(), vec![Action::Done]);
+    game.step(&Action::Done).unwrap();
+    assert!(in_main(&game));
+    let bench: Vec<CardId> = game.state.players[0]
+        .bench
+        .iter()
+        .map(|m| m.top_card())
+        .collect();
+    assert_eq!(bench, vec![f, c]);
+    assert_eq!(game.state.players[0].deck.len(), 8);
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    assert_eq!((game.state.turn, game.state.current), (4, 1));
+
+    // Taking none is allowed: everything goes back.
+    let mut game = look_attack(print("TEF", "72"), &[EnergyType::Water], 0, ten_cards());
+    game.step(&Action::Done).unwrap();
+    assert!(game.state.players[0].bench.is_empty());
+    assert_eq!(game.state.players[0].deck.len(), 10);
+
+    // Tatsugiri looks at all 10: the two Froakie below count too.
+    let fire_water_dark = [EnergyType::Fire, EnergyType::Water, EnergyType::Darkness];
+    let mut game = look_attack(print("SSP", "142"), &fire_water_dark, 1, ten_cards());
+    game.step(&Action::ChooseCard(f)).unwrap();
+    game.step(&Action::ChooseCard(f)).unwrap();
+    game.step(&Action::ChooseCard(f)).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert_eq!(game.state.players[0].bench.len(), 3);
+    assert_eq!(game.state.players[0].deck.len(), 7);
+
+    // Mega Delphox ex: top 9. The Bench holds 4: room for one more only.
+    let mut s = trainer_base(3);
+    let mut delphox = InPlay::new(print("PBL", "8"), 0);
+    delphox.energy = vec![energy(EnergyType::Fire)];
+    s.players[0].active = Some(delphox);
+    s.players[0].bench = vec![InPlay::new(c, 0); 4];
+    s.players[0].deck = ten_cards();
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(trainer_options(&game), (sorted(vec![c, f]), true));
+    game.step(&Action::ChooseCard(c)).unwrap();
+    // The Bench is full: the choice ends by itself.
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].bench.len(), 5);
+    assert_eq!(game.state.players[0].deck.len(), 9);
+
+    // An empty deck: nothing is looked at and nothing is shuffled.
+    let game = look_attack(print("TEF", "72"), &[EnergyType::Water], 0, vec![]);
+    assert!(in_main(&game));
+    assert!(logged(&game, EventKind::Shuffle).is_empty());
+}
+
+#[test]
+fn look_at_the_top_and_reveal_pokemon_into_the_hand() {
+    // Tropius PBL 1 Fruity Aroma (0, [C], top 6): any number of the Pokémon found are revealed
+    // and go into the hand; the rest go back into the deck, then a shuffle.
+    let (c, f) = (charmander(), froakie());
+    let w = water();
+    let deck = vec![c, f, f, w, c, w, f];
+    let mut game = look_attack(print("PBL", "1"), &[EnergyType::Water], 0, deck.clone());
+    // The top 6 are the last six cards: the Charmander at the very bottom is not among them.
+    assert_eq!(trainer_options(&game), (sorted(vec![c, f]), true));
+    game.step(&Action::ChooseCard(c)).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert_eq!(game.state.players[0].hand, vec![c]);
+    assert_eq!(game.state.players[0].deck.len(), 6);
+    // The card taken is revealed (`hidden_info.rs` checks who sees it).
+    assert!(logged(&game, EventKind::Reveal).contains(&(0, Some(c), 0)));
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    // No Pokémon among the top 6: only Done.
+    let mut game = look_attack(print("PBL", "1"), &[EnergyType::Water], 0, vec![w; 8]);
+    assert_eq!(trainer_options(&game), (vec![], true));
+    game.step(&Action::Done).unwrap();
+    assert!(game.state.players[0].hand.is_empty());
+    assert_eq!(game.state.players[0].deck.len(), 8);
+}

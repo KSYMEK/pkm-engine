@@ -379,6 +379,23 @@ pub(super) fn template(key: &str, p: &[u16]) -> Option<(&'static str, Vec<Op>)> 
             (BOARD, bonus_if(n, at_least(metal, &1)?))
         }
         (
+            "If your opponent has any Future Pokémon in play, this attack does # more damage.",
+            [n],
+        ) => {
+            let future = Count::Pokemon(Target::OppAny, Filter::HasSubtype("Future"));
+            (
+                "iron_smasher_needs_a_future_pokemon_of_theirs_in_play",
+                bonus_if(n, at_least(future, &1)?),
+            )
+        }
+        (
+            "If your opponent's Active Pokémon has no Retreat Cost, this attack does # more damage.",
+            [n],
+        ) => (
+            "chomp_whole_needs_their_active_to_have_no_retreat_cost",
+            bonus_if(n, at_most(Count::OppRetreatCost, &0)?),
+        ),
+        (
             "If your opponent has any Water Pokémon in play, this attack does # more damage.",
             [n],
         ) => {

@@ -136,10 +136,46 @@ fn on_this(filter: Filter) -> Count {
     Count::Energy(Target::This, filter)
 }
 
+/// The sentence that lets an attack be used in the first turn of the player who goes first.
+const FIRST_TURN: &str = "If you go first, you can use this attack during your first turn. ";
+
+/// The tests of the first-turn attacks (`tests/rules/attack.rs`, `tests/rules/evolution.rs`).
+const FIRST_TURN_DRAWS: &str = "if_you_go_first_attacks_work_on_the_first_turn";
+
+const FIRST_TURN_EVOLVES: &str =
+    "precocious_evolution_evolves_in_the_first_turn_of_the_player_who_goes_first";
+
+/// Attack: the program of the rest of the text, usable in the first turn too. Only the shapes
+/// the tests above play have a program.
+fn first_turn(rest: &str, p: &[u16]) -> Option<(&'static str, Vec<Op>)> {
+    let (_, mut ops) = template(rest, p)?;
+    let any_card = |op: &Op| {
+        matches!(
+            op,
+            Op::Search {
+                filter: Filter::Any,
+                ..
+            }
+        )
+    };
+    let test = if ops.contains(&Op::DiscardHand) || ops.iter().any(any_card) {
+        FIRST_TURN_DRAWS
+    } else if ops.contains(&Op::EvolveFromDeck(Target::This)) {
+        FIRST_TURN_EVOLVES
+    } else {
+        return None;
+    };
+    ops.insert(0, Op::AttackFirstTurn);
+    Some((test, ops))
+}
+
 /// The attack program of a key with its parameters, and the test in `tests/rules/` that checks
 /// it; `None` when no template fits. The families have no key in common, so the order of
 /// the chain does not matter.
 pub(crate) fn template(key: &str, p: &[u16]) -> Option<(&'static str, Vec<Op>)> {
+    if let Some(rest) = key.strip_prefix(FIRST_TURN) {
+        return first_turn(rest, p);
+    }
     deck_hand::template(key, p)
         .or_else(|| coins::template(key, p))
         .or_else(|| special_conditions::template(key, p))

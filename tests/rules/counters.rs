@@ -688,3 +688,33 @@ fn damage_collection_moves_to_active() {
     assert!(effect_prompt(&game.state).is_none());
     assert_eq!(game.state.turn, 4);
 }
+
+#[test]
+fn nine_tailed_transfer_moves_all_counters_from_a_benched_pokemon() {
+    // Ninetales CRI 9 Nine-Tailed Transfer (0, [R]): all the damage counters of 1 of my Benched
+    // Pokémon go onto their Active.
+    let ninetales = with_energy(print("CRI", "9"), &[EnergyType::Fire]);
+    let mut hurt = mon(froakie());
+    hurt.damage = 30;
+    let mut s = setup(ninetales, mon(kangaskhan()));
+    s.players[0].bench = vec![hurt, mon(charmander())];
+    let mut game = go(s.clone(), 0);
+    // Only the damaged Benched Pokémon is offered.
+    assert_eq!(game.legal_actions(), vec![mine(Slot::Bench(0))]);
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    game.step(&theirs(Slot::Active)).unwrap();
+    assert_eq!(game.legal_actions(), vec![Action::ChooseNumber(3)]);
+    game.step(&Action::ChooseNumber(3)).unwrap();
+    assert_eq!(game.state.players[0].bench[0].damage, 0);
+    assert_eq!(game.state.players[1].active.as_ref().unwrap().damage, 30);
+    assert_eq!(game.state.turn, 4);
+    // No damaged Benched Pokémon: nothing happens.
+    s.players[0].bench = vec![mon(charmander())];
+    let game = go(s.clone(), 0);
+    assert_eq!(game.state.turn, 4);
+    assert_eq!(game.state.players[1].active.as_ref().unwrap().damage, 0);
+    // No Bench at all: nothing happens either.
+    s.players[0].bench.clear();
+    let game = go(s, 0);
+    assert_eq!(game.state.turn, 4);
+}

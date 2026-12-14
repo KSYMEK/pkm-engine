@@ -755,3 +755,43 @@ fn biting_spree_counters_on_two() {
     assert_eq!(game.state.players[1].bench[0].damage, 0);
     assert_eq!(game.state.players[1].bench[1].damage, 0);
 }
+
+#[test]
+fn precocious_evolution_evolves_in_the_first_turn_of_the_player_who_goes_first() {
+    // Exeggcute SSP 1 Precocious Evolution (0, [C]): usable in turn 1; a card that evolves from
+    // it comes from the deck onto it, then a shuffle.
+    let (exeggcute, exeggutor) = (print("SSP", "1"), print("SSP", "3"));
+    let mut s = setup(
+        with_energy(exeggcute, &[Water]),
+        InPlay::new(charmander(), 0),
+    );
+    s.turn = 1;
+    s.first_player = 0;
+    s.players[0].deck = vec![exeggutor, water()];
+    let mut game = Game::from_state(s.clone(), 1);
+    assert!(game.legal_actions().contains(&Action::Attack(0)));
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(options(&game), (vec![exeggutor], true));
+    game.step(&Action::ChooseCard(exeggutor)).unwrap();
+    let active = game.state.players[0].active.as_ref().unwrap();
+    assert_eq!(active.cards, vec![exeggcute, exeggutor]);
+    assert_eq!(
+        logged(&game, EventKind::Evolve),
+        vec![(0, Some(exeggutor), 0)]
+    );
+    assert_eq!(logged(&game, EventKind::Shuffle), vec![(0, None, 0)]);
+    assert_eq!(game.state.players[0].deck, vec![water()]);
+    assert_eq!((game.state.turn, game.state.current), (2, 1));
+    // Nothing evolves from it: only Done.
+    s.players[0].deck = vec![water()];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.legal_actions(), vec![Action::Done]);
+    // Any other turn: the same attack is allowed as usual.
+    s.turn = 3;
+    assert!(
+        Game::from_state(s, 1)
+            .legal_actions()
+            .contains(&Action::Attack(0))
+    );
+}

@@ -122,6 +122,16 @@ pub(super) fn template(key: &str, p: &[u16]) -> Option<(&'static str, Vec<Op>)> 
             knocks_out(Some(Cond::OppActiveFits(Filter::BasicPokemon))),
         ),
         (
+            "If your opponent's Active Pokémon has any Special Energy attached, it is Knocked Out.",
+            [],
+        ) => {
+            let special = Count::HasEnergy(Target::OppActive, Filter::SpecialEnergy);
+            (
+                "bring_down_the_axe_knocks_out_a_pokemon_with_special_energy",
+                knocks_out(Some(at_least(special, &1)?)),
+            )
+        }
+        (
             "If your opponent's Active Pokémon is affected by a Special Condition, it is Knocked Out.",
             [],
         ) => (KNOCK_OUT, knocks_out(Some(Cond::OppActiveAffected(None)))),

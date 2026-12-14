@@ -1015,3 +1015,43 @@ fn look_alike_show_choices_are_the_deciders() {
     assert_eq!(copy.state.players[1].hand, game.state.players[1].hand);
     assert_eq!(copy.legal_actions(), game.legal_actions());
 }
+
+/// Fruity Aroma looks at the top 6 for its owner only; the Pokémon taken are revealed.
+#[test]
+fn fruity_aroma_looks_privately_and_reveals_what_it_takes() {
+    let tropius = print("PBL", "1");
+    let reveal = EventKind::Reveal as i32 + 1;
+    let reveals = |rows: &[[i32; 4]; 32]| -> Vec<i32> {
+        rows.iter()
+            .filter(|r| r[0] == reveal)
+            .map(|r| r[2])
+            .collect()
+    };
+    let mut s = observe_base(3);
+    let mut attacker = InPlay::new(tropius, 0);
+    attacker.energy = vec![energy(EnergyType::Water)];
+    s.players[0].active = Some(attacker);
+    s.players[0].deck = vec![froakie(), energy(EnergyType::Fire), charmeleon()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    let (mine, theirs) = (game.observe(0), game.observe(1));
+    // Only the owner sees the cards looked at, and what they may take.
+    let mut seen = reveals(&mine.events);
+    seen.sort();
+    let mut all = vec![
+        token(froakie()),
+        token(energy(EnergyType::Fire)),
+        token(charmeleon()),
+    ];
+    all.sort();
+    assert_eq!(seen, all);
+    assert_eq!(reveals(&theirs.events), Vec::<i32>::new());
+    assert_eq!(theirs.choices, [0; 64]);
+    let mut pokemon = [token(froakie()), token(charmeleon())];
+    pokemon.sort();
+    assert_eq!(mine.choices[..3], [pokemon[0], pokemon[1], 0]);
+    // Taking one reveals that card to both.
+    game.step(&Action::ChooseCard(froakie())).unwrap();
+    let theirs = game.observe(1);
+    assert_eq!(reveals(&theirs.events), vec![token(froakie())]);
+}

@@ -33,6 +33,11 @@ fn hit(s: &State, index: u8) -> Option<i16> {
     hits(&game, 1).first().map(|d| d.1)
 }
 
+/// Boss's Orders: a Supporter that no bonus here counts.
+fn boss() -> CardId {
+    print("MEG", "114")
+}
+
 fn mon(card: CardId) -> InPlay {
     InPlay::new(card, 0)
 }
@@ -840,4 +845,105 @@ fn giga_railgun_needs_voltaic_energy() {
     let mut bench = duel(vikavolt, &[Lightning, Lightning]);
     bench.players[0].bench = vec![in_play(charmander(), &[voltaic])];
     assert_eq!(hit(&bench, 1), None);
+}
+
+#[test]
+fn magnetic_burst_counts_energy_in_play_and_skips_weakness() {
+    // Sandy Shocks TEF 98 Magnetic Burst (0, [F]): 20, +70 with 3 or more Energy in play (any
+    // of my Pokémon); Weakness is ignored. Tapu Koko ASC 67 is weak to Fighting.
+    let koko = || mon(print("ASC", "67"));
+    let mut s = vs(print("TEF", "98"), &[Fighting], koko());
+    // 1 Energy in play: 20, with no Weakness either.
+    assert_eq!(hit(&s, 0), Some(20));
+    // 2 Energy: still 20.
+    s.players[0].bench = vec![in_play(charmander(), &[water()])];
+    assert_eq!(hit(&s, 0), Some(20));
+    // 3 Energy (the third on the Bench): 90, not doubled.
+    s.players[0].bench = vec![in_play(charmander(), &[water(), water()])];
+    assert_eq!(hit(&s, 0), Some(90));
+    // The opponent's Energy do not count.
+    let mut s = vs(print("TEF", "98"), &[Fighting], koko());
+    s.players[1].active.as_mut().unwrap().energy = vec![water(), water(), water()];
+    assert_eq!(hit(&s, 0), Some(20));
+}
+
+#[test]
+fn buddy_attack_needs_emma_played_this_turn() {
+    // Espurr CRI 36 Buddy Attack (0, [P]): 10, +60 after playing Emma CRI 77 from the hand.
+    let dealt = |played: Option<CardId>| {
+        let mut s = duel(print("CRI", "36"), &[Psychic]);
+        s.flags.supporter = played;
+        hit(&s, 0)
+    };
+    assert_eq!(dealt(None), Some(10));
+    assert_eq!(dealt(Some(print("CRI", "77"))), Some(70));
+    // Another Supporter does not count.
+    assert_eq!(dealt(Some(boss())), Some(10));
+}
+
+#[test]
+fn majestic_sword_needs_a_future_supporter_played_this_turn() {
+    // Iron Valiant TEF 80 Majestic Sword (1, [P, P, C]): 100, +100 after a Future Supporter
+    // (Ciphermaniac's Codebreaking TEF 145).
+    let dealt = |played: Option<CardId>| {
+        let mut s = duel(print("TEF", "80"), &[Psychic, Psychic, Water]);
+        s.flags.supporter = played;
+        hit(&s, 1)
+    };
+    assert_eq!(dealt(None), Some(100));
+    assert_eq!(dealt(Some(print("TEF", "145"))), Some(200));
+    assert_eq!(dealt(Some(boss())), Some(100));
+}
+
+#[test]
+fn shadowy_whip_counts_shadowy_darkness_energy_on_the_bench() {
+    // Zarude PBL 56 Shadowy Whip (1, [D, D, D]): 100, +70 when a Benched Pokémon holds a
+    // Shadowy Darkness Energy (PBL 83). On the Active it does not count.
+    let shadowy = print("PBL", "83");
+    let zarude = print("PBL", "56");
+    let mut s = duel(zarude, &[Darkness; 3]);
+    assert_eq!(hit(&s, 1), Some(100));
+    s.players[0].bench = vec![in_play(zarude, &[shadowy])];
+    assert_eq!(hit(&s, 1), Some(170));
+    // Another Energy on the Bench: no bonus.
+    s.players[0].bench = vec![in_play(zarude, &[energy(Darkness)])];
+    assert_eq!(hit(&s, 1), Some(100));
+    // The Active alone holding it: no bonus.
+    let mut s = duel(zarude, &[Darkness, Darkness]);
+    s.players[0].active.as_mut().unwrap().energy.push(shadowy);
+    s.players[0].bench = vec![mon(zarude)];
+    assert_eq!(hit(&s, 1), Some(100));
+}
+
+#[test]
+fn iron_smasher_needs_a_future_pokemon_of_theirs_in_play() {
+    // Slither Wing SFA 26 Iron Smasher (0, [F, C]): 20, +120 when the opponent has a Future
+    // Pokémon in play (Iron Valiant TEF 80). Dragapult has no Weakness.
+    let valiant = || mon(print("TEF", "80"));
+    let mut s = vs(print("SFA", "26"), &[Fighting, Water], dragapult_ex());
+    assert_eq!(hit(&s, 0), Some(20));
+    // On their Bench.
+    s.players[1].bench = vec![valiant()];
+    assert_eq!(hit(&s, 0), Some(140));
+    // As their Active (Iron Valiant is weak to Metal, not Fighting).
+    let s2 = vs(print("SFA", "26"), &[Fighting, Water], valiant());
+    assert_eq!(hit(&s2, 0), Some(140));
+    // A Future Pokémon of mine does not count.
+    let mut s = vs(print("SFA", "26"), &[Fighting, Water], dragapult_ex());
+    s.players[0].bench = vec![valiant()];
+    assert_eq!(hit(&s, 0), Some(20));
+    // A non-Future Pokémon of theirs does not count.
+    s.players[1].bench = vec![mon(charmander())];
+    assert_eq!(hit(&s, 0), Some(20));
+}
+
+#[test]
+fn chomp_whole_needs_their_active_to_have_no_retreat_cost() {
+    // Carnivine CRI 4 Chomp Whole (0, [C, C, C]): 80, +80 when their Active has no Retreat
+    // Cost (Cinderace ex PR-SV 163); Mega Kangaskhan ex retreats for 3.
+    let cinderace = mon(print("PR-SV", "163"));
+    let s = vs(print("CRI", "4"), &[Water; 3], cinderace);
+    assert_eq!(hit(&s, 0), Some(160));
+    let s = duel(print("CRI", "4"), &[Water; 3]);
+    assert_eq!(hit(&s, 0), Some(80));
 }

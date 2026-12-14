@@ -1828,4 +1828,109 @@ pub(super) fn add_all(m: &mut Table) {
             Op::ShuffleDeck,
         ]),
     );
+    // Sandy Shocks: Magnetic Burst
+    add(
+        m,
+        "magnetic_burst_counts_energy_in_play_and_skips_weakness",
+        "If you have 3 or more Energy in play, this attack does 70 more damage. This attack's damage isn't affected by Weakness.",
+        attack(vec![
+            Op::BonusDamage(
+                70,
+                Cond::CountAtLeast(Count::Energy(Target::MyAny, Filter::Energy), 3),
+            ),
+            Op::Ignore(Ignore::Weakness),
+            Op::AttackDamage,
+        ]),
+    );
+    // Espurr: Buddy Attack
+    add(
+        m,
+        "buddy_attack_needs_emma_played_this_turn",
+        "If you played Emma from your hand during this turn, this attack does 60 more damage.",
+        attack(vec![
+            Op::BonusDamage(60, Cond::SupporterPlayed("Emma")),
+            Op::AttackDamage,
+        ]),
+    );
+    // Hippowdon: Twister Spewing
+    add(
+        m,
+        "twister_spewing_mills_three_after_tarragon",
+        "If you played Tarragon from your hand during this turn, discard the top 3 cards of your opponent's deck.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::StopUnless(Cond::SupporterPlayed("Tarragon")),
+            Op::MillOpp(3),
+        ]),
+    );
+    // Iron Valiant: Majestic Sword
+    add(
+        m,
+        "majestic_sword_needs_a_future_supporter_played_this_turn",
+        "If you played a Future Supporter card from your hand during this turn, this attack does 100 more damage.",
+        attack(vec![
+            Op::BonusDamage(100, Cond::SupporterPlayedSubtype("Future")),
+            Op::AttackDamage,
+        ]),
+    );
+    // Zarude: Shadowy Whip
+    add(
+        m,
+        "shadowy_whip_counts_shadowy_darkness_energy_on_the_bench",
+        "If your Benched Pokémon have any Shadowy Darkness Energy attached, this attack does 70 more damage.",
+        attack(vec![
+            Op::BonusDamage(
+                70,
+                Cond::CountAtLeast(
+                    Count::HasEnergy(
+                        Target::MyBench,
+                        Filter::NamePrefix("Shadowy Darkness Energy"),
+                    ),
+                    1,
+                ),
+            ),
+            Op::AttackDamage,
+        ]),
+    );
+    // Eldegoss: Breezy Gift
+    add(
+        m,
+        "breezy_gift_shuffles_eldegoss_into_the_deck_and_takes_three_cards",
+        "Put this Pokémon and all attached cards into your deck. If you do, search your deck for up to 3 cards and put them into your hand. Then, shuffle your deck.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::ShuffleThisIntoDeck,
+            search(Zone::Deck, Filter::Any, 3, Dest::Hand),
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Ninetales: Nine-Tailed Transfer
+    add(
+        m,
+        "nine_tailed_transfer_moves_all_counters_from_a_benched_pokemon",
+        "Move all damage counters from 1 of your Benched Pokémon to your opponent's Active Pokémon.",
+        attack(vec![
+            Op::AttackDamage,
+            // `max: u8::MAX` without `repeat` moves all of them.
+            Op::MoveCounters {
+                max: u8::MAX,
+                from: Target::MyBench,
+                to: Target::OppActive,
+                repeat: false,
+            },
+        ]),
+    );
+    // Castform Sunny Form: Sunny Assist
+    add(
+        m,
+        "sunny_assist_moves_all_energy_to_a_chosen_benched_pokemon",
+        "Move all Energy from this Pokémon to 1 of your Benched Pokémon.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::MoveEnergyToOne {
+                n: u8::MAX,
+                to: Target::MyBench,
+            },
+        ]),
+    );
 }

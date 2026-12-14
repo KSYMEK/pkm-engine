@@ -865,7 +865,7 @@ pub(super) fn prompt(f: &EffectFrame, op: Op) -> (u8, u8) {
         Op::OppEnergyToHand(n) => (f.count, n),
         // A Pokémon, then up to `n` cards.
         Op::MoveEnergyToOne { n, .. } | Op::HeldAttachToOne { max: n, .. } => {
-            (chosen(f.target) + f.count, 1 + n)
+            (chosen(f.target) + f.count, n.saturating_add(1))
         }
         _ => (0, 1),
     }

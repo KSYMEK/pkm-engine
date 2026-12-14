@@ -491,3 +491,49 @@ fn confusion_counters_replace_the_thirty_damage_of_a_tails() {
     assert_eq!(conditions(&game)[0].2, Special::Asleep as i16);
     assert_eq!(their(&game).confusion_counters, 0);
 }
+
+#[test]
+fn electrifying_chance_paralyzes_with_exactly_one_prize_left() {
+    // Togedemaru SCR 54 Electrifying Chance (0, [L]): 30, and with exactly 1 Prize card left
+    // their Active is Paralyzed.
+    let paralyzed = |prizes: usize| {
+        let mut s = setup(
+            in_play(print("SCR", "54"), &[energy(EnergyType::Lightning)]),
+            InPlay::new(print("TWM", "130"), 0),
+        );
+        s.players[0].prizes = vec![energy(EnergyType::Water); prizes];
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Attack(0)).unwrap();
+        let theirs = game.state.players[1].active.as_ref().unwrap();
+        assert_eq!(theirs.damage, 30);
+        matches!(theirs.rotation, Some(Rotation::Paralyzed { .. }))
+    };
+    assert!(paralyzed(1));
+    assert!(!paralyzed(2));
+    assert!(!paralyzed(6));
+}
+
+#[test]
+fn ice_age_paralyzes_a_dragon_pokemon() {
+    // Black Kyurem ex SSP 48 Ice Age (0, [C, C, C]): 90, and a Dragon Active is Paralyzed.
+    let hit = |defender: CardId| {
+        let attacker = in_play(print("SSP", "48"), &[energy(EnergyType::Water); 3]);
+        let s = setup(attacker, InPlay::new(defender, 0));
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Attack(0)).unwrap();
+        let theirs = game.state.players[1].active.as_ref().unwrap();
+        assert_eq!(theirs.damage, 90);
+        (
+            matches!(theirs.rotation, Some(Rotation::Paralyzed { .. })),
+            game,
+        )
+    };
+    // Dragapult ex is a Dragon Pokémon.
+    let (paralyzed, game) = hit(print("TWM", "130"));
+    assert!(paralyzed);
+    assert_eq!(logged(&game, EventKind::Condition).len(), 1);
+    // Mega Kangaskhan ex is Colorless.
+    let (paralyzed, game) = hit(print("MEG", "104"));
+    assert!(!paralyzed);
+    assert!(logged(&game, EventKind::Condition).is_empty());
+}

@@ -3,8 +3,8 @@
 use pkm_engine::actions::{Action, Side};
 use pkm_engine::cards::{CardId, EnergyType, find_by_name};
 use pkm_engine::game::Game;
-use pkm_engine::state::{GameResult, InPlay, Rotation, Slot, State};
-use pkm_engine::testing::{blank_state, energy, print};
+use pkm_engine::state::{EventKind, GameResult, InPlay, Rotation, Slot, State};
+use pkm_engine::testing::{blank_state, energy, logged, print};
 
 fn froakie() -> CardId {
     print("SCR", "39")
@@ -221,4 +221,63 @@ fn attack_blockers_say_why_an_attack_is_not_legal() {
         b.iter().all(|(_, w)| w.as_deref()
             == Some("the player who goes first can't attack in their first turn"))
     );
+}
+
+#[test]
+fn if_you_go_first_attacks_work_on_the_first_turn() {
+    // Tapu Koko ASC 67 Fast Flight (0, [L]): discard the hand and draw 5. Thunder Blast (1)
+    // is not usable in turn 1.
+    let (water, fire) = (energy(EnergyType::Water), energy(EnergyType::Fire));
+    let koko = with_energy(print("ASC", "67"), &[EnergyType::Lightning; 3]);
+    let mut s = setup(1, koko, InPlay::new(charmander(), 0));
+    s.players[0].hand = vec![fire, froakie(), charmander()];
+    let mut game = Game::from_state(s.clone(), 1);
+    assert!(game.legal_actions().contains(&Action::Attack(0)));
+    assert!(!game.legal_actions().contains(&Action::Attack(1)));
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.state.players[0].hand, vec![water; 5]);
+    assert_eq!(game.state.players[0].deck.len(), 5);
+    let mut discarded = game.state.players[0].discard.clone();
+    discarded.sort();
+    let mut old = vec![fire, froakie(), charmander()];
+    old.sort();
+    assert_eq!(discarded, old);
+    assert_eq!((game.state.turn, game.state.current), (2, 1));
+    // An empty hand still draws.
+    s.players[0].hand = vec![];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.state.players[0].hand.len(), 5);
+
+    // Delibird MEG 105 Quick Gift (0, [C]): any card from the deck into the hand, then a
+    // shuffle. Gentle Slap (1) is not usable in turn 1.
+    let delibird = with_energy(print("MEG", "105"), &[EnergyType::Water; 2]);
+    let mut s = setup(1, delibird, InPlay::new(charmander(), 0));
+    s.players[0].deck = vec![fire, water, froakie()];
+    let mut game = Game::from_state(s.clone(), 1);
+    assert!(game.legal_actions().contains(&Action::Attack(0)));
+    assert!(!game.legal_actions().contains(&Action::Attack(1)));
+    game.step(&Action::Attack(0)).unwrap();
+    let mut all = vec![fire, water, froakie()];
+    all.sort();
+    let mut options = game.legal_actions();
+    options.sort_by_key(|a| format!("{a:?}"));
+    assert_eq!(options.len(), 4);
+    assert!(options.contains(&Action::Done));
+    for c in &all {
+        assert!(options.contains(&Action::ChooseCard(*c)));
+    }
+    // Only the searcher sees the deck.
+    assert!(game.observe(1).choices.iter().all(|&t| t == 0));
+    game.step(&Action::ChooseCard(froakie())).unwrap();
+    assert_eq!(game.state.players[0].hand, vec![froakie()]);
+    assert_eq!(game.state.players[0].deck.len(), 2);
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    assert_eq!((game.state.turn, game.state.current), (2, 1));
+    // An empty deck: nothing to find, no decision.
+    s.players[0].deck = vec![];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert!(game.state.players[0].hand.is_empty());
+    assert_eq!((game.state.turn, game.state.current), (2, 1));
 }

@@ -53,6 +53,18 @@ fn from_discard(filter: Filter, max: u8, dest: Dest) -> Vec<Op> {
     then(vec![search(Zone::Discard, filter, max, dest)])
 }
 
+/// Attack: the damage, then (when the deck has cards) the top `n` cards are looked at and any
+/// number of the Pokémon among them go to `dest`; the rest are shuffled back into the deck.
+fn look_for_pokemon(n: u8, dest: Dest) -> Vec<Op> {
+    let take = Op::HeldSearch {
+        filter: Filter::Pokemon,
+        max: n,
+        dest,
+    };
+    let look = [Op::StopUnless(Cond::DeckNotEmpty), Op::LookTop(n), take];
+    then([&look[..], &[Op::HeldIntoDeck, Op::ShuffleDeck]].concat())
+}
+
 /// The attack program of a key of this family, and the test that checks it; `None` when
 /// no arm fits.
 pub(super) fn template(key: &str, p: &[u16]) -> Option<(&'static str, Vec<Op>)> {
@@ -363,6 +375,42 @@ pub(super) fn template(key: &str, p: &[u16]) -> Option<(&'static str, Vec<Op>)> 
         ("Put up to # Water Pokémon from your discard pile onto your Bench.", [n]) => {
             let water = Filter::PokemonOfType(EnergyType::Water);
             (COMPOSED_SEARCH, from_discard(water, small(n)?, Dest::Bench))
+        }
+        ("Put up to # Basic Energy cards from your discard pile into your hand.", [n]) => (
+            "store_up_takes_up_to_two_basic_energy_from_the_discard_pile",
+            from_discard(Filter::BasicEnergy, small(n)?, Dest::Hand),
+        ),
+        ("Put up to # Dragon Pokémon from your discard pile onto your Bench.", [n]) => {
+            let dragon = Filter::PokemonOfType(EnergyType::Dragon);
+            (
+                "booming_call_benches_up_to_three_dragon_pokemon_from_the_discard_pile",
+                from_discard(dragon, small(n)?, Dest::Bench),
+            )
+        }
+        // Look at the top of the deck, take the Pokémon found, shuffle the rest back.
+        (
+            "Look at the top # cards of your deck. You may put any number of Pokémon you find there onto your Bench. Shuffle the other cards back into your deck.",
+            [n],
+        )
+        | (
+            "Look at the top # cards of your deck, and you may put any number of Pokémon you find there onto your Bench. Shuffle the other cards back into your deck.",
+            [n],
+        ) => (
+            "look_at_the_top_and_bench_the_pokemon_found",
+            look_for_pokemon(small(n)?, Dest::Bench),
+        ),
+        (
+            "Look at the top # cards of your deck, and you may reveal any number of Pokémon you find there and put them into your hand. Shuffle the other cards back into your deck.",
+            [n],
+        ) => (
+            "look_at_the_top_and_reveal_pokemon_into_the_hand",
+            look_for_pokemon(small(n)?, Dest::Hand),
+        ),
+        ("Search your deck for a card and put it into your hand. Then, shuffle your deck.", []) => {
+            (
+                "if_you_go_first_attacks_work_on_the_first_turn",
+                to_hand(Filter::Any, 1),
+            )
         }
         ("Put up to # Duskull from your discard pile onto your Bench.", [n]) => {
             let duskull = Filter::NamePrefix("Duskull");

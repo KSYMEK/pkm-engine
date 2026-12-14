@@ -1439,3 +1439,69 @@ fn jet_cyclone_moves_three_to_one() {
     );
     assert_eq!(game.state.turn, 4);
 }
+
+#[test]
+fn twister_spewing_mills_three_after_tarragon() {
+    // Hippowdon POR 40 Twister Spewing (0, [F, F, C]): 80, and 3 cards of their deck are
+    // discarded when Tarragon POR 85 was played from the hand this turn.
+    let mill = |played: Option<CardId>| {
+        let mut s = setup(
+            with_energy(print("POR", "40"), &[EnergyType::Fighting; 3]),
+            InPlay::new(dragapult(), 0),
+        );
+        s.flags.supporter = played;
+        s.players[1].deck = vec![water(); 10];
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Attack(0)).unwrap();
+        assert_eq!(damage_on(&game, 1, Slot::Active), 80);
+        game
+    };
+    let game = mill(Some(print("POR", "85")));
+    assert_eq!(game.state.players[1].discard, vec![water(); 3]);
+    // They drew for their turn after the 3 milled cards.
+    assert_eq!(game.state.players[1].deck.len(), 6);
+    let game = mill(None);
+    assert!(game.state.players[1].discard.is_empty());
+    // Another Supporter does not count.
+    let game = mill(Some(print("MEG", "114")));
+    assert!(game.state.players[1].discard.is_empty());
+}
+
+#[test]
+fn breezy_gift_shuffles_eldegoss_into_the_deck_and_takes_three_cards() {
+    // Eldegoss SCR 11 Breezy Gift (0, [C]): this Pokémon and its attached cards go into the
+    // deck; then up to 3 cards of the deck go to the hand, and the deck is shuffled.
+    let eldegoss = print("SCR", "11");
+    let mut s = setup(with_energy(eldegoss, &[Water]), InPlay::new(dragapult(), 0));
+    s.players[0].bench = vec![InPlay::new(froakie(), 0)];
+    s.players[0].deck = vec![charmander(), water()];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    // Eldegoss and its Energy are in the deck, so they can be found.
+    assert_eq!(game.state.players[0].deck.len(), 4);
+    assert!(game.state.players[0].active.is_none());
+    let (cards, done) = options(&game);
+    assert_eq!(cards, sorted(vec![charmander(), eldegoss, water()]));
+    assert!(done);
+    game.step(&Action::ChooseCard(eldegoss)).unwrap();
+    game.step(&Action::ChooseCard(charmander())).unwrap();
+    game.step(&Action::ChooseCard(water())).unwrap();
+    // Three cards: the search ends by itself; the Bench Pokémon is promoted.
+    assert_eq!(
+        sorted(game.state.players[0].hand.clone()),
+        sorted(vec![charmander(), eldegoss, water()])
+    );
+    assert_eq!(game.state.players[0].deck.len(), 1);
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 2);
+    assert_eq!(game.legal_actions(), vec![mine(Slot::Bench(0))]);
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert!(game.state.players[0].active.is_some());
+    assert_eq!((game.state.turn, game.state.current), (4, 1));
+    // The player may stop early.
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&Action::ChooseCard(water())).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert_eq!(game.state.players[0].hand, vec![water()]);
+    assert_eq!(game.state.players[0].deck.len(), 3);
+}

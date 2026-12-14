@@ -937,3 +937,78 @@ fn amarys_draws_four_and_discards_a_hand_of_five_at_the_end_of_the_turn() {
     game.step(&Action::EndTurn).unwrap();
     assert_eq!(game.state.players[0].hand.len(), 4);
 }
+
+#[test]
+fn store_up_takes_up_to_two_basic_energy_from_the_discard_pile() {
+    // Pikachu 30C 48 Store Up (0, [C]): up to 2 Basic Energy cards from my discard pile go to
+    // my hand.
+    let (fire, grass) = (energy(EnergyType::Fire), energy(EnergyType::Grass));
+    let mut s = trainer_base(3);
+    let mut pikachu = InPlay::new(print("30C", "48"), 0);
+    pikachu.energy = vec![water()];
+    s.players[0].active = Some(pikachu);
+    s.players[0].discard = vec![fire, grass, water(), charmander(), unfair_stamp()];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    // The discard pile is public: only Basic Energy cards, and one must be taken.
+    assert_eq!(
+        trainer_options(&game),
+        (sorted(vec![fire, grass, water()]), false)
+    );
+    game.step(&Action::ChooseCard(grass)).unwrap();
+    // The second one is optional.
+    assert_eq!(trainer_options(&game), (sorted(vec![fire, water()]), true));
+    game.step(&Action::ChooseCard(fire)).unwrap();
+    // Two taken: the effect ends.
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].hand, vec![grass, fire]);
+    assert_eq!(game.state.players[0].discard.len(), 3);
+    assert_eq!((game.state.turn, game.state.current), (4, 1));
+    // Done after the first one.
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&Action::ChooseCard(fire)).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert_eq!(game.state.players[0].hand, vec![fire]);
+    // No Basic Energy in the discard pile: nothing happens.
+    s.players[0].discard = vec![charmander(), unfair_stamp()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert!(game.state.players[0].hand.is_empty());
+    assert_eq!((game.state.turn, game.state.current), (4, 1));
+}
+
+#[test]
+fn booming_call_benches_up_to_three_dragon_pokemon_from_the_discard_pile() {
+    // Salamence ex 30C 109 Booming Call (0, [C]): up to 3 Dragon Pokémon from my discard pile
+    // go onto my Bench.
+    let dragapult = print("TWM", "130");
+    let mut s = trainer_base(3);
+    let mut salamence = InPlay::new(print("30C", "109"), 0);
+    salamence.energy = vec![water()];
+    s.players[0].active = Some(salamence);
+    s.players[0].discard = vec![dragapult, froakie(), dragapult, charmander()];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(trainer_options(&game), (vec![dragapult], false));
+    game.step(&Action::ChooseCard(dragapult)).unwrap();
+    assert_eq!(trainer_options(&game), (vec![dragapult], true));
+    game.step(&Action::ChooseCard(dragapult)).unwrap();
+    // No more Dragon Pokémon: the effect ends.
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].bench.len(), 2);
+    assert_eq!(game.state.players[0].bench[0].top_card(), dragapult);
+    assert_eq!(game.state.players[0].discard.len(), 2);
+    // The Bench is full: nothing happens.
+    s.players[0].bench = vec![InPlay::new(froakie(), 0); 5];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.state.players[0].bench.len(), 5);
+    assert_eq!(game.state.players[0].discard.len(), 4);
+    // No Dragon Pokémon in the discard pile: nothing happens.
+    s.players[0].bench.clear();
+    s.players[0].discard = vec![froakie(), charmander()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert!(game.state.players[0].bench.is_empty());
+}

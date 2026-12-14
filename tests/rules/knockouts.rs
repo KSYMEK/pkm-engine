@@ -650,3 +650,34 @@ fn a_nested_attack_knock_out_feeds_heavy_baton_then_divers_catch() {
     assert_eq!(all_cards(&game), before);
     assert!(game.state.players[1].discard.contains(&baton));
 }
+
+#[test]
+fn bring_down_the_axe_knocks_out_a_pokemon_with_special_energy() {
+    // Haxorus SFA 46 Bring Down the Axe (0, [F]): no damage; their Active with any Special
+    // Energy is Knocked Out (Prism Energy BLK 86).
+    let axe = || with_energy(print("SFA", "46"), &[Fighting]);
+    let prism = print("BLK", "86");
+    let mut target = mon(dragapult());
+    target.energy = vec![prism];
+    let game = attack(duel(axe(), target.clone()), 0);
+    assert_eq!(logged(&game, EventKind::KnockOut).len(), 1);
+    assert_eq!(
+        prizes_taken(&game, 0),
+        vec![card(dragapult()).prize_value as i16]
+    );
+    assert!(logged(&game, EventKind::Damage).is_empty());
+    assert_eq!(game.state.ko_by_attack, [false, false]);
+    // Basic Energy only: nothing happens.
+    target.energy = vec![water(), water()];
+    let game = attack(duel(axe(), target.clone()), 0);
+    assert!(logged(&game, EventKind::KnockOut).is_empty());
+    assert_eq!(game.state.players[1].active.as_ref().unwrap().damage, 0);
+    // No Energy at all: nothing happens.
+    let game = attack(duel(axe(), mon(dragapult())), 0);
+    assert!(logged(&game, EventKind::KnockOut).is_empty());
+    // Mist Energy is itself a Special Energy, but it stops the effect.
+    target.energy = vec![mist()];
+    let game = attack(duel(axe(), target), 0);
+    assert!(logged(&game, EventKind::KnockOut).is_empty());
+    assert!(game.state.players[1].active.is_some());
+}

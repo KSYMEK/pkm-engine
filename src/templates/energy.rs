@@ -147,6 +147,12 @@ pub(super) fn template(key: &str, p: &[u16]) -> Option<(&'static str, Vec<Op>)> 
                 },
             ],
         ),
+        ("Put # % Energy attached to this Pokémon into your hand.", [n, t]) => {
+            let filter = Filter::EnergyOfType(energy_type(t)?);
+            let mut ops = vec![dmg];
+            ops.extend(vec![Op::EnergyToHand(filter); small(n)? as usize]);
+            ("backfire_puts_two_fire_energy_into_the_hand", ops)
+        }
         ("Put an Energy attached to this Pokémon into your hand.", []) => (
             "icicle_loop_puts_an_energy_into_the_hand",
             vec![dmg, Op::EnergyToHand(Filter::Energy)],
