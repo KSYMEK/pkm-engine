@@ -1,6 +1,6 @@
 //! Choosing the Pokémon an effect aims at: the slots a target allows and the ones shields block.
 
-use super::{EffectFrame, attacker_slot, energy, passive, shielded, side_player, this_slot};
+use super::{EffectFrame, attacker_slot, passive, shielded, side_player, this_slot};
 use crate::actions::{Action, Side};
 use crate::cards::{CardId, Stage, card};
 use crate::effects::{Filter, Target};
@@ -72,10 +72,7 @@ pub(super) fn target_slots(
             ) || mon.damage > 0)
             && (target != Target::OppAnyEx || mon.top().has_subtype("ex"))
             && (target != Target::OppWithSpecialEnergy
-                || mon
-                    .energy
-                    .iter()
-                    .any(|&e| energy::attached_fits(state, player, mon, Filter::SpecialEnergy, e)))
+                || passive::fits_mon(Filter::WithSpecialEnergy, mon))
             && (target != Target::MyBasic || passive::plays_as_basic(mon))
             && (target != Target::MyEvolution
                 || matches!(mon.top().stage(), Some(Stage::Stage1 | Stage::Stage2)))

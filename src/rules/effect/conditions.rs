@@ -311,10 +311,9 @@ pub(super) fn counted(
             ex.map(|m| (them, m)).collect()
         }
         Target::OppWithSpecialEnergy => {
-            let special = in_play(opp).into_iter().filter(|m| {
-                let any = |&e: &_| energy::attached_fits(state, them, m, Filter::SpecialEnergy, e);
-                m.energy.iter().any(any)
-            });
+            let special = in_play(opp)
+                .into_iter()
+                .filter(|m| passive::fits_mon(Filter::WithSpecialEnergy, m));
             special.map(|m| (them, m)).collect()
         }
         other => panic!("{other:?} is not counted"),

@@ -121,7 +121,8 @@ pub(crate) fn types(mon: &InPlay) -> &'static [EnergyType] {
 }
 
 /// `fits` for a Pokémon in play: a type filter reads its types in play (`types`), the rest the card.
-fn fits_mon(f: Filter, mon: &InPlay) -> bool {
+/// The one check for "a Pokémon with a Special Energy attached" (`Filter::WithSpecialEnergy`).
+pub(crate) fn fits_mon(f: Filter, mon: &InPlay) -> bool {
     match f {
         Filter::AnyOf(list) => list.iter().any(|&g| fits_mon(g, mon)),
         Filter::AllOf(list) => list.iter().all(|&g| fits_mon(g, mon)),
