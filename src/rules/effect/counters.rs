@@ -130,6 +130,16 @@ fn multiply_counters(state: &mut State, p: usize, slot: Slot, factor: u8) {
     }
 }
 
+/// Heal `amount` from each of the owner's Pokémon; the total healed.
+fn heal_mine(state: &mut State, owner: usize, amount: u16) -> u16 {
+    let bench = state.players[owner].bench.len() as u8;
+    let mut healed = heal(state, owner, Slot::Active, amount);
+    for i in 0..bench {
+        healed += heal(state, owner, Slot::Bench(i), amount);
+    }
+    healed
+}
+
 /// A counters op that needs no choice.
 pub(super) fn execute(state: &mut State, owner: usize, op: Op) {
     match op {
@@ -175,11 +185,7 @@ pub(super) fn execute(state: &mut State, owner: usize, op: Op) {
             amount,
             target: Target::MyAny,
         } => {
-            let bench = state.players[owner].bench.len() as u8;
-            heal(state, owner, Slot::Active, amount);
-            for i in 0..bench {
-                heal(state, owner, Slot::Bench(i), amount);
-            }
+            heal_mine(state, owner, amount);
         }
         Op::HealEach {
             amount,
@@ -194,12 +200,7 @@ pub(super) fn execute(state: &mut State, owner: usize, op: Op) {
             }
         }
         Op::HealMineThenEndTurn(amount) => {
-            let bench = state.players[owner].bench.len() as u8;
-            let mut healed = heal(state, owner, Slot::Active, amount);
-            for i in 0..bench {
-                healed += heal(state, owner, Slot::Bench(i), amount);
-            }
-            if healed > 0 {
+            if heal_mine(state, owner, amount) > 0 {
                 state.step = TurnStep::Checkup;
             }
         }

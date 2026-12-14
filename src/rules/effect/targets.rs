@@ -158,13 +158,20 @@ pub(super) fn heal_slots(
     target: Target,
     recover: bool,
 ) -> Vec<(Side, Slot)> {
+    let ill = |m: &InPlay| m.poisoned || m.burned || m.rotation.is_some();
     let slots = target_slots(state, owner, target, |m| {
-        m.damage > 0 || (recover && (m.poisoned || m.burned || m.rotation.is_some()))
+        m.damage > 0 || (recover && ill(m))
     });
-    // A Pokémon that can't be healed (Life-Locked) is no heal target, even to recover.
+    // Life-Locked stops healing damage, not recovering from Special Conditions.
     slots
         .into_iter()
-        .filter(|&(side, slot)| can_heal(state, side_player(side, owner), slot))
+        .filter(|&(side, slot)| {
+            let player = side_player(side, owner);
+            let Some(m) = state.players[player].slot(slot) else {
+                return false;
+            };
+            (m.damage > 0 && can_heal(state, player, slot)) || (recover && ill(m))
+        })
         .collect()
 }
 

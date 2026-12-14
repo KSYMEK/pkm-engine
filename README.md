@@ -189,8 +189,8 @@ The lists in `decks/meta/` are public tournament decklists. To make another deck
   [PokemonTCG/pokemon-tcg-data](https://github.com/PokemonTCG/pokemon-tcg-data) by
   `python scripts/fetch_cards.py` and is never edited by hand. Sets that repository lacks
   (the Mega Evolution promos) come from the [TCGdex](https://tcgdex.dev) API; a reprint keeps
-  the card of pokemon-tcg-data and only adds its printing. A TCGdex card without art gets an empty `image`. That repository publishes no
-  license file.
+  the card of pokemon-tcg-data and only adds its printing. That repository publishes no
+  license file. A TCGdex card without art gets an empty `image`.
 - The card names and texts are © The Pokémon Company International (TPCi) and its licensors.
 - Card images are not part of this repository. The viewer loads them at run time from
   `images.pokemontcg.io` and `images.scrydex.com`, and shows a plain tile with the name, HP and type

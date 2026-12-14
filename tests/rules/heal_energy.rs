@@ -960,3 +960,22 @@ fn elemental_blast_discards_one_energy_of_each_type() {
     assert!(energy_of(&game, 0, Slot::Active).is_empty());
     assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 250)]);
 }
+
+#[test]
+fn life_locked_still_lets_a_pokemon_recover_from_conditions() {
+    // Yveltal (Life-Locked) on their side: my Active can't be healed, but it can be cured.
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![center_lady()];
+    s.players[1].bench = vec![InPlay::new(print("30C", "100"), 0)];
+    s.players[0].active.as_mut().unwrap().poisoned = true;
+    let mut game = Game::from_state(s.clone(), 1);
+    assert!(can_play(&game, center_lady()));
+    play_trainer(&mut game, center_lady());
+    game.step(&choose_slot(Side::Mine, Slot::Active)).unwrap();
+    assert!(!game.state.players[0].active.as_ref().unwrap().poisoned);
+
+    // Damage alone on the locked Active is no target.
+    s.players[0].active.as_mut().unwrap().poisoned = false;
+    s.players[0].active.as_mut().unwrap().damage = 30;
+    assert!(!can_play(&Game::from_state(s, 1), center_lady()));
+}
