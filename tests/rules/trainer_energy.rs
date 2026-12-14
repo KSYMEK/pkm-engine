@@ -360,14 +360,19 @@ fn ns_plan_moves_up_to_two_energy_to_the_active() {
     s.players[0].bench = vec![a, b];
     let mut game = Game::from_state(s.clone(), 1);
     play_trainer(&mut game, ns_plan());
-    // A Benched Pokémon with Energy (or Done).
+    // A Benched Pokémon with Energy, then its card: a Trainer's "up to" moves at least one
+    // (rulebook update of February 2026), so `Done` comes only after the first.
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine(Slot::Bench(0)), mine(Slot::Bench(1))]
+    );
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert_eq!(trainer_options(&game), (vec![water()], false));
+    game.step(&Action::ChooseCard(water())).unwrap();
     assert_eq!(
         game.legal_actions(),
         vec![mine(Slot::Bench(0)), mine(Slot::Bench(1)), Action::Done]
     );
-    game.step(&mine(Slot::Bench(0))).unwrap();
-    assert_eq!(trainer_options(&game), (vec![water()], true));
-    game.step(&Action::ChooseCard(water())).unwrap();
     game.step(&mine(Slot::Bench(1))).unwrap();
     game.step(&Action::ChooseCard(fire)).unwrap();
     // Two moved: the effect is over.
@@ -380,16 +385,12 @@ fn ns_plan_moves_up_to_two_energy_to_the_active() {
     // Done after the first: only one moved.
     let mut game = Game::from_state(s.clone(), 1);
     play_trainer(&mut game, ns_plan());
+    game.step(&mine(Slot::Bench(1))).unwrap();
+    game.step(&Action::ChooseCard(fire)).unwrap();
     game.step(&Action::Done).unwrap();
     assert!(in_main(&game));
-    assert!(
-        game.state.players[0]
-            .active
-            .as_ref()
-            .unwrap()
-            .energy
-            .is_empty()
-    );
+    let active = game.state.players[0].active.as_ref().unwrap();
+    assert_eq!(active.energy, vec![fire]);
 
     // No Energy on the Bench: not playable.
     s.players[0].bench = vec![InPlay::new(froakie(), 0)];
@@ -423,8 +424,8 @@ fn philippe_attaches_two_metal_from_discard() {
     // Only the Metal Pokémon is a target.
     assert_eq!(game.legal_actions(), vec![mine(Slot::Bench(1))]);
     game.step(&mine(Slot::Bench(1))).unwrap();
-    // Only Basic Metal Energy; "up to 2", so `Done` at once.
-    assert_eq!(trainer_options(&game), (vec![metal], true));
+    // Only Basic Metal Energy; a Trainer's "up to 2" attaches at least one.
+    assert_eq!(trainer_options(&game), (vec![metal], false));
     game.step(&Action::ChooseCard(metal)).unwrap();
     game.step(&Action::ChooseCard(metal)).unwrap();
     // Two attached: the effect is over.

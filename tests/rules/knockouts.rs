@@ -422,8 +422,11 @@ fn photon_cord_moves_up_to_two_lightning_to_one_benched_pokemon() {
     let bench = vec![mine(Slot::Bench(0)), mine(Slot::Bench(1))];
     assert_eq!(game.legal_actions(), bench);
     game.step(&mine(Slot::Bench(1))).unwrap();
-    assert_eq!(options(&game), (vec![lightning], true));
+    // An Ability's "up to" moves at least one (Rulings Compendium #2399): no `Done` before the
+    // first card.
+    assert_eq!(options(&game), (vec![lightning], false));
     game.step(&Action::ChooseCard(lightning)).unwrap();
+    assert_eq!(options(&game), (vec![lightning], true));
     game.step(&Action::ChooseCard(lightning)).unwrap();
     // Two moved: the rest goes to the discard pile, then the promotion.
     assert!(promotes_next(&game));
@@ -498,8 +501,8 @@ fn knocked_out_cards_go_to_each_reaction_in_turn() {
     let before = [sorted(s.cards_of(0)), sorted(s.cards_of(1))];
     let mut game = attack(s, 0);
     assert_eq!(all_cards(&game), before);
-    // Heavy Baton first: a Water and the Grass to the Froakie.
-    assert_eq!(options(&game), (sorted(vec![water(), grass]), true));
+    // Heavy Baton first: a Water and the Grass to the Froakie (at least one: a Tool's "up to").
+    assert_eq!(options(&game), (sorted(vec![water(), grass]), false));
     for c in [water(), grass] {
         game.step(&Action::ChooseCard(c)).unwrap();
         game.step(&mine(Slot::Bench(1))).unwrap();

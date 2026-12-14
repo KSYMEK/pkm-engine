@@ -335,12 +335,13 @@ fn composed_search_and_recovery_attacks() {
     assert_eq!(game.state.players[0].hand, vec![charmander(), froakie()]);
     assert!(in_main(&game));
 
-    // Ho-Oh CRI 10: up to 3 Basics onto the Bench (no Stage 2, no Energy).
+    // Ho-Oh CRI 10: up to 3 Basics onto the Bench (no Stage 2, no Energy); an attack's "up to"
+    // may take none.
     let pool = vec![charmander(), froakie(), dragapult(), water()];
     let mut game = go(with_discard(print("CRI", "10"), pool), 0);
     assert_eq!(
         options(&game),
-        (sorted(vec![charmander(), froakie()]), false)
+        (sorted(vec![charmander(), froakie()]), true)
     );
     pick(&mut game, charmander());
     pick(&mut game, froakie());
@@ -352,13 +353,13 @@ fn composed_search_and_recovery_attacks() {
         with_discard(kingdra, vec![charmander(), froakie(), water()]),
         0,
     );
-    assert_eq!(options(&game), (vec![froakie()], false));
+    assert_eq!(options(&game), (vec![froakie()], true));
     // The text does not say Basic: a Stage 1 Water Pokémon (Croconaw TEF 40) is
     // offered too and lands on the Bench.
     let croconaw = print("TEF", "40");
     let pool = vec![charmander(), froakie(), croconaw];
     let mut game = go(with_discard(kingdra, pool), 0);
-    assert_eq!(options(&game), (sorted(vec![froakie(), croconaw]), false));
+    assert_eq!(options(&game), (sorted(vec![froakie(), croconaw]), true));
     pick(&mut game, croconaw);
     assert_eq!(
         game.state.players[0].bench.last().map(|m| m.top_card()),
@@ -369,7 +370,7 @@ fn composed_search_and_recovery_attacks() {
     let duskull = print("SFA", "18");
     let pool = vec![froakie(), duskull, print("SFA", "19")];
     let game = go(with_discard(duskull, pool), 0);
-    assert_eq!(options(&game), (vec![duskull], false));
+    assert_eq!(options(&game), (vec![duskull], true));
     let mut names: Vec<&str> = all_cards()
         .iter()
         .filter(|c| c.legal && c.name.starts_with("Duskull"))
@@ -602,8 +603,13 @@ fn reversed_clock_shuffles_pokemon_and_basic_energy_from_the_discard_pile() {
     let mut game = go(with_discard(print("30C", "103"), discard.clone()), 0);
     assert_eq!(
         options(&game),
-        (sorted(vec![froakie(), charmander(), water()]), false)
+        (sorted(vec![froakie(), charmander(), water()]), true)
     );
+    // None shuffled in: no shuffle.
+    let mut none = game.clone();
+    none.step(&Action::Done).unwrap();
+    assert_eq!(none.state.players[0].discard, discard);
+    assert!(logged(&none, EventKind::Shuffle).is_empty());
     pick(&mut game, froakie());
     pick(&mut game, water());
     assert!(options(&game).1);
@@ -1461,7 +1467,7 @@ fn scoop_water_shuffles_basic_water_energy_from_the_discard_pile() {
     let fire = energy(EnergyType::Fire);
     let discard = vec![water(), water(), fire, water(), water()];
     let mut game = go(with_discard(print("PR-SV", "155"), discard.clone()), 0);
-    assert_eq!(options(&game), (vec![water()], false));
+    assert_eq!(options(&game), (vec![water()], true));
     for _ in 0..3 {
         pick(&mut game, water());
     }
@@ -1473,10 +1479,18 @@ fn scoop_water_shuffles_basic_water_energy_from_the_discard_pile() {
     assert_eq!(game.state.turn, 4);
 
     // Done after one card; no Basic Water in the discard pile: nothing, not even a Shuffle.
-    let mut game = go(with_discard(print("PR-SV", "155"), discard), 0);
+    let mut game = go(with_discard(print("PR-SV", "155"), discard.clone()), 0);
     pick(&mut game, water());
     game.step(&Action::Done).unwrap();
     assert_eq!(game.state.players[0].deck.len(), 11);
+    // An attack's "up to" may shuffle in none (Rulings Compendium #2304); with no card shuffled
+    // in, the deck is not shuffled (rulebook update of February 2026).
+    let mut game = go(with_discard(print("PR-SV", "155"), discard), 0);
+    game.step(&Action::Done).unwrap();
+    assert_eq!(game.state.players[0].deck.len(), 10);
+    assert_eq!(game.state.players[0].discard.len(), 5);
+    assert!(logged(&game, EventKind::Shuffle).is_empty());
+    assert_eq!(game.state.turn, 4);
     let game = go(
         with_discard(print("PR-SV", "155"), vec![fire, charmander()]),
         0,

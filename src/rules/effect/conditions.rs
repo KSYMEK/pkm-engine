@@ -211,6 +211,7 @@ pub(super) fn holds(state: &State, owner: usize, source: &Source, cond: Cond) ->
             .iter()
             .any(|m| evolved_fits(state, Filter::Pokemon, m)),
         Cond::DiscardedTool => state.effects.last().is_some_and(|f| f.discarded.is_some()),
+        Cond::HoldsCards => state.effects.last().is_some_and(|f| !f.held.is_empty()),
         Cond::HasEvolved(f) => in_play(me).iter().any(|m| evolved_fits(state, f, m)),
         Cond::AttachedToActive => state
             .effects

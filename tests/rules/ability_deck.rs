@@ -1677,7 +1677,7 @@ fn hero_spirit_puts_palafin_ex_into_play_only_by_zero_to_hero() {
     s.players[0].discard = vec![palafin_ex(), froakie()];
     let mut game = Game::from_state(s.clone(), 1);
     game.step(&Action::Attack(0)).unwrap();
-    assert_eq!(options(&game), (vec![froakie()], false));
+    assert_eq!(options(&game), (vec![froakie()], true));
     // Only Palafin ex there: nothing to choose, nothing is benched.
     s.players[0].discard = vec![palafin_ex()];
     let mut game = Game::from_state(s, 1);

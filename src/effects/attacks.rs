@@ -2,7 +2,7 @@
 
 use super::{
     Cond, Count, Dest, Effect, Filter, Ignore, MarkerKind, Op, Table, Target, When, Who, Zone, add,
-    attack, search,
+    attack, search, search_all,
 };
 use crate::cards::EnergyType;
 use crate::cards::EnergyType::{
@@ -293,7 +293,7 @@ pub(super) fn add_all(m: &mut Table) {
         "Put a Pokémon from your discard pile into your hand.",
         attack(vec![
             Op::AttackDamage,
-            search(Zone::Discard, Filter::Pokemon, 1, Dest::Hand),
+            search_all(Zone::Discard, Filter::Pokemon, 1, Dest::Hand),
         ]),
     );
     // Slowking: Seek Inspiration
@@ -1239,6 +1239,7 @@ pub(super) fn add_all(m: &mut Table) {
             Op::AttackDamage,
             Op::StopUnless(Cond::InZone(Zone::Discard, Filter::PokemonOrBasicEnergy)),
             search(Zone::Discard, Filter::PokemonOrBasicEnergy, 3, Dest::Held),
+            Op::StopUnless(Cond::HoldsCards),
             Op::HeldIntoDeck,
             Op::ShuffleDeck,
         ]),

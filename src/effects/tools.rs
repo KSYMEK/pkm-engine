@@ -48,10 +48,11 @@ pub(super) fn add_all(m: &mut Table) {
             Trigger::EndOfTurnActive,
             vec![
                 Op::Require(Cond::InZone(Zone::Discard, Filter::BasicEnergy)),
+                Op::MayFor { bonus: 0, ops: 1 },
                 Op::AttachAny {
                     zone: Zone::Discard,
                     max: 1,
-                    min: 0,
+                    min: 1,
                     filter: Filter::BasicEnergy,
                     target: Target::This,
                 },

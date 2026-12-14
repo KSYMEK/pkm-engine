@@ -135,7 +135,8 @@ fn rosa_needs_more_prizes() {
         vec![choose_slot(Side::Mine, Slot::Bench(0))]
     );
     game.step(&choose_slot(Side::Mine, Slot::Bench(0))).unwrap();
-    assert_eq!(trainer_options(&game), (sorted(vec![water(), fire]), true));
+    // A Trainer's "up to 2" attaches at least one: no `Done` before the first card.
+    assert_eq!(trainer_options(&game), (sorted(vec![water(), fire]), false));
     game.step(&Action::ChooseCard(water())).unwrap();
     game.step(&Action::ChooseCard(fire)).unwrap();
     // Two cards attached: the effect is over.
@@ -147,7 +148,7 @@ fn rosa_needs_more_prizes() {
         sorted(vec![water(), judge(), rosa()])
     );
 
-    // "Up to 2": Done ends it early.
+    // "Up to 2" with one Basic Energy card in the discard pile: that one, then the effect ends.
     let mut s = trainer_base(3);
     s.players[0].hand = vec![rosa()];
     s.players[0].bench = vec![InPlay::new(blaziken(), 0)];
@@ -156,9 +157,10 @@ fn rosa_needs_more_prizes() {
     let mut game = Game::from_state(s, 1);
     game.step(&Action::PlayTrainer(rosa())).unwrap();
     game.step(&choose_slot(Side::Mine, Slot::Bench(0))).unwrap();
-    game.step(&Action::Done).unwrap();
+    assert_eq!(trainer_options(&game), (vec![water()], false));
+    game.step(&Action::ChooseCard(water())).unwrap();
     assert!(in_main(&game));
-    assert!(game.state.players[0].bench[0].energy.is_empty());
+    assert_eq!(game.state.players[0].bench[0].energy, vec![water()]);
 }
 
 fn academy() -> CardId {

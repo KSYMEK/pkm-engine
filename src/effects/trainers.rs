@@ -308,7 +308,7 @@ pub(super) fn add_all(m: &mut Table) {
             ))),
             Op::AttachToEach {
                 targets: 2,
-                min: 1,
+                min: 0,
                 filter: Filter::BasicEnergy,
                 target: Target::MyBenchOfType(EnergyType::Colorless),
                 zone: Zone::Discard,
@@ -875,7 +875,7 @@ pub(super) fn add_all(m: &mut Table) {
             Op::Require(Cond::InZone(Zone::Hand, Filter::PokemonNoRuleBox)),
             Op::DiscardUpTo {
                 max: 2,
-                min: 1,
+                min: 0,
                 filter: Filter::PokemonNoRuleBox,
             },
             Op::DrawTimes(3),
@@ -1156,7 +1156,7 @@ pub(super) fn add_all(m: &mut Table) {
             Op::Require(Cond::HasTarget(Target::MyAnyOfType(EnergyType::Darkness))),
             Op::AttachToEach {
                 targets: 2,
-                min: 1,
+                min: 0,
                 filter: Filter::BasicEnergyOfType(EnergyType::Darkness),
                 target: Target::MyAnyOfType(EnergyType::Darkness),
                 zone: Zone::Deck,
@@ -1184,7 +1184,7 @@ pub(super) fn add_all(m: &mut Table) {
         play(vec![
             Op::Require(Cond::DeckNotEmpty),
             Op::DiscardUpTo {
-                max: 60,
+                max: u8::MAX,
                 min: 0,
                 filter: Filter::Any,
             },
@@ -1636,14 +1636,13 @@ pub(super) fn add_all(m: &mut Table) {
                     Filter::BasicEnergyOfType(EnergyType::Water),
                 ]),
             )),
-            Op::MayFor { bonus: 0, ops: 1 },
+            Op::ChooseOneOrBoth,
             search(
                 Zone::Discard,
                 Filter::PokemonOfType(EnergyType::Water),
                 3,
                 Dest::Held,
             ),
-            Op::MayFor { bonus: 0, ops: 1 },
             search(
                 Zone::Discard,
                 Filter::BasicEnergyOfType(EnergyType::Water),

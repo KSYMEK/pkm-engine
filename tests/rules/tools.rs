@@ -490,7 +490,8 @@ fn discard_up_to_two_tools() {
     let s = board(minccino, InPlay::new(froakie(), 0));
     assert!(in_main(&attack_with(s, 1)));
 
-    // Tool Scrapper: either side's Tools; not playable with none in play.
+    // Tool Scrapper: either side's Tools; not playable with none in play. A Trainer's "up to"
+    // takes at least one (rulebook update of February 2026): `Done` only after the first.
     let mut s = board(InPlay::new(charmander(), 0), froakie_with(helmet()));
     s.players[0].active.as_mut().unwrap().tools = vec![cape()];
     s.players[0].hand = vec![scrapper()];
@@ -498,9 +499,13 @@ fn discard_up_to_two_tools() {
     game.step(&Action::PlayTrainer(scrapper())).unwrap();
     assert_eq!(
         game.legal_actions(),
-        vec![mine(Slot::Active), theirs(Slot::Active), Action::Done]
+        vec![mine(Slot::Active), theirs(Slot::Active)]
     );
     game.step(&mine(Slot::Active)).unwrap();
+    assert_eq!(
+        game.legal_actions(),
+        vec![theirs(Slot::Active), Action::Done]
+    );
     game.step(&theirs(Slot::Active)).unwrap();
     assert!(in_main(&game));
     assert_eq!(game.state.players[0].discard, vec![scrapper(), cape()]);
@@ -713,15 +718,14 @@ fn powerglass_attaches_at_the_end_of_turn() {
         s.players[0].discard = vec![fire, water()];
         s
     };
-    // After the attack, the turn's end asks: a Basic Energy from the discard pile, or Done.
+    // After the attack, the turn's end asks whether to attach ("you may"), then which Basic
+    // Energy from the discard pile: a Tool's attach of "a" card, once chosen, takes one.
     let mut game = attack_with(make(true), 0);
+    assert_eq!(game.legal_actions(), vec![Action::Yes, Action::Done]);
+    game.step(&Action::Yes).unwrap();
     assert_eq!(
         game.legal_actions(),
-        vec![
-            Action::ChooseCard(fire),
-            Action::ChooseCard(water()),
-            Action::Done
-        ]
+        vec![Action::ChooseCard(fire), Action::ChooseCard(water())]
     );
     game.step(&Action::ChooseCard(water())).unwrap();
     let active = game.state.players[0].active.as_ref().unwrap();
@@ -1521,7 +1525,9 @@ fn heavy_baton_moves_up_to_three_basic_energy_to_the_bench() {
         effect_prompt(&game.state).map(|p| p.kind),
         Some(PromptKind::HeldAttach)
     );
-    assert_eq!(trainer_options(&game), (vec![water()], true));
+    // A Tool's "up to" moves at least one (Rulings Compendium #2399): no `Done` before the first
+    // card.
+    assert_eq!(trainer_options(&game), (vec![water()], false));
     for i in [0, 1, 0] {
         game.step(&Action::ChooseCard(water())).unwrap();
         game.step(&mine(Slot::Bench(i))).unwrap();
@@ -1542,17 +1548,15 @@ fn heavy_baton_moves_up_to_three_basic_energy_to_the_bench() {
     let active = game.state.players[1].active.as_ref().unwrap();
     assert_eq!(active.energy, vec![water(); 2]);
 
-    // `Done` at once: nothing moves, every card goes to the discard pile.
+    // `Done` after the first: one moves, the rest goes to the discard pile.
     let mut game = attack_with(state(snorlax(), Slot::Active, None), 0);
+    game.step(&Action::ChooseCard(water())).unwrap();
+    game.step(&mine(Slot::Bench(1))).unwrap();
+    assert_eq!(trainer_options(&game), (vec![water()], true));
     game.step(&Action::Done).unwrap();
     assert!(promotes_next(&game));
-    assert_eq!(game.state.players[1].discard.len(), 7);
-    assert!(
-        game.state.players[1]
-            .bench
-            .iter()
-            .all(|m| m.energy.is_empty())
-    );
+    assert_eq!(game.state.players[1].discard.len(), 6);
+    assert_eq!(game.state.players[1].bench[1].energy, vec![water()]);
 
     // Nothing is asked, the Energy goes to the discard pile:
     let nothing = |s: State| {
@@ -1951,7 +1955,7 @@ fn tool_scrapper_can_take_both_tools_of_one_pokemon() {
     game.step(&Action::PlayTrainer(scrapper())).unwrap();
     assert_eq!(
         game.legal_actions(),
-        vec![mine(Slot::Active), theirs(Slot::Active), Action::Done]
+        vec![mine(Slot::Active), theirs(Slot::Active)]
     );
     let mut mine_first = game.clone();
     // A Pokémon with two Tools: which one is the next choice.
@@ -2065,12 +2069,12 @@ fn two_powerglass_on_an_active_rotom_each_attach_an_energy() {
     s.players[0].discard = vec![fire, water()];
     let mut game = Game::from_state(s, 1);
     game.step(&Action::EndTurn).unwrap();
+    game.step(&Action::Yes).unwrap();
     game.step(&Action::ChooseCard(water())).unwrap();
     // The second Powerglass asks after the first is done.
-    assert_eq!(
-        game.legal_actions(),
-        vec![Action::ChooseCard(fire), Action::Done]
-    );
+    assert_eq!(game.legal_actions(), vec![Action::Yes, Action::Done]);
+    game.step(&Action::Yes).unwrap();
+    assert_eq!(game.legal_actions(), vec![Action::ChooseCard(fire)]);
     game.step(&Action::ChooseCard(fire)).unwrap();
     let active = game.state.players[0].active.as_ref().unwrap();
     assert_eq!(active.energy, vec![water(), fire]);

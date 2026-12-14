@@ -289,15 +289,21 @@ fn discard_and_hand_energy_attaches() {
         energy(Psychic),
     );
     // Mega Lucario ex MEG 77 Aura Jab vs Dragapult ex: 130 damage, then up to 3 to the Bench.
+    // An attack's "up to" may attach none (Rulings Compendium #2304): `Done` from the start.
     let mut s = setup(
         with_energy(print("MEG", "77"), &[Fighting]),
         with_energy(dragapult(), &[]),
     );
     s.players[0].bench = vec![InPlay::new(charmander(), 0), InPlay::new(froakie(), 0)];
     s.players[0].discard = vec![f; 4];
+    let mut none = go(s.clone(), 0);
+    assert_eq!(options(&none), (vec![f], true));
+    done(&mut none);
+    assert!(in_main(&none));
+    assert_eq!(none.state.players[0].discard, vec![f; 4]);
+    assert!(attaches(&none).is_empty());
     let mut game = go(s, 0);
     assert_eq!(hits(&game, 1)[0].1, 130);
-    assert_eq!(options(&game), (vec![f], false));
     pick(&mut game, f);
     assert_eq!(
         game.legal_actions(),
@@ -320,7 +326,7 @@ fn discard_and_hand_energy_attaches() {
     let mut s = duel(print("ASC", "145"), &[Metal]);
     s.players[0].discard = vec![metal; 3];
     let mut game = go(s, 0);
-    assert_eq!(options(&game), (vec![metal], false));
+    assert_eq!(options(&game), (vec![metal], true));
     pick(&mut game, metal);
     assert_eq!(options(&game), (vec![metal], true));
     pick(&mut game, metal);
@@ -369,7 +375,7 @@ fn discard_and_hand_energy_attaches() {
         vec![mine(Slot::Bench(0)), mine(Slot::Bench(1))]
     );
     game.step(&mine(Slot::Bench(1))).unwrap();
-    assert_eq!(options(&game), (sorted(vec![water, fire]), false));
+    assert_eq!(options(&game), (sorted(vec![water, fire]), true));
     pick(&mut game, water);
     assert_eq!(options(&game), (sorted(vec![water, fire]), true));
     pick(&mut game, fire);
@@ -412,7 +418,7 @@ fn discard_and_hand_energy_attaches() {
     let mut s = duel(print("SSP", "204"), &[Psychic]);
     s.players[0].hand = vec![psychic; 3];
     let mut game = go(s, 0);
-    assert_eq!(options(&game), (vec![psychic], false));
+    assert_eq!(options(&game), (vec![psychic], true));
     pick(&mut game, psychic);
     game.step(&mine(Slot::Bench(0))).unwrap();
     assert_eq!(options(&game), (vec![psychic], true));

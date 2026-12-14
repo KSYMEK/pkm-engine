@@ -469,6 +469,19 @@ fn choose(cards: Vec<CardId>, done: bool) -> Vec<Action> {
     out
 }
 
+/// The fewest picks before `Done` of an "up to" op (rulebook update of February 2026; Rulings
+/// Compendium #2301): `min`, the printed floor ("up to" is 0), raised to 1 for a Trainer, a Tool or
+/// an Ability; with nothing to pick, `choose` asks nothing anyway. An attack, and a Supporter an
+/// attack uses (`by_attack`), may pick none. `max: u8::MAX` is "any number" / "any amount": none
+/// is allowed from every source.
+fn floor(f: &EffectFrame, min: u8, max: u8) -> u8 {
+    if min == 0 && max != u8::MAX && !is_attack(f) && !f.by_attack {
+        1
+    } else {
+        min
+    }
+}
+
 /// Like `choose` with `Done`, for a hidden zone: a search that may fail still opens its decision
 /// with only `Done` when nothing matches, so the open decision tells observers nothing about it.
 fn choose_or_done(cards: Vec<CardId>, hidden_cards: bool) -> Vec<Action> {
@@ -640,6 +653,20 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             })
             .map(Action::ChooseNumber)
             .collect(),
+        // The first op (0), the second (1), or both (2), each when it can do something.
+        Op::ChooseOneOrBoth => {
+            let can = |i: usize| {
+                let mode = ops(&f.source)[f.pc as usize + 1 + i];
+                !is_choice(mode) || !options(state, f, mode).is_empty()
+            };
+            let mut out = Vec::new();
+            for (n, ok) in [(0, can(0)), (1, can(1)), (2, can(0) && can(1))] {
+                if ok {
+                    out.push(Action::ChooseNumber(n));
+                }
+            }
+            out
+        }
         // "You may ...", not when it has no bonus and an op it covers would put cards into a hand
         // Milotic locks: `Yes` would change nothing (Crobat ex keeps its cards), so `run` skips
         // the covered ops. With a bonus it is asked: `Yes` gives the damage, the cards stay.
@@ -1789,6 +1816,14 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             let f = frame(state);
             f.mode_end = f.pc + 1 + n;
             f.pc += 1 + i;
+        }
+        // 0: the first op, then a jump past the second; 1: the second only; 2: both in turn.
+        (Op::ChooseOneOrBoth, Action::ChooseNumber(i)) => {
+            let f = frame(state);
+            if *i == 0 {
+                f.mode_end = f.pc + 3;
+            }
+            f.pc += if *i == 1 { 2 } else { 1 };
         }
         (
             Op::RareCandy

@@ -762,6 +762,27 @@ fn supernatural_shapeshifter_uses_a_discarded_supporter() {
     }
 }
 
+#[test]
+fn supernatural_shapeshifter_uses_eri_and_may_discard_none() {
+    // Eri's "up to 2" is the attack's effect here, so it may discard no Item (Rulings Compendium
+    // #2376).
+    let eri = print("TEF", "146");
+    let mut s = shapeshift(Some(eri));
+    s.players[1].hand = vec![ultra_ball(), water()];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(trainer_options(&game), (vec![ultra_ball()], true));
+    game.step(&Action::Done).unwrap();
+    assert!(game.state.players[1].discard.is_empty());
+    assert_eq!(game.state.turn, 4);
+    // It may still discard one.
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&Action::ChooseCard(ultra_ball())).unwrap();
+    assert_eq!(game.state.players[1].discard, vec![ultra_ball()]);
+    assert_eq!(game.state.turn, 4);
+}
+
 /// Mr. Mime attacks; the opponent holds `theirs` and has a Benched Froakie when `bench`.
 fn look_alike(theirs: &[CardId], bench: bool) -> State {
     let attacker = with_energy(mr_mime(), &[EnergyType::Psychic]);

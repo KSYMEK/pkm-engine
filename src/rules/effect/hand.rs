@@ -8,8 +8,8 @@ use rand_chacha::ChaCha8Rng;
 use super::deck::may_put;
 use super::{
     EffectFrame, choose, choose_or_done, count, discard_card, distinct, draw_cards, fits,
-    flip_coin, frame, holds, next_op, passive, players, private_event, public_event, push_event,
-    put_on_bench, remove_from_hand, shuffle, shuffle_deck,
+    flip_coin, floor, frame, holds, next_op, passive, players, private_event, public_event,
+    push_event, put_on_bench, remove_from_hand, shuffle, shuffle_deck,
 };
 use crate::actions::{Action, MAX_NUMBER};
 use crate::cards::{CardId, card, find_by_name};
@@ -56,9 +56,10 @@ fn discard_hand(state: &mut State, owner: usize) {
 pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
     let me = &state.players[f.owner];
     match op {
-        Op::DiscardUpTo { max, min, filter } if f.count < max => {
-            choose(distinct(&me.hand, |c| fits(filter, c)), f.count >= min)
-        }
+        Op::DiscardUpTo { max, min, filter } if f.count < max => choose(
+            distinct(&me.hand, |c| fits(filter, c)),
+            f.count >= floor(f, min, max),
+        ),
         // Any number of cards passing the filter (a type once with `distinct_types`). `Done` is
         // always there: an empty answer is a decision too, so it tells the opponent nothing.
         Op::RevealFromHand {
@@ -74,11 +75,11 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         Op::DiscardFromHand { count, filter } if f.count < count => {
             choose(distinct(&me.hand, |c| fits(filter, c)), false)
         }
-        // "If you do": at least one card goes in (Perrin), like Gwynn's discard. Then `Done` stays
-        // open (alone if no other card passes) while the hidden hand is not empty.
+        // "Up to" (Perrin): a Trainer puts at least one card in. Then `Done` stays open (alone if
+        // no other card passes) while the hidden hand is not empty.
         Op::HandIntoDeckUpTo { max, filter } if f.count < max => {
             let found = distinct(&me.hand, |c| fits(filter, c));
-            if f.count == 0 {
+            if f.count < floor(f, 0, max) {
                 choose(found, false)
             } else {
                 choose_or_done(found, !me.hand.is_empty())
@@ -126,7 +127,7 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             distinct(&state.players[1 - f.owner].hand, |c| {
                 fits(filter, c) && may_put(f, dest, c)
             }),
-            f.count >= min,
+            f.count >= floor(f, min, max),
         ),
         Op::DrawUntil { hand, may: true } if f.count == 0 => {
             if missing_cards(state, f.owner, hand) > 0 {

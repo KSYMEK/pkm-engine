@@ -6,7 +6,7 @@ use rand_chacha::ChaCha8Rng;
 
 use super::{
     EffectFrame, attach_from_hand, blocked, choose, choose_or_done, discard_attacker_energy,
-    discard_card, discard_tool, distinct, energy, energy_owner, fits, frame, has_energy,
+    discard_card, discard_tool, distinct, energy, energy_owner, fits, floor, frame, has_energy,
     move_source, next_op, open_to_hand_energy, passive, public_event, push_event, reachable,
     shuffle_deck, side_player, slot_actions, take, takes_ko_cards, target_slots, this_slot, zone,
 };
@@ -175,7 +175,7 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
                     Vec::new()
                 }
                 _ if (target == Target::This || f.target.is_some()) && f.count < max => {
-                    choose(found, f.count >= min)
+                    choose(found, f.count >= floor(f, min, max))
                 }
                 _ => Vec::new(),
             }
@@ -276,7 +276,8 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             }
         }
         // A Pokémon other than the one the Energy goes to with a matching Energy, then one of its
-        // cards; `Done` any time. Nothing to move: no decision.
+        // cards; `Done` any time once the floor is moved ("up to": `floor`). Nothing to move: no
+        // decision.
         Op::MoveEnergyAnyToThis(_) | Op::MoveEnergyToActive(_) => {
             let (filter, max) = match op {
                 Op::MoveEnergyToActive(n) => (Filter::Energy, n),
@@ -287,12 +288,9 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
                 return Vec::new();
             }
             let this = move_destination(f, op);
+            let done = f.count >= floor(f, 0, max);
             match f.target {
-                Some((p, s)) => {
-                    let mut out = choose(energy_of(state, p, s, filter), false);
-                    out.push(Action::Done);
-                    out
-                }
+                Some((p, s)) => choose(energy_of(state, p, s, filter), done),
                 None => {
                     let mut slots = slots_with_energy(state, f.owner, Target::MyAny, filter);
                     slots.retain(|&(_, s)| s != this);
@@ -300,7 +298,9 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
                         return Vec::new();
                     }
                     let mut out = slot_actions(slots);
-                    out.push(Action::Done);
+                    if done {
+                        out.push(Action::Done);
+                    }
                     out
                 }
             }
@@ -393,20 +393,30 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         },
         // A held card first (`discarded` remembers it), then the Pokémon it goes to. The cards
         // looked at are private, so with nothing to attach the decision still offers `Done`; a
-        // Knocked Out Pokémon's cards are public, so then nothing is asked.
+        // Knocked Out Pokémon's cards are public, so then nothing is asked, and its "up to" has
+        // the floor of its source (`floor`: Heavy Baton moves at least one).
         Op::HeldAttachAny { max, .. } if f.count >= max => Vec::new(),
-        Op::HeldAttachAny { filter, target, .. } => match f.discarded {
-            Some(_) => slot_actions(target_slots(state, f.owner, target, |_| true)),
-            None if f.held.is_empty() => Vec::new(),
-            None => choose_or_done(distinct(&f.held, |c| fits(filter, c)), !takes_ko_cards(f)),
-        },
-        // A Pokémon of `to` (only when a held card passes), then up to `max` cards, `Done` any time.
+        Op::HeldAttachAny {
+            filter,
+            target,
+            max,
+        } => {
+            let found = distinct(&f.held, |c| fits(filter, c));
+            match f.discarded {
+                Some(_) => slot_actions(target_slots(state, f.owner, target, |_| true)),
+                None if f.held.is_empty() => Vec::new(),
+                None if takes_ko_cards(f) => choose(found, f.count >= floor(f, 0, max)),
+                None => choose_or_done(found, true),
+            }
+        }
+        // A Pokémon of `to` (only when a held card passes), then up to `max` cards, `Done` once the
+        // floor is moved (`floor`: Photon Cord moves at least one).
         Op::HeldAttachToOne { filter, max, to } => {
             let cards = distinct(&f.held, |c| fits(filter, c));
             match f.target {
                 _ if cards.is_empty() || f.count >= max => Vec::new(),
                 None => slot_actions(target_slots(state, f.owner, to, |_| true)),
-                Some(_) => choose(cards, true),
+                Some(_) => choose(cards, f.count >= floor(f, 0, max)),
             }
         }
         Op::AttachFromDiscard {
@@ -420,7 +430,7 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
                 None if !found.is_empty() => {
                     slot_actions(target_slots(state, f.owner, target, |_| true))
                 }
-                Some(_) if f.count < max => choose(found, f.count >= min),
+                Some(_) if f.count < max => choose(found, f.count >= floor(f, min, max)),
                 _ => Vec::new(),
             }
         }
@@ -447,11 +457,12 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             if f.chosen.len() >= targets as usize {
                 return Vec::new();
             }
-            // A Pokémon not chosen yet; `Done` once one is attached.
+            // A Pokémon not chosen yet; `Done` once the floor of Pokémon got a card ("up to":
+            // `floor`).
             let mut slots = target_slots(state, f.owner, target, |_| true);
             slots.retain(|&(side, slot)| !f.chosen.contains(&(side_player(side, f.owner), slot)));
             let mut out = slot_actions(slots);
-            if !out.is_empty() && f.chosen.len() >= min.max(1) as usize {
+            if !out.is_empty() && f.chosen.len() >= floor(f, min, targets) as usize {
                 out.push(Action::Done);
             }
             out
@@ -486,11 +497,12 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
                 // The deck is hidden: a search that finds nothing still asks (`Done` only).
                 choose_or_done(cards, !state.players[f.owner].deck.is_empty())
             } else {
-                choose(cards, f.count >= min)
+                choose(cards, f.count >= floor(f, min, max))
             }
         }
-        // Energy cards of THEIR discard pile (`Done` any time), then one of their Pokémon the
-        // effect reaches. Nothing is asked without an Energy card or a Pokémon to put it on.
+        // Energy cards of THEIR discard pile (`Done` once the floor is attached), then one of their
+        // Pokémon the effect reaches. Nothing is asked without an Energy card or a Pokémon to put
+        // it on.
         Op::AttachOppDiscard { max } => {
             let opp = &state.players[1 - f.owner];
             let slots = target_slots(state, f.owner, Target::OppAny, |_| true);
@@ -501,10 +513,12 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             if f.discarded.is_some() {
                 return slot_actions(slots);
             }
-            choose(distinct(&opp.discard, |c| fits(Filter::Energy, c)), true)
+            let found = distinct(&opp.discard, |c| fits(Filter::Energy, c));
+            choose(found, f.count >= floor(f, 0, max))
         }
         // THEY attach from their own hand to their own Pokémon (`chooser`: sides are theirs). The
-        // hand is hidden: `Done` is offered even when no card passes, unless it is empty.
+        // hand is hidden: `Done` is offered even when no card passes, unless it is empty, once
+        // the floor is attached (`floor`).
         Op::OppAttachFromHand { max, filter } => {
             let opp = 1 - f.owner;
             let slots = target_slots(state, opp, Target::MyAny, |_| true);
@@ -516,7 +530,12 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
                 return slot_actions(slots);
             }
             let hand = &state.players[opp].hand;
-            choose_or_done(distinct(hand, |c| fits(filter, c)), !hand.is_empty())
+            let found = distinct(hand, |c| fits(filter, c));
+            if f.count < floor(f, 0, max) {
+                choose(found, false)
+            } else {
+                choose_or_done(found, !hand.is_empty())
+            }
         }
         // "You may put N Energy of their Active into their hand": one at a time, not when shielded.
         Op::OppEnergyToHand(n) => {

@@ -2,7 +2,7 @@
 
 use super::{COMPOSED, MAY_AFTER, energy_type, may_after, small, then, times};
 use crate::cards::EnergyType;
-use crate::effects::{Cond, Count, Dest, Filter, Op, Target, Who, Zone, search};
+use crate::effects::{Cond, Count, Dest, Filter, Op, Target, Who, Zone, search, search_all};
 
 /// Attack: the damage, then up to `max` deck cards into the hand, then a shuffle.
 fn to_hand(filter: Filter, max: u8) -> Vec<Op> {
@@ -64,6 +64,12 @@ const COMPOSED_SEARCH: &str = "composed_search_and_recovery_attacks";
 /// Attack: the damage, then up to `max` cards passing `filter` from the discard pile to `dest`.
 fn from_discard(filter: Filter, max: u8, dest: Dest) -> Vec<Op> {
     then(vec![search(Zone::Discard, filter, max, dest)])
+}
+
+/// Attack: the damage, then a card passing `filter` from the discard pile into the hand ("a":
+/// taken when there is one).
+fn one_from_discard(filter: Filter) -> Vec<Op> {
+    then(vec![search_all(Zone::Discard, filter, 1, Dest::Hand)])
 }
 
 /// Attack: the damage, then (when the deck has cards) the top `n` cards are looked at and any
@@ -429,26 +435,30 @@ pub(super) fn template(key: &str, p: &[u16]) -> Option<(&'static str, Vec<Op>)> 
         }
         ("Put a Basic % Energy card from your discard pile into your hand.", [t]) => {
             let filter = Filter::BasicEnergyOfType(energy_type(t)?);
-            (COMPOSED_SEARCH, from_discard(filter, 1, Dest::Hand))
+            (COMPOSED_SEARCH, one_from_discard(filter))
         }
         ("Shuffle up to # Basic % Energy cards from your discard pile into your deck.", [n, t]) => {
             let filter = Filter::BasicEnergyOfType(energy_type(t)?);
             let found = Cond::InZone(Zone::Discard, filter);
             let take = search(Zone::Discard, filter, small(n)?, Dest::Held);
             let ops = [Op::AttackDamage, Op::StopUnless(found), take];
+            // None taken: no shuffle.
+            let back = [
+                Op::StopUnless(Cond::HoldsCards),
+                Op::HeldIntoDeck,
+                Op::ShuffleDeck,
+            ];
             (
                 "scoop_water_shuffles_basic_water_energy_from_the_discard_pile",
-                [&ops[..], &[Op::HeldIntoDeck, Op::ShuffleDeck]].concat(),
+                [&ops[..], &back[..]].concat(),
             )
         }
-        ("Put a Supporter card from your discard pile into your hand.", []) => (
-            COMPOSED_SEARCH,
-            from_discard(Filter::Supporter, 1, Dest::Hand),
-        ),
-        ("Put a Trainer card from your discard pile into your hand.", []) => (
-            COMPOSED_SEARCH,
-            from_discard(Filter::Trainer, 1, Dest::Hand),
-        ),
+        ("Put a Supporter card from your discard pile into your hand.", []) => {
+            (COMPOSED_SEARCH, one_from_discard(Filter::Supporter))
+        }
+        ("Put a Trainer card from your discard pile into your hand.", []) => {
+            (COMPOSED_SEARCH, one_from_discard(Filter::Trainer))
+        }
         ("Put up to # Pokémon from your discard pile into your hand.", [n]) => {
             let ops = from_discard(Filter::Pokemon, small(n)?, Dest::Hand);
             (COMPOSED_SEARCH, ops)

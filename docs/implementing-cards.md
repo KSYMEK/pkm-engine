@@ -474,6 +474,7 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   cards go to `held`).
 - **"Choose 1".** `Op::ChooseMode` (kind 22, answered with `ChooseNumber(i)`): list the modes in the
   op; a mode that would do nothing is not offered. The chosen mode is an ordinary program step.
+  "Choose 1 or both" is `Op::ChooseOneOrBoth` before its two ops: 0, 1, or 2 for both.
 - **Fossils and Trainers with an Ability (rule 6).** An Antique fossil is a Trainer card that plays
   as a Basic Pokémon (`passive::fossil_hp`, `passive::types` = Colorless in play, `PlayBasic`;
   `UseAbility` index 1 discards it from play). `is_implemented` checks a Trainer's Ability too:
@@ -568,7 +569,15 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
 - Torment may lock any attack of the opponent's Active, even one it cannot pay for.
 - Pokémon Checkup is between turns. Magma Surge puts +3 counters together with the Burn counters, before the flip;
   two Magmortars stack. Good Sleep heals before the Checkup KO check.
-- Gwynn needs at least 1 discard; Perrin at least 1 Pokémon put into the deck ("If you do").
+- "Up to X" depends on the source (rulebook update of February 2026): an attack, or a Supporter an attack uses
+  (Supernatural Shapeshifter), may choose 0 to X; a Trainer, a Tool or an Ability chooses 1 to X while there is
+  at least 1 to choose (Gwynn, Perrin, Eri, Tool Scrapper, N's Plan, Heavy Baton, Photon Cord). A search of the
+  discard pile for any card (no kind named) takes at least 1. "Any amount" / "any number" may be 0
+  (`max: u8::MAX`). Programs write the printed floor (`min`: "up to" is 0, "a" or "N" is that number) and
+  `effect::floor` raises it: the one place for this rule. Text without "up to" or "may" takes as many as it can
+  (`search_all`). "Choose 1 or both" (`Op::ChooseOneOrBoth`: Great Haul Net, Pyro Dance, Buddy Boost) never
+  chooses neither. A "shuffle into your deck" that took no card does not shuffle the deck
+  (`StopUnless(Cond::HoldsCards)` before `HeldIntoDeck`).
 - Harden is checked on the final damage, then Drednaw's "N or more", last. Retaliate counters land after the attack. Recoil ("also does N
   damage to itself") comes AFTER the damage to the opponent; KOs resolve together.
 - "Search your deck for … and attach them to your Benched Pokémon in any way you like. Then, shuffle your deck."

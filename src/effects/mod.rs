@@ -528,6 +528,9 @@ pub enum Cond {
     /// The opponent has a face-down Prize card (`PlayerState::face_down_prizes`; Team Rocket's
     /// Bother-Bot).
     OppHasFaceDownPrize,
+    /// The frame holds cards (`EffectFrame.held`): a "shuffle into your deck" that took none does
+    /// not shuffle the deck (rulebook update of February 2026; Wooper's Scoop Water).
+    HoldsCards,
 }
 
 /// Where found cards go. `Held` keeps them in the effect frame for a later operation.
@@ -567,9 +570,10 @@ pub enum Op {
         n: u8,
         target: Target,
     },
-    /// Choice (`DiscardFromHand`): up to `max` hand cards passing the filter, `Done` once `min` are
-    /// discarded. When it ends, the frame's `times` is the number discarded (Gwynn, Rocket
-    /// Feathers).
+    /// Choice (`DiscardFromHand`): up to `max` hand cards passing the filter, `Done` once `min` (the
+    /// printed floor; "up to" is 0, raised by its source: `rules::effect::floor`) are discarded;
+    /// `max: u8::MAX` is "any number". When it ends, the frame's `times` is the number discarded
+    /// (Gwynn, Rocket Feathers).
     DiscardUpTo {
         max: u8,
         min: u8,
@@ -591,7 +595,9 @@ pub enum Op {
         filter: Filter,
     },
     /// Up to `max` matching cards, one choice at a time. `distinct_types`: no two with the same
-    /// energy type. `up_to`: a deck search may stop early (`Done`); a discard search never may.
+    /// energy type. `up_to` ("up to", "a card" of a named kind): a deck search may stop early
+    /// (`Done`); a discard search may once the floor of its source is taken (`floor`; at least 1
+    /// with `Filter::Any`). Without `up_to`, every card it can take is taken.
     Search {
         zone: Zone,
         filter: Filter,
@@ -620,7 +626,8 @@ pub enum Op {
     HeldAttachTo(Target),
     /// Choice: a held card passing the filter (it stays held, remembered in `discarded`), then
     /// the Pokémon of `target` it is attached to; repeat, `Done` between pairs (Metal Maker), up to
-    /// `max` pairs (Waitress: 1).
+    /// `max` pairs (Waitress: 1). A Knocked Out Pokémon's public cards: `Done` once the floor is
+    /// attached (`floor`; Heavy Baton).
     HeldAttachAny {
         filter: Filter,
         target: Target,
@@ -628,14 +635,16 @@ pub enum Op {
     },
     /// The rest of the program runs only if the condition holds.
     StopUnless(Cond),
-    /// Attach up to `max` cards from the discard pile to one Pokémon; `Done` once `min` are attached.
+    /// Attach up to `max` cards from the discard pile to one Pokémon; `Done` once `min` (the printed
+    /// floor, raised by its source: `floor`) are attached.
     AttachFromDiscard {
         max: u8,
         min: u8,
         filter: Filter,
         target: Target,
     },
-    /// Attach up to `max` cards from the hand to one Pokémon; `Done` once `min` are attached. With
+    /// Attach up to `max` cards from the hand to one Pokémon; `Done` once `min` (`floor`) are
+    /// attached. With
     /// `Target::This` there is no Pokémon to choose. Not the turn's Energy attachment.
     AttachFromHand {
         max: u8,
@@ -644,10 +653,10 @@ pub enum Op {
         target: Target,
     },
     /// Up to `targets` different Pokémon of `target`, each with one card from `zone` (the discard
-    /// pile, or the hidden deck: `Done` always offered) passing `filter`: a Pokémon, then its card; `Done` once one is attached.
+    /// pile, or the hidden deck: `Done` always offered) passing `filter`: a Pokémon, then its card.
     AttachToEach {
         targets: u8,
-        /// `Done` is offered once this many Pokémon got a card (0 and 1: after the first).
+        /// `Done` is offered once this many Pokémon got a card (`floor`: "up to" is 0).
         min: u8,
         filter: Filter,
         target: Target,
@@ -859,7 +868,7 @@ pub enum Op {
     DiscardDownTo(u8),
     /// Choice: up to `max` cards passing the filter from the opponent's hand (revealed by an
     /// earlier `RevealHand`) go to `dest` (`Discard`, `DeckBottom`, or `OppBench`: onto their
-    /// Bench, no decision when it is full); `Done` once `min` are taken.
+    /// Bench, no decision when it is full); `Done` once `min` (`floor`) are taken.
     FromOppHand {
         max: u8,
         min: u8,
@@ -876,8 +885,8 @@ pub enum Op {
         filter: Filter,
     },
     /// Choice: up to `max` Pokémon Tools of the Pokémon of `target` (`OppAny`, `Any`), one Pokémon
-    /// a pick (then which Tool, `ChooseCard`, if it has two), are discarded; `Done` any time but
-    /// between those two. Ends when no Tool is left to pick.
+    /// a pick (then which Tool, `ChooseCard`, if it has two), are discarded; `Done` once the floor of
+    /// its source is discarded (`floor`), but not between those two. Ends when no Tool is left.
     DiscardTools {
         max: u8,
         target: Target,
@@ -927,7 +936,7 @@ pub enum Op {
     /// Choice: a card passing the filter from the owner's `zone` (Deck, Discard, Hand; it stays
     /// there, remembered in `discarded`), then a Pokémon of `target` (none for `This`) it is
     /// attached to; repeat up to `max`. `Done`: Deck always (the hidden deck), Discard and Hand once
-    /// `min` are attached. No Pokémon in the target: nothing is asked.
+    /// `min` (`floor`) are attached. No Pokémon in the target: nothing is asked.
     AttachAny {
         zone: Zone,
         max: u8,
@@ -1074,7 +1083,8 @@ pub enum Op {
         tails: u8,
     },
     /// Choice (`PromptKind::MoveEnergy`): up to `n` times, a Benched Pokémon and one of its Energy
-    /// cards, which move to the owner's Active Pokémon; `Done` any time (N's Plan, Latios).
+    /// cards, which move to the owner's Active Pokémon; `Done` once the floor is moved (`floor`;
+    /// N's Plan: 1), `u8::MAX` is "any amount" (Latias).
     MoveEnergyToActive(u8),
     /// Choice, a deck search: like `EvolveFromDeck(MyAny)`, only for a card passing the filter,
     /// with no turn or first-turn limit (Salvatore).
@@ -1285,8 +1295,8 @@ pub enum Op {
     /// when it does not have that condition (Mega Dragalge ex, Lanturn).
     ConditionCounters(Special, u8),
     /// Choice (`PromptKind::HeldAttach`): 1 Pokémon of `to`, then up to `max` held cards passing
-    /// the filter are attached to it, one at a time, `Done` any time. Nothing is asked when no
-    /// held card passes (Miraidon's Photon Cord).
+    /// the filter are attached to it, one at a time, `Done` once the floor is attached (`floor`).
+    /// Nothing is asked when no held card passes (Miraidon's Photon Cord).
     HeldAttachToOne {
         filter: Filter,
         max: u8,
@@ -1321,7 +1331,7 @@ pub enum Op {
     MillOppTimes,
     /// Choice, a `Search` of `zone` with `up_to` for up to the frame's `times` cards (none when it
     /// is unset): from the deck `Done` any time (Gholdengo's All-You-Can-Grab, Perrin), from the
-    /// discard pile after the first card (Stoutland's Odor Sleuth).
+    /// discard pile like `Search` (Stoutland's Odor Sleuth: any card, so after the first).
     SearchTimes {
         zone: Zone,
         filter: Filter,
@@ -1464,8 +1474,8 @@ pub enum Op {
     /// effect (Team Rocket's Moltres ex's Evil Incineration).
     DiscardPokemon(Target),
     /// Choice (`PromptKind::AttachFromDiscard`): up to `max` Energy cards from the OPPONENT's
-    /// discard pile, each then to one of their Pokémon their effects reach; `Done` any time
-    /// (Grafaiai's Mischievous Painting).
+    /// discard pile, each then to one of their Pokémon their effects reach; `Done` once the floor is
+    /// attached (`floor`) (Grafaiai's Mischievous Painting).
     AttachOppDiscard {
         max: u8,
     },
@@ -1512,8 +1522,8 @@ pub enum Op {
     /// Like `FlipAfter`, with one coin per `count` (Maushold's Gnaw Together).
     FlipAfterPer(Count),
     /// Choice (`PromptKind::DiscardFromHand`): up to `max` hand cards passing the filter, one at a
-    /// time, each revealed (a public Reveal) and put into the deck; `Done` once one went in. When
-    /// it ends, the frame's `times` is their number (Perrin).
+    /// time, each revealed (a public Reveal) and put into the deck; `Done` once the floor went in
+    /// (`floor`). When it ends, the frame's `times` is their number (Perrin).
     HandIntoDeckUpTo {
         max: u8,
         filter: Filter,
@@ -1526,8 +1536,8 @@ pub enum Op {
     TymeGuess,
     /// Choice answered by the OPPONENT (`PromptKind::AttachFromHand`): up to `max` cards passing
     /// the filter from their own hand, each to one of their Pokémon (a card, then the Pokémon;
-    /// `Done` any time, also when no card passes, so the decision hides their hand) (Delibird's
-    /// Pleasing Present).
+    /// `Done` once the floor is attached (`floor`), also when no card passes, so the decision hides
+    /// their hand) (Delibird's Pleasing Present).
     OppAttachFromHand {
         max: u8,
         filter: Filter,
@@ -1558,6 +1568,11 @@ pub enum Op {
     /// Pokémon, in slot order, with more than `passive::tool_limit` until each fits it (Rotom ex's
     /// Multi Adapter going away; `effect::discard_extra_tools` opens the frame).
     DiscardToolsToLimit,
+    /// Choice (`PromptKind::ChooseMode`, answered `ChooseNumber(i)`): "Choose 1 or both" of the
+    /// next two ops, one op each: 0 runs the first, 1 the second, 2 both. A number is offered only
+    /// when its ops can do something; when none can, neither does anything (Great Haul Net, Pyro
+    /// Dance: with an "up to" op each, at least 1 card in all).
+    ChooseOneOrBoth,
 }
 
 /// What an effect decision asks for (`decision[2]` = kind + 1, see docs/interface.md). The order
@@ -1704,7 +1719,7 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         Op::GustBasic => PromptKind::Gust,
         Op::MoveEnergyToActive(_) => PromptKind::MoveEnergy,
         Op::RareCandy => PromptKind::AttachFromHand,
-        Op::ChooseMode(_) => PromptKind::ChooseMode,
+        Op::ChooseMode(_) | Op::ChooseOneOrBoth => PromptKind::ChooseMode,
         // "You may ...".
         Op::MayFor { .. } => PromptKind::UseAbility,
         Op::OppEnergyToHand(_) => PromptKind::DiscardEnergy,
@@ -2582,6 +2597,19 @@ pub(crate) fn search(zone: Zone, filter: Filter, max: u8, dest: Dest) -> Op {
         dest,
         distinct_types: false,
         up_to: true,
+    }
+}
+
+/// A search with no "up to": every card it can take, up to `max`, is taken ("Put a Pokémon from
+/// your discard pile into your hand").
+pub(crate) fn search_all(zone: Zone, filter: Filter, max: u8, dest: Dest) -> Op {
+    Op::Search {
+        zone,
+        filter,
+        max,
+        dest,
+        distinct_types: false,
+        up_to: false,
     }
 }
 

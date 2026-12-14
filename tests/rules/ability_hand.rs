@@ -816,11 +816,20 @@ fn infernape_attaches_basic_fire_and_fighting_energy_from_the_hand() {
     let mut game = Game::from_state(s.clone(), 1);
     assert!(can_use(&game, Slot::Bench(0)));
     game.step(&use_ability(Slot::Bench(0))).unwrap();
-    // Basic Fire and Basic Fighting only, one of each; Done at any time.
-    assert_eq!(options(&game), (sorted(vec![fire()]), true));
+    // A Basic Fire, a Basic Fighting or 1 of each: never none once used (an Ability).
+    assert_eq!(
+        game.legal_actions(),
+        vec![
+            Action::ChooseNumber(0),
+            Action::ChooseNumber(1),
+            Action::ChooseNumber(2)
+        ]
+    );
+    game.step(&Action::ChooseNumber(2)).unwrap();
+    assert_eq!(options(&game), (sorted(vec![fire()]), false));
     game.step(&Action::ChooseCard(fire())).unwrap();
     game.step(&mine_slot(Slot::Active)).unwrap();
-    assert_eq!(options(&game), (vec![fighting()], true));
+    assert_eq!(options(&game), (vec![fighting()], false));
     game.step(&Action::ChooseCard(fighting())).unwrap();
     game.step(&mine_slot(Slot::Bench(1))).unwrap();
     assert!(in_main(&game));
@@ -832,14 +841,21 @@ fn infernape_attaches_basic_fire_and_fighting_energy_from_the_hand() {
     // Once during the turn.
     assert!(!can_use(&game, Slot::Bench(0)));
 
-    // Done after the first Energy: only that one is attached.
+    // The Fire Energy only: the Fighting is not asked.
     let mut game = Game::from_state(s.clone(), 1);
     game.step(&use_ability(Slot::Bench(0))).unwrap();
+    game.step(&Action::ChooseNumber(0)).unwrap();
     game.step(&Action::ChooseCard(fire())).unwrap();
     game.step(&mine_slot(Slot::Active)).unwrap();
-    game.step(&Action::Done).unwrap();
     assert!(in_main(&game));
     assert_eq!(game.state.players[0].hand.len(), 3);
+
+    // No Basic Fighting Energy in the hand: the Fire Energy is the only choice.
+    let mut only_fire = s.clone();
+    only_fire.players[0].hand = vec![fire(), water()];
+    let mut game = Game::from_state(only_fire, 1);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    assert_eq!(game.legal_actions(), vec![Action::ChooseNumber(0)]);
 
     // No Basic Fire or Fighting Energy in the hand: not offered.
     s.players[0].hand = vec![water(), grass()];
@@ -857,7 +873,8 @@ fn buddy_boost_attaches_fire_and_lightning_energy_to_electivire_and_magmortar() 
     s.players[0].hand = vec![fire(), lightning(), grass()];
     let mut game = Game::from_state(s.clone(), 1);
     game.step(&use_ability(Slot::Bench(0))).unwrap();
-    assert_eq!(options(&game), (vec![fire()], true));
+    game.step(&Action::ChooseNumber(2)).unwrap();
+    assert_eq!(options(&game), (vec![fire()], false));
     game.step(&Action::ChooseCard(fire())).unwrap();
     // Only Electivire and Magmortar are Pokémon to attach to.
     assert_eq!(
@@ -879,6 +896,7 @@ fn buddy_boost_attaches_fire_and_lightning_energy_to_electivire_and_magmortar() 
     ex.players[0].bench[1] = InPlay::new(print("DRI", "69"), 0);
     let mut game = Game::from_state(ex, 1);
     game.step(&use_ability(Slot::Bench(0))).unwrap();
+    game.step(&Action::ChooseNumber(0)).unwrap();
     game.step(&Action::ChooseCard(fire())).unwrap();
     assert_eq!(game.legal_actions(), vec![mine_slot(Slot::Bench(0))]);
 

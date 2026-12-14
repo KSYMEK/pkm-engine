@@ -177,8 +177,9 @@ fn eri_discards_up_to_two_items() {
         .collect();
     assert_eq!(shown, want);
     assert_eq!(game.decision_player(), 0);
+    // A Trainer's "up to" takes at least one (rulebook update of February 2026): no `Done` yet.
     let items = sorted(vec![switch_item(), ultra_ball()]);
-    assert_eq!(trainer_options(&game), (items.clone(), true));
+    assert_eq!(trainer_options(&game), (items.clone(), false));
     game.step(&Action::ChooseCard(ultra_ball())).unwrap();
     // The second copy is still offered; the second pick ends the decision.
     assert_eq!(trainer_options(&game), (items.clone(), true));
@@ -950,13 +951,12 @@ fn store_up_takes_up_to_two_basic_energy_from_the_discard_pile() {
     s.players[0].discard = vec![fire, grass, water(), charmander(), unfair_stamp()];
     let mut game = Game::from_state(s.clone(), 1);
     game.step(&Action::Attack(0)).unwrap();
-    // The discard pile is public: only Basic Energy cards, and one must be taken.
+    // Only Basic Energy cards; an attack's "up to" may take none.
     assert_eq!(
         trainer_options(&game),
-        (sorted(vec![fire, grass, water()]), false)
+        (sorted(vec![fire, grass, water()]), true)
     );
     game.step(&Action::ChooseCard(grass)).unwrap();
-    // The second one is optional.
     assert_eq!(trainer_options(&game), (sorted(vec![fire, water()]), true));
     game.step(&Action::ChooseCard(fire)).unwrap();
     // Two taken: the effect ends.
@@ -990,7 +990,7 @@ fn booming_call_benches_up_to_three_dragon_pokemon_from_the_discard_pile() {
     s.players[0].discard = vec![dragapult, froakie(), dragapult, charmander()];
     let mut game = Game::from_state(s.clone(), 1);
     game.step(&Action::Attack(0)).unwrap();
-    assert_eq!(trainer_options(&game), (vec![dragapult], false));
+    assert_eq!(trainer_options(&game), (vec![dragapult], true));
     game.step(&Action::ChooseCard(dragapult)).unwrap();
     assert_eq!(trainer_options(&game), (vec![dragapult], true));
     game.step(&Action::ChooseCard(dragapult)).unwrap();

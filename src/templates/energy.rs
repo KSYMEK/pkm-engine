@@ -40,11 +40,12 @@ fn attach(zone: Zone, max: &u16, min: u8, filter: Filter, target: Target) -> Opt
     Some(ops)
 }
 
-/// Attack: the damage, then up to `max` Basic Energy cards from the discard pile to one Pokémon.
+/// Attack: the damage, then up to `max` Basic Energy cards from the discard pile to one Pokémon
+/// (none is allowed: an attack's "up to").
 fn to_one_from_discard(max: &u16, target: Target) -> Option<Vec<Op>> {
     let attach = Op::AttachFromDiscard {
         max: small(max)?,
-        min: 1,
+        min: 0,
         filter: Filter::BasicEnergy,
         target,
     };
@@ -337,7 +338,7 @@ pub(super) fn template(key: &str, p: &[u16]) -> Option<(&'static str, Vec<Op>)> 
             let filter = Filter::BasicEnergyOfType(energy_type(t)?);
             (
                 FROM_ZONES,
-                attach(Zone::Discard, n, 1, filter, Target::This)?,
+                attach(Zone::Discard, n, 0, filter, Target::This)?,
             )
         }
         (
@@ -347,7 +348,7 @@ pub(super) fn template(key: &str, p: &[u16]) -> Option<(&'static str, Vec<Op>)> 
             let filter = Filter::BasicEnergyOfType(energy_type(t)?);
             (
                 FROM_ZONES,
-                attach(Zone::Discard, n, 1, filter, Target::MyBench)?,
+                attach(Zone::Discard, n, 0, filter, Target::MyBench)?,
             )
         }
         (
@@ -355,7 +356,7 @@ pub(super) fn template(key: &str, p: &[u16]) -> Option<(&'static str, Vec<Op>)> 
             [n],
         ) => (
             FROM_ZONES,
-            attach(Zone::Discard, n, 1, Filter::BasicEnergy, Target::MyAny)?,
+            attach(Zone::Discard, n, 0, Filter::BasicEnergy, Target::MyAny)?,
         ),
         (
             "Attach a Basic Energy card from your discard pile to # of your Benched Pokémon.",
@@ -384,7 +385,7 @@ pub(super) fn template(key: &str, p: &[u16]) -> Option<(&'static str, Vec<Op>)> 
             [n, t],
         ) => {
             let filter = Filter::BasicEnergyOfType(energy_type(t)?);
-            (FROM_ZONES, attach(Zone::Hand, n, 1, filter, Target::MyAny)?)
+            (FROM_ZONES, attach(Zone::Hand, n, 0, filter, Target::MyAny)?)
         }
         (
             "You may attach any number of Basic Energy cards from your hand to your Pokémon in any way you like.",

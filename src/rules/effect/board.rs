@@ -167,8 +167,9 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             for &side in sides {
                 slots.extend(target_slots(state, f.owner, side, |m| !m.tools.is_empty()));
             }
+            // "Up to": `Done` once the floor of its source is discarded (`floor`).
             let mut out = slot_actions(reachable(state, f, slots));
-            if !out.is_empty() {
+            if !out.is_empty() && f.count >= super::floor(f, 0, max) {
                 out.push(Action::Done);
             }
             out

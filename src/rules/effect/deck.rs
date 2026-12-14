@@ -6,9 +6,9 @@ use rand::RngExt;
 use rand_chacha::ChaCha8Rng;
 
 use super::{
-    EffectFrame, choose, choose_or_done, discard_card, distinct, fits, frame, next_op, passive,
-    provides, public_event, push_event, put_on_bench, recoverable, reveals, shuffle, shuffle_deck,
-    take, this_slot, top_cards, zone,
+    EffectFrame, choose, choose_or_done, discard_card, distinct, fits, floor, frame, next_op,
+    passive, provides, public_event, push_event, put_on_bench, recoverable, reveals, shuffle,
+    shuffle_deck, take, this_slot, top_cards, zone,
 };
 use crate::actions::Action;
 use crate::cards::{CardId, card};
@@ -85,12 +85,20 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
                     && (!distinct_types || new_type(c))
                     && may_put(f, dest, c)
             });
-            // A deck search may fail (hidden zone); a card in the public discard must be taken,
-            // but "up to" with more than one lets the player stop after the first.
+            // A deck search may fail (hidden zone). With no "up to" every card it can take is
+            // taken. A discard "up to" has the floor of its source (`floor`), and at least 1 when
+            // it names no kind of card (rulebook update of February 2026).
             if z == Zone::Deck && up_to {
                 choose_or_done(found, !me.deck.is_empty())
+            } else if !up_to {
+                choose(found, false)
             } else {
-                choose(found, z == Zone::Discard && up_to && f.count >= 1)
+                let least = if filter == Filter::Any {
+                    1
+                } else {
+                    floor(f, 0, max)
+                };
+                choose(found, f.count >= least)
             }
         }
         // A Pokémon named like one of the opponent's in play; the deck is hidden, so `Done` stays.

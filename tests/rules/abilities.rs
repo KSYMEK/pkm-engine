@@ -1022,11 +1022,13 @@ fn assemble_alloy_attaches_metal_to_metal_pokemon() {
     })
     .unwrap();
     game.step(&Action::Yes).unwrap();
-    for _ in 0..2 {
-        assert_eq!(
-            game.legal_actions(),
-            vec![Action::ChooseCard(metal), Action::Done]
-        );
+    // An Ability's "up to 2": once used, at least one (`Done` from the second).
+    for done in [false, true] {
+        let mut want = vec![Action::ChooseCard(metal)];
+        if done {
+            want.push(Action::Done);
+        }
+        assert_eq!(game.legal_actions(), want);
         game.step(&Action::ChooseCard(metal)).unwrap();
         // Only Metal Pokémon: Archaludon, not Froakie or the Active Charmander.
         assert_eq!(game.legal_actions(), vec![mine_slot(Slot::Bench(0))]);

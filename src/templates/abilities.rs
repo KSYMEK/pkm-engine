@@ -152,7 +152,7 @@ pub(super) fn evolve_template(rest: &str, p: &[u16]) -> Option<(&'static str, Tr
                     Op::AttachAny {
                         zone: Zone::Discard,
                         max: 2,
-                        min: 1,
+                        min: 0,
                         filter: spiky,
                         target: Target::This,
                     },
