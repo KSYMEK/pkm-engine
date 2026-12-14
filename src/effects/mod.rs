@@ -395,6 +395,8 @@ pub enum Cond {
     /// One of the owner's Pokémon used an attack with this name (also a copied one) during the
     /// owner's last turn (`State::attack_names_last`).
     UsedAttackLastTurn(&'static str),
+    /// Not the owner's first turn (Grimsley's Move; the opposite of `MyFirstTurn`).
+    NotMyFirstTurn,
 }
 
 /// Where found cards go. `Held` keeps them in the effect frame for a later operation.
@@ -1024,8 +1026,9 @@ pub enum Op {
     },
     /// Choice (`SwitchMine`, then `PromptKind::MoveEnergy`): switch the owner's Active with a
     /// Benched Pokémon; then 1 Energy card of the Pokémon that went to the Bench moves to the new
-    /// Active (none attached: only the switch) (Zinnia's Trust).
-    SwitchMoveEnergy,
+    /// Active (none attached: only the switch) (Zinnia's Trust). With `true` ("any amount") the
+    /// owner keeps choosing Energy cards until `Done` (Scramble Switch).
+    SwitchMoveEnergy(bool),
     /// The owner draws until they hold as many cards as `count` counts (none when they do).
     DrawUntilCount(Count),
     /// Runs as nothing: this attack can't be used while every condition holds (`attack::blocker`;
@@ -1035,6 +1038,12 @@ pub enum Op {
     /// Ability (`passive::has_working_ability`) and that `counters_blocked` allows; one Counters
     /// event each (Cofagrigus's Law of the Underworld).
     CountersOnAbilities(u8),
+    /// No choice: flip `n` coins (public events); the frame stops unless all are heads (Energy Coin).
+    FlipAllOrStop(u8),
+    /// No choice: during the opponent's next turn the owner's Pokémon passing the filter take `n`
+    /// less damage from attacks (`State::team_takes_less`, read by `passive::damage_taken`; not
+    /// observed) (Iron Defender, Jasmine's Gaze).
+    TeamTakesLessNextTurn(Filter, u16),
 }
 
 /// What an effect decision asks for (`decision[2]` = kind + 1, see docs/interface.md). The order
@@ -1199,7 +1208,7 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         Op::HeldBasicsToOppBench => PromptKind::LookTop,
         Op::HandToDeckBottomOne => PromptKind::HandToDeckTop,
         Op::DiscardToolAndSpecialChosen => PromptKind::DiscardEnergy,
-        Op::SwitchMoveEnergy => PromptKind::SwitchMine,
+        Op::SwitchMoveEnergy(_) => PromptKind::SwitchMine,
         Op::Require(_)
         | Op::FirstTurnSupporter
         | Op::ShuffleDeck
@@ -1295,7 +1304,9 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         | Op::HeldToDiscard
         | Op::DrawUntilCount(_)
         | Op::CantUseIf(_)
-        | Op::CountersOnAbilities(_) => return None,
+        | Op::CountersOnAbilities(_)
+        | Op::FlipAllOrStop(_)
+        | Op::TeamTakesLessNextTurn(..) => return None,
     };
     Some(kind)
 }

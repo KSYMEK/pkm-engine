@@ -376,6 +376,12 @@ fn ignore_defender_effects_skips_every_defender_source() {
     let game = attack(drill(), 1, InPlay::new(cinccino, 0), None);
     assert_eq!(hits(&game, 1), vec![(Some(cinccino), 150)]);
     assert!(logged(&game, EventKind::CoinFlip).is_empty());
+    // Iron Defender and Jasmine's Gaze: `State::team_takes_less` is a defender-side source too.
+    let mut s = setup(drill(), InPlay::new(charmander(), 0));
+    s.team_takes_less[1].push((s.turn, Filter::Pokemon, 30));
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(charmander()), 150)]);
     // Markers: `damage_mods_ignore_resistance_weakness_or_defender_effects` (markers.rs).
     // Special Energy: Mist Energy stops attack effects, not damage, so it has no case here.
 }

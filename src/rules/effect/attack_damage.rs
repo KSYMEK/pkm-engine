@@ -166,6 +166,10 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
             let heads = flip_coin(state, rng, owner);
             frame(state).stopped = !heads;
         }
+        Op::FlipAllOrStop(n) => {
+            let heads = flip_coins(state, rng, owner, n);
+            frame(state).stopped = heads < n as u16;
+        }
         Op::FlipOrStopOnHeads => {
             let heads = flip_coin(state, rng, owner);
             frame(state).stopped = heads;

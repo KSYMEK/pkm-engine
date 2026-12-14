@@ -9,8 +9,8 @@ use pkm_engine::state::{EventKind, InPlay, Rotation, Slot};
 use pkm_engine::testing::{coin_seed, energy, in_main, logged, print};
 
 use crate::common::{
-    can_play, charmander, choose_slot, dragapult, froakie, kangaskhan, mine, play_trainer, sorted,
-    theirs, trainer_base, trainer_options, water, with_energy,
+    can_play, charmander, choose_slot, damage_on, dragapult, froakie, kangaskhan, mine,
+    play_trainer, sorted, theirs, trainer_base, trainer_options, water, with_energy,
 };
 
 fn judge() -> CardId {
@@ -1078,4 +1078,242 @@ fn zinnias_trust_switches_and_moves_energy() {
     let mut s = trainer_base(3);
     s.players[0].hand = vec![zinnias_trust()];
     assert!(!can_play(&Game::from_state(s, 1), zinnias_trust()));
+}
+
+fn grisham() -> CardId {
+    print("DLR", "93")
+}
+
+#[test]
+fn grisham_heals_both_sides() {
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![grisham()];
+    s.players[0].bench = vec![InPlay::new(froakie(), 0), InPlay::new(froakie(), 0)];
+    // Nobody is damaged: not playable.
+    assert!(!can_play(&Game::from_state(s.clone(), 1), grisham()));
+    s.players[1].bench = vec![InPlay::new(froakie(), 0)];
+    s.players[0].active.as_mut().unwrap().damage = 70;
+    s.players[0].bench[1].damage = 30;
+    s.players[1].bench[0].damage = 20;
+    let mut game = Game::from_state(s.clone(), 1);
+    play_trainer(&mut game, grisham());
+    assert!(in_main(&game));
+    // 50 from each Pokémon of both players, never below 0.
+    assert_eq!(damage_on(&game, 0, Slot::Active), 20);
+    assert_eq!(damage_on(&game, 0, Slot::Bench(0)), 0);
+    assert_eq!(damage_on(&game, 0, Slot::Bench(1)), 0);
+    assert_eq!(damage_on(&game, 1, Slot::Active), 0);
+    assert_eq!(damage_on(&game, 1, Slot::Bench(0)), 0);
+
+    // Only the opponent's Pokémon is damaged: still playable.
+    s.players[0].active.as_mut().unwrap().damage = 0;
+    s.players[0].bench[1].damage = 0;
+    s.players[1].active.as_mut().unwrap().damage = 80;
+    let mut game = Game::from_state(s, 1);
+    play_trainer(&mut game, grisham());
+    assert_eq!(damage_on(&game, 1, Slot::Active), 30);
+}
+
+fn rust_syndicate_grunt() -> CardId {
+    print("PBL", "81")
+}
+
+#[test]
+fn rust_syndicate_grunt_discards_opponent_energy() {
+    let fire = energy(EnergyType::Fire);
+    let make = |ko: bool| {
+        let mut s = trainer_base(3);
+        s.players[0].hand = vec![rust_syndicate_grunt()];
+        s.players[1].active.as_mut().unwrap().energy = vec![water(), fire];
+        s.players[1].bench = vec![InPlay::new(froakie(), 0), InPlay::new(froakie(), 0)];
+        s.players[1].bench[1].energy = vec![water()];
+        s.ko_last_turn = [ko, false];
+        s
+    };
+    // No Knock Out of my Pokémon during the opponent's last turn (theirs does not count).
+    assert!(!can_play(
+        &Game::from_state(make(false), 1),
+        rust_syndicate_grunt()
+    ));
+    let mut s = make(false);
+    s.ko_last_turn = [false, true];
+    assert!(!can_play(&Game::from_state(s, 1), rust_syndicate_grunt()));
+    // The opponent has no Energy: not playable.
+    let mut s = make(true);
+    s.players[1].active.as_mut().unwrap().energy.clear();
+    s.players[1].bench[1].energy.clear();
+    assert!(!can_play(&Game::from_state(s, 1), rust_syndicate_grunt()));
+
+    let mut game = Game::from_state(make(true), 1);
+    play_trainer(&mut game, rust_syndicate_grunt());
+    // Only Pokémon with Energy can be picked; no coin.
+    assert_eq!(
+        game.legal_actions(),
+        vec![
+            choose_slot(Side::Theirs, Slot::Active),
+            choose_slot(Side::Theirs, Slot::Bench(1)),
+        ]
+    );
+    game.step(&choose_slot(Side::Theirs, Slot::Active)).unwrap();
+    assert_eq!(trainer_options(&game), (sorted(vec![water(), fire]), false));
+    game.step(&Action::ChooseCard(fire)).unwrap();
+    assert!(in_main(&game));
+    let opp = &game.state.players[1];
+    assert_eq!(opp.active.as_ref().unwrap().energy, vec![water()]);
+    assert_eq!(opp.discard, vec![fire]);
+    assert!(logged(&game, EventKind::CoinFlip).is_empty());
+}
+
+fn scramble_switch() -> CardId {
+    print("SSP", "186")
+}
+
+#[test]
+fn scramble_switch_moves_any_energy() {
+    let (fire, grass) = (energy(EnergyType::Fire), energy(EnergyType::Grass));
+    let make = || {
+        let mut s = trainer_base(3);
+        s.players[0].active = Some(with_energy(
+            charmander(),
+            &[EnergyType::Water, EnergyType::Fire, EnergyType::Grass],
+        ));
+        s.players[0].bench = vec![InPlay::new(froakie(), 0), InPlay::new(dragapult(), 0)];
+        s.players[0].hand = vec![scramble_switch()];
+        Game::from_state(s, 1)
+    };
+    let mut game = make();
+    play_trainer(&mut game, scramble_switch());
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine(Slot::Bench(0)), mine(Slot::Bench(1))]
+    );
+    game.step(&mine(Slot::Bench(1))).unwrap();
+    assert_eq!(
+        effect_prompt(&game.state).unwrap().kind,
+        PromptKind::MoveEnergy
+    );
+    // Every Energy may move, and Done is open from the start.
+    assert_eq!(
+        trainer_options(&game),
+        (sorted(vec![water(), fire, grass]), true)
+    );
+    game.step(&Action::ChooseCard(water())).unwrap();
+    assert_eq!(trainer_options(&game), (sorted(vec![fire, grass]), true));
+    game.step(&Action::ChooseCard(fire)).unwrap();
+    game.step(&Action::ChooseCard(grass)).unwrap();
+    // The last one moved: nothing more to ask.
+    assert!(in_main(&game));
+    let p = &game.state.players[0];
+    let active = p.active.as_ref().unwrap();
+    assert_eq!(active.top_card(), dragapult());
+    assert_eq!(
+        sorted(active.energy.clone()),
+        sorted(vec![water(), fire, grass])
+    );
+    assert!(p.bench[1].energy.is_empty());
+    assert_eq!(logged(&game, EventKind::Attach).len(), 3);
+
+    // Done after the first: the other two stay on the Pokémon that went to the Bench.
+    let mut game = make();
+    play_trainer(&mut game, scramble_switch());
+    game.step(&mine(Slot::Bench(1))).unwrap();
+    game.step(&Action::ChooseCard(fire)).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert!(in_main(&game));
+    let p = &game.state.players[0];
+    assert_eq!(p.active.as_ref().unwrap().energy, vec![fire]);
+    assert_eq!(p.bench[1].energy, vec![water(), grass]);
+
+    // "You may": Done at once moves nothing.
+    let mut game = make();
+    play_trainer(&mut game, scramble_switch());
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(active_of(&game, 0), froakie());
+    assert!(
+        game.state.players[0]
+            .active
+            .as_ref()
+            .unwrap()
+            .energy
+            .is_empty()
+    );
+    assert_eq!(game.state.players[0].bench[0].energy.len(), 3);
+
+    // No Bench: not playable.
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![scramble_switch()];
+    assert!(!can_play(&Game::from_state(s, 1), scramble_switch()));
+}
+
+/// Basic Metal, 90 HP.
+fn mawile() -> CardId {
+    print("TEF", "112")
+}
+
+fn iron_defender() -> CardId {
+    print("MEG", "118")
+}
+
+fn other_iron_defender() -> CardId {
+    print("PBL", "110")
+}
+
+fn jasmines_gaze() -> CardId {
+    print("SSP", "178")
+}
+
+/// Player 0 plays `plays` from `hand` in order, then passes; player 1's Dragapult ex hits the
+/// Active with Jet Headbutt (70) after `idle` more passes. Returns that Active's damage.
+fn jet_headbutt_on(active: CardId, hand: Vec<CardId>, plays: &[CardId], idle: u16) -> u16 {
+    let mut s = trainer_base(3);
+    s.players[0].active = Some(InPlay::new(active, 0));
+    s.players[0].bench = vec![InPlay::new(froakie(), 0)];
+    s.players[0].hand = hand;
+    s.players[1].active = Some(with_energy(dragapult(), &[EnergyType::Water]));
+    let mut game = Game::from_state(s, 1);
+    for &c in plays {
+        play_trainer(&mut game, c);
+    }
+    game.step(&Action::EndTurn).unwrap();
+    for _ in 0..idle {
+        game.step(&Action::EndTurn).unwrap();
+        game.step(&Action::EndTurn).unwrap();
+    }
+    game.step(&Action::Attack(0)).unwrap();
+    damage_on(&game, 0, Slot::Active)
+}
+
+#[test]
+fn iron_defender_shields_metal_next_turn() {
+    let one = || vec![iron_defender()];
+    // 30 less for a Metal Pokémon, none for another type.
+    assert_eq!(jet_headbutt_on(mawile(), one(), &one(), 0), 40);
+    assert_eq!(jet_headbutt_on(charmander(), one(), &one(), 0), 70);
+    // Two cards: 60 less.
+    let two = vec![iron_defender(), other_iron_defender()];
+    assert_eq!(jet_headbutt_on(mawile(), two.clone(), &two, 0), 10);
+    // Only during the opponent's next turn, not the one after it.
+    assert_eq!(jet_headbutt_on(mawile(), one(), &one(), 1), 70);
+
+    // A Metal Pokémon that comes into play after the card is covered too.
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![iron_defender(), mawile(), switch()];
+    s.players[1].active = Some(with_energy(dragapult(), &[EnergyType::Water]));
+    let mut game = Game::from_state(s, 1);
+    play_trainer(&mut game, iron_defender());
+    game.step(&Action::PlayBasic(mawile())).unwrap();
+    play_trainer(&mut game, switch());
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert_eq!(active_of(&game, 0), mawile());
+    game.step(&Action::EndTurn).unwrap();
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(damage_on(&game, 0, Slot::Active), 40);
+
+    // Jasmine's Gaze covers every Pokémon; with Iron Defender a Metal Pokémon gets both.
+    let gaze = || vec![jasmines_gaze()];
+    assert_eq!(jet_headbutt_on(charmander(), gaze(), &gaze(), 0), 40);
+    let both = vec![jasmines_gaze(), iron_defender()];
+    assert_eq!(jet_headbutt_on(mawile(), both.clone(), &both, 0), 10);
 }

@@ -686,3 +686,50 @@ fn drilbur_search_is_private() {
     let row = [discard, 1, token(f), 0];
     assert!(game.observe(1).events.contains(&row));
 }
+
+/// Grimsley's Move looks at the top 7 cards for its owner only, and the Pokémon it benches is public.
+#[test]
+fn grimsleys_move_look_is_private() {
+    let (grimsley, pawniard) = (print("PFL", "90"), print("PR-SV", "111"));
+    let fire = energy(EnergyType::Fire);
+    let reveal = EventKind::Reveal as i32 + 1;
+    let reveals = |rows: &[[i32; 4]; 32]| -> Vec<i32> {
+        rows.iter()
+            .filter(|r| r[0] == reveal)
+            .map(|r| r[2])
+            .collect()
+    };
+    let mut s = observe_base(3);
+    s.players[0].hand = vec![grimsley];
+    s.players[0].deck = vec![
+        fire,
+        fire,
+        pawniard,
+        charmander(),
+        froakie(),
+        fire,
+        fire,
+        fire,
+    ];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(grimsley)).unwrap();
+    let (mine, theirs) = (game.observe(0), game.observe(1));
+    // The owner sees the 7 cards and may pick the Darkness Pokémon; the opponent sees nothing.
+    assert_eq!(reveals(&mine.events).len(), 7);
+    assert!(reveals(&mine.events).contains(&token(pawniard)));
+    assert_eq!(reveals(&theirs.events), Vec::<i32>::new());
+    assert_eq!(mine.choices[..2], [token(pawniard), 0]);
+    assert_eq!(theirs.choices, [0; 64]);
+    // The benched Pokémon is public.
+    game.step(&Action::ChooseCard(pawniard)).unwrap();
+    let bench = EventKind::Bench as i32 + 1;
+    for view in [game.observe(0), game.observe(1)] {
+        let benched: Vec<i32> = view
+            .events
+            .iter()
+            .filter(|r| r[0] == bench)
+            .map(|r| r[2])
+            .collect();
+        assert_eq!(benched, vec![token(pawniard)]);
+    }
+}

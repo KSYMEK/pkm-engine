@@ -19,7 +19,13 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
     let me = &state.players[f.owner];
     match op {
         // The cards looked at wait in `held`; only the owner decides, and may take none.
-        Op::HeldSearch { filter, max, .. } if f.count < max => {
+        Op::HeldSearch {
+            filter, max, dest, ..
+        } if f.count < max => {
+            let room = dest != Dest::Bench || me.bench.len() < passive::bench_limit(state, f.owner);
+            if !room {
+                return Vec::new();
+            }
             choose_or_done(distinct(&f.held, |c| fits(filter, c)), !f.held.is_empty())
         }
         Op::Search {
@@ -240,7 +246,12 @@ pub(super) fn apply(state: &mut State, owner: usize, source: Source, op: Op, act
                     mon.energy.push(*c);
                     push_event(state, public_event(EventKind::Attach, owner, Some(*c), 0));
                 }
-                _ => unreachable!("HeldSearch puts cards in the hand or on this Pokémon"),
+                Dest::Bench => {
+                    put_on_bench(state, owner, InPlay::new(*c, state.turn));
+                }
+                _ => unreachable!(
+                    "HeldSearch puts cards in the hand, on the Bench or on this Pokémon"
+                ),
             }
         }
         (Op::HeldBasicsToOppBench, Action::ChooseCard(c)) => {

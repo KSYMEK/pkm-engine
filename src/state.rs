@@ -484,6 +484,10 @@ pub struct State {
     pub stadium_lock_turn: [u16; 2],
     /// The player cannot play Pokémon from their hand to evolve on this turn number; 0 = none.
     pub evolve_lock_turn: [u16; 2],
+    /// By owner: (turn number, filter, amount) entries; that player's Pokémon passing the filter
+    /// take `amount` less damage from attacks on that turn (`Op::TeamTakesLessNextTurn`, read by
+    /// `passive::damage_taken`). Not observed.
+    pub team_takes_less: [Vec<(u16, Filter, u16)>; 2],
     /// By player: Prize cards that player took this turn.
     pub prizes_taken_this_turn: [u8; 2],
     /// By player: Prize cards that player took during the turn that just ended.

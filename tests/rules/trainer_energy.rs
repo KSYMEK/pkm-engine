@@ -446,3 +446,52 @@ fn philippe_attaches_two_metal_from_discard() {
     let game = make(vec![InPlay::new(beldum(), 0)], vec![fire]);
     assert!(!can_play(&game, philippe()));
 }
+
+fn energy_coin() -> CardId {
+    print("BLK", "81")
+}
+
+#[test]
+fn energy_coin_needs_two_heads() {
+    let fire = energy(EnergyType::Fire);
+    let make = || {
+        let mut s = trainer_base(3);
+        s.players[0].hand = vec![energy_coin()];
+        s.players[0].deck = vec![water(), fire, charmander()];
+        Game::from_state(s, 1)
+    };
+    let flips = |game: &Game| -> Vec<i16> {
+        logged(game, EventKind::CoinFlip)
+            .iter()
+            .map(|f| f.2)
+            .collect()
+    };
+
+    // Heads, heads: any Basic Energy of the deck goes on any Pokémon, then the deck is shuffled.
+    let mut game = make();
+    game.force_coins(&[true, true]);
+    play_trainer(&mut game, energy_coin());
+    assert_eq!(flips(&game), vec![1, 1]);
+    assert_eq!(trainer_options(&game), (sorted(vec![water(), fire]), true));
+    game.step(&Action::ChooseCard(fire)).unwrap();
+    game.step(&mine(Slot::Active)).unwrap();
+    assert!(in_main(&game));
+    let p = &game.state.players[0];
+    assert_eq!(p.active.as_ref().unwrap().energy, vec![fire]);
+    assert_eq!(sorted(p.deck.clone()), sorted(vec![water(), charmander()]));
+    assert_eq!(logged(&game, EventKind::Attach), vec![(0, Some(fire), 0)]);
+    assert_eq!(logged(&game, EventKind::Shuffle), vec![(0, None, 0)]);
+
+    // Any tails: both coins are flipped, then nothing happens (no search, no shuffle).
+    for coins in [[true, false], [false, true], [false, false]] {
+        let mut game = make();
+        game.force_coins(&coins);
+        play_trainer(&mut game, energy_coin());
+        assert_eq!(flips(&game), coins.map(|h| h as i16).to_vec());
+        assert!(in_main(&game));
+        let p = &game.state.players[0];
+        assert!(p.active.as_ref().unwrap().energy.is_empty());
+        assert_eq!(p.deck, vec![water(), fire, charmander()]);
+        assert!(logged(&game, EventKind::Shuffle).is_empty());
+    }
+}

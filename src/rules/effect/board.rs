@@ -58,11 +58,11 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             slot_actions(target_slots(state, f.owner, Target::MyBench, |_| true))
         }
         // The Benched Pokémon to switch in, then an Energy card of the one that went to the Bench.
-        Op::SwitchMoveEnergy => match f.target {
+        Op::SwitchMoveEnergy(any) => match f.target {
             None => slot_actions(target_slots(state, f.owner, Target::MyBench, |_| true)),
-            Some((p, s)) if f.count == 0 => {
+            Some((p, s)) if any || f.count == 0 => {
                 let benched = state.players[p].slot(s).expect("in play");
-                choose(distinct(&benched.energy, |_| true), false)
+                choose(distinct(&benched.energy, |_| true), any)
             }
             Some(_) => Vec::new(),
         },
@@ -342,6 +342,13 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
         // ponytail: no event, so the observation does not show these two locks (contract v6).
         Op::LockStadiumsNextTurn => state.stadium_lock_turn[1 - owner] = state.turn + 1,
         Op::LockEvolveNextTurn => state.evolve_lock_turn[1 - owner] = state.turn + 1,
+        // ponytail: no event, so the observation does not show it (contract v6).
+        Op::TeamTakesLessNextTurn(filter, n) => {
+            let turn = state.turn;
+            let mine = &mut state.team_takes_less[owner];
+            mine.retain(|&(t, ..)| t > turn);
+            mine.push((turn + 1, filter, n));
+        }
         // Read by `passive::attack_cost`.
         Op::NoCostWhenAffected => {}
         // Read by `attack::blocker`.
@@ -458,7 +465,7 @@ pub(super) fn apply(
             frame(state).count += 1;
         }
         (
-            Op::SwitchMoveEnergy,
+            Op::SwitchMoveEnergy(_),
             Action::ChooseSlot {
                 slot: Slot::Bench(i),
                 ..
@@ -468,7 +475,7 @@ pub(super) fn apply(
             // The Pokémon that just went to the Bench sits where the new Active was.
             frame(state).target = Some((owner, Slot::Bench(*i)));
         }
-        (Op::SwitchMoveEnergy, Action::ChooseCard(e)) => {
+        (Op::SwitchMoveEnergy(_), Action::ChooseCard(e)) => {
             let (p, s) = frame(state).target.expect("the switch came first");
             let me = &mut state.players[p];
             let benched = me.slot_mut(s).expect("in play");

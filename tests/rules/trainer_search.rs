@@ -5,6 +5,7 @@ use pkm_engine::actions::Action;
 use pkm_engine::cards::{CardId, EnergyType};
 use pkm_engine::deck::Deck;
 use pkm_engine::game::Game;
+use pkm_engine::observe::token;
 use pkm_engine::state::{EventKind, InPlay, Slot};
 use pkm_engine::testing::{energy, finish_setup, in_main, logged, print};
 use std::fs;
@@ -1161,4 +1162,125 @@ fn drayton_takes_a_pokemon_and_a_trainer_from_the_top_seven() {
     game.step(&Action::Done).unwrap();
     game.step(&Action::ChooseCard(poffin())).unwrap();
     assert_eq!(game.state.players[0].hand, vec![poffin()]);
+}
+
+fn firebreather() -> CardId {
+    print("PFL", "89")
+}
+
+#[test]
+fn firebreather_takes_up_to_seven_fire() {
+    let fire = energy(EnergyType::Fire);
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![firebreather()];
+    s.players[0].deck = [vec![water()], vec![fire; 8]].concat();
+    let mut game = Game::from_state(s, 1);
+    // Fire Energy in the deck, but the Supporter needs a deck at all.
+    play_trainer(&mut game, firebreather());
+    assert_eq!(trainer_options(&game), (vec![fire], true));
+    for _ in 0..7 {
+        game.step(&Action::ChooseCard(fire)).unwrap();
+    }
+    // The seventh find ends the search; the 8th Energy stays in the deck.
+    assert!(in_main(&game));
+    let p = &game.state.players[0];
+    assert_eq!(p.hand, vec![fire; 7]);
+    assert_eq!(p.deck.len(), 2);
+    assert_eq!(logged(&game, EventKind::Shuffle), vec![(0, None, 0)]);
+    // "Reveal": the opponent sees all seven.
+    let reveal = EventKind::Reveal as i32 + 1;
+    let seen = game
+        .observe(1)
+        .events
+        .iter()
+        .filter(|r| r[0] == reveal && r[2] == token(fire))
+        .count();
+    assert_eq!(seen, 7);
+
+    // An empty deck: not playable.
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![firebreather()];
+    s.players[0].deck = Vec::new();
+    assert!(!can_play(&Game::from_state(s, 1), firebreather()));
+}
+
+fn grimsleys_move() -> CardId {
+    print("PFL", "90")
+}
+
+fn pawniard() -> CardId {
+    print("PR-SV", "111")
+}
+
+/// Basic Metal, 90 HP.
+fn mawile() -> CardId {
+    print("TEF", "112")
+}
+
+#[test]
+fn grimsleys_move_benches_darkness_from_top_seven() {
+    let fire = energy(EnergyType::Fire);
+    let below = vec![fire; 3];
+    let looked = vec![
+        fire,
+        water(),
+        mawile(),
+        froakie(),
+        pawniard(),
+        charmander(),
+        charmander(),
+    ];
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![grimsleys_move()];
+    s.players[0].deck = [below.clone(), looked.clone()].concat();
+    let mut game = Game::from_state(s.clone(), 1);
+    play_trainer(&mut game, grimsleys_move());
+    // Only the Darkness Pokémon among the 7 looked at (and Done).
+    assert_eq!(trainer_options(&game), (vec![pawniard()], true));
+    game.step(&Action::ChooseCard(pawniard())).unwrap();
+    assert!(in_main(&game));
+    let p = &game.state.players[0];
+    assert_eq!(p.bench.len(), 1);
+    assert_eq!(p.bench[0].top_card(), pawniard());
+    assert_eq!(
+        logged(&game, EventKind::Bench),
+        vec![(0, Some(pawniard()), 0)]
+    );
+    // The other 6 went to the bottom, shuffled; the cards below them are untouched.
+    let rest: Vec<CardId> = looked
+        .iter()
+        .copied()
+        .filter(|&c| c != pawniard())
+        .collect();
+    assert_eq!(sorted(p.deck[..6].to_vec()), sorted(rest.clone()));
+    assert_eq!(p.deck[6..], below[..]);
+
+    // Nothing to bench: Done, and all 7 go to the bottom.
+    s.players[0].deck = [below.clone(), vec![fire; 7]].concat();
+    let mut game = Game::from_state(s.clone(), 1);
+    play_trainer(&mut game, grimsleys_move());
+    assert_eq!(trainer_options(&game), (Vec::new(), true));
+    game.step(&Action::Done).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].deck, vec![fire; 10]);
+    assert!(game.state.players[0].bench.is_empty());
+
+    // The Bench is full: not playable.
+    let mut full = s.clone();
+    full.players[0].bench = vec![InPlay::new(froakie(), 0); 5];
+    assert!(!can_play(&Game::from_state(full, 1), grimsleys_move()));
+    // An empty deck: not playable.
+    let mut empty = s.clone();
+    empty.players[0].deck = Vec::new();
+    assert!(!can_play(&Game::from_state(empty, 1), grimsleys_move()));
+    // The player who goes first has turn 1 as their first turn; the other one turn 2.
+    for turn in [1, 2] {
+        let mut first = trainer_base(turn);
+        first.players[0].hand = vec![grimsleys_move()];
+        assert!(!can_play(&Game::from_state(first, 1), grimsleys_move()));
+    }
+    // Their second turn (turn 4 for the player who went second) works.
+    let mut second = trainer_base(4);
+    second.players[0].hand = vec![grimsleys_move()];
+    assert!(can_play(&Game::from_state(second, 1), grimsleys_move()));
 }

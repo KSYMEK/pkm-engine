@@ -901,6 +901,12 @@ pub(crate) fn damage_taken(
             .max();
         d = d.saturating_sub(wall.unwrap_or(0));
     }
+    // Iron Defender, Jasmine's Gaze: played on the owner's last turn, so also new Pokémon.
+    for &(turn, f, n) in &state.team_takes_less[player] {
+        if turn == state.turn && fits_mon(f, target) {
+            d = d.saturating_sub(n);
+        }
+    }
     if matches!(slot, Slot::Bench(_))
         && (bench_safe(state, player, slot)
             || (fits(Filter::PokemonNoRuleBox, defender)

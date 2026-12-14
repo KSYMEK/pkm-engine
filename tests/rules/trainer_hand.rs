@@ -652,3 +652,40 @@ fn kofu_puts_two_cards_under_the_deck_and_draws_four() {
     game.step(&Action::ChooseCard(charmander())).unwrap();
     assert_eq!(game.state.players[0].hand.len(), 4);
 }
+
+fn iris_fighting_spirit() -> CardId {
+    print("JTG", "149")
+}
+
+#[test]
+fn iris_fighting_spirit_discards_then_draws_to_six() {
+    let fire = energy(EnergyType::Fire);
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![iris_fighting_spirit(), fire, froakie(), charmander()];
+    let mut game = Game::from_state(s.clone(), 1);
+    play_trainer(&mut game, iris_fighting_spirit());
+    // The cost comes first: any other card of the hand.
+    assert_eq!(
+        trainer_options(&game),
+        (sorted(vec![fire, froakie(), charmander()]), false)
+    );
+    game.step(&Action::ChooseCard(fire)).unwrap();
+    assert!(in_main(&game));
+    let p = &game.state.players[0];
+    assert_eq!(p.hand.len(), 6);
+    assert_eq!(p.discard, vec![iris_fighting_spirit(), fire]);
+    assert_eq!(p.deck.len(), 6);
+
+    // A hand that is still 6 or more after the discard draws nothing.
+    s.players[0].hand = [vec![iris_fighting_spirit()], vec![fire; 7]].concat();
+    let mut game = Game::from_state(s.clone(), 1);
+    play_trainer(&mut game, iris_fighting_spirit());
+    game.step(&Action::ChooseCard(fire)).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].hand.len(), 6);
+    assert_eq!(game.state.players[0].deck.len(), 10);
+
+    // Alone in the hand there is nothing to discard: not playable.
+    s.players[0].hand = vec![iris_fighting_spirit()];
+    assert!(!can_play(&Game::from_state(s, 1), iris_fighting_spirit()));
+}

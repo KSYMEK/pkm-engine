@@ -182,6 +182,7 @@ pub(super) fn holds(state: &State, owner: usize, source: &Source, cond: Cond) ->
             this_pokemon(state, owner, *source).is_some_and(|m| m.to_active_turn == state.turn)
         }
         Cond::WentSecond => state.first_player != owner,
+        Cond::NotMyFirstTurn => state.turn != if state.first_player == owner { 1 } else { 2 },
         Cond::MyFirstTurn => state.turn == if state.first_player == owner { 1 } else { 2 },
         Cond::ActiveHasWorkingAbility(name) => {
             me.active

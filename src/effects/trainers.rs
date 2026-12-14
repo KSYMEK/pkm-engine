@@ -1497,6 +1497,159 @@ pub(super) fn add_all(m: &mut Table) {
         m,
         "zinnias_trust_switches_and_moves_energy",
         "Switch your Active Pokémon with 1 of your Benched Pokémon. If you do, move an Energy from the Pokémon you moved to your Bench to the new Active Pokémon.",
-        play(vec![Op::Require(Cond::MyHasBench), Op::SwitchMoveEnergy]),
+        play(vec![
+            Op::Require(Cond::MyHasBench),
+            Op::SwitchMoveEnergy(false),
+        ]),
+    );
+    // Firebreather
+    add(
+        m,
+        "firebreather_takes_up_to_seven_fire",
+        "Search your deck for up to 7 Basic Fire Energy cards, reveal them, and put them into your hand. Then, shuffle your deck.",
+        play(vec![
+            Op::Require(Cond::DeckNotEmpty),
+            search(
+                Zone::Deck,
+                Filter::BasicEnergyOfType(EnergyType::Fire),
+                7,
+                Dest::Hand,
+            ),
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Iris's Fighting Spirit
+    add(
+        m,
+        "iris_fighting_spirit_discards_then_draws_to_six",
+        "You can use this card only if you discard another card from your hand. Draw cards until you have 6 cards in your hand.",
+        play(vec![
+            Op::Require(Cond::OtherCardsInHand(1)),
+            Op::DiscardFromHand {
+                count: 1,
+                filter: Filter::Any,
+            },
+            Op::DrawUntil {
+                hand: 6,
+                may: false,
+            },
+        ]),
+    );
+    // Grisham
+    add(
+        m,
+        "grisham_heals_both_sides",
+        "Heal 50 damage from each Pokémon (both yours and your opponent's).",
+        play(vec![
+            Op::Require(Cond::CountAtLeast(Count::Damaged(Target::Any), 1)),
+            Op::HealEach {
+                amount: 50,
+                target: Target::Any,
+            },
+        ]),
+    );
+    // Rust Syndicate Grunt
+    add(
+        m,
+        "rust_syndicate_grunt_discards_opponent_energy",
+        "You can use this card only if any of your Pokémon were Knocked Out during your opponent's last turn. Discard an Energy from 1 of your opponent's Pokémon.",
+        play(vec![
+            Op::Require(Cond::KoDuringOppLastTurn),
+            Op::Require(Cond::OppPokemonHasEnergy),
+            Op::DiscardEnergyFrom(Target::OppAny, Filter::Energy),
+        ]),
+    );
+    // Grimsley's Move
+    add(
+        m,
+        "grimsleys_move_benches_darkness_from_top_seven",
+        "Look at the top 7 cards of your deck and put a Darkness Pokémon you find there onto your Bench. Shuffle the other cards and put them on the bottom of your deck. You can't use this card during your first turn.",
+        play(vec![
+            Op::Require(Cond::NotMyFirstTurn),
+            Op::Require(Cond::DeckNotEmpty),
+            Op::Require(Cond::MyBenchSpace),
+            Op::LookTop(7),
+            Op::HeldSearch {
+                filter: Filter::BasicPokemonOfType(EnergyType::Darkness),
+                max: 1,
+                dest: Dest::Bench,
+            },
+            Op::HeldToDeckBottom,
+        ]),
+    );
+    // Great Haul Net
+    add(
+        m,
+        "great_haul_net_shuffles_water_back",
+        "Choose 1 or both: • Shuffle up to 3 Water Pokémon from your discard pile into your deck. • Shuffle up to 3 Basic Water Energy cards from your discard pile into your deck.",
+        play(vec![
+            Op::Require(Cond::InZone(
+                Zone::Discard,
+                Filter::AnyOf(&[
+                    Filter::PokemonOfType(EnergyType::Water),
+                    Filter::BasicEnergyOfType(EnergyType::Water),
+                ]),
+            )),
+            Op::MayFor { bonus: 0, ops: 1 },
+            search(
+                Zone::Discard,
+                Filter::PokemonOfType(EnergyType::Water),
+                3,
+                Dest::Held,
+            ),
+            Op::MayFor { bonus: 0, ops: 1 },
+            search(
+                Zone::Discard,
+                Filter::BasicEnergyOfType(EnergyType::Water),
+                3,
+                Dest::Held,
+            ),
+            Op::HeldIntoDeck,
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Energy Coin
+    add(
+        m,
+        "energy_coin_needs_two_heads",
+        "Flip 2 coins. If both of them are heads, search your deck for a Basic Energy card and attach it to 1 of your Pokémon. Then, shuffle your deck.",
+        play(vec![
+            Op::FlipAllOrStop(2),
+            Op::AttachAny {
+                zone: Zone::Deck,
+                max: 1,
+                min: 0,
+                filter: Filter::BasicEnergy,
+                target: Target::MyAny,
+            },
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Scramble Switch
+    add(
+        m,
+        "scramble_switch_moves_any_energy",
+        "Switch your Active Pokémon with 1 of your Benched Pokémon. If you do, you may move any amount of Energy from the Pokémon you moved to your Bench to the new Active Pokémon.",
+        play(vec![
+            Op::Require(Cond::MyHasBench),
+            Op::SwitchMoveEnergy(true),
+        ]),
+    );
+    // Iron Defender
+    add(
+        m,
+        "iron_defender_shields_metal_next_turn",
+        "During your opponent's next turn, all of your Metal Pokémon take 30 less damage from attacks from your opponent's Pokémon (after applying Weakness and Resistance). (This includes new Pokémon that come into play.)",
+        play(vec![Op::TeamTakesLessNextTurn(
+            Filter::PokemonOfType(EnergyType::Metal),
+            30,
+        )]),
+    );
+    // Jasmine's Gaze
+    add(
+        m,
+        "iron_defender_shields_metal_next_turn",
+        "During your opponent's next turn, all of your Pokémon take 30 less damage from attacks from your opponent's Pokémon (after applying Weakness and Resistance). (This includes new Pokémon that come into play.)",
+        play(vec![Op::TeamTakesLessNextTurn(Filter::Pokemon, 30)]),
     );
 }

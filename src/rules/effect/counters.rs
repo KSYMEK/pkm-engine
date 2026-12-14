@@ -162,6 +162,18 @@ pub(super) fn execute(state: &mut State, owner: usize, op: Op) {
         }
         Op::HealEach {
             amount,
+            target: Target::Any,
+        } => {
+            for player in [owner, 1 - owner] {
+                let bench = state.players[player].bench.len() as u8;
+                heal(state, player, Slot::Active, amount);
+                for i in 0..bench {
+                    heal(state, player, Slot::Bench(i), amount);
+                }
+            }
+        }
+        Op::HealEach {
+            amount,
             target: Target::MyBench,
         } => {
             for i in 0..state.players[owner].bench.len() as u8 {

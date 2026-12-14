@@ -663,3 +663,104 @@ fn brilliant_blender_discards_up_to_five() {
     s.players[0].deck.clear();
     assert!(!can_play(&Game::from_state(s, 1), brilliant_blender()));
 }
+
+fn great_haul_net() -> CardId {
+    print("CRI", "78")
+}
+
+/// Basic Water, 70 HP.
+fn totodile() -> CardId {
+    print("TEF", "39")
+}
+
+/// Basic Water, 50 HP.
+fn carvanha() -> CardId {
+    print("TEF", "42")
+}
+
+#[test]
+fn great_haul_net_shuffles_water_back() {
+    let fire = energy(EnergyType::Fire);
+    let waters = [froakie(), totodile(), carvanha()];
+    let make = |discard: Vec<CardId>| {
+        let mut s = trainer_base(3);
+        s.players[0].hand = vec![great_haul_net()];
+        s.players[0].discard = discard;
+        Game::from_state(s, 1)
+    };
+    let full = [waters.to_vec(), vec![water(); 4], vec![fire, charmander()]].concat();
+
+    // Both halves: 3 Water Pokémon, then 3 of the 4 Basic Water Energy.
+    let mut game = make(full.clone());
+    play_trainer(&mut game, great_haul_net());
+    assert_eq!(game.legal_actions(), vec![Action::Yes, Action::Done]);
+    game.step(&Action::Yes).unwrap();
+    assert_eq!(trainer_options(&game), (sorted(waters.to_vec()), false));
+    for c in waters {
+        game.step(&Action::ChooseCard(c)).unwrap();
+    }
+    assert_eq!(game.legal_actions(), vec![Action::Yes, Action::Done]);
+    game.step(&Action::Yes).unwrap();
+    assert_eq!(trainer_options(&game), (vec![water()], false));
+    for _ in 0..3 {
+        game.step(&Action::ChooseCard(water())).unwrap();
+    }
+    assert!(in_main(&game));
+    let p = &game.state.players[0];
+    assert_eq!(p.deck.len(), 16);
+    assert_eq!(p.deck.iter().filter(|&&c| c == water()).count(), 13);
+    assert!(waters.iter().all(|c| p.deck.contains(c)));
+    // Fire stays, the 4th Water Energy stays, and the Item itself is discarded.
+    assert_eq!(
+        sorted(p.discard.clone()),
+        sorted(vec![water(), fire, charmander(), great_haul_net()])
+    );
+    assert_eq!(logged(&game, EventKind::Shuffle), vec![(0, None, 0)]);
+
+    // Pokémon only: Yes, then Done for the Energy.
+    let mut game = make(full.clone());
+    play_trainer(&mut game, great_haul_net());
+    game.step(&Action::Yes).unwrap();
+    for c in waters {
+        game.step(&Action::ChooseCard(c)).unwrap();
+    }
+    game.step(&Action::Done).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].deck.len(), 13);
+    assert_eq!(
+        game.state.players[0]
+            .discard
+            .iter()
+            .filter(|&&c| c == water())
+            .count(),
+        4
+    );
+
+    // The player may stop a half after the first card ("up to 3").
+    let mut game = make(full.clone());
+    play_trainer(&mut game, great_haul_net());
+    game.step(&Action::Done).unwrap();
+    game.step(&Action::Yes).unwrap();
+    game.step(&Action::ChooseCard(water())).unwrap();
+    assert_eq!(trainer_options(&game), (vec![water()], true));
+    game.step(&Action::Done).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].deck.len(), 11);
+
+    // Both questions are asked even when a half has nothing to find: Yes shuffles nothing back.
+    let mut game = make(vec![froakie()]);
+    play_trainer(&mut game, great_haul_net());
+    game.step(&Action::Done).unwrap();
+    assert_eq!(game.legal_actions(), vec![Action::Yes, Action::Done]);
+    game.step(&Action::Yes).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].deck.len(), 10);
+    assert_eq!(
+        game.state.players[0].discard,
+        vec![froakie(), great_haul_net()]
+    );
+
+    // No Water Pokémon and no Basic Water Energy in the discard pile: not playable.
+    let game = make(vec![fire, charmander()]);
+    assert!(!can_play(&game, great_haul_net()));
+}

@@ -386,7 +386,7 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         | Op::MarkChosen { .. }
         | Op::ShuffleOppBenchedIntoDeck
         | Op::SwitchHealEx(_)
-        | Op::SwitchMoveEnergy
+        | Op::SwitchMoveEnergy(_)
         | Op::ScoopUpChosen
         | Op::RecoverOne
         | Op::AskOppPrizes
@@ -549,7 +549,7 @@ pub fn effect_prompt(state: &State) -> Option<EffectPrompt> {
         kind = PromptKind::ChooseMode;
     }
     // Zinnia's Trust: the switch first, then the Energy that moves.
-    if op == Op::SwitchMoveEnergy && f.target.is_some() {
+    if matches!(op, Op::SwitchMoveEnergy(_)) && f.target.is_some() {
         kind = PromptKind::MoveEnergy;
     }
     // Choices this step took so far, and the most it takes.
@@ -827,6 +827,7 @@ fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
         | Op::CountersOnAbilities(_) => counters::execute(state, owner, op),
         Op::FlipOrStop
         | Op::FlipOrStopOnHeads
+        | Op::FlipAllOrStop(_)
         | Op::AttackDamage
         | Op::Ignore(_)
         | Op::ExAttackBonus(_)
@@ -853,6 +854,7 @@ fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
         | Op::LockItemsNextTurn
         | Op::LockStadiumsNextTurn
         | Op::LockEvolveNextTurn
+        | Op::TeamTakesLessNextTurn(..)
         | Op::NoCostWhenAffected
         | Op::AttackFirstTurn
         | Op::CantUseIf(_)
@@ -1130,7 +1132,7 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             | Op::MarkChosen { .. }
             | Op::ShuffleOppBenchedIntoDeck
             | Op::SwitchHealEx(_)
-            | Op::SwitchMoveEnergy
+            | Op::SwitchMoveEnergy(_)
             | Op::ScoopUpChosen
             | Op::RecoverOne
             | Op::AskOppPrizes
