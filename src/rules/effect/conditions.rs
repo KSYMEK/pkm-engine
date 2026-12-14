@@ -168,6 +168,17 @@ pub(super) fn holds(state: &State, owner: usize, source: &Source, cond: Cond) ->
             Source::Attack { .. } => true,
             Source::Ability { slot, .. } => *slot == Slot::Active,
         },
+        Cond::OtherPokemonHasEnergy(f) => {
+            let own = match source {
+                Source::Ability { slot, .. } => Some(*slot),
+                _ => None,
+            };
+            let slots = once(Slot::Active).chain((0..me.bench.len() as u8).map(Slot::Bench));
+            slots
+                .filter(|s| Some(*s) != own)
+                .filter_map(|s| me.slot(s))
+                .any(|m| has_energy(state, owner, m, f))
+        }
         Cond::ThisOnBench => {
             matches!(
                 source,

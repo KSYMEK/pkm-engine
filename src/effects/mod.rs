@@ -477,6 +477,9 @@ pub enum Cond {
     OppActiveKnockedOut,
     /// The Ability's Pokémon is on the Bench.
     ThisOnBench,
+    /// A Pokémon of the owner other than the Ability's own has an attached Energy card passing
+    /// the filter.
+    OtherPokemonHasEnergy(Filter),
 }
 
 /// Where found cards go. `Held` keeps them in the effect frame for a later operation.

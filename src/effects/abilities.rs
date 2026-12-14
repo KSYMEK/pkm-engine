@@ -2562,8 +2562,7 @@ pub(super) fn add_all(m: &mut Table) {
                 name_limit: None,
             },
             vec![
-                Op::Require(Cond::MyHasBench),
-                Op::Require(Cond::MyPokemonHasEnergy(Filter::Energy)),
+                Op::Require(Cond::OtherPokemonHasEnergy(Filter::Energy)),
                 Op::MoveEnergy {
                     from: Target::MyAny,
                     to: Target::This,

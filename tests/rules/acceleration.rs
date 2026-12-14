@@ -796,15 +796,23 @@ fn azumarill_moves_energy_to_itself_as_often_as_you_like() {
         assert_eq!(on_active(&game).len(), n);
         assert_eq!(on_bench(&game, 0).len(), 2 - n);
     }
-    // Nothing left on the other Pokémon: the Ability is still offered (its own Energy counts for
-    // the condition), but using it moves nothing.
+    // Only Azumarill itself holds Energy now: not offered.
     assert_eq!(attaches(&game).len(), 2);
-    let before = game.state.events.len();
-    assert!(can_use(&game, Slot::Active));
-    game.step(&use_ability(Slot::Active)).unwrap();
-    assert!(in_main(&game));
-    assert_eq!(game.state.events.len(), before + 1);
     assert_eq!(on_active(&game).len(), 2);
+    assert!(!can_use(&game, Slot::Active));
+    // Azumarill on the Bench, Energy on the Active: offered and it works.
+    let mut s = ability_base();
+    s.players[0].active = Some(with_energy(charmander(), &[Water]));
+    s.players[0].bench = vec![InPlay::new(azumarill, 0)];
+    let mut game = Game::from_state(s, 1);
+    assert!(can_use(&game, Slot::Bench(0)));
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    game.step(&mine(Slot::Active)).unwrap();
+    game.step(&Action::ChooseCard(en(Water))).unwrap();
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert_eq!(on_bench(&game, 0), vec![en(Water)]);
+    assert!(on_active(&game).is_empty());
+    assert!(!can_use(&game, Slot::Bench(0)));
 }
 
 #[test]
