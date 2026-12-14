@@ -477,12 +477,14 @@ fn prime_catcher_gusts_then_switches() {
     assert_eq!(active_of(&game, 0), charmeleon());
     assert_eq!(game.state.players[0].bench[1].top_card(), charmander());
 
-    // Their only Benched Pokémon is out of reach of Items (Fraxure): nothing is switched in, so
-    // my own switch does not happen either.
+    // Their only Benched Pokémon is out of reach of Items (Fraxure): it may be chosen, but
+    // nothing is switched in, so my own switch does not happen either.
     let mut stopped = s.clone();
     stopped.players[1].bench = vec![InPlay::new(print("SFA", "45"), 0)];
     let mut game = Game::from_state(stopped, 1);
     game.step(&Action::PlayTrainer(prime_catcher())).unwrap();
+    game.step(&choose_slot(Side::Theirs, Slot::Bench(0)))
+        .unwrap();
     assert!(in_main(&game));
     assert!(logged(&game, EventKind::Switch).is_empty());
     assert_eq!(active_of(&game, 1), charmander());
@@ -747,11 +749,12 @@ fn lisias_appeal_gusts_a_basic_and_confuses_it() {
     assert_eq!(active.top_card(), froakie());
     assert_eq!(active.rotation, Some(Rotation::Confused));
 
-    // The only Basic there is out of reach of Supporters (Antique Sail Fossil): the card plays,
-    // nothing is switched in, so the Active that stays is not Confused.
+    // The only Basic there is out of reach of Supporters (Antique Sail Fossil): the card plays
+    // and may choose it, but nothing is switched in, so the Active that stays is not Confused.
     s.players[1].bench = vec![InPlay::new(print("POR", "69"), 0)];
     let mut game = Game::from_state(s.clone(), 1);
     play_trainer(&mut game, lisias_appeal());
+    game.step(&theirs(Slot::Bench(0))).unwrap();
     assert!(in_main(&game));
     assert!(logged(&game, EventKind::Switch).is_empty());
     let active = game.state.players[1].active.as_ref().unwrap();

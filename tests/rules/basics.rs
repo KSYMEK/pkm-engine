@@ -323,7 +323,8 @@ fn gust_attack_before_damage_hits_the_new_active() {
         );
         assert_eq!(game.state.players[1].bench[0].damage, 0);
 
-        // No opponent Bench: no new Active Pokémon, so no damage (ruling 2025).
+        // No opponent Bench: no new Active Pokémon, so no damage
+        // (https://compendium.pokegym.net/ruling/2025/).
         s.players[1].bench.clear();
         let mut game = Game::from_state(s, 1);
         game.step(&Action::Attack(0)).unwrap();

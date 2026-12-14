@@ -614,7 +614,7 @@ fn cursed_blast_self_ko_can_end_the_game() {
 
 /// Cursed Blast may target a Pokémon its counters can't reach (Banette's Hide 'n' Sneak, a Benched
 /// Pokémon under Battle Cage): no counters, but the Ability is used and Dusknoir is Knocked Out
-/// (rulings 2264 and 2425).
+/// (https://compendium.pokegym.net/ruling/2264/, https://compendium.pokegym.net/ruling/2425/).
 #[test]
 fn cursed_blast_may_target_a_pokemon_its_counters_cant_reach() {
     let banette = print("PBL", "34");
@@ -3800,8 +3800,9 @@ fn mentally_calm_keeps_energy_and_evolution_cards_out_of_the_hand() {
 }
 
 /// A Trainer that Mentally Calm blocks is still played: it is discarded and nothing moves
-/// (rulings 906 and 2129). An attack's "you may" for more damage is still asked, and `Yes` gives
-/// the damage while the Energy stays (ruling 2370).
+/// (https://compendium.pokegym.net/ruling/906/, https://compendium.pokegym.net/ruling/2129/).
+/// An attack's "you may" for more damage is still asked, and `Yes` gives the damage while the
+/// Energy stays (https://compendium.pokegym.net/ruling/2370/).
 #[test]
 fn a_card_mentally_calm_blocks_is_played_and_does_nothing() {
     let played = |s: State, c: CardId| {

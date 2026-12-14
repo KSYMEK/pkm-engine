@@ -712,7 +712,8 @@ fn florges() -> CardId {
 }
 
 /// "Switch in 1 of your opponent's Benched Pokémon" is an effect on the chosen Benched Pokémon
-/// only (rulings 2154 and 1074): no shield on the Active stops it, whatever the gust's source.
+/// only (https://compendium.pokegym.net/ruling/2154/, https://compendium.pokegym.net/ruling/1074/):
+/// no shield on the Active stops it, whatever the gust's source.
 #[test]
 fn a_shield_on_the_active_does_not_stop_a_gust() {
     // Boss's Orders against a Mist Energy Active, an Active Cetitan ex and an Active Antique
@@ -770,16 +771,43 @@ fn a_shield_on_the_active_does_not_stop_a_gust() {
     // With only a Benched Mega Clefable ex, the Ability would change nothing: not offered.
     let game = Game::from_state(florges_board(froakie(), clefable()), 1);
     assert!(!can_use(&game, Slot::Bench(0)));
-    // A Trainer is still played, and does nothing: Boss's Orders with only a Benched Cetitan ex.
+}
+
+/// A Trainer card may choose a Benched Pokémon its shield covers, and its effect is then blocked
+/// (https://compendium.pokegym.net/ruling/2154/, https://compendium.pokegym.net/ruling/1074/):
+/// nothing is switched in, and its "If you do" steps don't run.
+#[test]
+fn a_trainer_gust_may_choose_a_shielded_benched_pokemon_and_is_blocked() {
+    let cetitan_ex = print("DRI", "65");
+    // Boss's Orders and Pokémon Catcher (heads): the Benched Cetitan ex is a choice.
+    for card in [boss(), catcher()] {
+        let mut game = gust_card(card, InPlay::new(cetitan_ex, 0), true, true);
+        assert_eq!(
+            game.legal_actions(),
+            vec![theirs(Slot::Bench(0)), theirs(Slot::Bench(1))]
+        );
+        game.step(&theirs(Slot::Bench(0))).unwrap();
+        assert!(in_main(&game));
+        assert_eq!(game.state.players[0].discard, vec![card]);
+        assert!(logged(&game, EventKind::Switch).is_empty());
+        let top = game.state.players[1].active.as_ref().unwrap().top_card();
+        assert_eq!(top, froakie());
+    }
+    // Prime Catcher with only a Benched Cetitan ex: blocked, so my own switch doesn't happen.
+    let prime_catcher = print("TEF", "157");
     let mut s = setup(InPlay::new(charmander(), 0), InPlay::new(froakie(), 0));
-    s.players[0].hand = vec![boss()];
+    s.players[0].hand = vec![prime_catcher];
+    s.players[0].bench = vec![InPlay::new(froakie(), 0)];
     s.players[1].bench = vec![InPlay::new(cetitan_ex, 0)];
     let mut game = Game::from_state(s, 1);
-    game.step(&Action::PlayTrainer(boss())).unwrap();
+    game.step(&Action::PlayTrainer(prime_catcher)).unwrap();
+    assert_eq!(game.legal_actions(), vec![theirs(Slot::Bench(0))]);
+    game.step(&theirs(Slot::Bench(0))).unwrap();
     assert!(in_main(&game));
-    assert_eq!(game.state.players[0].discard, vec![boss()]);
-    let top = game.state.players[1].active.as_ref().unwrap().top_card();
-    assert_eq!(top, froakie());
+    assert!(logged(&game, EventKind::Switch).is_empty());
+    let me = &game.state.players[0];
+    assert_eq!(me.active.as_ref().unwrap().top_card(), charmander());
+    // An attack can't choose one: `gust_skips_a_protected_bench_target`.
 }
 
 #[test]
@@ -807,7 +835,8 @@ fn gust_skips_a_protected_bench_target() {
 }
 
 /// A gust or a switch-out that moved nothing ends its effect, an attack's too: "the new Active
-/// Pokémon" damage is not dealt, as there is no new Active Pokémon (ruling 2025). The attack is
+/// Pokémon" damage is not dealt, as there is no new Active Pokémon
+/// (https://compendium.pokegym.net/ruling/2025/). The attack is
 /// still used.
 #[test]
 fn an_attack_whose_gust_moves_nothing_deals_no_damage_to_the_new_active() {
@@ -1316,28 +1345,34 @@ fn gust_card(card: CardId, protected: InPlay, on_bench: bool, heads: bool) -> Ga
 
 #[test]
 fn protective_sail_stops_the_effects_of_their_supporters_only() {
-    // Boss's Orders: the fossil on the Bench is not a target, the other Pokémon is.
-    let game = gust_card(boss(), InPlay::new(sail_fossil(), 0), true, true);
-    assert_eq!(game.legal_actions(), vec![theirs(Slot::Bench(1))]);
+    let both = vec![theirs(Slot::Bench(0)), theirs(Slot::Bench(1))];
+    let fossil_in = |card: CardId| {
+        let mut game = gust_card(card, InPlay::new(sail_fossil(), 0), true, true);
+        assert_eq!(game.legal_actions(), both);
+        game.step(&theirs(Slot::Bench(0))).unwrap();
+        assert!(in_main(&game));
+        game.state.players[1].active.as_ref().unwrap().top_card() == sail_fossil()
+    };
+    // Boss's Orders may choose the Benched fossil, and is then blocked.
+    assert!(!fossil_in(boss()));
+    // An Item is not a Supporter: Pokémon Catcher switches the fossil in.
+    assert!(fossil_in(catcher()));
     // The fossil as the Active doesn't stop it: the gust is an effect on the Benched Pokémon.
     let game = gust_card(boss(), InPlay::new(sail_fossil(), 0), false, true);
     assert_eq!(game.legal_actions(), vec![theirs(Slot::Bench(0))]);
-    // An Item is not a Supporter: Pokémon Catcher may pick the Benched fossil.
-    let game = gust_card(catcher(), InPlay::new(sail_fossil(), 0), true, true);
-    assert_eq!(
-        game.legal_actions(),
-        vec![theirs(Slot::Bench(0)), theirs(Slot::Bench(1))]
-    );
 }
 
 #[test]
 fn snow_camouflage_stops_the_effects_of_their_items_and_supporters() {
     // Cetitan ex DRI 65 and Fraxure SFA 45 print the same text.
     for card in [print("DRI", "65"), print("SFA", "45")] {
-        let game = gust_card(boss(), InPlay::new(card, 0), true, true);
-        assert_eq!(game.legal_actions(), vec![theirs(Slot::Bench(1))]);
-        let game = gust_card(catcher(), InPlay::new(card, 0), true, true);
-        assert_eq!(game.legal_actions(), vec![theirs(Slot::Bench(1))]);
+        // Chosen on the Bench, it blocks Boss's Orders and Pokémon Catcher.
+        for gust in [boss(), catcher()] {
+            let mut game = gust_card(gust, InPlay::new(card, 0), true, true);
+            game.step(&theirs(Slot::Bench(0))).unwrap();
+            assert!(in_main(&game));
+            assert!(logged(&game, EventKind::Switch).is_empty());
+        }
         // As the Active, it doesn't stop the gust: that is an effect on the Benched Pokémon.
         let game = gust_card(catcher(), InPlay::new(card, 0), false, true);
         assert_eq!(game.legal_actions(), vec![theirs(Slot::Bench(0))]);
@@ -1522,11 +1557,13 @@ fn wide_wall_stops_supporter_effects_on_its_owners_pokemon() {
     game.step(&Action::PlayTrainer(boss)).unwrap();
     game.step(&theirs(Slot::Bench(0))).unwrap();
     assert_eq!(their_active(&game), froakie());
-    // Rhyperior in the Active Spot: the card can be played, its effect does nothing.
+    // Rhyperior in the Active Spot: the card can be played and the Benched Pokémon chosen, but
+    // the effect is blocked and does nothing.
     for supporter in [boss, lisia] {
         let mut game = board(rhyperior(), froakie());
         assert!(can_play(&game, supporter));
         game.step(&Action::PlayTrainer(supporter)).unwrap();
+        game.step(&theirs(Slot::Bench(0))).unwrap();
         assert!(in_main(&game));
         assert_eq!(their_active(&game), rhyperior());
         assert_eq!(game.state.players[1].bench[0].top_card(), froakie());

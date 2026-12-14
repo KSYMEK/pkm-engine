@@ -420,6 +420,36 @@ fn giovanni_switches_rockets_then_gusts() {
     assert!(!can_play(&Game::from_state(s, 1), giovanni()));
 }
 
+/// https://compendium.pokegym.net/ruling/2154/: "If your opponent's chosen Benched Pokemon is
+/// Cetitan ex, then Team Rocket's Giovanni's effect will be blocked ... You will still switch your
+/// Team Rocket Pokemon either way." The shielded Cetitan ex may be chosen; nothing is switched in.
+#[test]
+fn giovanni_may_choose_a_shielded_benched_pokemon_and_still_switches_rockets() {
+    let cetitan_ex = print("DRI", "65");
+    let mut s = base(vec![giovanni()], murkrow());
+    s.players[0].bench = vec![InPlay::new(porygon(), 0)];
+    s.players[1].bench = vec![InPlay::new(cetitan_ex, 0), InPlay::new(froakie(), 0)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(giovanni())).unwrap();
+    game.step(&Action::ChooseSlot {
+        side: Side::Mine,
+        slot: Slot::Bench(0),
+    })
+    .unwrap();
+    let theirs = |i| Action::ChooseSlot {
+        side: Side::Theirs,
+        slot: Slot::Bench(i),
+    };
+    assert_eq!(game.legal_actions(), vec![theirs(0), theirs(1)]);
+    game.step(&theirs(0)).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.active.as_ref().unwrap().cards, vec![porygon()]);
+    let them = &game.state.players[1];
+    assert_eq!(them.active.as_ref().unwrap().cards, vec![charmander()]);
+    assert_eq!(them.bench[0].cards, vec![cetitan_ex]);
+}
+
 #[test]
 fn proton_may_be_played_on_the_first_turn() {
     let mut s = blank_state(1, 0);

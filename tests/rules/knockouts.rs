@@ -1104,7 +1104,8 @@ fn bring_down_knocks_out_the_pokemon_with_the_least_hp_remaining() {
 }
 
 /// "Knock Out 1 of ..." is a forced choice: a shielded Pokémon stays a choice, and choosing it
-/// Knocks Out nothing (ruling 2222: the Mist Energy one "would still be chosen").
+/// Knocks Out nothing (https://compendium.pokegym.net/ruling/2222/: the Mist Energy one
+/// "would still be chosen").
 #[test]
 fn a_forced_knock_out_choice_keeps_shielded_pokemon() {
     let misty = |damage: u16| {

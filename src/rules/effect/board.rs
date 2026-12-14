@@ -43,11 +43,16 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             slot_actions(target_slots(state, f.owner, target, |_| true))
         }
         // "Switch in 1 of your opponent's Benched Pokémon" is an effect on the chosen Pokémon
-        // only: no shield on the Active stops it, and a Benched Pokémon its source can't reach
-        // can't be chosen.
+        // only: no shield on the Active stops it. A Trainer card may choose a Benched Pokémon its
+        // shield covers, and is then blocked (`apply`); an attack or an Ability can't choose one
+        // it can't reach.
         Op::Gust | Op::GustBasic | Op::GustHpAtMost(_) if f.count == 0 => {
             let slots = target_slots(state, f.owner, gust_target(op), |_| true);
-            slot_actions(reachable(state, f, slots))
+            if matches!(f.source, Source::Trainer(_)) && !f.by_attack {
+                slot_actions(slots)
+            } else {
+                slot_actions(reachable(state, f, slots))
+            }
         }
         // A Benched Pokémon the attack's effects reach.
         Op::ShuffleOppBenchedIntoDeck if f.count == 0 => {
@@ -651,7 +656,14 @@ pub(super) fn apply(
                 ..
             },
         ) => {
-            switch_in(state, 1 - owner, *i);
+            let f = state.effects.last().expect("an effect is running");
+            if blocked(state, f, 1 - owner, Slot::Bench(*i)) {
+                // A Trainer chose a shielded Benched Pokémon: blocked, nothing moved, so the
+                // effect ends like a gust with no target.
+                frame(state).stopped = true;
+            } else {
+                switch_in(state, 1 - owner, *i);
+            }
             frame(state).count += 1;
         }
         (

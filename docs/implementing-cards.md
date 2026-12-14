@@ -576,18 +576,21 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   your Benched Pokémon").
 - King's Order (Kingdra ex) puts any Water Pokémon, Evolutions too, onto the Bench (the text does not say Basic).
 - "Switch in 1 of your opponent's Benched Pokémon" is an effect on the chosen Benched Pokémon. No shield on the
-  Active stops it, whatever the source. A Benched Pokémon shielded against that source can't be chosen. An
-  Ability with no cost whose gust reaches no Benched Pokémon is not offered (Florges, Ledian; a coin first
-  counts as no cost); one with a cost (Meowstic's Beckoning Tail) and a Trainer are used and do nothing.
+  Active stops it, whatever the source. A Trainer card played from the hand may choose a Benched Pokémon its
+  shield covers, and the effect is then blocked: nothing is switched in (Boss's Orders, Team Rocket's
+  Giovanni against Cetitan ex; rulings 2154 and 1074). An attack or an Ability (and a Supporter an attack
+  uses) can't choose one it can't reach. An Ability with no cost whose gust reaches no Benched Pokémon is not
+  offered (Florges, Ledian; a coin first counts as no cost); one with a cost (Meowstic's Beckoning Tail) is
+  used and does nothing. `board::options` and `apply` for the gust ops.
 - "Switch out your opponent's Active Pokémon" (`OppChoosesNewActive`) is an effect on the Active: its shield of
   the matching kind stops it, and an Ability with no cost is then not offered (Arboliva's Slippery Oil).
   Damage-only protection stops neither.
-- A gust or switch-out that moves nothing (no Bench, every Benched target shielded, or a shielded Active for a
-  switch-out) ends that effect, for every source: its "If you do" and "the new Active Pokémon" steps don't run
-  (Lisia's Appeal, Prime Catcher), and an attack's "the new Active Pokémon" damage is not dealt (Goad 'n' Grab,
-  Syrup Catcher; ruling 2025). The card is still played, and the attack still used. A Supporter an attack uses
-  ends there too, and the attack that used it goes on. The rule lives in `effect::run`, for every gust op and
-  `OppChoosesNewActive`.
+- A gust or switch-out that moves nothing (no Bench, every Benched target shielded, a Trainer's choice of a
+  shielded one, or a shielded Active for a switch-out) ends that effect, for every source: its "If you do" and
+  "the new Active Pokémon" steps don't run (Lisia's Appeal, Prime Catcher), and an attack's "the new Active
+  Pokémon" damage is not dealt (Goad 'n' Grab, Syrup Catcher; ruling 2025). The card is still played, and the attack still used. A Supporter an attack uses ends there
+  too, and the attack that used it goes on. The rule lives in `effect::run`, for every gust op and
+  `OppChoosesNewActive`, and in the gust ops' `apply` for a Trainer's shielded choice.
 - Psyduck's Damp switches off every Ability whose program Knocks Out its own Pokémon, for both players, as long as
   a Psyduck with a working Damp is in play.
 - Heavy Baton and Photon Cord move Energy before their owner promotes (the Prize cards are already taken), so it
