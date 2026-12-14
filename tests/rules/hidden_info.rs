@@ -889,3 +889,29 @@ fn changing_seasons_find_is_public() {
         assert_eq!(reveals(&game.observe(player).events), vec![token(tower)]);
     }
 }
+
+/// Beat Scales looks at the top six cards for its owner only; the rest go back shuffled.
+#[test]
+fn beat_scales_top_cards_are_private() {
+    let kommo_o = print("DLR", "75");
+    let fire = energy(EnergyType::Fire);
+    let reveal = EventKind::Reveal as i32 + 1;
+    let reveals = |rows: &[[i32; 4]; 32]| rows.iter().filter(|r| r[0] == reveal).count();
+    let mut s = observe_base(3);
+    s.players[0].bench.push(InPlay::new(kommo_o, 0));
+    s.players[0].deck = vec![froakie(), fire, froakie()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::UseAbility {
+        slot: Slot::Bench(0),
+        index: 0,
+    })
+    .unwrap();
+    let (mine, theirs) = (game.observe(0), game.observe(1));
+    assert_eq!(reveals(&mine.events), 3);
+    assert_eq!(reveals(&theirs.events), 0);
+    assert_eq!(mine.choices[..2], [token(fire), 0]);
+    assert_eq!(theirs.choices, [0; 64]);
+    // Declining to attach shows the opponent nothing about those cards either.
+    game.step(&Action::Done).unwrap();
+    assert_eq!(reveals(&game.observe(1).events), 0);
+}

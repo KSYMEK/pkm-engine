@@ -1880,4 +1880,225 @@ pub(super) fn add_all(m: &mut Table) {
             ],
         ),
     );
+    // Dustox: Boisterous Wind
+    add(
+        m,
+        "boisterous_wind_puts_an_energy_of_their_active_into_their_hand_on_heads",
+        "Once during your turn, you may use this Ability. Flip a coin. If heads, put an Energy attached to your opponent's Active Pokémon into their hand.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::OppPokemonHasEnergy),
+                Op::FlipOrStop,
+                Op::OppEnergyToHand(1),
+            ],
+        ),
+    );
+    // Vivillon (30C 8): Guiding Dance
+    add(
+        m,
+        "guiding_dance_flips_then_finds_a_pokemon",
+        "Once during your turn, you may use this Ability. Flip a coin. If heads, search your deck for a Pokémon, reveal it, and put it into your hand. Then, shuffle your deck.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::DeckNotEmpty),
+                Op::FlipOrStop,
+                search(Zone::Deck, Filter::Pokemon, 1, Dest::Hand),
+                Op::ShuffleDeck,
+            ],
+        ),
+    );
+    // Vivillon (POR 9): Grand Wing
+    add(
+        m,
+        "grand_wing_sends_their_hand_under_their_deck_and_they_draw_four",
+        "Once during your turn, you may use this Ability. Your opponent shuffles their hand and puts it on the bottom of their deck. If they put any cards on the bottom of their deck in this way, they draw 4 cards.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::CountAtLeast(Count::Hand(Who::Opp), 1)),
+                Op::HandToDeckBottom(Who::Opp),
+                Op::Draw(Who::Opp, 4),
+            ],
+        ),
+    );
+    // Erika's Vileplume ex: Lovely Fragrance
+    add(
+        m,
+        "lovely_fragrance_heals_thirty_from_each_pokemon",
+        "Once during your turn, you may use this Ability. Heal 30 damage from each of your Pokémon.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::MyPokemonHasDamage),
+                Op::HealEach {
+                    amount: 30,
+                    target: Target::MyAny,
+                },
+            ],
+        ),
+    );
+    // Kommo-o (DLR 75): Beat Scales
+    add(
+        m,
+        "beat_scales_attaches_basic_energy_from_the_top_six_to_dragon_pokemon",
+        "Once during your turn, you may use this Ability. Look at the top 6 cards of your deck and attach any number of Basic Energy cards you find there to your Dragon Pokémon in any way you like. Shuffle the other cards back into your deck.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::DeckNotEmpty),
+                Op::LookTop(6),
+                Op::HeldAttachAny {
+                    filter: Filter::BasicEnergy,
+                    target: Target::MyAnyOfType(EnergyType::Dragon),
+                    max: u8::MAX,
+                },
+                Op::HeldIntoDeck,
+                Op::ShuffleDeck,
+            ],
+        ),
+    );
+    // Erika's Tangela: Gathering of Blossoms
+    add(
+        m,
+        "gathering_of_blossoms_finds_an_erikas_pokemon_and_reveals_it",
+        "Once during your turn, you may use this Ability. Search your deck for an Erika's Pokémon, reveal it, and put it into your hand. Then, shuffle your deck.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::DeckNotEmpty),
+                search(
+                    Zone::Deck,
+                    Filter::AllOf(&[Filter::Pokemon, Filter::NamePrefix("Erika's ")]),
+                    1,
+                    Dest::Hand,
+                ),
+                Op::ShuffleDeck,
+            ],
+        ),
+    );
+    // Aromatisse: Scent Collection
+    add(
+        m,
+        "scent_collection_finds_up_to_two_basic_psychic_energy",
+        "Once during your turn, you may use this Ability. Search your deck for up to 2 Basic Psychic Energy cards, reveal them, and put them into your hand. Then, shuffle your deck.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::DeckNotEmpty),
+                search(
+                    Zone::Deck,
+                    Filter::BasicEnergyOfType(Psychic),
+                    2,
+                    Dest::Hand,
+                ),
+                Op::ShuffleDeck,
+            ],
+        ),
+    );
+    // Arboliva: Slippery Oil
+    add(
+        m,
+        "slippery_oil_switches_out_their_active_and_they_choose_the_new_one",
+        "Once during your turn, you may use this Ability. Switch out your opponent's Active Pokémon to the Bench. (Your opponent chooses the new Active Pokémon.)",
+        ability(
+            ACT,
+            vec![Op::Require(Cond::OppHasBench), Op::OppChoosesNewActive],
+        ),
+    );
+    // Mega Dragonite ex: Sky Transport
+    add(
+        m,
+        "sky_transport_switches_my_active_with_a_benched_pokemon",
+        "Once during your turn, you may use this Ability. Switch your Active Pokémon with 1 of your Benched Pokémon.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::MyHasBench),
+                Op::SwitchMine(Target::MyBench),
+            ],
+        ),
+    );
+    // Durant ex: Sudden Shearing
+    add(
+        m,
+        "sudden_shearing_discards_the_top_card_of_their_deck",
+        "When you play this Pokémon from your hand onto your Bench during your turn, you may discard the top card of your opponent's deck.",
+        ability(
+            Trigger::OnBenchFromHand { name_limit: None },
+            vec![Op::MillOpp(1)],
+        ),
+    );
+    // Indeedee: Obliging Heal (the same shape as Lumiose Galette)
+    add(
+        m,
+        "obliging_heal_heals_the_active_and_removes_a_condition",
+        "When you play this Pokémon from your hand onto your Bench during your turn, you may heal 30 damage from your Active Pokémon and have it recover from a Special Condition.",
+        ability(
+            Trigger::OnBenchFromHand { name_limit: None },
+            vec![
+                Op::Require(Cond::HasHealTarget(Target::MyActive, true)),
+                Op::Heal {
+                    amount: 30,
+                    target: Target::MyActive,
+                },
+                Op::RecoverOne,
+            ],
+        ),
+    );
+    // Farfetch'd: Impromptu Carrier (a Pokémon just put on the Bench has no Tool yet)
+    add(
+        m,
+        "impromptu_carrier_attaches_a_tool_from_the_deck_to_itself",
+        "When you play this Pokémon from your hand onto your Bench during your turn, you may search your deck for a Pokémon Tool card and attach it to this Pokémon. Then, shuffle your deck.",
+        ability(
+            Trigger::OnBenchFromHand { name_limit: None },
+            vec![
+                Op::Require(Cond::DeckNotEmpty),
+                search(Zone::Deck, Filter::Tool, 1, Dest::Held),
+                Op::HeldToolToThis,
+                Op::ShuffleDeck,
+            ],
+        ),
+    );
+    // Meowstic (SSP 85): Beckoning Tail
+    add(
+        m,
+        "beckoning_tail_discards_a_chill_teaser_toy_to_switch_in_a_benched_pokemon",
+        "You must discard a Chill Teaser Toy card from your hand in order to use this Ability. Once during your turn, you may switch in 1 of your opponent's Benched Pokémon to the Active Spot.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::InZone(
+                    Zone::Hand,
+                    Filter::NamePrefix("Chill Teaser Toy"),
+                )),
+                Op::Require(Cond::OppHasBench),
+                Op::DiscardFromHand {
+                    count: 1,
+                    filter: Filter::NamePrefix("Chill Teaser Toy"),
+                },
+                Op::Gust,
+            ],
+        ),
+    );
+    // Quaquaval: Up-Tempo (nothing is played from the hand, so "OtherCardsInHand(0)" is "hand
+    // not empty"; with 5 cards left after the cost, nothing is drawn)
+    add(
+        m,
+        "up_tempo_puts_a_card_under_the_deck_then_draws_to_five",
+        "You must put a card from your hand on the bottom of your deck in order to use this Ability. Once during your turn, you may draw cards until you have 5 cards in your hand.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::OtherCardsInHand(0)),
+                Op::HandToDeckBottomOne,
+                Op::DrawUntil {
+                    hand: 5,
+                    may: false,
+                },
+            ],
+        ),
+    );
 }

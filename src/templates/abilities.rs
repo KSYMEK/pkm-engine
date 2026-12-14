@@ -115,6 +115,32 @@ pub(super) fn evolve_template(rest: &str, p: &[u16]) -> Option<(&'static str, Tr
                 ],
             )
         }
+        ("attach up to # Spiky Energy cards from your discard pile to this Pokémon.", [2]) => {
+            let spiky = Filter::NamePrefix("Spiky Energy");
+            (
+                "spike_clad_attaches_up_to_two_spiky_energy_from_the_discard_when_evolving",
+                vec![
+                    Op::Require(Cond::InZone(Zone::Discard, spiky)),
+                    Op::AttachAny {
+                        zone: Zone::Discard,
+                        max: 2,
+                        min: 1,
+                        filter: spiky,
+                        target: Target::This,
+                    },
+                ],
+            )
+        }
+        ("put up to # Arven's Sandwich cards from your discard pile into your hand.", [2]) => {
+            let sandwich = Filter::NamePrefix("Arven's Sandwich");
+            (
+                "greedy_order_returns_up_to_two_arvens_sandwich_from_the_discard_when_evolving",
+                vec![
+                    Op::Require(Cond::InZone(Zone::Discard, sandwich)),
+                    search(Zone::Discard, sandwich, 2, Dest::Hand),
+                ],
+            )
+        }
         _ => return None,
     };
     let trigger = Trigger::OnEvolveFromHand { name_limit: None };
@@ -152,6 +178,23 @@ pub(super) fn activated_template(
                     target: Target::MyAny,
                 },
             ],
+        ),
+        ("use this Ability. Heal # damage from # of your Pokémon.", [n, 1]) => (
+            "nidorina_heals_thirty_from_one_pokemon",
+            vec![
+                Op::Require(Cond::MyPokemonHasDamage),
+                Op::Heal {
+                    amount: *n,
+                    target: Target::MyAny,
+                },
+            ],
+        ),
+        (
+            "use this Ability. Flip a coin. If heads, switch in # of your opponent's Benched Pokémon to the Active Spot.",
+            [1],
+        ) => (
+            "maternal_call_flips_then_switches_in_a_benched_pokemon",
+            vec![Op::Require(Cond::OppHasBench), Op::FlipOrStop, Op::Gust],
         ),
         _ => return None,
     };

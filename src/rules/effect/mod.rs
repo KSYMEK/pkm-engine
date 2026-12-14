@@ -905,6 +905,7 @@ fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
         Op::DiscardAllEnergyThis
         | Op::DiscardAttached { .. }
         | Op::DiscardAllThis { .. }
+        | Op::HeldToolToThis
         | Op::EnergyThisTo(_) => attach::execute(state, rng, owner, op),
         Op::StopUnless(cond) => {
             let source = frame(state).source;

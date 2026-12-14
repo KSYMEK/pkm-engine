@@ -2302,3 +2302,347 @@ fn pawmot_attaches_lightning_from_the_discard_pile() {
     // One card, once per turn.
     assert!(!can_use(&game, Slot::Bench(0)));
 }
+
+fn dustox() -> CardId {
+    print("ASC", "15")
+}
+
+fn nidoqueen() -> CardId {
+    print("DLR", "57")
+}
+
+fn nidorina() -> CardId {
+    print("30C", "88")
+}
+
+fn vileplume_ex() -> CardId {
+    print("ASC", "3")
+}
+
+fn arboliva() -> CardId {
+    print("DLR", "17")
+}
+
+fn mega_dragonite_ex() -> CardId {
+    print("ASC", "152")
+}
+
+fn durant_ex() -> CardId {
+    print("SSP", "4")
+}
+
+fn indeedee() -> CardId {
+    print("SSP", "93")
+}
+
+fn meowstic() -> CardId {
+    print("SSP", "85")
+}
+
+fn chill_teaser_toy() -> CardId {
+    print("SSP", "166")
+}
+
+#[test]
+fn boisterous_wind_puts_an_energy_of_their_active_into_their_hand_on_heads() {
+    let fire = energy(EnergyType::Fire);
+    let mut s = ability_base();
+    s.players[0].bench = vec![InPlay::new(dustox(), 0)];
+    // No Energy on any of their Pokémon: not offered.
+    assert!(!can_use(&Game::from_state(s.clone(), 1), Slot::Bench(0)));
+    s.players[1].active.as_mut().unwrap().energy = vec![water(), fire];
+
+    let heads = coin_seed(&s, &use_ability(Slot::Bench(0)), true);
+    let mut game = Game::from_state(s.clone(), heads);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    assert_eq!(
+        options(&game),
+        (sorted(vec![water(), fire]), false),
+        "I choose which Energy goes"
+    );
+    game.step(&Action::ChooseCard(fire)).unwrap();
+    assert!(in_main(&game));
+    let opp = &game.state.players[1];
+    assert_eq!(opp.active.as_ref().unwrap().energy, vec![water()]);
+    assert_eq!(opp.hand, vec![fire]);
+    assert_eq!(logged(&game, EventKind::ToHand), vec![(1, Some(fire), 0)]);
+    assert!(!can_use(&game, Slot::Bench(0)));
+
+    // Tails: the coin ends it, and the use is spent.
+    let tails = coin_seed(&s, &use_ability(Slot::Bench(0)), false);
+    let mut game = Game::from_state(s.clone(), tails);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(
+        game.state.players[1].active.as_ref().unwrap().energy.len(),
+        2
+    );
+    assert!(game.state.players[1].hand.is_empty());
+    assert!(!can_use(&game, Slot::Bench(0)));
+
+    // An Active that effects of Abilities can't reach (Shuppet): the Energy stays.
+    let mut shielded = s;
+    let mut shuppet = InPlay::new(shuppet(), 0);
+    shuppet.energy = vec![water()];
+    shielded.players[1].active = Some(shuppet);
+    let mut game = Game::from_state(shielded, heads);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(
+        game.state.players[1].active.as_ref().unwrap().energy.len(),
+        1
+    );
+    assert!(game.state.players[1].hand.is_empty());
+}
+
+#[test]
+fn maternal_call_flips_then_switches_in_a_benched_pokemon() {
+    let mut s = ability_base();
+    s.players[0].bench = vec![InPlay::new(nidoqueen(), 0)];
+    // No Benched Pokémon on their side: not offered.
+    assert!(!can_use(&Game::from_state(s.clone(), 1), Slot::Bench(0)));
+    s.players[1].bench = vec![InPlay::new(froakie(), 0), InPlay::new(kangaskhan(), 0)];
+
+    let heads = coin_seed(&s, &use_ability(Slot::Bench(0)), true);
+    let mut game = Game::from_state(s.clone(), heads);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    assert_eq!(
+        game.legal_actions(),
+        vec![
+            choose_slot(Side::Theirs, Slot::Bench(0)),
+            choose_slot(Side::Theirs, Slot::Bench(1)),
+        ]
+    );
+    game.step(&choose_slot(Side::Theirs, Slot::Bench(1)))
+        .unwrap();
+    assert!(in_main(&game));
+    let opp = &game.state.players[1];
+    assert_eq!(opp.active.as_ref().unwrap().top_card(), kangaskhan());
+    assert_eq!(opp.bench[1].top_card(), charmander());
+    assert!(!can_use(&game, Slot::Bench(0)));
+
+    // Tails: nothing moves, and the use is spent.
+    let tails = coin_seed(&s, &use_ability(Slot::Bench(0)), false);
+    let mut game = Game::from_state(s, tails);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    assert!(in_main(&game));
+    let opp = &game.state.players[1];
+    assert_eq!(opp.active.as_ref().unwrap().top_card(), charmander());
+    assert!(!can_use(&game, Slot::Bench(0)));
+}
+
+#[test]
+fn nidorina_heals_thirty_from_one_pokemon() {
+    let board = |active: u16, bench: u16| {
+        let mut s = ability_base();
+        s.players[0].active.as_mut().unwrap().damage = active;
+        let mut hurt = InPlay::new(froakie(), 0);
+        hurt.damage = bench;
+        s.players[0].bench = vec![InPlay::new(nidorina(), 0), hurt];
+        Game::from_state(s, 1)
+    };
+    let mut game = board(20, 50);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine_slot(Slot::Active), mine_slot(Slot::Bench(1))]
+    );
+    game.step(&mine_slot(Slot::Bench(1))).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(damage_on(&game, 0, Slot::Bench(1)), 20);
+    assert_eq!(damage_on(&game, 0, Slot::Active), 20);
+    assert_eq!(
+        logged(&game, EventKind::Heal),
+        vec![(0, Some(froakie()), 30)]
+    );
+    assert!(!can_use(&game, Slot::Bench(0)));
+    // Nothing damaged: not offered.
+    assert!(!can_use(&board(0, 0), Slot::Bench(0)));
+}
+
+#[test]
+fn lovely_fragrance_heals_thirty_from_each_pokemon() {
+    let board = |active: u16, bench: u16| {
+        let mut s = ability_base();
+        s.players[0].active.as_mut().unwrap().damage = active;
+        let mut hurt = InPlay::new(froakie(), 0);
+        hurt.damage = bench;
+        s.players[0].bench = vec![InPlay::new(vileplume_ex(), 0), hurt];
+        Game::from_state(s, 1)
+    };
+    let mut game = board(50, 20);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    // No choice: every damaged Pokémon is healed, down to 0 at the lowest.
+    assert!(in_main(&game));
+    assert_eq!(damage_on(&game, 0, Slot::Active), 20);
+    assert_eq!(damage_on(&game, 0, Slot::Bench(1)), 0);
+    assert_eq!(logged(&game, EventKind::Heal).len(), 2);
+    assert!(!can_use(&game, Slot::Bench(0)));
+    // Nothing damaged: not offered.
+    assert!(!can_use(&board(0, 0), Slot::Bench(0)));
+}
+
+#[test]
+fn slippery_oil_switches_out_their_active_and_they_choose_the_new_one() {
+    let board = |bench: Vec<CardId>| {
+        let mut s = ability_base();
+        s.players[0].bench = vec![InPlay::new(arboliva(), 0)];
+        s.players[1].bench = bench.into_iter().map(|c| InPlay::new(c, 0)).collect();
+        Game::from_state(s, 1)
+    };
+    // No Benched Pokémon on their side: not offered.
+    assert!(!can_use(&board(vec![]), Slot::Bench(0)));
+    let mut game = board(vec![froakie(), kangaskhan()]);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    // Their choice, not mine.
+    assert_eq!(game.decision_player(), 1);
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine_slot(Slot::Bench(0)), mine_slot(Slot::Bench(1))]
+    );
+    game.step(&mine_slot(Slot::Bench(1))).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.current, 0);
+    let opp = &game.state.players[1];
+    assert_eq!(opp.active.as_ref().unwrap().top_card(), kangaskhan());
+    assert_eq!(opp.bench[1].top_card(), charmander());
+    assert!(!can_use(&game, Slot::Bench(0)));
+}
+
+#[test]
+fn sky_transport_switches_my_active_with_a_benched_pokemon() {
+    let board = |bench: Vec<InPlay>| {
+        let mut s = ability_base();
+        s.players[0].bench = bench;
+        Game::from_state(s, 1)
+    };
+    // Mega Dragonite ex alone in the Active Spot: nothing to switch with, not offered.
+    let mut s = ability_base();
+    s.players[0].active = Some(InPlay::new(mega_dragonite_ex(), 0));
+    assert!(!can_use(&Game::from_state(s, 1), Slot::Active));
+
+    let mut game = board(vec![
+        InPlay::new(mega_dragonite_ex(), 0),
+        InPlay::new(froakie(), 0),
+    ]);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine_slot(Slot::Bench(0)), mine_slot(Slot::Bench(1))]
+    );
+    game.step(&mine_slot(Slot::Bench(1))).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.active.as_ref().unwrap().top_card(), froakie());
+    assert_eq!(me.bench[1].top_card(), charmander());
+    assert_eq!(me.bench[0].top_card(), mega_dragonite_ex());
+    assert!(!can_use(&game, Slot::Bench(0)));
+}
+
+#[test]
+fn sudden_shearing_discards_the_top_card_of_their_deck() {
+    let fire = energy(EnergyType::Fire);
+    let mut s = ability_base();
+    s.players[0].hand = vec![durant_ex()];
+    s.players[1].deck = vec![water(), fire];
+    let mut yes = Game::from_state(s.clone(), 1);
+    let mut no = yes.clone();
+    yes.step(&Action::PlayBasic(durant_ex())).unwrap();
+    assert_eq!(yes.legal_actions(), vec![Action::Yes, Action::Done]);
+    yes.step(&Action::Yes).unwrap();
+    assert!(in_main(&yes));
+    // The top of their deck is the last card.
+    assert_eq!(yes.state.players[1].deck, vec![water()]);
+    assert_eq!(yes.state.players[1].discard, vec![fire]);
+    assert_eq!(logged(&yes, EventKind::Discard), vec![(1, Some(fire), 0)]);
+
+    // Done: nothing happens.
+    no.step(&Action::PlayBasic(durant_ex())).unwrap();
+    no.step(&Action::Done).unwrap();
+    assert_eq!(no.state.players[1].deck.len(), 2);
+    assert!(no.state.players[1].discard.is_empty());
+
+    // An empty deck: Yes changes nothing.
+    s.players[1].deck.clear();
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayBasic(durant_ex())).unwrap();
+    game.step(&Action::Yes).unwrap();
+    assert!(in_main(&game));
+    assert!(game.state.players[1].discard.is_empty());
+}
+
+#[test]
+fn obliging_heal_heals_the_active_and_removes_a_condition() {
+    let mut s = ability_base();
+    s.players[0].hand = vec![indeedee()];
+    let mut hurt = s.clone();
+    hurt.players[0].active.as_mut().unwrap().damage = 50;
+    hurt.players[0].active.as_mut().unwrap().poisoned = true;
+    let mut game = Game::from_state(hurt.clone(), 1);
+    game.step(&Action::PlayBasic(indeedee())).unwrap();
+    assert_eq!(game.legal_actions(), vec![Action::Yes, Action::Done]);
+    game.step(&Action::Yes).unwrap();
+    // The one condition it has is the one removed, after a choice (the Active is Poisoned).
+    while !in_main(&game) {
+        let first = game.legal_actions()[0].clone();
+        game.step(&first).unwrap();
+    }
+    let active = game.state.players[0].active.as_ref().unwrap();
+    assert_eq!(active.damage, 20);
+    assert!(!active.poisoned);
+    assert_eq!(
+        logged(&game, EventKind::Heal),
+        vec![(0, Some(charmander()), 30)]
+    );
+
+    // Done: nothing is healed.
+    let mut game = Game::from_state(hurt, 1);
+    game.step(&Action::PlayBasic(indeedee())).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert_eq!(damage_on(&game, 0, Slot::Active), 50);
+
+    // An undamaged, healthy Active: no offer.
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayBasic(indeedee())).unwrap();
+    assert!(in_main(&game));
+    assert!(logged(&game, EventKind::Heal).is_empty());
+}
+
+#[test]
+fn beckoning_tail_discards_a_chill_teaser_toy_to_switch_in_a_benched_pokemon() {
+    let mut s = ability_base();
+    s.players[0].bench = vec![InPlay::new(meowstic(), 0)];
+    s.players[1].bench = vec![InPlay::new(froakie(), 0), InPlay::new(kangaskhan(), 0)];
+    // Without the Item in my hand: not offered.
+    s.players[0].hand = vec![water()];
+    assert!(!can_use(&Game::from_state(s.clone(), 1), Slot::Bench(0)));
+    // Without a Benched Pokémon on their side: not offered, and the Item stays.
+    let mut lonely = s.clone();
+    lonely.players[0].hand = vec![chill_teaser_toy()];
+    lonely.players[1].bench.clear();
+    assert!(!can_use(&Game::from_state(lonely, 1), Slot::Bench(0)));
+
+    s.players[0].hand = vec![chill_teaser_toy(), water()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    // The cost: only the Item fits.
+    assert_eq!(options(&game), (vec![chill_teaser_toy()], false));
+    game.step(&Action::ChooseCard(chill_teaser_toy())).unwrap();
+    assert_eq!(game.state.players[0].hand, vec![water()]);
+    assert_eq!(game.state.players[0].discard, vec![chill_teaser_toy()]);
+    assert_eq!(
+        game.legal_actions(),
+        vec![
+            choose_slot(Side::Theirs, Slot::Bench(0)),
+            choose_slot(Side::Theirs, Slot::Bench(1)),
+        ]
+    );
+    game.step(&choose_slot(Side::Theirs, Slot::Bench(0)))
+        .unwrap();
+    assert!(in_main(&game));
+    assert_eq!(
+        game.state.players[1].active.as_ref().unwrap().top_card(),
+        froakie()
+    );
+    assert!(!can_use(&game, Slot::Bench(0)));
+}

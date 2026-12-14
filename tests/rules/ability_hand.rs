@@ -523,3 +523,195 @@ fn jellicent_draws_then_may_put_a_card_on_the_bottom() {
     assert_eq!(game.state.players[0].hand.len(), 2);
     assert_eq!(game.state.players[0].deck, vec![water()]);
 }
+
+fn vivillon_grand_wing() -> CardId {
+    print("POR", "9")
+}
+
+fn rockruff() -> CardId {
+    print("JTG", "84")
+}
+
+fn lycanroc() -> CardId {
+    print("JTG", "85")
+}
+
+fn spiky_energy() -> CardId {
+    print("JTG", "159")
+}
+
+fn skwovet() -> CardId {
+    print("DRI", "158")
+}
+
+fn arvens_greedent() -> CardId {
+    print("DRI", "159")
+}
+
+fn arvens_sandwich() -> CardId {
+    print("DRI", "161")
+}
+
+fn quaquaval() -> CardId {
+    print("SSP", "52")
+}
+
+#[test]
+fn grand_wing_sends_their_hand_under_their_deck_and_they_draw_four() {
+    let mut s = ability_base();
+    s.players[0].bench = vec![InPlay::new(vivillon_grand_wing(), 0)];
+    // An empty hand: nothing goes under the deck, so there is no draw either; not offered.
+    assert!(!can_use(&Game::from_state(s.clone(), 1), Slot::Bench(0)));
+
+    s.players[1].hand = vec![fire(), grass(), lightning()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    assert!(in_main(&game));
+    let opp = &game.state.players[1];
+    // The four cards come from the top of the deck; the old hand sits under it.
+    assert_eq!(opp.hand, vec![water(); 4]);
+    assert_eq!(opp.deck.len(), 9);
+    assert_eq!(
+        sorted(opp.deck[..3].to_vec()),
+        sorted(vec![fire(), grass(), lightning()])
+    );
+    assert_eq!(logged(&game, EventKind::Draw), vec![(1, None, 4)]);
+    assert!(!can_use(&game, Slot::Bench(0)));
+}
+
+#[test]
+fn spike_clad_attaches_up_to_two_spiky_energy_from_the_discard_when_evolving() {
+    let mut s = ability_base();
+    s.players[0].bench = vec![InPlay::new(rockruff(), 0)];
+    s.players[0].hand = vec![lycanroc()];
+    s.players[0].discard = vec![spiky_energy(), water(), spiky_energy(), spiky_energy()];
+    let evolve = Action::Evolve {
+        card: lycanroc(),
+        target: Slot::Bench(0),
+    };
+
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&evolve).unwrap();
+    assert_eq!(game.legal_actions(), vec![Action::Yes, Action::Done]);
+    game.step(&Action::Yes).unwrap();
+    // Only Spiky Energy fits.
+    assert_eq!(options(&game), (vec![spiky_energy()], false));
+    game.step(&Action::ChooseCard(spiky_energy())).unwrap();
+    assert_eq!(options(&game), (vec![spiky_energy()], true));
+    game.step(&Action::ChooseCard(spiky_energy())).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.bench[0].cards, vec![rockruff(), lycanroc()]);
+    assert_eq!(me.bench[0].energy, vec![spiky_energy(), spiky_energy()]);
+    assert_eq!(
+        sorted(me.discard.clone()),
+        sorted(vec![water(), spiky_energy()])
+    );
+
+    // Done at the offer: nothing is attached.
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&evolve).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert!(in_main(&game));
+    assert!(game.state.players[0].bench[0].energy.is_empty());
+
+    // No Spiky Energy in the discard pile: no offer.
+    s.players[0].discard = vec![water()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&evolve).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].bench[0].top_card(), lycanroc());
+}
+
+#[test]
+fn greedy_order_returns_up_to_two_arvens_sandwich_from_the_discard_when_evolving() {
+    let mut s = ability_base();
+    s.players[0].bench = vec![InPlay::new(skwovet(), 0)];
+    s.players[0].hand = vec![arvens_greedent()];
+    s.players[0].discard = vec![
+        arvens_sandwich(),
+        water(),
+        arvens_sandwich(),
+        arvens_sandwich(),
+    ];
+    let evolve = Action::Evolve {
+        card: arvens_greedent(),
+        target: Slot::Bench(0),
+    };
+
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&evolve).unwrap();
+    assert_eq!(game.legal_actions(), vec![Action::Yes, Action::Done]);
+    game.step(&Action::Yes).unwrap();
+    assert_eq!(options(&game), (vec![arvens_sandwich()], false));
+    game.step(&Action::ChooseCard(arvens_sandwich())).unwrap();
+    game.step(&Action::ChooseCard(arvens_sandwich())).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.hand, vec![arvens_sandwich(), arvens_sandwich()]);
+    assert_eq!(
+        sorted(me.discard.clone()),
+        sorted(vec![water(), arvens_sandwich()])
+    );
+
+    // Done at the offer: nothing moves.
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&evolve).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert!(game.state.players[0].hand.is_empty());
+
+    // One Sandwich: it alone comes back. None: no offer.
+    s.players[0].discard = vec![water(), arvens_sandwich()];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&evolve).unwrap();
+    game.step(&Action::Yes).unwrap();
+    game.step(&Action::ChooseCard(arvens_sandwich())).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].hand, vec![arvens_sandwich()]);
+    s.players[0].discard = vec![water()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&evolve).unwrap();
+    assert!(in_main(&game));
+}
+
+#[test]
+fn up_tempo_puts_a_card_under_the_deck_then_draws_to_five() {
+    let board = |hand: Vec<CardId>| {
+        let mut s = ability_base();
+        s.players[0].bench = vec![InPlay::new(quaquaval(), 0)];
+        s.players[0].hand = hand;
+        Game::from_state(s, 1)
+    };
+    // An empty hand cannot pay the cost: not offered.
+    assert!(!can_use(&board(vec![]), Slot::Bench(0)));
+
+    let mut game = board(vec![fire(), grass()]);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    assert_eq!(options(&game), (sorted(vec![fire(), grass()]), false));
+    game.step(&Action::ChooseCard(fire())).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    // The cost goes under the deck (the deck's first card), then 4 are drawn from the top.
+    assert_eq!(me.deck.len(), 7);
+    assert_eq!(me.deck[0], fire());
+    assert_eq!(me.hand.len(), 5);
+    assert!(me.hand.contains(&grass()));
+    assert_eq!(logged(&game, EventKind::Draw), vec![(0, None, 4)]);
+    assert!(!can_use(&game, Slot::Bench(0)));
+
+    // Six cards: the cost leaves five, so nothing is drawn (the cost is paid all the same).
+    let mut game = board(vec![
+        fire(),
+        grass(),
+        water(),
+        water(),
+        water(),
+        lightning(),
+    ]);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    game.step(&Action::ChooseCard(lightning())).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].hand.len(), 5);
+    assert_eq!(game.state.players[0].deck.len(), 11);
+    assert!(logged(&game, EventKind::Draw).is_empty());
+}

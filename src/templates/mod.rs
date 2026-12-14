@@ -357,6 +357,7 @@ mod tests {
                         assert!(matches!(ops.first(), Some(Op::Require(_))), "{what}");
                         match ops.last() {
                             Some(Op::Heal { amount, .. }) => assert!(*amount > 0, "{what}"),
+                            Some(Op::Gust) => {}
                             _ => panic!("not an activated template op: {what}"),
                         }
                     }

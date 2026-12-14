@@ -4,7 +4,9 @@ use pkm_engine::actions::{Action, Side};
 use pkm_engine::cards::{CardId, EnergyType};
 use pkm_engine::game::Game;
 use pkm_engine::state::{EventKind, InPlay, Slot};
-use pkm_engine::testing::{blank_state, energy, in_main, in_play, logged, options, print};
+use pkm_engine::testing::{
+    blank_state, coin_seed, energy, in_main, in_play, logged, options, print,
+};
 
 use crate::common::{
     ability_base, can_use, charmander, choose_slot, froakie, kangaskhan, mine, sorted, use_ability,
@@ -1041,4 +1043,246 @@ fn sawsbuck_finds_a_stadium() {
     let mut game = board(vec![water(), fire()]);
     game.step(&use_ability(Slot::Bench(0))).unwrap();
     assert_eq!(game.legal_actions(), vec![Action::Done]);
+}
+
+fn vivillon_guiding_dance() -> CardId {
+    print("30C", "8")
+}
+
+fn kommo_o() -> CardId {
+    print("DLR", "75")
+}
+
+fn erikas_tangela() -> CardId {
+    print("ASC", "7")
+}
+
+fn erikas_oddish() -> CardId {
+    print("ASC", "1")
+}
+
+fn aromatisse() -> CardId {
+    print("POR", "36")
+}
+
+fn farfetchd() -> CardId {
+    print("TWM", "132")
+}
+
+fn air_balloon() -> CardId {
+    print("MEG", "166")
+}
+
+fn hero_cape() -> CardId {
+    print("TEF", "152")
+}
+
+fn psychic() -> CardId {
+    energy(EnergyType::Psychic)
+}
+
+#[test]
+fn guiding_dance_flips_then_finds_a_pokemon() {
+    let mut s = ability_base();
+    s.players[0].bench = vec![InPlay::new(vivillon_guiding_dance(), 0)];
+    s.players[0].deck = vec![water(), froakie(), charmander(), fire()];
+    let act = use_ability(Slot::Bench(0));
+
+    let heads = coin_seed(&s, &act, true);
+    let mut game = Game::from_state(s.clone(), heads);
+    game.step(&act).unwrap();
+    assert_eq!(
+        options(&game),
+        (sorted(vec![froakie(), charmander()]), true)
+    );
+    game.step(&Action::ChooseCard(froakie())).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.hand, vec![froakie()]);
+    assert_eq!(
+        sorted(me.deck.clone()),
+        sorted(vec![water(), charmander(), fire()])
+    );
+    assert!(!can_use(&game, Slot::Bench(0)));
+
+    // Tails: nothing is searched and the deck is not shuffled.
+    let tails = coin_seed(&s, &act, false);
+    let mut game = Game::from_state(s.clone(), tails);
+    game.step(&act).unwrap();
+    assert!(in_main(&game));
+    assert!(game.state.players[0].hand.is_empty());
+    assert_eq!(game.state.players[0].deck, s.players[0].deck);
+
+    // An empty deck: not offered.
+    s.players[0].deck.clear();
+    assert!(!can_use(&Game::from_state(s, 1), Slot::Bench(0)));
+}
+
+#[test]
+fn beat_scales_attaches_basic_energy_from_the_top_six_to_dragon_pokemon() {
+    let mut s = ability_base();
+    s.players[0].bench = vec![InPlay::new(kommo_o(), 0)];
+    // The top six are [water, water, lightning, froakie, metal, water]; the Fire below is out of reach.
+    s.players[0].deck = vec![
+        fire(),
+        water(),
+        water(),
+        lightning(),
+        froakie(),
+        energy(EnergyType::Metal),
+        water(),
+    ];
+    let mut game = Game::from_state(s, 1);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    let metal = energy(EnergyType::Metal);
+    assert_eq!(
+        options(&game),
+        (sorted(vec![water(), lightning(), metal]), true)
+    );
+    // The cards looked at are private: only I see them, and only I see the choices.
+    assert_eq!(reveal_rows(&game, 0), 6);
+    assert_eq!(reveal_rows(&game, 1), 0);
+    assert_eq!(game.observe(1).choices, [0; 64]);
+    game.step(&Action::ChooseCard(lightning())).unwrap();
+    // Only a Dragon Pokémon can get it: Kommo-o itself, not the Fire Active.
+    assert_eq!(
+        game.legal_actions(),
+        vec![choose_slot(Side::Mine, Slot::Bench(0))]
+    );
+    game.step(&choose_slot(Side::Mine, Slot::Bench(0))).unwrap();
+    game.step(&Action::ChooseCard(metal)).unwrap();
+    game.step(&choose_slot(Side::Mine, Slot::Bench(0))).unwrap();
+    // Water is still there to take; I stop.
+    assert_eq!(options(&game), (vec![water()], true));
+    game.step(&Action::Done).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.bench[0].energy, vec![lightning(), metal]);
+    assert!(me.active.as_ref().unwrap().energy.is_empty());
+    // The other four go back into the deck with the Fire, shuffled.
+    assert_eq!(
+        sorted(me.deck.clone()),
+        sorted(vec![fire(), water(), water(), froakie(), water()])
+    );
+    assert!(!can_use(&game, Slot::Bench(0)));
+
+    // An empty deck: not offered.
+    let mut s = ability_base();
+    s.players[0].bench = vec![InPlay::new(kommo_o(), 0)];
+    s.players[0].deck.clear();
+    assert!(!can_use(&Game::from_state(s, 1), Slot::Bench(0)));
+}
+
+#[test]
+fn gathering_of_blossoms_finds_an_erikas_pokemon_and_reveals_it() {
+    let mut s = ability_base();
+    s.players[0].bench = vec![InPlay::new(erikas_tangela(), 0)];
+    s.players[0].deck = vec![water(), erikas_oddish(), froakie()];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    // Only an Erika's Pokémon fits.
+    assert_eq!(options(&game), (vec![erikas_oddish()], true));
+    game.step(&Action::ChooseCard(erikas_oddish())).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.hand, vec![erikas_oddish()]);
+    assert_eq!(sorted(me.deck.clone()), sorted(vec![water(), froakie()]));
+    assert_eq!(public_reveals(&game), vec![Some(erikas_oddish())]);
+    assert!(!can_use(&game, Slot::Bench(0)));
+
+    // None in the deck: only Done, and the deck is shuffled all the same.
+    s.players[0].deck = vec![water(), froakie()];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    assert_eq!(game.legal_actions(), vec![Action::Done]);
+    game.step(&Action::Done).unwrap();
+    assert!(game.state.players[0].hand.is_empty());
+    assert_eq!(game.state.players[0].deck.len(), 2);
+
+    // An empty deck: not offered.
+    s.players[0].deck.clear();
+    assert!(!can_use(&Game::from_state(s, 1), Slot::Bench(0)));
+}
+
+#[test]
+fn scent_collection_finds_up_to_two_basic_psychic_energy() {
+    let mut s = ability_base();
+    s.players[0].bench = vec![InPlay::new(aromatisse(), 0)];
+    s.players[0].deck = vec![fire(), psychic(), psychic(), water(), psychic()];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    assert_eq!(options(&game), (vec![psychic()], true));
+    game.step(&Action::ChooseCard(psychic())).unwrap();
+    assert_eq!(options(&game), (vec![psychic()], true));
+    game.step(&Action::ChooseCard(psychic())).unwrap();
+    // Two found: the search is over.
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.hand, vec![psychic(), psychic()]);
+    assert_eq!(
+        sorted(me.deck.clone()),
+        sorted(vec![fire(), water(), psychic()])
+    );
+    assert_eq!(
+        public_reveals(&game),
+        vec![Some(psychic()), Some(psychic())]
+    );
+    assert!(!can_use(&game, Slot::Bench(0)));
+
+    // Up to 2: one is enough.
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    game.step(&Action::ChooseCard(psychic())).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert_eq!(game.state.players[0].hand, vec![psychic()]);
+
+    // An empty deck: not offered.
+    s.players[0].deck.clear();
+    assert!(!can_use(&Game::from_state(s, 1), Slot::Bench(0)));
+}
+
+#[test]
+fn impromptu_carrier_attaches_a_tool_from_the_deck_to_itself() {
+    let mut s = ability_base();
+    s.players[0].hand = vec![farfetchd()];
+    s.players[0].deck = vec![water(), air_balloon(), hero_cape()];
+    let play = Action::PlayBasic(farfetchd());
+
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&play).unwrap();
+    assert_eq!(game.legal_actions(), vec![Action::Yes, Action::Done]);
+    game.step(&Action::Yes).unwrap();
+    assert_eq!(
+        options(&game),
+        (sorted(vec![air_balloon(), hero_cape()]), true)
+    );
+    game.step(&Action::ChooseCard(air_balloon())).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.bench[0].top_card(), farfetchd());
+    assert_eq!(me.bench[0].tool, Some(air_balloon()));
+    assert_eq!(sorted(me.deck.clone()), sorted(vec![water(), hero_cape()]));
+
+    // Done at the offer: nothing happens.
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&play).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert_eq!(game.state.players[0].bench[0].tool, None);
+    assert_eq!(game.state.players[0].deck, s.players[0].deck);
+
+    // No Tool in the deck: nothing is attached.
+    s.players[0].deck = vec![water(), water()];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&play).unwrap();
+    game.step(&Action::Yes).unwrap();
+    assert_eq!(game.legal_actions(), vec![Action::Done]);
+    game.step(&Action::Done).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].bench[0].tool, None);
+
+    // An empty deck: no offer.
+    s.players[0].deck.clear();
+    let mut game = Game::from_state(s, 1);
+    game.step(&play).unwrap();
+    assert!(in_main(&game));
 }

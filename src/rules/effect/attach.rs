@@ -6,9 +6,9 @@ use rand_chacha::ChaCha8Rng;
 
 use super::{
     EffectFrame, attach_from_hand, blocked, choose, choose_or_done, discard_attacker_energy,
-    discard_tool, distinct, energy, energy_owner, fits, frame, has_energy, move_source, next_op,
-    public_event, push_event, reachable, shuffle_deck, side_player, slot_actions, take,
-    target_slots, this_slot, zone,
+    discard_card, discard_tool, distinct, energy, energy_owner, fits, frame, has_energy,
+    move_source, next_op, public_event, push_event, reachable, shuffle_deck, side_player,
+    slot_actions, take, target_slots, this_slot, zone,
 };
 use crate::actions::{Action, Side};
 use crate::cards::CardId;
@@ -384,6 +384,18 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
             };
             for e in all {
                 discard_attacker_energy(state, owner, e);
+            }
+        }
+        Op::HeldToolToThis => {
+            let slot = this_slot(frame(state));
+            for c in mem::take(&mut frame(state).held) {
+                let mon = state.players[owner].slot_mut(slot).expect("in play");
+                if mon.tool.is_some() {
+                    discard_card(state, owner, c);
+                    continue;
+                }
+                mon.tool = Some(c);
+                push_event(state, public_event(EventKind::Attach, owner, Some(c), 0));
             }
         }
         Op::DiscardAttached { target, filter } => {

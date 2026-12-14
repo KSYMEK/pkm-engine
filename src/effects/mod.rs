@@ -1141,6 +1141,9 @@ pub enum Op {
     /// one chosen ends on top. The last held card is placed without asking. The owner keeps
     /// knowing them (`known_top`); the opponent learns nothing.
     HeldToDeckTopChosen,
+    /// The held cards (a Pokémon Tool found by a search) are attached to this Pokémon as its Tool;
+    /// one that already has a Tool discards them (Farfetch'd). A public Attach event each.
+    HeldToolToThis,
 }
 
 /// What an effect decision asks for (`decision[2]` = kind + 1, see docs/interface.md). The order
@@ -1324,6 +1327,7 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         | Op::Times(_)
         | Op::BonusPer(..)
         | Op::DiscardAllEnergyThis
+        | Op::HeldToolToThis
         | Op::Inflict(..)
         | Op::CountersOn { .. }
         | Op::LockItemsNextTurn
