@@ -2650,8 +2650,8 @@ mod tests {
                 | Op::Times(_)
                 | Op::BonusPer(..)
                 | Op::MayDiscardEnergyFromMine(_)
-                | Op::MayDiscardBenchEnergy { .. }
                 | Op::MayDiscardEnergyThis { .. }
+                | Op::MayDiscardBenchEnergy { .. }
                 | Op::DiscardTopTimes(..)
                 | Op::DiscardUpTo { .. }
                 | Op::RevealFromHand { .. }
@@ -2687,6 +2687,8 @@ mod tests {
                     | Op::OppChoosesNewActive
                     | Op::RevealHand(_)
                     | Op::DiscardAttached { .. }
+                    | Op::DiscardFromHand { .. }
+                    | Op::DiscardStadium
                     | Op::MayDiscardStadium
                     | Op::StopUnless(_)
                     | Op::AttackFirstTurn

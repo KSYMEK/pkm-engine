@@ -102,6 +102,21 @@ pub(super) fn template(key: &str, p: &[u16]) -> Option<(&'static str, Vec<Op>)> 
                 Op::DiscardEnergyFrom(Target::OppActive, Filter::SpecialEnergy),
             ],
         ),
+        ("Discard a % Energy from your opponent's Active Pokémon.", [t]) => (
+            "firefighting_discards_a_fire_energy_from_their_active",
+            vec![
+                dmg,
+                Op::DiscardEnergyFrom(Target::OppActive, Filter::EnergyOfType(energy_type(t)?)),
+            ],
+        ),
+        ("Discard an Energy from your opponent's Active Pokémon ex.", []) => (
+            "fully_singe_discards_an_energy_from_an_ex_active_only",
+            vec![
+                dmg,
+                Op::StopUnless(Cond::OppActiveIsEx),
+                Op::DiscardEnergyFrom(Target::OppActive, Filter::Energy),
+            ],
+        ),
         // Extra Energy: units of Energy beyond the attack's cost (`Cond::ExtraEnergy`).
         (
             "If this Pokémon has at least # extra Energy attached (in addition to this attack's cost), this attack does # more damage.",
@@ -129,6 +144,10 @@ pub(super) fn template(key: &str, p: &[u16]) -> Option<(&'static str, Vec<Op>)> 
             (DISCARD, discards(small(n)?, Filter::Energy))
         }
         ("Discard an Energy from this Pokémon.", []) => (DISCARD, discards(1, Filter::Energy)),
+        ("Discard # % Energy from this Pokémon.", [n, t]) => (
+            "discard_typed_energy_from_this_pokemon_asks_which",
+            discards(small(n)?, Filter::EnergyOfType(energy_type(t)?)),
+        ),
         ("Discard a % Energy from this Pokémon.", [t]) => {
             (DISCARD, discards(1, Filter::EnergyOfType(energy_type(t)?)))
         }

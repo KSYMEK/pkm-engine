@@ -357,3 +357,36 @@ fn severe_squall_hits_each_pokemon_ex_and_ignores_weakness() {
     assert!(hits(&game, 1).is_empty());
     assert_eq!(game.state.turn, 4);
 }
+
+#[test]
+fn dual_tail_pays_two_energy_then_hits_two_pokemon() {
+    // Ambipom PFL 79 Dual Tail (index 1): 2 chosen Energy go, then 60 to each of 2 Pokémon.
+    let bench = vec![mon(kangaskhan())];
+    let mut game = go(duel(print("PFL", "79"), &[Fire, Water, Water], bench), 1);
+    discard(&mut game, water());
+    discard(&mut game, water());
+    assert_eq!(attached(&game), vec![energy(Fire)]);
+    assert_eq!(logged(&game, EventKind::Discard).len(), 2);
+    assert_eq!(
+        game.legal_actions(),
+        vec![theirs(Slot::Active), theirs(Slot::Bench(0))]
+    );
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    // A different Pokémon each time; the Benched one takes no Weakness.
+    assert_eq!(game.legal_actions(), vec![theirs(Slot::Active)]);
+    game.step(&theirs(Slot::Active)).unwrap();
+    assert_eq!(
+        hits(&game, 1),
+        vec![(Some(kangaskhan()), 60), (Some(dragapult()), 60)]
+    );
+    assert_eq!(game.state.turn, 4);
+
+    // Only their Active in play: it is the one target.
+    let mut game = go(duel(print("PFL", "79"), &[Fire, Water, Water], vec![]), 1);
+    discard(&mut game, water());
+    discard(&mut game, water());
+    assert_eq!(attached(&game).len(), 1);
+    assert_eq!(game.legal_actions(), vec![theirs(Slot::Active)]);
+    game.step(&theirs(Slot::Active)).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 60)]);
+}

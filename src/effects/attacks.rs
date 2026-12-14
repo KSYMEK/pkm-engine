@@ -3189,4 +3189,144 @@ pub(super) fn add_all(m: &mut Table) {
             Op::ShuffleHandIntoDeck(Who::Me),
         ]),
     );
+    // Mudsdale: Mud Stock (the player may stop after the first card)
+    add(
+        m,
+        "mud_stock_attaches_a_fighting_energy_to_each_benched_pokemon",
+        "Attach a Basic Fighting Energy card from your discard pile to each of your Benched Pokémon.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::AttachToEach {
+                targets: 8,
+                min: 1,
+                filter: Filter::BasicEnergyOfType(EnergyType::Fighting),
+                target: Target::MyBench,
+                zone: Zone::Discard,
+            },
+        ]),
+    );
+    // Druddigon: Dragon's Fury
+    add(
+        m,
+        "dragons_fury_attaches_a_fire_energy_to_a_dragon_pokemon",
+        "Attach a Basic Fire Energy card from your discard pile to 1 of your Dragon Pokémon.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::AttachFromDiscard {
+                max: 1,
+                min: 1,
+                filter: Filter::BasicEnergyOfType(EnergyType::Fire),
+                target: Target::MyAnyOfType(EnergyType::Dragon),
+            },
+        ]),
+    );
+    // Leafeon: Leaflet Blessings ("if you do": `HealAttached` does nothing without an attach)
+    add(
+        m,
+        "leaflet_blessings_attaches_a_grass_energy_to_the_bench_and_heals_it",
+        "Attach a Basic Grass Energy card from your hand to 1 of your Benched Pokémon. If you do, heal all damage from that Pokémon.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::AttachFromHand {
+                max: 1,
+                min: 1,
+                filter: Filter::BasicEnergyOfType(Grass),
+                target: Target::MyBench,
+            },
+            Op::HealAttached(u16::MAX),
+        ]),
+    );
+    // Melmetal: Reforged Axe (no Tool: the attack stops before the damage)
+    add(
+        m,
+        "reforged_axe_discards_its_tools_before_the_damage",
+        "Before doing damage, discard all Pokémon Tools from this Pokémon. If you can't discard any, this attack does nothing.",
+        attack(vec![
+            Op::StopUnless(Cond::ThisHasTool),
+            Op::DiscardAttached {
+                target: Target::MyActive,
+                filter: Filter::Tool,
+            },
+            Op::AttackDamage,
+        ]),
+    );
+    // Komala: Slumbering Smack
+    add(
+        m,
+        "slumbering_smack_puts_both_to_sleep_and_boosts_my_next_turn",
+        "Both Active Pokémon are now Asleep. During your next turn, attacks used by this Pokémon do 100 more damage to your opponent's Active Pokémon (before applying Weakness and Resistance).",
+        attack(vec![
+            Op::AttackDamage,
+            Op::Inflict(Special::Asleep, Target::OppActive),
+            Op::Inflict(Special::Asleep, Target::This),
+            Op::Mark {
+                target: Target::This,
+                kind: MarkerKind::DealsMore(100),
+                when: When::MyNext,
+            },
+        ]),
+    );
+    // Team Rocket's Nidorina: Dark Awakening ("Done" at either op is "up to 2"; `EvolveFromDeck`
+    // does not pick one Pokémon twice)
+    add(
+        m,
+        "dark_awakening_evolves_up_to_two_darkness_pokemon",
+        "Choose up to 2 of your Darkness Pokémon. For each of those Pokémon, search your deck for a card that evolves from that Pokémon and put it onto that Pokémon to evolve it. Then, shuffle your deck.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::EvolveFromDeck(Target::MyAnyOfType(EnergyType::Darkness)),
+            Op::EvolveFromDeck(Target::MyAnyOfType(EnergyType::Darkness)),
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Hydrapple: Hydra Breath (the guard comes first: with fewer than 6 nothing is discarded)
+    add(
+        m,
+        "hydra_breath_discards_six_basic_grass_and_knocks_out",
+        "Discard 6 Basic Grass Energy cards from your hand, and Knock Out your opponent's Active Pokémon. If you can't discard 6 cards in this way, this attack does nothing.",
+        attack(vec![
+            Op::StopUnless(Cond::CountAtLeast(
+                Count::InZone(Who::Me, Zone::Hand, Filter::BasicEnergyOfType(Grass)),
+                6,
+            )),
+            Op::DiscardFromHand {
+                count: 6,
+                filter: Filter::BasicEnergyOfType(Grass),
+            },
+            Op::AttackDamage,
+            Op::KnockOut(Target::OppActive),
+        ]),
+    );
+    // Lugia: Elemental Blast
+    add(
+        m,
+        "elemental_blast_discards_one_energy_of_each_type",
+        "Discard a Fire Energy, a Water Energy, and a Lightning Energy from this Pokémon.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::DiscardEnergyThis {
+                count: 1,
+                filter: Filter::EnergyOfType(EnergyType::Fire),
+            },
+            Op::DiscardEnergyThis {
+                count: 1,
+                filter: Filter::EnergyOfType(Water),
+            },
+            Op::DiscardEnergyThis {
+                count: 1,
+                filter: Filter::EnergyOfType(Lightning),
+            },
+        ]),
+    );
+    // Galvantula ex: Fulgurite
+    add(
+        m,
+        "fulgurite_discards_all_energy_and_locks_their_items",
+        "Discard all Energy from this Pokémon. During your opponent's next turn, they can't play any Item cards from their hand.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::DiscardAllEnergyThis,
+            Op::LockItemsNextTurn,
+        ]),
+    );
 }

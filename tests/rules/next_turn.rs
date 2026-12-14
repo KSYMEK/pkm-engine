@@ -759,3 +759,47 @@ fn scream_stops_supporters_from_the_hand_during_their_next_turn() {
     first.players[0].deck = vec![water(); 10];
     assert!(!can_attack(&Game::from_state(first, 1)));
 }
+
+#[test]
+fn slumbering_smack_puts_both_to_sleep_and_boosts_my_next_turn() {
+    let komala = print("JTG", "129");
+    let game = attack(setup(with_energy(komala, &[Water]), mon(dragapult())), 0);
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 30)]);
+    // Both Active Pokémon fell Asleep (a Checkup coin may have woken them since), and the boost
+    // is for my next turn (turn 5).
+    let conditions: Vec<u8> = logged(&game, EventKind::Condition)
+        .iter()
+        .map(|c| c.0)
+        .collect();
+    assert_eq!(conditions, vec![1, 0]);
+    assert_eq!(
+        active(&game, 0).markers,
+        vec![Marker {
+            kind: MarkerKind::DealsMore(100),
+            turn: 5
+        }]
+    );
+    assert!(active(&game, 1).markers.is_empty());
+
+    // The boost counts when Komala has woken up: 30 + 100.
+    let mut s = setup(with_energy(komala, &[Water]), mon(dragapult()));
+    s.players[0].active.as_mut().unwrap().markers = vec![Marker {
+        kind: MarkerKind::DealsMore(100),
+        turn: 3,
+    }];
+    let game = attack(s, 0);
+    assert_eq!(hits(&game, 1)[0], (Some(dragapult()), 130));
+
+    // Mist Energy keeps the defender awake; Komala still falls asleep and keeps its boost.
+    let mist = print("TEF", "161");
+    let mut defender = mon(dragapult());
+    defender.energy = vec![mist];
+    let game = attack(setup(with_energy(komala, &[Water]), defender), 0);
+    assert_eq!(active(&game, 1).rotation, None);
+    let conditions: Vec<u8> = logged(&game, EventKind::Condition)
+        .iter()
+        .map(|c| c.0)
+        .collect();
+    assert_eq!(conditions, vec![0]);
+    assert_eq!(kinds(&game, 0), vec![MarkerKind::DealsMore(100)]);
+}

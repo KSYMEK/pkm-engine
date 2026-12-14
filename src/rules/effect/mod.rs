@@ -470,8 +470,8 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         | Op::MayHeldToHand(_) => deck::options(state, f, op),
         Op::AttachFromHand { .. }
         | Op::MayDiscardEnergyFromMine(_)
-        | Op::MayDiscardBenchEnergy { .. }
         | Op::MayDiscardEnergyThis { .. }
+        | Op::MayDiscardBenchEnergy { .. }
         | Op::DiscardEnergyThis { .. }
         | Op::EnergyToHand(_)
         | Op::MayShuffleEnergyThis(_)
@@ -671,8 +671,8 @@ pub fn effect_prompt(state: &State) -> Option<EffectPrompt> {
         | Op::AttachFromDiscard { .. }
         | Op::AttachToEach { .. }
         | Op::MayDiscardEnergyFromMine(_)
-        | Op::MayDiscardBenchEnergy { .. }
         | Op::MayDiscardEnergyThis { .. }
+        | Op::MayDiscardBenchEnergy { .. }
         | Op::DiscardEnergyThis { .. }
         | Op::MayShuffleEnergyThis(_)
         | Op::MoveEnergy { .. }
@@ -1515,8 +1515,8 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             | Op::HeldAttachAny { .. }
             | Op::HeldAttachToOne { .. }
             | Op::MayDiscardEnergyFromMine(_)
-            | Op::MayDiscardBenchEnergy { .. }
             | Op::MayDiscardEnergyThis { .. }
+            | Op::MayDiscardBenchEnergy { .. }
             | Op::OppEnergyToHand(_)
             | Op::DiscardEnergyFromHealed
             | Op::AttachAny { .. }

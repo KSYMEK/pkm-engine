@@ -655,6 +655,19 @@ pub(super) fn template(key: &str, p: &[u16]) -> Option<(&'static str, Vec<Op>)> 
             (DISCARD_ALL, vec![discard, Op::AttackDamage])
         }
         (
+            "Discard any amount of Basic Energy from this Pokémon, and this attack does # damage for each card you discarded in this way.",
+            [_],
+        ) => {
+            let discard = Op::MayDiscardEnergyThis {
+                max: u8::MAX,
+                filter: Filter::BasicEnergy,
+            };
+            (
+                "voltaic_hammer_discards_any_basic_energy_for_damage",
+                vec![discard, Op::AttackDamage],
+            )
+        }
+        (
             "This attack does # damage for each Basic % Energy card in your discard pile. Then, shuffle those cards into your deck.",
             [_, t],
         ) => {

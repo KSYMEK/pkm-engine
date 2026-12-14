@@ -37,6 +37,15 @@ fn inflicts_and_switches(specials: &[Special]) -> Vec<Op> {
     ops
 }
 
+/// The test of the Paralysis templates with a cost (`tests/rules/composed_attacks.rs`).
+const PARALYZE_PAID: &str = "discard_energy_then_paralyze_their_active";
+
+/// Attack: the damage, the `pay` op, then their Active is Paralyzed.
+fn paralyzes_after(pay: Op) -> Vec<Op> {
+    let paralyzed = Op::Inflict(Paralyzed, Target::OppActive);
+    vec![Op::AttackDamage, pay, paralyzed]
+}
+
 /// The attack program of a key of this family, and the test that checks it; `None` when
 /// no arm fits.
 pub(super) fn template(key: &str, p: &[u16]) -> Option<(&'static str, Vec<Op>)> {
@@ -136,6 +145,20 @@ pub(super) fn template(key: &str, p: &[u16]) -> Option<(&'static str, Vec<Op>)> 
             "attack_conditions_hit_their_targets",
             inflicts(&[Asleep], Target::This),
         ),
+        (
+            "Discard # Energy from this Pokémon, and your opponent's Active Pokémon is now Paralyzed.",
+            [n],
+        ) => {
+            let pay = Op::DiscardEnergyThis {
+                count: small(n)?,
+                filter: Filter::Energy,
+            };
+            (PARALYZE_PAID, paralyzes_after(pay))
+        }
+        (
+            "Discard all Energy from this Pokémon. Your opponent's Active Pokémon is now Paralyzed.",
+            [],
+        ) => (PARALYZE_PAID, paralyzes_after(Op::DiscardAllEnergyThis)),
         // Compositions of existing operations (`tests/rules/composed_attacks.rs`).
         ("Your opponent's Active Pokémon is now Burned, Confused, and Poisoned.", []) => {
             let all = [Special::Burned, Special::Confused, Special::Poisoned];

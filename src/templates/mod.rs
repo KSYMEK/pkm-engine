@@ -261,7 +261,8 @@ mod tests {
                 templated += 1;
                 let has = |f: fn(&Op) -> bool| ops.iter().any(f);
                 let what = format!("{} {}: {}", c.name, a.name, a.text);
-                // `FlipPerTimes` and `DiscardAllThis { times }` end in the text's damage.
+                // `FlipPerTimes`, `DiscardAllThis { times }` and `MayDiscardEnergyThis` end in the
+                // text's damage.
                 if has(|op| {
                     matches!(
                         op,
@@ -269,6 +270,7 @@ mod tests {
                             | Op::FlipUntilTailsTimes
                             | Op::FlipPerTimes(_)
                             | Op::DiscardAllThis { times: true, .. }
+                            | Op::MayDiscardEnergyThis { .. }
                     )
                 }) {
                     assert_eq!(a.damage_suffix, "×", "{what}");

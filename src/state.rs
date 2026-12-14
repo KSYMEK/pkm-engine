@@ -311,7 +311,8 @@ pub struct EffectFrame {
     /// Damage the frame's `AttackDamage` dealt to the opponent's Active (`HealDealt` reads it).
     pub dealt: u16,
     /// The Pokémon `AttachFromHand` last attached to (`HealAttached` reads it), or
-    /// `EvolveFromDeck(MyBasic)` last evolved (`EvolveAgainFromDeck`); `next_op` keeps it.
+    /// `EvolveFromDeck(MyBasic)` last evolved (`EvolveAgainFromDeck`), or `EvolveFromDeck` of
+    /// `MyAnyOfType` last evolved (the next one skips it); `next_op` keeps it.
     pub attached: Option<(usize, Slot)>,
     /// What the frame's attack damage ignores (`Op::Ignore`); `next_op` keeps it.
     pub ignore: Option<Ignore>,

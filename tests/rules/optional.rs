@@ -490,3 +490,67 @@ fn purging_strike_may_discard_the_hand_for_120_more_damage() {
     assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 120)]);
     assert_eq!(game.state.turn, 4);
 }
+
+#[test]
+fn discard_basic_energy_from_hand_or_the_attack_does_nothing() {
+    // Lurantis DRI 14 (2 Basic Grass, 130) and Ceruledge PFL 20 (4 Basic Fire, 220).
+    for (card, index, t, n, damage) in [
+        (print("DRI", "14"), 1u8, Grass, 2usize, 130i16),
+        (print("PFL", "20"), 0, Fire, 4, 220),
+    ] {
+        let e = energy(t);
+        let mut s = duel(card, &[t]);
+        let mut hand = vec![e; n + 1];
+        hand.push(energy(Water));
+        s.players[0].hand = hand;
+        let mut game = go(s, index);
+        for k in 0..n {
+            // Only Basic Energy of the type is offered, one card at a time.
+            assert_eq!(game.legal_actions(), vec![Action::ChooseCard(e)]);
+            assert_eq!(
+                effect_prompt(&game.state).map(|p| (p.kind, p.count)),
+                Some((PromptKind::DiscardFromHand, k as u8))
+            );
+            game.step(&Action::ChooseCard(e)).unwrap();
+        }
+        assert_eq!(game.state.players[0].hand, vec![e, energy(Water)]);
+        assert_eq!(game.state.players[0].discard.len(), n);
+        assert_eq!(logged(&game, EventKind::Discard).len(), n);
+        assert_eq!(hits(&game, 1), vec![(Some(dragapult()), damage)]);
+        assert_eq!(game.state.turn, 4);
+
+        // One card short: nothing is discarded and the attack does nothing.
+        let mut s = duel(card, &[t]);
+        let mut hand = vec![e; n - 1];
+        hand.push(energy(Water));
+        s.players[0].hand = hand.clone();
+        let game = go(s, index);
+        assert_eq!(game.state.players[0].hand, hand);
+        assert!(game.state.players[0].discard.is_empty());
+        assert!(hits(&game, 1).is_empty());
+        assert_eq!(game.state.turn, 4);
+    }
+}
+
+#[test]
+fn discard_a_basic_energy_from_hand_or_the_attack_does_nothing() {
+    // Decidueye SFA 5 Power Shot (index 1): a Basic Grass Energy card, then 170.
+    let grass = energy(Grass);
+    let mut s = duel(print("SFA", "5"), &[Grass]);
+    s.players[0].hand = vec![grass, energy(Water)];
+    let mut game = go(s, 1);
+    assert_eq!(game.legal_actions(), vec![Action::ChooseCard(grass)]);
+    game.step(&Action::ChooseCard(grass)).unwrap();
+    assert_eq!(game.state.players[0].hand, vec![energy(Water)]);
+    assert_eq!(game.state.players[0].discard, vec![grass]);
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 170)]);
+
+    // No Basic Grass Energy in the hand: nothing is discarded, no damage.
+    let mut s = duel(print("SFA", "5"), &[Grass]);
+    s.players[0].hand = vec![energy(Water)];
+    let game = go(s, 1);
+    assert_eq!(game.state.players[0].hand, vec![energy(Water)]);
+    assert!(game.state.players[0].discard.is_empty());
+    assert!(hits(&game, 1).is_empty());
+    assert_eq!(game.state.turn, 4);
+}

@@ -11,7 +11,7 @@ use pkm_engine::state::{Decision, EventKind, GameResult, InPlay, Rotation, Slot,
 use pkm_engine::testing::{blank_state, energy, logged, options, print};
 
 use crate::common::{
-    cant_attack_marker, charmander, choose_slot, damage_on, dragapult, evolved, froakie,
+    cant_attack_marker, charmander, choose_slot, damage_on, dragapult, evolved, froakie, hits,
     kangaskhan, latias, mine, setup, sorted, theirs, water, with_energy,
 };
 
@@ -1806,5 +1806,166 @@ fn iron_shake_up_moves_only_metal_energy() {
     let s = mover(forretress, &[Water], &[&[Water]]);
     let mut game = Game::from_state(s, 1);
     game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.state.turn, 4);
+}
+
+fn fire() -> CardId {
+    energy(EnergyType::Fire)
+}
+
+fn their_energy(game: &Game) -> Vec<CardId> {
+    game.state.players[1]
+        .active
+        .as_ref()
+        .unwrap()
+        .energy
+        .clone()
+}
+
+#[test]
+fn firefighting_discards_a_fire_energy_from_their_active() {
+    // Ducklett WHT 25 Firefighting (a Water Energy pays it).
+    let ducklett = print("WHT", "25");
+    let defender = with_energy(dragapult(), &[EnergyType::Fire, Water, EnergyType::Fire]);
+    let mut game = Game::from_state(setup(with_energy(ducklett, &[Water]), defender), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    // Only the Fire Energy is offered, not the Water.
+    assert_eq!(game.legal_actions(), vec![Action::ChooseCard(fire())]);
+    game.step(&Action::ChooseCard(fire())).unwrap();
+    assert_eq!(their_energy(&game), vec![water(), fire()]);
+    assert_eq!(game.state.players[1].discard, vec![fire()]);
+    assert_eq!(
+        logged(&game, EventKind::Discard),
+        vec![(1, Some(fire()), 0)]
+    );
+
+    // No Fire Energy on their Active: nothing is asked or discarded.
+    let defender = with_energy(dragapult(), &[Water]);
+    let mut game = Game::from_state(setup(with_energy(ducklett, &[Water]), defender), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.state.turn, 4);
+    assert_eq!(their_energy(&game), vec![water()]);
+    assert!(game.state.players[1].discard.is_empty());
+}
+
+#[test]
+fn fully_singe_discards_an_energy_from_an_ex_active_only() {
+    // Turtonator SSP 137 Fully Singe: their Active ex loses 1 Energy of their choice.
+    let turtonator = print("SSP", "137");
+    let defender = with_energy(dragapult(), &[EnergyType::Fire, Water]);
+    let mut game = Game::from_state(
+        setup(with_energy(turtonator, &[EnergyType::Fire]), defender),
+        1,
+    );
+    game.step(&Action::Attack(0)).unwrap();
+    let mut both = vec![fire(), water()];
+    both.sort();
+    assert_eq!(options(&game), (both, false));
+    game.step(&Action::ChooseCard(water())).unwrap();
+    assert_eq!(their_energy(&game), vec![fire()]);
+    assert_eq!(game.state.players[1].discard, vec![water()]);
+
+    // A Pokémon that is not an ex keeps its Energy, and nothing is asked.
+    let defender = with_energy(froakie(), &[Water]);
+    let mut game = Game::from_state(
+        setup(with_energy(turtonator, &[EnergyType::Fire]), defender),
+        1,
+    );
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.state.turn, 4);
+    assert_eq!(their_energy(&game), vec![water()]);
+}
+
+#[test]
+fn fulgurite_discards_all_energy_and_locks_their_items() {
+    // Galvantula ex SCR 51 Fulgurite (index 1): 180, all its Energy, no Items next turn only.
+    let types = [EnergyType::Grass, Lightning, EnergyType::Fighting];
+    let mut s = setup(
+        with_energy(print("SCR", "51"), &types),
+        with_energy(dragapult(), &[]),
+    );
+    s.players[1].hand = vec![ultra_ball(), water(), water()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 180)]);
+    assert!(
+        game.state.players[0]
+            .active
+            .as_ref()
+            .unwrap()
+            .energy
+            .is_empty()
+    );
+    assert_eq!(game.state.players[0].discard.len(), 3);
+    assert_eq!((game.state.turn, game.state.current), (4, 1));
+    assert!(
+        !game
+            .legal_actions()
+            .contains(&Action::PlayTrainer(ultra_ball()))
+    );
+    game.step(&Action::EndTurn).unwrap();
+    game.step(&Action::EndTurn).unwrap();
+    assert_eq!((game.state.turn, game.state.current), (6, 1));
+    assert!(
+        game.legal_actions()
+            .contains(&Action::PlayTrainer(ultra_ball()))
+    );
+    assert_eq!(logged(&game, EventKind::ItemLock), vec![(1, None, 4)]);
+}
+
+#[test]
+fn dragon_pulse_discards_the_top_cards_of_your_deck() {
+    // Salamence ex 30C 109 (2 cards), Fraxure SFA 45 (1 card), Haxorus SFA 46 (3 cards).
+    for (card, index, types, n, damage) in [
+        (
+            print("30C", "109"),
+            1u8,
+            [EnergyType::Fire, Water],
+            2usize,
+            240i16,
+        ),
+        (
+            print("SFA", "45"),
+            0,
+            [EnergyType::Fighting, EnergyType::Metal],
+            1,
+            80,
+        ),
+        (
+            print("SFA", "46"),
+            1,
+            [EnergyType::Fighting, EnergyType::Metal],
+            3,
+            230,
+        ),
+    ] {
+        let mut s = setup(with_energy(card, &types), with_energy(dragapult(), &[]));
+        s.players[0].deck = vec![water(), fire(), water(), energy(Psychic), energy(Lightning)];
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Attack(index)).unwrap();
+        // The deck's last card is its top.
+        let all = [water(), fire(), water(), energy(Psychic), energy(Lightning)];
+        assert_eq!(game.state.players[0].deck, all[..5 - n].to_vec());
+        let mut gone = all[5 - n..].to_vec();
+        gone.reverse();
+        assert_eq!(game.state.players[0].discard, gone);
+        assert_eq!(logged(&game, EventKind::Discard).len(), n);
+        assert_eq!(hits(&game, 1), vec![(Some(dragapult()), damage)]);
+        assert_eq!(game.state.turn, 4);
+    }
+
+    // A deck shorter than the number discards what is there.
+    let mut s = setup(
+        with_energy(
+            print("SFA", "46"),
+            &[EnergyType::Fighting, EnergyType::Metal],
+        ),
+        with_energy(dragapult(), &[]),
+    );
+    s.players[0].deck = vec![fire()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(1)).unwrap();
+    assert!(game.state.players[0].deck.is_empty());
+    assert_eq!(game.state.players[0].discard, vec![fire()]);
     assert_eq!(game.state.turn, 4);
 }

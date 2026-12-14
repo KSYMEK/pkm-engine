@@ -3,7 +3,7 @@
 
 use crate::common::*;
 use pkm_engine::actions::{Action, Side};
-use pkm_engine::cards::EnergyType::{Fighting, Lightning, Metal, Psychic, Water};
+use pkm_engine::cards::EnergyType::{Darkness, Fighting, Lightning, Metal, Psychic, Water};
 use pkm_engine::cards::{CardId, EnergyType};
 use pkm_engine::effects::{MarkerKind, PromptKind};
 use pkm_engine::game::Game;
@@ -1252,4 +1252,82 @@ fn pidove_evolves_into_unfezant_from_the_deck_at_30_hp_or_less() {
     let mut s = board(20, Slot::Active);
     s.players[0].deck.clear();
     assert!(!can_use(&Game::from_state(s, 1), Slot::Active));
+}
+
+/// Team Rocket's Nidorina (Dark Awakening, with a Darkness Energy) attacks; `bench` and `deck` are
+/// player 0's.
+fn dark_awakening(bench: Vec<InPlay>, deck: Vec<CardId>) -> Game {
+    let nidorina = print("DRI", "115");
+    let mut s = setup(
+        with_energy(nidorina, &[Darkness]),
+        InPlay::new(charmander(), 0),
+    );
+    s.players[0].bench = bench;
+    s.players[0].deck = deck;
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game
+}
+
+#[test]
+fn dark_awakening_evolves_up_to_two_darkness_pokemon() {
+    let (nidoran, nidorina, nidoqueen) = (
+        print("DRI", "114"),
+        print("DRI", "115"),
+        print("DRI", "116"),
+    );
+    let (ekans, arbok) = (print("TEF", "100"), print("TEF", "101"));
+    // Nidorina itself and the Ekans evolve; the Charmander is not a Darkness Pokémon.
+    let bench = vec![InPlay::new(ekans, 0), InPlay::new(charmander(), 0)];
+    let mut game = dark_awakening(bench, vec![arbok, nidoqueen, water()]);
+    assert_eq!(options(&game), (sorted(vec![arbok, nidoqueen]), true));
+    game.step(&Action::ChooseCard(nidoqueen)).unwrap();
+    assert_eq!(game.legal_actions(), vec![mine(Slot::Active)]);
+    let prompt = effect_prompt(&game.state).unwrap();
+    assert_eq!(
+        (prompt.kind, prompt.count, prompt.max),
+        (PromptKind::Search, 1, 2)
+    );
+    game.step(&mine(Slot::Active)).unwrap();
+    // The second Pokémon: only Arbok is left to find, and it goes on the Ekans.
+    assert_eq!(options(&game), (vec![arbok], true));
+    game.step(&Action::ChooseCard(arbok)).unwrap();
+    assert_eq!(game.legal_actions(), vec![mine(Slot::Bench(0))]);
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.current, 1);
+    let me = &game.state.players[0];
+    assert_eq!(me.active.as_ref().unwrap().cards, vec![nidorina, nidoqueen]);
+    assert_eq!(me.bench[0].cards, vec![ekans, arbok]);
+    assert_eq!(me.deck, vec![water()]);
+    assert_eq!(logged(&game, EventKind::Evolve).len(), 2);
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+
+    // Two different Pokémon: a Nidoran that became a Nidorina is not evolved again.
+    let bench = vec![InPlay::new(nidoran, 0)];
+    let mut game = dark_awakening(bench, vec![nidorina, nidoqueen]);
+    game.step(&Action::ChooseCard(nidorina)).unwrap();
+    assert_eq!(game.legal_actions(), vec![mine(Slot::Bench(0))]);
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert_eq!(options(&game), (vec![nidoqueen], true));
+    game.step(&Action::ChooseCard(nidoqueen)).unwrap();
+    assert_eq!(game.legal_actions(), vec![mine(Slot::Active)]);
+    game.step(&mine(Slot::Active)).unwrap();
+    assert_eq!(
+        game.state.players[0].bench[0].cards,
+        vec![nidoran, nidorina]
+    );
+
+    // Done skips the rest; with nothing to evolve only Done is offered, and an empty deck asks
+    // nothing at all.
+    let mut game = dark_awakening(vec![], vec![water(), water()]);
+    assert_eq!(game.legal_actions(), vec![Action::Done]);
+    game.step(&Action::Done).unwrap();
+    assert_eq!(game.legal_actions(), vec![Action::Done]);
+    game.step(&Action::Done).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    assert!(logged(&game, EventKind::Evolve).is_empty());
+    let game = dark_awakening(vec![], vec![]);
+    assert!(in_main(&game));
 }

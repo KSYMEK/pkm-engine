@@ -1860,3 +1860,56 @@ fn roto_call_benches_any_number_of_pokemon_with_rotom_in_the_name() {
     done(&mut game);
     assert!(game.state.players[0].bench.is_empty());
 }
+
+#[test]
+fn discard_energy_then_paralyze_their_active() {
+    // Regice ex ASC 48 Ice Prison (index 1): 2 chosen Energy go; Weavile SFA 14 Hail Claw (index
+    // 1): all of its Energy go. Both paralyze their Active after the damage.
+    let water = EnergyType::Water;
+    let s = setup(
+        with_energy(print("ASC", "48"), &[water; 4]),
+        InPlay::new(dragapult(), 0),
+    );
+    let mut game = go(s.clone(), 1);
+    pick(&mut game, energy(water));
+    pick(&mut game, energy(water));
+    assert_eq!(game.state.players[0].discard.len(), 2);
+    assert_eq!(
+        game.state.players[0].active.as_ref().unwrap().energy.len(),
+        2
+    );
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 140)]);
+    assert!(matches!(
+        specials(&game, 1).2,
+        Some(Rotation::Paralyzed { .. })
+    ));
+
+    let types = [water, water, EnergyType::Fire];
+    let s = setup(
+        with_energy(print("SFA", "14"), &types),
+        InPlay::new(dragapult(), 0),
+    );
+    let game = go(s.clone(), 1);
+    assert!(in_main(&game));
+    assert!(
+        game.state.players[0]
+            .active
+            .as_ref()
+            .unwrap()
+            .energy
+            .is_empty()
+    );
+    assert_eq!(game.state.players[0].discard.len(), 3);
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 70)]);
+    assert!(matches!(
+        specials(&game, 1).2,
+        Some(Rotation::Paralyzed { .. })
+    ));
+
+    // Mist Energy stops the Paralysis; the Energy is still discarded and the damage is done.
+    let mut shielded = s;
+    shielded.players[1].active.as_mut().unwrap().energy = vec![print("TEF", "161")];
+    let game = go(shielded, 1);
+    assert_eq!(specials(&game, 1).2, None);
+    assert_eq!(game.state.players[0].discard.len(), 3);
+}

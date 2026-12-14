@@ -94,6 +94,20 @@ pub(super) fn template(key: &str, p: &[u16]) -> Option<(&'static str, Vec<Op>)> 
             ("discard_up_to_two_tools", vec![dmg, tools])
         }
         ("Discard a Stadium in play.", []) => (STADIUM, vec![dmg, Op::DiscardStadium]),
+        ("Discard a Stadium in play. If you can't, this attack does nothing.", []) => (
+            "world_ender_discards_a_stadium_or_does_nothing",
+            vec![Op::StopUnless(Cond::StadiumInPlay), Op::DiscardStadium, dmg],
+        ),
+        ("Discard all Special Energy from all of your opponent's Pokémon.", []) => {
+            let all = Op::DiscardAttached {
+                target: Target::OppAny,
+                filter: Filter::SpecialEnergy,
+            };
+            (
+                "cursed_edge_discards_all_special_energy_from_their_pokemon",
+                vec![dmg, all],
+            )
+        }
         ("You may discard a Stadium in play.", []) => (STADIUM, vec![dmg, Op::MayDiscardStadium]),
         ("If a Stadium is in play, this attack does # more damage.", [n]) => {
             (STADIUM, vec![Op::BonusDamage(*n, Cond::StadiumInPlay), dmg])

@@ -303,6 +303,24 @@ pub(super) fn template(key: &str, p: &[u16]) -> Option<(&'static str, Vec<Op>)> 
             (PAID, snipe(pay, d, Target::OppAny))
         }
         (
+            "Discard # Energy from this Pokémon, and this attack does # damage to each of # of your opponent's Pokémon. (Don't apply Weakness and Resistance for Benched Pokémon.)",
+            [e, d, k],
+        ) => {
+            let pay = Op::DiscardEnergyThis {
+                count: small(e)?,
+                filter: Filter::Energy,
+            };
+            let hit = Op::DamageTo {
+                amount: *d,
+                targets: small(k)?,
+                target: Target::OppAny,
+            };
+            (
+                "dual_tail_pays_two_energy_then_hits_two_pokemon",
+                vec![Op::AttackDamage, pay, hit],
+            )
+        }
+        (
             "Discard # Energy from this Pokémon. This attack does # damage to # of your opponent's Pokémon. (Don't apply Weakness and Resistance for Benched Pokémon.)",
             [e, d, k],
         ) => {

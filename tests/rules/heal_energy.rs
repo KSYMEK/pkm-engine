@@ -846,3 +846,108 @@ fn wishiwashi_heals_itself_from_the_active_spot() {
     );
     assert!(!can_use(&game, Slot::Active));
 }
+
+#[test]
+fn leaflet_blessings_attaches_a_grass_energy_to_the_bench_and_heals_it() {
+    let grass = energy(Grass);
+    let board = || {
+        let mut s = setup(
+            with_energy(print("TWM", "11"), &[Water]),
+            with_energy(kangaskhan(), &[]),
+        );
+        let mut hurt = InPlay::new(charmander(), 0);
+        hurt.damage = 50;
+        let mut other = InPlay::new(froakie(), 0);
+        other.damage = 30;
+        s.players[0].bench = vec![hurt, other];
+        s
+    };
+    let mut s = board();
+    s.players[0].hand = vec![grass, grass, water()];
+    let mut game = attack(s, 0);
+    // Only the Bench is offered, not Leafeon itself.
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine(Slot::Bench(0)), mine(Slot::Bench(1))]
+    );
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert_eq!(game.legal_actions(), vec![Action::ChooseCard(grass)]);
+    game.step(&Action::ChooseCard(grass)).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(energy_of(&game, 0, Slot::Bench(0)), vec![grass]);
+    assert_eq!(damage_of(&game, 0, Slot::Bench(0)), 0);
+    assert_eq!(damage_of(&game, 0, Slot::Bench(1)), 30);
+    assert_eq!(game.state.players[0].hand, vec![grass, water()]);
+    assert_eq!(heals(&game), vec![(0, Some(charmander()), 50)]);
+
+    // No Basic Grass Energy in the hand: nothing is attached and nothing is healed.
+    let mut s = board();
+    s.players[0].hand = vec![water()];
+    let game = attack(s, 0);
+    assert!(in_main(&game));
+    assert_eq!(damage_of(&game, 0, Slot::Bench(0)), 50);
+    assert!(heals(&game).is_empty());
+
+    // No Benched Pokémon: the Energy stays in the hand.
+    let mut s = board();
+    s.players[0].bench.clear();
+    s.players[0].hand = vec![grass];
+    let game = attack(s, 0);
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].hand, vec![grass]);
+}
+
+#[test]
+fn discard_typed_energy_from_this_pokemon_asks_which() {
+    // Koraidon 30C 86 (Fighting) and Miraidon 30C 62 (Lightning): "Discard 2 % Energy".
+    for (card, t) in [
+        (print("30C", "86"), EnergyType::Fighting),
+        (print("30C", "62"), Lightning),
+    ] {
+        let attacker = with_energy(card, &[t, t, t, Water]);
+        let mut game = attack(setup(attacker, with_energy(dragapult(), &[])), 1);
+        for k in 0..2 {
+            assert_eq!(game.legal_actions(), vec![Action::ChooseCard(energy(t))]);
+            assert_eq!(
+                effect_prompt(&game.state).map(|p| (p.kind, p.count, p.max)),
+                Some((PromptKind::DiscardEnergy, k, 2))
+            );
+            game.step(&Action::ChooseCard(energy(t))).unwrap();
+        }
+        assert!(in_main(&game));
+        // The Water and one of the typed Energy stay.
+        assert_eq!(energy_of(&game, 0, Slot::Active), vec![energy(t), water()]);
+        assert_eq!(game.state.players[0].discard, vec![energy(t), energy(t)]);
+        assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 140)]);
+    }
+}
+
+#[test]
+fn elemental_blast_discards_one_energy_of_each_type() {
+    let (fire, lightning) = (energy(Fire), energy(Lightning));
+    let lugia = print("30C", "121");
+    let attacker = with_energy(lugia, &[Fire, Water, Lightning, Fire]);
+    let mut game = attack(setup(attacker, with_energy(dragapult(), &[])), 0);
+    // Fire, then Water, then Lightning: one card each, the extra Fire stays.
+    for e in [fire, water(), lightning] {
+        assert_eq!(game.legal_actions(), vec![Action::ChooseCard(e)]);
+        game.step(&Action::ChooseCard(e)).unwrap();
+    }
+    assert!(in_main(&game));
+    assert_eq!(energy_of(&game, 0, Slot::Active), vec![fire]);
+    assert_eq!(game.state.players[0].discard.len(), 3);
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 250)]);
+
+    // An Energy that counts as every type (Prism on a Basic) is discarded for each of them.
+    let prism = print("BLK", "86");
+    let attacker = with_energy(lugia, &[]);
+    let mut attacker = attacker;
+    attacker.energy = vec![prism, prism, prism];
+    let mut game = attack(setup(attacker, with_energy(dragapult(), &[])), 0);
+    for _ in 0..3 {
+        assert_eq!(game.legal_actions(), vec![Action::ChooseCard(prism)]);
+        game.step(&Action::ChooseCard(prism)).unwrap();
+    }
+    assert!(energy_of(&game, 0, Slot::Active).is_empty());
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 250)]);
+}

@@ -8,7 +8,7 @@ use pkm_engine::effects::PromptKind;
 use pkm_engine::game::Game;
 use pkm_engine::observe::effect_prompt;
 use pkm_engine::state::{EventKind, InPlay, Slot, State};
-use pkm_engine::testing::{energy, logged, print};
+use pkm_engine::testing::{energy, logged, options, print};
 
 /// The attacker (with `types` attached) in the Active Spot against Mega Kangaskhan ex.
 fn duel(card: CardId, types: &[EnergyType]) -> State {
@@ -465,4 +465,66 @@ fn wide_blast_hits_each_benched_pokemon_without_weakness() {
     let game = attack(&s, 0);
     assert!(hits(&game, 1).is_empty());
     assert_eq!(game.state.turn, 4);
+}
+
+#[test]
+fn voltaic_hammer_discards_any_basic_energy_for_damage() {
+    // Electivire DLR 31 Voltaic Hammer (index 1): 60 for each Basic Energy card discarded.
+    let spiky = print("JTG", "159");
+    let mut s = duel(print("DLR", "31"), &[Lightning, Lightning, Fire, Water]);
+    s.players[0].active.as_mut().unwrap().energy.push(spiky);
+    let mut game = attack(&s, 1);
+    // Basic Energy only (the Special Energy is not offered); `Done` is always there.
+    let mut basics = vec![energy(Lightning), energy(Fire), energy(Water)];
+    basics.sort();
+    assert_eq!(options(&game), (basics, true));
+    assert_eq!(
+        effect_prompt(&game.state).map(|p| (p.kind, p.count)),
+        Some((PromptKind::DiscardEnergy, 0))
+    );
+    game.step(&Action::ChooseCard(energy(Fire))).unwrap();
+    game.step(&Action::ChooseCard(energy(Lightning))).unwrap();
+    assert_eq!(
+        effect_prompt(&game.state).map(|p| (p.kind, p.count)),
+        Some((PromptKind::DiscardEnergy, 2))
+    );
+    game.step(&Action::Done).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 120)]);
+    assert_eq!(game.state.players[0].discard.len(), 2);
+    let left = game.state.players[0]
+        .active
+        .as_ref()
+        .unwrap()
+        .energy
+        .clone();
+    assert_eq!(left.len(), 3);
+    assert!(left.contains(&spiky));
+    assert_eq!(game.state.turn, 4);
+
+    // Every Basic Energy: 4 x 60; the Special Energy stays.
+    let mut game = attack(&s, 1);
+    for e in [
+        energy(Fire),
+        energy(Water),
+        energy(Lightning),
+        energy(Lightning),
+    ] {
+        game.step(&Action::ChooseCard(e)).unwrap();
+    }
+    // Nothing left to discard ends the question by itself.
+    assert_eq!(hit_of(&game), Some(240));
+    assert_eq!(game.state.turn, 4);
+
+    // `Done` at once: nothing is discarded and no damage is dealt.
+    let mut game = attack(&s, 1);
+    game.step(&Action::Done).unwrap();
+    assert_eq!(hit_of(&game), None);
+    assert!(game.state.players[0].discard.is_empty());
+    assert_eq!(game.state.turn, 4);
+}
+
+/// The damage player 1's Active took (`None`: no Damage event on player 1).
+fn hit_of(game: &Game) -> Option<i16> {
+    let hits = logged(game, EventKind::Damage);
+    hits.iter().find(|d| d.0 == 1).map(|d| d.2)
 }

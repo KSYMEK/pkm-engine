@@ -1082,3 +1082,26 @@ fn massive_body_stops_stadiums_from_the_hand() {
     s.players[0].hand = vec![lively];
     assert!(can_play(&Game::from_state(s, 1), lively));
 }
+
+#[test]
+fn world_ender_discards_a_stadium_or_does_nothing() {
+    // Eternatus SSP 141 World Ender (index 1): the Stadium goes to its owner's discard pile, then 230.
+    let types = [EnergyType::Fire, EnergyType::Darkness, EnergyType::Darkness];
+    let eternatus = || with_energy(print("SSP", "141"), &types);
+    for owner in [0, 1] {
+        let mut s = setup(eternatus(), with_energy(dragapult(), &[]));
+        s.stadium = Some((lively_stadium(), owner));
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Attack(1)).unwrap();
+        assert_eq!(game.state.stadium, None);
+        assert_eq!(game.state.players[owner].discard, vec![lively_stadium()]);
+        assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 230)]);
+    }
+
+    // No Stadium in play: the attack does nothing, not even damage.
+    let s = setup(eternatus(), with_energy(dragapult(), &[]));
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(1)).unwrap();
+    assert!(hits(&game, 1).is_empty());
+    assert_eq!(game.state.turn, 4);
+}

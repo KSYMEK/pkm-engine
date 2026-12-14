@@ -917,3 +917,81 @@ fn articuno_needs_moltres_and_zapdos_to_attach_water() {
     s.players[0].hand = vec![en(Lightning)];
     assert!(!can_use(&Game::from_state(s, 1), Slot::Active));
 }
+
+#[test]
+fn mud_stock_attaches_a_fighting_energy_to_each_benched_pokemon() {
+    let fighting = energy(Fighting);
+    let mut s = duel(print("TEF", "92"), &[Fighting]);
+    s.players[0].bench = vec![InPlay::new(charmander(), 0), InPlay::new(froakie(), 0)];
+    s.players[0].discard = vec![fighting, fighting, water()];
+    let mut game = go(s.clone(), 0);
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine(Slot::Bench(0)), mine(Slot::Bench(1))]
+    );
+    game.step(&mine(Slot::Bench(1))).unwrap();
+    // Only a Basic Fighting Energy card is offered, not the Water.
+    assert_eq!(options(&game), (vec![fighting], false));
+    pick(&mut game, fighting);
+    // The other Benched Pokémon is next; `Done` is offered once one got its card.
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine(Slot::Bench(0)), Action::Done]
+    );
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    pick(&mut game, fighting);
+    assert!(in_main(&game));
+    assert_eq!(on_bench(&game, 0), vec![fighting]);
+    assert_eq!(on_bench(&game, 1), vec![fighting]);
+    assert_eq!(game.state.players[0].discard, vec![water()]);
+    assert_eq!(attaches(&game), vec![fighting, fighting]);
+
+    // One card for two Benched Pokémon: the second gets nothing and nothing more is asked.
+    s.players[0].discard = vec![fighting];
+    let mut game = go(s.clone(), 0);
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    pick(&mut game, fighting);
+    assert!(in_main(&game));
+    assert_eq!(on_bench(&game, 0), vec![fighting]);
+    assert!(on_bench(&game, 1).is_empty());
+
+    // No Basic Fighting Energy in the discard pile, or no Bench: nothing is asked.
+    s.players[0].discard = vec![water()];
+    let game = go(s.clone(), 0);
+    assert!(in_main(&game));
+    assert!(attaches(&game).is_empty());
+    s.players[0].discard = vec![fighting];
+    s.players[0].bench.clear();
+    let game = go(s, 0);
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].discard, vec![fighting]);
+}
+
+#[test]
+fn dragons_fury_attaches_a_fire_energy_to_a_dragon_pokemon() {
+    let fire = energy(Fire);
+    let mut s = duel(print("JTG", "115"), &[Water]);
+    s.players[0].bench = vec![InPlay::new(charmander(), 0), InPlay::new(dragapult(), 0)];
+    s.players[0].discard = vec![fire, water()];
+    let mut game = go(s.clone(), 0);
+    assert_eq!(hits(&game, 1)[0].1, 20);
+    // Druddigon and the Dragapult are Dragon Pokémon; the Charmander is not.
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine(Slot::Active), mine(Slot::Bench(1))]
+    );
+    game.step(&mine(Slot::Bench(1))).unwrap();
+    assert_eq!(options(&game), (vec![fire], false));
+    pick(&mut game, fire);
+    assert!(in_main(&game));
+    assert_eq!(on_bench(&game, 1), vec![fire]);
+    assert_eq!(game.state.players[0].discard, vec![water()]);
+    assert_eq!(attaches(&game), vec![fire]);
+
+    // No Basic Fire Energy card in the discard pile: the damage only.
+    s.players[0].discard = vec![water()];
+    let game = go(s, 0);
+    assert!(in_main(&game));
+    assert_eq!(hits(&game, 1)[0].1, 20);
+    assert!(attaches(&game).is_empty());
+}

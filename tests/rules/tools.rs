@@ -1551,3 +1551,81 @@ fn heavy_baton_moves_up_to_three_basic_energy_to_the_bench() {
     assert!(in_main(&game));
     assert_eq!(game.state.players[1].discard.len(), 7);
 }
+
+#[test]
+fn reforged_axe_discards_its_tools_before_the_damage() {
+    let melmetal = print("SCR", "104");
+    let armed = || holding(with_energy(melmetal, &[Metal, Water, Water]), helmet());
+    // The Helmet goes first, then 250 damage.
+    let s = board(armed(), InPlay::new(dragapult(), 0));
+    let before = sorted_cards(&s, 0);
+    let game = attack_with(s, 1);
+    assert_eq!(game.state.players[0].active.as_ref().unwrap().tool, None);
+    assert_eq!(
+        log(&game),
+        vec![
+            (EventKind::Discard, Some(helmet()), 0),
+            (EventKind::Damage, Some(dragapult()), 250)
+        ]
+    );
+    assert_eq!(sorted_cards(&game.state, 0), before);
+
+    // No Tool to discard: the attack does nothing, not even damage.
+    let s = board(
+        with_energy(melmetal, &[Metal, Water, Water]),
+        InPlay::new(dragapult(), 0),
+    );
+    let game = attack_with(s, 1);
+    assert!(log(&game).is_empty());
+    assert_eq!(damage_on(&game, 1, Slot::Active), 0);
+    assert_eq!((game.state.turn, game.state.current), (4, 1));
+
+    // Only its own Tool goes: the defender keeps theirs.
+    let s = board(armed(), holding(InPlay::new(dragapult(), 0), cape()));
+    let game = attack_with(s, 1);
+    assert_eq!(
+        game.state.players[1].active.as_ref().unwrap().tool,
+        Some(cape())
+    );
+}
+
+#[test]
+fn cursed_edge_discards_all_special_energy_from_their_pokemon() {
+    let ceruledge = print("SSP", "35");
+    let mut s = board(
+        with_energy(ceruledge, &[Water]),
+        with_cards(InPlay::new(dragapult(), 0), &[spiky(), water()]),
+    );
+    s.players[1].bench = vec![with_cards(
+        InPlay::new(froakie(), 0),
+        &[spiky(), energy(Fire)],
+    )];
+    s.players[0].bench = vec![with_cards(InPlay::new(froakie(), 0), &[spiky()])];
+    let before = sorted_cards(&s, 1);
+    let game = attack_with(s.clone(), 0);
+    let (active, bench) = (
+        game.state.players[1].active.as_ref().unwrap(),
+        &game.state.players[1].bench[0],
+    );
+    assert_eq!(active.energy, vec![water()]);
+    assert_eq!(bench.energy, vec![energy(Fire)]);
+    assert_eq!(game.state.players[1].discard, vec![spiky(), spiky()]);
+    // Their cards stay accounted for, and my own Special Energy stays.
+    assert_eq!(sorted_cards(&game.state, 1), before);
+    assert_eq!(game.state.players[0].bench[0].energy, vec![spiky()]);
+
+    // Mist Energy stops the effect: that Pokémon keeps its Special Energy.
+    s.players[1].bench[0].energy = vec![mist()];
+    let game = attack_with(s.clone(), 0);
+    assert_eq!(game.state.players[1].bench[0].energy, vec![mist()]);
+    assert_eq!(
+        game.state.players[1].active.as_ref().unwrap().energy,
+        vec![water()]
+    );
+
+    // Basic Energy only: nothing is discarded.
+    s.players[1].active.as_mut().unwrap().energy = vec![water()];
+    s.players[1].bench[0].energy = vec![energy(Fire)];
+    let game = attack_with(s, 0);
+    assert!(game.state.players[1].discard.is_empty());
+}

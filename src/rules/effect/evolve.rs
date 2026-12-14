@@ -49,6 +49,15 @@ fn skip_stage(state: &State, f: &EffectFrame, c: CardId) -> bool {
     })
 }
 
+/// The Pokémon of `t` the deck card `c` evolves, except the one the previous `EvolveFromDeck` of
+/// this effect just evolved (`attached`): "up to 2 different Pokémon" never picks one twice.
+fn unevolved(state: &State, f: &EffectFrame, t: Target, c: CardId) -> Vec<(Side, Slot)> {
+    let slots = target_slots(state, f.owner, t, |m| evolves_onto(c, m));
+    let not_last =
+        |&(side, slot): &(Side, Slot)| f.attached != Some((side_player(side, f.owner), slot));
+    slots.into_iter().filter(not_last).collect()
+}
+
 /// Options of an evolve choice op right now.
 pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
     let me = &state.players[f.owner];
@@ -71,13 +80,22 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         },
         // A deck card that evolves from one of the Pokémon (the hidden deck: `Done` always), then
         // (held) the Pokémon it evolves.
-        Op::EvolveFromDeck(t) => match f.held.first() {
+        Op::EvolveFromDeck(Target::This) => match f.held.first() {
             None => {
-                let mons = counted(state, f.owner, f.source, t);
+                let mons = counted(state, f.owner, f.source, Target::This);
                 let found = distinct(&me.deck, |c| mons.iter().any(|(_, m)| evolves_onto(c, m)));
                 choose_or_done(found, !me.deck.is_empty())
             }
-            Some(&c) => slot_actions(target_slots(state, f.owner, t, |m| evolves_onto(c, m))),
+            Some(&c) => slot_actions(target_slots(state, f.owner, Target::This, |m| {
+                evolves_onto(c, m)
+            })),
+        },
+        Op::EvolveFromDeck(t) => match f.held.first() {
+            None => {
+                let found = distinct(&me.deck, |c| !unevolved(state, f, t, c).is_empty());
+                choose_or_done(found, !me.deck.is_empty())
+            }
+            Some(&c) => slot_actions(unevolved(state, f, t, c)),
         },
         // Salvatore: any of the owner's Pokémon, the deck card must pass the filter.
         Op::EvolveFromDeckWith(filter) => match f.held.first() {
@@ -189,7 +207,10 @@ pub(super) fn apply(state: &mut State, owner: usize, op: Op, action: &Action) {
         ) => {
             let c = frame(state).held.pop().expect("a card is held");
             // `EvolveAgainFromDeck` goes onto this Pokémon next.
-            if op == Op::EvolveFromDeck(Target::MyBasic) {
+            if matches!(
+                op,
+                Op::EvolveFromDeck(Target::MyBasic | Target::MyAnyOfType(_))
+            ) {
                 frame(state).attached = Some((owner, *slot));
             }
             // The frame moves on first: an offered Ability (Psychic Draw after Rare Candy) goes
@@ -251,7 +272,9 @@ pub(super) fn prompt(state: &State, f: &EffectFrame, op: Op) -> (u8, u8) {
         // A card, then (held) its Pokémon; `This` has no second step.
         Op::RareCandy
         | Op::EvolveFromDeckWith(_)
-        | Op::EvolveFromDeck(Target::MyAny | Target::MyBasic) => (f.held.len() as u8, 2),
+        | Op::EvolveFromDeck(Target::MyAny | Target::MyBasic | Target::MyAnyOfType(_)) => {
+            (f.held.len() as u8, 2)
+        }
         // The Pokémon, then the number of cards.
         Op::Devolve(_) => (f.target.is_some() as u8, 2),
         // The Benched Pokémon searched for so far.

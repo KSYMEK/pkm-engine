@@ -9,6 +9,7 @@ use pkm_engine::cards::EnergyType::{
 };
 use pkm_engine::cards::{CardId, EnergyType, card};
 use pkm_engine::game::Game;
+use pkm_engine::observe::effect_prompt;
 use pkm_engine::state::{Decision, EventKind, GameResult, InPlay, Slot, State};
 use pkm_engine::testing::{coin_seed, energy, in_main, logged, options, print};
 
@@ -1003,4 +1004,35 @@ fn gengar_goes_to_hand_when_an_attack_knocks_it_out() {
     game.step(&Action::EndTurn).unwrap();
     assert!(!game.state.players[1].hand.contains(&gengar()));
     assert!(game.state.players[1].discard.contains(&gengar()));
+}
+
+#[test]
+fn hydra_breath_discards_six_basic_grass_and_knocks_out() {
+    let grass = energy(Grass);
+    let hydrapple = || with_energy(print("DRI", "18"), &[Grass]);
+    let mut s = duel(hydrapple(), mon(dragapult()));
+    s.players[0].hand = vec![grass; 6];
+    s.players[0].hand.push(energy(Water));
+    let mut game = attack(s, 0);
+    for k in 0..6 {
+        assert_eq!(game.legal_actions(), vec![Action::ChooseCard(grass)]);
+        assert_eq!(effect_prompt(&game.state).unwrap().count, k);
+        game.step(&Action::ChooseCard(grass)).unwrap();
+    }
+    // The 2 Prize cards (Water here) joined the Water in the hand; no Grass is left.
+    assert_eq!(game.state.players[0].hand, vec![energy(Water); 3]);
+    assert_eq!(game.state.players[0].discard, vec![grass; 6]);
+    // Their Active is Knocked Out by the effect: 2 Prize cards, no attack damage.
+    assert_eq!(kos(&game), 1);
+    assert_eq!(prizes_taken(&game, 0), vec![2]);
+    assert!(hits(&game, 1).is_empty());
+    assert_eq!(game.decision_player(), 1);
+
+    // One card short: nothing is discarded and nothing is Knocked Out.
+    let mut s = duel(hydrapple(), mon(dragapult()));
+    s.players[0].hand = vec![grass; 5];
+    let game = attack(s, 0);
+    assert_eq!(game.state.players[0].hand.len(), 5);
+    assert_eq!(kos(&game), 0);
+    assert_eq!(game.state.turn, 4);
 }

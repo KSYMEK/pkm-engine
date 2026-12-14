@@ -65,6 +65,33 @@ fn look_for_pokemon(n: u8, dest: Dest) -> Vec<Op> {
     then([&look[..], &[Op::HeldIntoDeck, Op::ShuffleDeck]].concat())
 }
 
+/// The tests of the hand-cost and mill templates (`tests/rules/optional.rs`,
+/// `tests/rules/attack_effects.rs`).
+const HAND_COST: &str = "discard_basic_energy_from_hand_or_the_attack_does_nothing";
+
+const HAND_COST_ONE: &str = "discard_a_basic_energy_from_hand_or_the_attack_does_nothing";
+
+const MILL_MINE: &str = "dragon_pulse_discards_the_top_cards_of_your_deck";
+
+/// Attack: discard `n` Basic Energy cards of the type from the hand before the damage; with fewer
+/// the attack does nothing (the guard comes first, so nothing is discarded).
+fn hand_cost(n: u8, t: EnergyType) -> Vec<Op> {
+    let filter = Filter::BasicEnergyOfType(t);
+    let count = Count::InZone(Who::Me, Zone::Hand, filter);
+    vec![
+        Op::StopUnless(Cond::CountAtLeast(count, n)),
+        Op::DiscardFromHand { count: n, filter },
+        Op::AttackDamage,
+    ]
+}
+
+/// Attack: the damage, then the top `n` cards of my own deck are discarded.
+fn mill_mine(n: u8) -> Vec<Op> {
+    let mut ops = vec![Op::AttackDamage];
+    ops.extend(vec![Op::DiscardDeckTop; n as usize]);
+    ops
+}
+
 /// The attack program of a key of this family, and the test that checks it; `None` when
 /// no arm fits.
 pub(super) fn template(key: &str, p: &[u16]) -> Option<(&'static str, Vec<Op>)> {
@@ -170,6 +197,16 @@ pub(super) fn template(key: &str, p: &[u16]) -> Option<(&'static str, Vec<Op>)> 
             "talon_hunt_may_take_up_to_two_cards",
             to_hand(Filter::Any, 1),
         ),
+        (
+            "Discard # Basic % Energy cards from your hand. If you can't discard # cards in this way, this attack does nothing.",
+            [n, t, m],
+        ) if n == m => (HAND_COST, hand_cost(small(n)?, energy_type(t)?)),
+        (
+            "Discard a Basic % Energy card from your hand. If you can't, this attack does nothing.",
+            [t],
+        ) => (HAND_COST_ONE, hand_cost(1, energy_type(t)?)),
+        ("Discard the top card of your deck.", []) => (MILL_MINE, mill_mine(1)),
+        ("Discard the top # cards of your deck.", [n]) => (MILL_MINE, mill_mine(small(n)?)),
         ("Discard the top card of your opponent's deck.", []) => (
             "mill_attacks_discard_the_opponents_top_cards",
             vec![dmg, Op::MillOpp(1)],
