@@ -37,7 +37,10 @@ or with the texts of the deck you want to support.
   engine hook, `special_energy(provides, trigger, ops)`, `stadium_action(..)` (a Stadium with a once-per-turn action, `UseStadium`), and
   passive Abilities/Tools/Energy via `Trigger::Passive(..)` with the hook in `src/rules/passive.rs`.
 - An attack program is: pre-damage ops (bonus ops `BonusDamage`, `FlipUntilTailsBonus`,
-  `Times`, `BonusPer`, `MayDiscardEnergyFromMine`, `MayDiscardEnergyForBonus`, `MayDiscardEnergyThis`, `DiscardTopTimes`, `AddDamage`; also `FlipOrStop`, `Gust`), then
+  `Times`, `BonusPer`, `MayDiscardEnergyFromMine`, `MayDiscardEnergyForBonus`, `MayDiscardEnergyThis`,
+  `DiscardTopTimes`, `AddDamage`, `RevealFromHand`, `RevealTopTimes`, `PlaceOwnCountersForDamage`, `TimesToBonus`,
+  `MayDiscardStadiumBonus`, `MayDiscardHandForBonus`, `FlipPerTails`; also `FlipOrStop`, `Gust`, `OppChoosesNewActive`,
+  `CantUseIf` / `CantUseUnless`, and an `AttachAny` the text puts before the damage), then
   exactly ONE `Op::AttackDamage`, then the rest (no bonus op). The test
   `attack_programs_deal_damage_once` enforces it. Attack damage goes only through
   `deal_attack_damage`, never straight to the HP.
@@ -217,8 +220,9 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   defender-side source: damage in `passive::damage_taken` (step 4) and attack effects in `damage::shielded`.
   It is not an attack effect, so it stays through a move to the Bench and evolving (`InPlay::end_attack_effects`)
   and ends only with its turn or a devolve.
-- **`KnockOut` and `WinGame`.** Damage becomes max HP, the KO resolves after the frame; not "damage from an
-  attack" (no `hit_by_attack`, Sturdy, Survival Brace). A protected Active stays. `WinGame` clears the
+- **`KnockOut`, `KnockOutChosen`, `KnockOutEachHpAtMost` and `WinGame`.** Damage becomes max HP, the KO resolves after
+  the frame; not "damage from an attack" (no `hit_by_attack`, Sturdy, Survival Brace). A protected Pokémon stays.
+  `Cond::OppActiveKnockedOut` is the one check "if that Pokémon is Knocked Out" after `AttackDamage`. `WinGame` clears the
   frames and decisions.
 
 ## 9. Energy (one path each)
@@ -346,16 +350,18 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   damage counters `Op::ConditionCounters` set (`InPlay::poison_counters` / `confusion_counters`, not
   observed).
 - **Moving any amount of Energy.** `Op::MoveEnergyAny(filter)` (Delcatty, Forretress; kind 17, Pokémon, card,
-  Pokémon, `Done` any time) ends by itself after as many moves as the owner has matching Energy cards, so an
+  Pokémon; `Done` only while picking the source, the destination has none) ends by itself after as many moves as the owner has matching Energy cards, so an
   agent can't shuffle the same card back and forth until the action limit. `Op::TimesToBonus(n)` turns the
   count of a `DiscardUpTo` into `n` more damage each without multiplying the printed damage.
-- **Their hand to their deck / discard.** `Op::OppHandToDeck(n)` (Banette; kind 24): THEY pick `n` cards (their whole hand if fewer), which go
-  into their deck with no event and are shuffled after the last one. `Op::OppHandDiscardAll(filter)` (Rotom's Crushing
-  Pulse, after `RevealHand(Opp)`) discards every matching card at once, a public Discard each.
+- **Their hand to their deck / discard.** `Op::OppHandToDeck(n)` (Banette; kind 24): THEY pick exactly `n` cards (their whole hand if
+  fewer; no `Done`), which go into their deck with no event and are shuffled after the last one. `Op::OppHandDiscardAll(filter)`
+  (Rotom's Crushing Pulse) discards every matching card at once, a public Discard each; it reveals nothing, so a text that shows the
+  hand first puts its own `RevealHand(Opp)` before it.
 - **Coins that count tails.** `Op::FlipPerTails(count)` (Hypno): the opponent flips one coin per `count`, `times` = tails.
-- **Taking Prize cards.** `Op::TakePrizes(n)` goes through `knockout::take_prize` (a public Prizes event each) and
-  ends the game when a player's Prize cards run out (`board::end_if_won`, shared with `AskOppPrizes`).
-- **No Energy from the hand.** `MarkerKind::NoEnergyFromHand` (Glimmora) is read only by `effect::hand_energy_blocked`,
+- **Taking Prize cards.** `Op::TakePrizes(n)` goes through `knockout::take_prizes`, the helper Knock Outs use (as many as remain, one
+  public Prizes event of value `n`), and the shared win check `knockout::check_prize_win` (`board::end_if_won` only clears the frames
+  of a finished game; `AskOppPrizes` uses the same path).
+- **No Energy from the hand.** `MarkerKind::NoEnergyFromHand` (Glimmora) is read only by `energy::hand_attach_blocked`,
   which `attach_from_hand` itself enforces (the card stays in the hand). The offers (the turn's attachment in `turn.rs`,
   `AttachFromHand` / `AttachAny` from the hand, `can_start`) go through it and `open_to_hand_energy`, so an Ability or
   Trainer whose every target is stopped is not offered.
@@ -393,6 +399,33 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
 - **Choices on existing kinds.** `AttachAny` (kinds 3 / 12 / 20: card, then Pokémon; deck always offers
   `Done`; it is an effect attach, no `OnAttach`, no manual attach used), `MayFor` (kind 1, Yes / Done;
   `Done` skips its next `ops`), `DamageToPer`, `OppEnergyToHand`, `DiscardUpTo`.
+
+- **Ops added for single texts.** Pick one by its shape; each has its test in `tests/rules/`.
+  - Energy: `MoveEnergyToOne { n, to }` (this Pokémon's Energy to one chosen Pokémon, `u8::MAX` = all),
+    `MoveEnergySpreadToBench` (card by card to Benched Pokémon), `MoveEnergyThisToNew` (to the Pokémon the last `Search` benched),
+    `DiscardEnergyFromTimes(target, filter)` (one card per `times`).
+  - Counts through `times`: `MillOppTimes`, `SearchTimes` (a `Search` for up to `times` cards), `FlipUntilTailsHeads` (use it
+    instead of `FlipUntilTailsTimes` when the text's damage is printed and the flips come after `AttackDamage`; the latter is a
+    bonus op that multiplies the damage), `RevealTopTimes`, `RevealFromHand`, `PlaceOwnCountersForDamage`.
+  - Knock Outs and boards: `KnockOutChosen`, `KnockOutEachHpAtMost`, `ShuffleOppIntoDeck`, `ShuffleMyBenchedIntoDeck`,
+    `ScoopUpBench`, `DevolveToHand` (the top card goes to the hand; conditions end; a Knock Out resolves after), `SwapThisWithHeld`
+    (Ditto: keeps Special Conditions, unlike evolving), `DamageEachPer { amount, target, per }`.
+  - Looking: `LookOppPrize`, `LookOppTop(n)` (the cards wait in `held`, private to the owner), `HeldBackInOrder(who)`.
+  - Attacks: `CopyOppAnyAttack` (never offers an attack that copies an attack), `CostIfDamaged`, `LockThisAttackUntilLeaves`.
+  - Bonuses with a question: `MayDiscardStadiumBonus(n)` and `MayDiscardHandForBonus(n)` (Yes / Done; not asked when there is nothing
+    to discard).
+- **Targets added.** `MyBenchDamaged`, `MyBenchSubtype`, `MySubtype`, `OppAnyEx`, `OppWithSpecialEnergy`, `OppCounters(n)`,
+  `OppActiveBasic`. Slots come from `targets::target_slots`, counts from `conditions::counted`; both read "Basic" through
+  `targets::has_subtype` (the plays-as-basic rule), so a fossil is a Basic. `OppActiveBasic` is only for `KnockOut`, which checks
+  the rule itself, and is never a choice.
+- **Conditions added.** `All` / `AnyOf` (nest conditions), `AllBenchDamaged`, `BonusAdded` (reads the top frame's bonus only),
+  `OtherAttackedLastTurn(filter)`, `ThisAffected(Option<Special>)` (`conditions::affected`: the one "is it Burned / Asleep / ..."),
+  `ThisEvolvedFrom(name)`, `OppActiveKnockedOut`.
+- **Filters added.** `NameContains`, `ResistanceTo`, `HasAttack`, and `OfThisEnergyTypes`, which only a `Search` answers (`fits` has
+  no board; the types are read in `deck::options`).
+- **"If you go first" attacks.** `templates::first_turn` wraps the template of the rest of the text with `Op::AttackFirstTurn` and
+  knows only the shapes the first-turn tests play; any other shape returns `None`, so the card stays unimplemented.
+- **`Search` to the Bench** sets `EffectFrame.attached` to the new Pokémon (`MoveEnergyThisToNew` and later ops read it).
 
 ## 13. Rules the engine follows (binding)
 
