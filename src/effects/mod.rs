@@ -480,6 +480,8 @@ pub enum Cond {
     /// A Pokémon of the owner other than the Ability's own has an attached Energy card passing
     /// the filter.
     OtherPokemonHasEnergy(Filter),
+    /// The Ability's Pokémon has at most this much HP left (max HP minus damage; Pidove).
+    ThisHpAtMost(u16),
 }
 
 /// Where found cards go. `Held` keeps them in the effect frame for a later operation.
@@ -1387,6 +1389,22 @@ pub enum Op {
     /// (`knockout::take_prizes`: one public Prizes event of value n; `check_prize_win`): taking
     /// the last one wins the game (Gholdengo's Celebration).
     TakePrizes(u8),
+    /// No choice: the bottom card of the owner's deck is discarded (a public Discard event; none
+    /// for an empty deck; Misty's Psyduck).
+    DiscardDeckBottom,
+    /// No choice: this Pokémon (a Benched Ability holder) leaves play; its Energy and Tool, and any
+    /// other cards under it, go to the discard pile, and its top card goes on top of the owner's
+    /// deck, known to the owner (Misty's Psyduck).
+    ThisToDeckTop,
+    /// Choice, a deck search (`PromptKind::Search`, `Done` always): a card passing the filter that
+    /// evolves from a Stage 1 of this Basic Pokémon is put onto it, skipping the Stage 1, with no
+    /// turn or first-turn limit (Pidove's Emergency Evolution).
+    EvolveThisSkipFromDeck(Filter),
+    /// Choice (`PromptKind::Heal`): 1 evolved Pokémon of `target` that the effect reaches; its top
+    /// card goes into its owner's hand (a public ToHand event). It keeps damage, Energy and Tool,
+    /// loses conditions and markers; too much damage Knocks it Out at the end of the frame
+    /// (Archeops's Ancient Wing).
+    DevolveChosenToHand(Target),
 }
 
 /// What an effect decision asks for (`decision[2]` = kind + 1, see docs/interface.md). The order
@@ -1519,8 +1537,10 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         Op::CopyHeldAttack => PromptKind::LookTop,
         Op::EvolveFromDeck(_)
         | Op::EvolveFromDeckWith(_)
+        | Op::EvolveThisSkipFromDeck(_)
         | Op::EvolveEachFromDeck
         | Op::EvolveAgainFromDeck => PromptKind::Search,
+        Op::DevolveChosenToHand(_) => PromptKind::Heal,
         Op::GustBasic => PromptKind::Gust,
         Op::MoveEnergyToActive(_) => PromptKind::MoveEnergy,
         Op::RareCandy => PromptKind::AttachFromHand,
@@ -1703,7 +1723,9 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         | Op::FlipUntilTailsHeads
         | Op::CostIfDamaged(_)
         | Op::DevolveToHand(_)
-        | Op::KnockOutEachHpAtMost(_) => return None,
+        | Op::KnockOutEachHpAtMost(_)
+        | Op::DiscardDeckBottom
+        | Op::ThisToDeckTop => return None,
     };
     Some(kind)
 }
@@ -2263,6 +2285,34 @@ pub enum Passive {
     /// play while its owner has a Pokémon with exactly this name in play (Shelmet, Karrablast;
     /// `passive::evolves_early`).
     EvolveEarlyWithInPlay(&'static str),
+    /// Ability: while its owner has a Pokémon with exactly this name in play, Weakness is x3
+    /// instead of x2 for both Active Pokémon, once however many holders of either player (Illumise;
+    /// `passive::weakness_factor`).
+    WeaknessThreeWithInPlay(&'static str),
+    /// Ability: with a Tera Pokémon in play, the named attack of this Pokémon costs exactly one
+    /// Energy of the type (Azumarill's Glistening Bubbles; `passive::ability_cost`).
+    AttackCostWithTera {
+        attack: &'static str,
+        cost: EnergyType,
+    },
+    /// Ability: with as many cards in hand as the opponent, this Pokémon's attacks do `n` more
+    /// damage to the opponent's Active (Ampharos's Synchro Pulse; `passive::attack_bonus`).
+    DealsMoreIfSameHand(u16),
+    /// Ability: with as many cards in hand as the opponent, the named attack of this Pokémon has no
+    /// cost (Noivern's Tuning Echo; `passive::ability_cost`).
+    NoCostIfSameHand(&'static str),
+    /// Ability: when its owner's Active Pokémon, whose name starts with the text, is damaged by an
+    /// attack (even Knocked Out), `n` damage counters go on the Attacking Pokémon, per working
+    /// holder anywhere in play (Wishiwashi's Counterattack Grouping; `passive::named_active_retaliate`,
+    /// `damage::react`).
+    NamedActiveRetaliate(&'static str, u8),
+    /// Ability: while the opponent has exactly `n` cards in hand, the Colorless Energy in the
+    /// costs of this Pokémon's attacks are ignored (Decidueye ex's Sniper's Eye;
+    /// `passive::attack_cost`).
+    IgnoreColorlessIfOppHand(u8),
+    /// Ability: this Pokémon can't attack unless the opponent has a Pokémon ex in play (Slaking
+    /// ex's Born to Slack; `passive::attack_forbidden`).
+    CantAttackWithoutOppEx,
 }
 
 #[derive(Debug)]

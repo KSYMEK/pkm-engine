@@ -179,6 +179,8 @@ pub(super) fn holds(state: &State, owner: usize, source: &Source, cond: Cond) ->
                 .filter_map(|s| me.slot(s))
                 .any(|m| has_energy(state, owner, m, f))
         }
+        Cond::ThisHpAtMost(n) => this_pokemon(state, owner, *source)
+            .is_some_and(|m| passive::max_hp(state, m).saturating_sub(m.damage) <= n),
         Cond::ThisOnBench => {
             matches!(
                 source,

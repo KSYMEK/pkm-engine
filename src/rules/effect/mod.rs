@@ -518,10 +518,12 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         Op::RareCandy
         | Op::EvolveFromDeck(_)
         | Op::EvolveFromDeckWith(_)
+        | Op::EvolveThisSkipFromDeck(_)
         | Op::EvolveEachFromDeck
         | Op::EvolveAgainFromDeck
         | Op::EvolveThisFromHand
-        | Op::Devolve(_) => evolve::options(state, f, op),
+        | Op::Devolve(_)
+        | Op::DevolveChosenToHand(_) => evolve::options(state, f, op),
         // The modes that can do something: an op without a choice always can, a choice op when
         // it has options.
         Op::ChooseMode(n) => (0..n)
@@ -559,6 +561,7 @@ pub fn deck_search_owner(state: &State) -> Option<usize> {
         | Op::SearchNamedLikeOpp
         | Op::EvolveFromDeck(_)
         | Op::EvolveFromDeckWith(_)
+        | Op::EvolveThisSkipFromDeck(_)
         | Op::EvolveEachFromDeck
         | Op::EvolveAgainFromDeck
         | Op::AttachAny {
@@ -694,9 +697,11 @@ pub fn effect_prompt(state: &State) -> Option<EffectPrompt> {
         Op::RareCandy
         | Op::EvolveFromDeck(_)
         | Op::EvolveFromDeckWith(_)
+        | Op::EvolveThisSkipFromDeck(_)
         | Op::EvolveEachFromDeck
         | Op::EvolveAgainFromDeck
-        | Op::Devolve(_) => evolve::prompt(state, f, op),
+        | Op::Devolve(_)
+        | Op::DevolveChosenToHand(_) => evolve::prompt(state, f, op),
         _ => (0, 1),
     };
     Some(EffectPrompt {
@@ -953,6 +958,7 @@ fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
         | Op::MillOppTimes
         | Op::DiscardDeckTop
         | Op::DiscardTopTimes(..)
+        | Op::DiscardDeckBottom
         | Op::LookTop(_)
         | Op::LookBottom(_)
         | Op::HeldToDeckBottom
@@ -1046,6 +1052,7 @@ fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
         | Op::CostIfDamaged(_)
         | Op::DevolveOpp
         | Op::ShuffleThisIntoDeck
+        | Op::ThisToDeckTop
         | Op::ReturnThisToHand
         | Op::DiscardStadium
         | Op::KnockOut(_)
@@ -1563,10 +1570,12 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             Op::RareCandy
             | Op::EvolveFromDeck(_)
             | Op::EvolveFromDeckWith(_)
+            | Op::EvolveThisSkipFromDeck(_)
             | Op::EvolveEachFromDeck
             | Op::EvolveAgainFromDeck
             | Op::EvolveThisFromHand
-            | Op::Devolve(_),
+            | Op::Devolve(_)
+            | Op::DevolveChosenToHand(_),
             _,
         ) => evolve::apply(state, owner, op, action),
         (_, Action::Done) => next_op(state),

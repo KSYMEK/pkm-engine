@@ -1494,3 +1494,60 @@ fn startling_drop_discards_the_top_eight_cards_of_the_attackers_deck() {
     assert_eq!(game.state.players[0].discard.len(), 8);
     assert!(game.state.players[0].discard.contains(&ferrothorn()));
 }
+
+/// Misty's Psyduck DRI 45 (Basic Water): Flustered Leap.
+fn misty_psyduck() -> CardId {
+    print("DRI", "45")
+}
+
+#[test]
+fn flustered_leap_discards_the_deck_bottom_and_puts_psyduck_on_top() {
+    let cape = print("TEF", "152");
+    let mut mon = in_play(misty_psyduck(), &[water()]);
+    mon.tool = Some(cape);
+    mon.damage = 20;
+    let fire = energy(EnergyType::Fire);
+    let board = |deck: Vec<CardId>, slot: Slot| {
+        let mut s = ability_base();
+        s.players[0].deck = deck;
+        match slot {
+            Slot::Active => s.players[0].active = Some(mon.clone()),
+            Slot::Bench(_) => s.players[0].bench = vec![froakie_mon(), mon.clone()],
+        }
+        s
+    };
+    // The deck's first card is its bottom.
+    let mut game = Game::from_state(board(vec![fire, water(), water()], Slot::Bench(1)), 1);
+    assert!(!can_use(&game, Slot::Bench(0)));
+    assert!(can_use(&game, Slot::Bench(1)));
+    game.step(&use_ability(Slot::Bench(1))).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    // Bottom card, then the Energy and the Tool, go to the discard pile.
+    assert_eq!(me.discard.len(), 3);
+    assert!(me.discard.contains(&fire) && me.discard.contains(&cape));
+    assert!(me.discard.contains(&water()));
+    assert_eq!(me.bench.len(), 1);
+    // Psyduck is the top card of the deck, known to its owner.
+    assert_eq!(me.deck, vec![water(), water(), misty_psyduck()]);
+    assert_eq!(me.known_top_card(0), Some(misty_psyduck()));
+    assert_eq!(logged(&game, EventKind::Discard).len(), 3);
+    // The opponent's discard pile is untouched.
+    assert!(game.state.players[1].discard.is_empty());
+
+    // A one-card deck: that card is discarded, then Psyduck is the whole deck.
+    let mut game = Game::from_state(board(vec![fire], Slot::Bench(1)), 1);
+    game.step(&use_ability(Slot::Bench(1))).unwrap();
+    assert_eq!(game.state.players[0].deck, vec![misty_psyduck()]);
+    assert!(game.state.players[0].discard.contains(&fire));
+    // No cards in the deck: nothing to discard, so it is not offered.
+    let game = Game::from_state(board(vec![], Slot::Bench(1)), 1);
+    assert!(!can_use(&game, Slot::Bench(1)));
+    // In the Active Spot: not offered.
+    let game = Game::from_state(board(vec![fire, fire], Slot::Active), 1);
+    assert!(!can_use(&game, Slot::Active));
+}
+
+fn froakie_mon() -> InPlay {
+    InPlay::new(froakie(), 0)
+}

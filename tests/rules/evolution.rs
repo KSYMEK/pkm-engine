@@ -1100,3 +1100,156 @@ fn shelmet_and_karrablast_evolve_early_while_the_other_is_in_play() {
             })
     );
 }
+
+/// Archeops WHT 51 (Stage 2): Ancient Wing.
+fn archeops() -> CardId {
+    print("WHT", "51")
+}
+
+#[test]
+fn archeops_devolves_one_evolved_opposing_pokemon_into_their_hand() {
+    let (dreepy, drakloak, charmeleon) =
+        (print("TWM", "128"), print("TWM", "129"), print("PFL", "12"));
+    let mut hurt = evolved(&[dreepy, drakloak], &[water()]);
+    hurt.damage = 30;
+    let board = |bench: Vec<InPlay>| {
+        let mut s = setup(InPlay::new(archeops(), 1), InPlay::new(charmander(), 0));
+        s.players[1].bench = bench;
+        s
+    };
+    let basics = || InPlay::new(froakie(), 0);
+    let s = board(vec![
+        hurt.clone(),
+        basics(),
+        evolved(&[charmander(), charmeleon], &[]),
+    ]);
+    let mut game = Game::from_state(s.clone(), 1);
+    assert!(can_use(&game, Slot::Active));
+    game.step(&use_ability(Slot::Active)).unwrap();
+    // Only their evolved Pokémon are offered; the Basic ones are not.
+    assert_eq!(
+        game.legal_actions(),
+        vec![theirs(Slot::Bench(0)), theirs(Slot::Bench(2))]
+    );
+    assert_eq!(effect_prompt(&game.state).unwrap().kind, PromptKind::Heal);
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    assert!(in_main(&game));
+    // The top card is in their hand; damage and Energy stay.
+    let opp = &game.state.players[1];
+    assert_eq!(opp.hand, vec![drakloak]);
+    assert_eq!(opp.bench[0].cards, vec![dreepy]);
+    assert_eq!((opp.bench[0].damage, opp.bench[0].energy.len()), (30, 1));
+    assert_eq!(opp.bench[2].cards.len(), 2);
+    assert_eq!(
+        logged(&game, EventKind::ToHand),
+        vec![(1, Some(drakloak), 0)]
+    );
+    assert!(!can_use(&game, Slot::Active));
+
+    // Their Active evolved with a Special Condition: it loses the condition too.
+    let mut s2 = s.clone();
+    let mut active = evolved(&[charmander(), charmeleon], &[]);
+    active.poisoned = true;
+    s2.players[1].active = Some(active);
+    let mut game = Game::from_state(s2, 1);
+    game.step(&use_ability(Slot::Active)).unwrap();
+    game.step(&theirs(Slot::Active)).unwrap();
+    let opp = &game.state.players[1];
+    assert_eq!(opp.active.as_ref().unwrap().cards, vec![charmander()]);
+    assert!(!opp.active.as_ref().unwrap().poisoned);
+    assert_eq!(opp.hand, vec![charmeleon]);
+
+    // Too much damage for the lower stage: Knocked Out (Dreepy has 70 HP).
+    let mut weak = hurt.clone();
+    weak.damage = 80;
+    let mut game = Game::from_state(board(vec![weak, basics()]), 1);
+    game.step(&use_ability(Slot::Active)).unwrap();
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    let opp = &game.state.players[1];
+    assert_eq!(opp.bench.len(), 1);
+    assert_eq!(opp.hand, vec![drakloak]);
+    assert_eq!(opp.discard, vec![dreepy, water()]);
+    assert_eq!(game.state.players[0].prizes.len(), 5);
+
+    // Nothing evolved: nothing happens, but the Ability is used up.
+    let mut game = Game::from_state(board(vec![basics()]), 1);
+    game.step(&use_ability(Slot::Active)).unwrap();
+    assert!(in_main(&game));
+    assert!(game.state.players[1].hand.is_empty());
+    assert!(!can_use(&game, Slot::Active));
+
+    // Not in the Active Spot: not offered.
+    let mut s3 = board(vec![hurt]);
+    s3.players[0].active = Some(InPlay::new(charmander(), 0));
+    s3.players[0].bench = vec![InPlay::new(archeops(), 1)];
+    assert!(!can_use(&Game::from_state(s3, 1), Slot::Bench(0)));
+}
+
+/// Pidove TEF 133 (Basic, 50 HP): Emergency Evolution. Tranquill TEF 134, Unfezant TEF 135 / BLK 73.
+fn pidove() -> CardId {
+    print("TEF", "133")
+}
+
+#[test]
+fn pidove_evolves_into_unfezant_from_the_deck_at_30_hp_or_less() {
+    let (tranquill, unfezant, other_unfezant) =
+        (print("TEF", "134"), print("TEF", "135"), print("BLK", "73"));
+    let board = |damage: u16, slot: Slot| {
+        let mut s = setup(InPlay::new(charmander(), 0), InPlay::new(charmander(), 0));
+        let mut mon = InPlay::new(pidove(), 3);
+        mon.damage = damage;
+        match slot {
+            Slot::Active => s.players[0].active = Some(mon),
+            Slot::Bench(_) => s.players[0].bench = vec![mon],
+        }
+        s.players[0].deck = vec![water(), unfezant, tranquill, other_unfezant, water()];
+        s
+    };
+    // 50 HP: 10 damage leaves 40, too many; 20 leaves exactly 30.
+    assert!(!can_use(
+        &Game::from_state(board(10, Slot::Active), 1),
+        Slot::Active
+    ));
+    let mut game = Game::from_state(board(20, Slot::Active), 1);
+    assert!(can_use(&game, Slot::Active));
+    game.step(&use_ability(Slot::Active)).unwrap();
+    // Only the Unfezant cards (any print); Tranquill is not one; the hidden deck always has Done.
+    assert_eq!(
+        options(&game),
+        (sorted(vec![unfezant, other_unfezant]), true)
+    );
+    assert_eq!(effect_prompt(&game.state).unwrap().kind, PromptKind::Search);
+    game.step(&Action::ChooseCard(unfezant)).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    let mon = me.active.as_ref().unwrap();
+    assert_eq!(mon.cards, vec![pidove(), unfezant]);
+    assert_eq!(mon.damage, 20);
+    assert_eq!(me.deck.len(), 4);
+    assert_eq!(
+        logged(&game, EventKind::Evolve),
+        vec![(0, Some(unfezant), 0)]
+    );
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    assert!(!can_use(&game, Slot::Active));
+
+    // On the Bench too; choosing Done evolves nothing but the deck is still shuffled.
+    let mut game = Game::from_state(board(40, Slot::Bench(0)), 1);
+    assert!(can_use(&game, Slot::Bench(0)));
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].bench[0].cards, vec![pidove()]);
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+
+    // No Unfezant in the deck: only Done.
+    let mut s = board(20, Slot::Active);
+    s.players[0].deck = vec![water(), tranquill];
+    let mut game = Game::from_state(s, 1);
+    game.step(&use_ability(Slot::Active)).unwrap();
+    assert_eq!(options(&game), (vec![], true));
+    // An empty deck: not offered.
+    let mut s = board(20, Slot::Active);
+    s.players[0].deck.clear();
+    assert!(!can_use(&Game::from_state(s, 1), Slot::Active));
+}

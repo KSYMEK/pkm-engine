@@ -4,12 +4,13 @@ use pkm_engine::actions::Action;
 use pkm_engine::cards::{CardId, EnergyType};
 use pkm_engine::effects::Filter;
 use pkm_engine::game::Game;
-use pkm_engine::state::{EventKind, InPlay, Slot, State};
+use pkm_engine::state::{EventKind, InPlay, Rotation, Slot, State};
 use pkm_engine::testing::{blank_state, energy, logged, print};
 use pkm_engine::{knocked_out, max_hp};
 
 use crate::common::{
-    charmander, dragapult, fezandipiti, hits, kangaskhan, setup, theirs, water, with_energy,
+    charmander, dragapult, fezandipiti, froakie, hits, kangaskhan, setup, theirs, water,
+    with_energy,
 };
 
 /// Basic Future ex, retreat 4: Initialization.
@@ -942,4 +943,250 @@ fn enough_energy_adds_hp_to_alolan_exeggutor_and_tyrantrum() {
     let mut basic = InPlay::new(tyrantrum(), 0);
     basic.energy = vec![grass, grass];
     assert_eq!(hp(basic, None).0, 180);
+}
+
+/// Illumise 30C 4 (Basic Grass, weak to Fire): Supereffective Pheromones.
+fn illumise() -> CardId {
+    print("30C", "4")
+}
+
+/// Volbeat TWM 9 (Basic Grass).
+fn volbeat() -> CardId {
+    print("TWM", "9")
+}
+
+#[test]
+fn illumise_makes_weakness_times_three_for_both_active_pokemon() {
+    // Charmander PFL 11 Live Coal 20 for [Fire] hits Illumise (80 HP, weak to Fire).
+    let hits_illumise = |mine: Vec<InPlay>, theirs: Vec<InPlay>| {
+        let mut s = setup(
+            with_energy(print("PFL", "11"), &[EnergyType::Fire]),
+            InPlay::new(illumise(), 0),
+        );
+        s.players[0].bench = mine;
+        s.players[1].bench = theirs;
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Attack(0)).unwrap();
+        hits(&game, 1)[0].1
+    };
+    let mon = |c| InPlay::new(c, 0);
+    assert_eq!(hits_illumise(vec![], vec![]), 40);
+    assert_eq!(hits_illumise(vec![], vec![mon(volbeat())]), 60);
+    // Once however many: a second Illumise adds nothing.
+    assert_eq!(
+        hits_illumise(vec![], vec![mon(volbeat()), mon(illumise())]),
+        60
+    );
+    // Only the Volbeat of the holder's owner counts.
+    assert_eq!(hits_illumise(vec![mon(volbeat())], vec![]), 40);
+
+    // Both Active Pokémon: Froakie's Rain Splash 20 hits Charmander ASC 20 (weak to Water);
+    // Illumise and Volbeat are on the attacker's Bench.
+    let hits_charmander = |bench: Vec<InPlay>| {
+        let mut s = setup(
+            with_energy(froakie(), &[EnergyType::Water; 2]),
+            InPlay::new(charmander(), 0),
+        );
+        s.players[0].bench = bench;
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Attack(0)).unwrap();
+        hits(&game, 1)[0].1
+    };
+    assert_eq!(hits_charmander(vec![mon(illumise()), mon(volbeat())]), 60);
+    assert_eq!(hits_charmander(vec![mon(illumise())]), 40);
+    assert_eq!(hits_charmander(vec![mon(volbeat())]), 40);
+}
+
+/// Azumarill SSP 74 (Stage 1 Psychic): Double-Edge 230 for [P, P, P, P], Glistening Bubbles.
+fn azumarill() -> CardId {
+    print("SSP", "74")
+}
+
+/// Terapagos ex PR-SV 165: a Basic Tera Pokémon.
+fn terapagos() -> CardId {
+    print("PR-SV", "165")
+}
+
+#[test]
+fn azumarill_pays_double_edge_with_one_psychic_while_a_tera_pokemon_is_in_play() {
+    let go = |energy: &[EnergyType], mine: Vec<InPlay>, theirs: Vec<InPlay>| {
+        let mut s = setup(
+            with_energy(azumarill(), energy),
+            InPlay::new(kangaskhan(), 0),
+        );
+        s.players[0].bench = mine;
+        s.players[1].bench = theirs;
+        Game::from_state(s, 1)
+    };
+    let tera = || vec![InPlay::new(terapagos(), 0)];
+    let psychic = [EnergyType::Psychic];
+    assert!(
+        go(&psychic, tera(), vec![])
+            .legal_actions()
+            .contains(&Action::Attack(0))
+    );
+    // No Tera Pokémon, a Tera Pokémon of the opponent, or an Energy of another type: not payable.
+    assert!(
+        !go(&psychic, vec![], vec![])
+            .legal_actions()
+            .contains(&Action::Attack(0))
+    );
+    assert!(
+        !go(&psychic, vec![], tera())
+            .legal_actions()
+            .contains(&Action::Attack(0))
+    );
+    assert!(
+        !go(&[EnergyType::Fire], tera(), vec![])
+            .legal_actions()
+            .contains(&Action::Attack(0))
+    );
+    assert!(
+        !go(&[], tera(), vec![])
+            .legal_actions()
+            .contains(&Action::Attack(0))
+    );
+    // Without a Tera Pokémon the printed cost still works.
+    assert!(
+        go(&[EnergyType::Psychic; 4], vec![], vec![])
+            .legal_actions()
+            .contains(&Action::Attack(0))
+    );
+    // The attack itself is unchanged: 230, and 50 damage to itself.
+    let mut game = go(&psychic, tera(), vec![]);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(hits(&game, 1)[0].1, 230);
+    assert_eq!(game.state.players[0].active.as_ref().unwrap().damage, 50);
+}
+
+/// Team Rocket's Ampharos is another card: this is Ampharos CRI 29 (Stage 2).
+fn ampharos() -> CardId {
+    print("CRI", "29")
+}
+
+#[test]
+fn ampharos_does_eighty_more_with_the_same_number_of_cards_in_hand() {
+    // Flashing Bolt 140 for [L, C] against a Mega Kangaskhan ex (weak to Fighting).
+    let dealt = |attacker: InPlay, mine: usize, theirs: usize, bench: Vec<InPlay>| {
+        let mut s = setup(attacker, InPlay::new(kangaskhan(), 0));
+        s.players[0].hand = vec![water(); mine];
+        s.players[1].hand = vec![water(); theirs];
+        s.players[0].bench = bench;
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Attack(0)).unwrap();
+        hits(&game, 1)[0].1
+    };
+    let bolt = || with_energy(ampharos(), &[EnergyType::Lightning; 2]);
+    assert_eq!(dealt(bolt(), 3, 3, vec![]), 220);
+    assert_eq!(dealt(bolt(), 0, 0, vec![]), 220);
+    assert_eq!(dealt(bolt(), 3, 4, vec![]), 140);
+    assert_eq!(dealt(bolt(), 2, 0, vec![]), 140);
+    // Only "attacks used by this Pokémon": a Benched Ampharos adds nothing.
+    let fire = with_energy(charmander(), &[EnergyType::Fire; 2]);
+    assert_eq!(dealt(fire, 3, 3, vec![InPlay::new(ampharos(), 0)]), 30);
+}
+
+/// Noivern JTG 128 (Stage 1): Frightening Howl 110 for [C, C, C], Tuning Echo.
+fn noivern() -> CardId {
+    print("JTG", "128")
+}
+
+#[test]
+fn noivern_ignores_the_cost_of_frightening_howl_with_equal_hands() {
+    let can = |energy: &[EnergyType], mine: usize, theirs: usize| {
+        let mut s = setup(with_energy(noivern(), energy), InPlay::new(kangaskhan(), 0));
+        s.players[0].hand = vec![water(); mine];
+        s.players[1].hand = vec![water(); theirs];
+        Game::from_state(s, 1)
+    };
+    let attack = Action::Attack(0);
+    assert!(can(&[], 2, 2).legal_actions().contains(&attack));
+    assert!(can(&[], 0, 0).legal_actions().contains(&attack));
+    assert!(!can(&[], 2, 3).legal_actions().contains(&attack));
+    assert!(
+        !can(&[EnergyType::Water], 3, 2)
+            .legal_actions()
+            .contains(&attack)
+    );
+    // Paid for as usual with different hands.
+    assert!(
+        can(&[EnergyType::Water; 3], 2, 3)
+            .legal_actions()
+            .contains(&attack)
+    );
+    // Played for free: 110 damage and the opponent's Active is Confused.
+    let mut game = can(&[], 2, 2);
+    game.step(&attack).unwrap();
+    assert_eq!(hits(&game, 1)[0].1, 110);
+    assert!(game.state.players[1].active.as_ref().unwrap().rotation == Some(Rotation::Confused));
+}
+
+/// Decidueye ex POR 12 (Stage 2 Grass): Crushing Arrow 240 for [G, C, C, C], Sniper's Eye.
+fn decidueye() -> CardId {
+    print("POR", "12")
+}
+
+#[test]
+fn decidueye_ex_ignores_colorless_energy_while_the_opponent_has_four_cards() {
+    let can = |energy: &[EnergyType], theirs: usize| {
+        let mut s = setup(
+            with_energy(decidueye(), energy),
+            InPlay::new(kangaskhan(), 0),
+        );
+        s.players[1].hand = vec![water(); theirs];
+        Game::from_state(s, 1)
+    };
+    let attack = Action::Attack(0);
+    let grass = [EnergyType::Grass];
+    assert!(can(&grass, 4).legal_actions().contains(&attack));
+    // Exactly 4 cards: more or fewer, the full cost is due.
+    assert!(!can(&grass, 3).legal_actions().contains(&attack));
+    assert!(!can(&grass, 5).legal_actions().contains(&attack));
+    // Only Colorless is ignored: the Grass is still due.
+    assert!(
+        !can(&[EnergyType::Water], 4)
+            .legal_actions()
+            .contains(&attack)
+    );
+    assert!(
+        can(&[EnergyType::Grass; 4], 3)
+            .legal_actions()
+            .contains(&attack)
+    );
+    let mut game = can(&grass, 4);
+    game.step(&attack).unwrap();
+    assert_eq!(hits(&game, 1)[0].1, 240);
+}
+
+/// Slaking ex SSP 147 (Stage 2 ex): Great Swing 280 for [C, C], Born to Slack.
+fn slaking() -> CardId {
+    print("SSP", "147")
+}
+
+#[test]
+fn slaking_ex_cannot_attack_without_an_opposing_pokemon_ex() {
+    let go = |theirs: CardId, bench: Vec<InPlay>| {
+        let mut s = setup(
+            with_energy(slaking(), &[EnergyType::Water; 2]),
+            InPlay::new(theirs, 0),
+        );
+        s.players[1].bench = bench;
+        Game::from_state(s, 1)
+    };
+    let attack = Action::Attack(0);
+    // Charmander is no ex.
+    let game = go(charmander(), vec![]);
+    assert!(!game.legal_actions().contains(&attack));
+    assert!(game.attack_blockers(0)[0].1.is_some());
+    // An ex Active, or an ex on their Bench, lets it attack.
+    assert!(go(kangaskhan(), vec![]).legal_actions().contains(&attack));
+    let bench = vec![InPlay::new(dragapult(), 0)];
+    assert!(go(charmander(), bench).legal_actions().contains(&attack));
+    // Their ex is the only thing that counts: my own does not.
+    let mut s = setup(
+        with_energy(slaking(), &[EnergyType::Water; 2]),
+        InPlay::new(charmander(), 0),
+    );
+    s.players[0].bench = vec![InPlay::new(dragapult(), 0)];
+    assert!(!Game::from_state(s, 1).legal_actions().contains(&attack));
 }

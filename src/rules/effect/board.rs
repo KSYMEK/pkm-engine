@@ -7,15 +7,15 @@ use rand_chacha::ChaCha8Rng;
 
 use super::super::knockout::{check_prize_win, take_prizes};
 use super::{
-    EffectFrame, attack_name, attacker_slot, bench, blocked, choose, close_frames, discard_tool,
-    distinct, draw_cards, end_conditions_on_stage_change, fits, frame, heal, marker, next_op,
-    passive, public_event, push_event, reachable, removable_cards, shuffle_deck, side_player,
-    slot_actions, stadium_to_discard, swap_active, take, target_slots, this_slot,
+    EffectFrame, attack_name, attacker_slot, bench, blocked, choose, close_frames, discard_card,
+    discard_tool, distinct, draw_cards, end_conditions_on_stage_change, fits, frame, heal, marker,
+    next_op, passive, public_event, push_event, reachable, removable_cards, shuffle_deck,
+    side_player, slot_actions, stadium_to_discard, swap_active, take, target_slots, this_slot,
 };
 use crate::actions::{Action, Side};
 use crate::cards::{CardId, card};
 use crate::effects::{Filter, MarkerKind, Op, Target, When, Zone};
-use crate::state::{EventKind, Rotation, Slot, Source, Special, State};
+use crate::state::{EventKind, Rotation, Slot, Source, Special, State, private_event};
 
 /// Options of a board choice op right now.
 pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
@@ -235,6 +235,27 @@ fn swap_this_with_held(state: &mut State, owner: usize) {
     state.players[owner].deck.push(old);
     // The new card is on the board now, so both players see it.
     push_event(state, public_event(EventKind::Reveal, owner, Some(new), 0));
+}
+
+/// This Pokémon (the Ability's holder) leaves play: its Energy, Tool and any cards under its top
+/// card go to the owner's discard pile, and its top card goes on top of the owner's deck, where
+/// the owner knows it is. An empty Active Spot is filled when the effect is over.
+fn this_to_deck_top(state: &mut State, owner: usize) {
+    let slot = this_slot(state.effects.last().expect("an effect is running"));
+    discard_tool(state, owner, slot);
+    let me = &mut state.players[owner];
+    let mon = match slot {
+        Slot::Active => me.active.take(),
+        Slot::Bench(i) => Some(me.bench.remove(i as usize)),
+    };
+    let mon = mon.expect("this Pokémon is in play");
+    let mut cards = mon.cards;
+    let top = cards.pop().expect("a Pokémon has a card");
+    for c in mon.energy.into_iter().chain(cards) {
+        discard_card(state, owner, c);
+    }
+    state.players[owner].put_known_on_top(top);
+    push_event(state, private_event(owner, top));
 }
 
 /// Each of the opponent's evolved Pokémon the effect reaches loses its top card into their deck
@@ -457,6 +478,7 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
         Op::AttackFirstTurn | Op::CantUseIf(_) | Op::CantUseUnless(_) => {}
         Op::DevolveOpp => devolve_opp(state, rng, owner),
         Op::ShuffleThisIntoDeck => shuffle_this_into_deck(state, rng, owner),
+        Op::ThisToDeckTop => this_to_deck_top(state, owner),
         Op::ReturnThisToHand => {
             let me = &mut state.players[owner];
             let mon = me.active.take().expect("the attacker is Active");

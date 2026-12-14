@@ -739,6 +739,30 @@ pub(crate) fn weakness(
     }
 }
 
+/// What Weakness multiplies the damage by: 3 while a working Illumise of either player has a
+/// Pokémon of the named kind (Volbeat) of its owner in play, else 2. Once however many holders.
+pub(crate) fn weakness_factor(state: &State) -> u16 {
+    for player in 0..2 {
+        let pl = &state.players[player];
+        for slot in slots_of(state, player) {
+            let holder = pl.slot(slot).expect("in play");
+            for &p in passives(holder) {
+                if let Passive::WeaknessThreeWithInPlay(name) = p
+                    && pl
+                        .active
+                        .iter()
+                        .chain(&pl.bench)
+                        .any(|m| m.top().name == name)
+                    && abilities_on(state, player, slot)
+                {
+                    return 3;
+                }
+            }
+        }
+    }
+    2
+}
+
 /// HP of `mon`: printed, plus a Tool like Hero's Cape or an Energy like Growing Grass, minus Gravity Mountain for a Stage 2.
 /// Read on every observation of every Pokémon: the `State::absent` kinds cost nothing.
 /// `mon` must point into `state`: Ability sources (Conkeldurr, Okidogi, Brambleghast) find its place by
@@ -1298,6 +1322,29 @@ pub(crate) fn team_dark_retaliate(state: &State, player: usize) -> u16 {
     n
 }
 
+/// Counterattack Grouping: how many damage counters the working `NamedActiveRetaliate` Abilities
+/// of `player`'s Pokémon put on the Attacking Pokémon, when `player`'s Active (hit by an attack)
+/// has a name that starts with the holder's text. Any of their Pokémon in play may hold it.
+pub(crate) fn named_active_retaliate(state: &State, player: usize) -> u16 {
+    let pl = &state.players[player];
+    let Some(active) = &pl.active else {
+        return 0;
+    };
+    let mut n = 0;
+    for slot in slots_of(state, player) {
+        let holder = pl.slot(slot).expect("in play");
+        for &p in passives(holder) {
+            if let Passive::NamedActiveRetaliate(prefix, k) = p
+                && active.top().name.starts_with(prefix)
+                && abilities_on(state, player, slot)
+            {
+                n += k as u16;
+            }
+        }
+    }
+    n
+}
+
 /// Gnawing Curse: how many damage counters an Energy card that `player` attaches from their hand
 /// puts on that Pokémon, from the working Abilities of the opponent's Pokémon in play.
 pub(crate) fn hand_attach_counters(state: &State, player: usize) -> u16 {
@@ -1485,6 +1532,11 @@ pub(crate) fn attack_bonus(state: &State, owner: usize, defender: &InPlay) -> u1
                     n += more * PRIZE_COUNT.saturating_sub(left) as u16;
                 }
                 Passive::DamagedDealsMore(more) if atk.damage >= 20 => n += more,
+                Passive::DealsMoreIfSameHand(more)
+                    if pl.hand.len() == state.players[1 - owner].hand.len() =>
+                {
+                    n += more;
+                }
                 Passive::DealsMoreVsAbility(more)
                     if state.players[1 - owner].active.as_ref().is_some_and(|d| {
                         fits_mon(Filter::PokemonWithAbility, d)
@@ -1537,6 +1589,8 @@ pub(crate) fn attack_forbidden(
             }
             Passive::AttackNeedsHand(n) => (pl.hand.len() < n as usize)
                 .then_some("this Pokémon can't attack without enough cards in hand"),
+            Passive::CantAttackWithoutOppEx => (!has_ex_in_play(state, 1 - player))
+                .then_some("this Pokémon can't attack without an opposing Pokémon ex in play"),
             _ => None,
         };
         if why.is_some() && abilities_on(state, player, Slot::Active) {
@@ -1629,6 +1683,15 @@ pub(crate) fn attack_cost(
         && has_all_four(state, player)
     {
         cost.to_mut().retain(|&e| e != EnergyType::Colorless);
+    }
+    // Sniper's Eye: the opponent has exactly n cards in hand.
+    for &p in passives(attacker) {
+        if let Passive::IgnoreColorlessIfOppHand(n) = p
+            && state.players[opp].hand.len() == n as usize
+            && abilities_on(state, player, Slot::Active)
+        {
+            cost.to_mut().retain(|&e| e != EnergyType::Colorless);
+        }
     }
     // Hop's Choice Band and Counter Gain: Colorless leaves the cost.
     let less = match tool_passive(state, attacker) {
@@ -1729,6 +1792,19 @@ fn ability_cost(
                     .any(|&c| card(c).name.contains(part)) =>
             {
                 return Cow::Borrowed(&[EnergyType::Colorless]);
+            }
+            // Glistening Bubbles: the cost is one Energy of the type while a Tera Pokémon is in play.
+            Passive::AttackCostWithTera { attack: name, cost }
+                if attack.name == name && tera_in_play(state, player) =>
+            {
+                return Cow::Owned(vec![cost]);
+            }
+            // Tuning Echo: no cost while both hands are the same size.
+            Passive::NoCostIfSameHand(name)
+                if attack.name == name
+                    && state.players[player].hand.len() == state.players[1 - player].hand.len() =>
+            {
+                return Cow::Borrowed(&[]);
             }
             Passive::ColorlessLessPerDiscard(prefix) => {
                 let kofus = state.players[player]

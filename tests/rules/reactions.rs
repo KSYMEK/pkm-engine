@@ -776,3 +776,45 @@ fn smog_signals_searches_koffing_onto_the_bench_when_damaged_in_the_active_spot(
     assert!(in_main(&game));
     assert_eq!(game.state.players[1].bench.len(), 1);
 }
+
+/// Wishiwashi 30C 22 (Basic Water, 30 HP): Counterattack Grouping. Wishiwashi ex DLR 29 has no such Ability.
+fn wishiwashi() -> CardId {
+    print("30C", "22")
+}
+
+fn wishiwashi_ex() -> CardId {
+    print("DLR", "29")
+}
+
+#[test]
+fn wishiwashi_puts_three_counters_on_the_attacking_pokemon() {
+    // Charmander ASC 20 Fire Claws 30 for [F, C].
+    let fire_claws = || with_energy(charmander(), &[Fire; 2]);
+    let go = |active: CardId, bench: Vec<CardId>, mine: Vec<CardId>| {
+        let mut s = setup(fire_claws(), InPlay::new(active, 0));
+        s.players[1].bench = bench.into_iter().map(|c| InPlay::new(c, 0)).collect();
+        s.players[0].bench = mine.into_iter().map(|c| InPlay::new(c, 0)).collect();
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Attack(0)).unwrap();
+        game
+    };
+    // Wishiwashi (30 HP) is Knocked Out by the 30 damage, and still hits back with 30.
+    let game = go(wishiwashi(), vec![froakie()], vec![]);
+    assert_eq!(logged(&game, EventKind::KnockOut).len(), 1);
+    assert_eq!(counters(&game), vec![(0, Some(charmander()), 30)]);
+    assert_eq!(game.state.players[0].active.as_ref().unwrap().damage, 30);
+    // A Wishiwashi ex in the Active Spot counts as "Wishiwashi"; the Benched one holds the Ability.
+    let game = go(wishiwashi_ex(), vec![wishiwashi()], vec![]);
+    assert_eq!(counters(&game), vec![(0, Some(charmander()), 30)]);
+    // One more per Wishiwashi that holds it.
+    let game = go(wishiwashi(), vec![wishiwashi(), froakie()], vec![]);
+    assert_eq!(counters(&game), vec![(0, Some(charmander()), 60)]);
+    // Without a Wishiwashi in the Active Spot, or on the attacker's side only: nothing.
+    let game = go(charmander(), vec![wishiwashi()], vec![]);
+    assert!(counters(&game).is_empty());
+    let game = go(charmander(), vec![], vec![wishiwashi()]);
+    assert!(counters(&game).is_empty());
+    // The ex has no such Ability of its own.
+    let game = go(wishiwashi_ex(), vec![froakie()], vec![]);
+    assert!(counters(&game).is_empty());
+}

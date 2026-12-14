@@ -18,7 +18,7 @@ use crate::state::{EventKind, Slot, Source, State, public_event, push_event};
 ///    Mochi while Poisoned, + Voltaic Energy, + `passive::attack_bonus`: this turn's Gladion's
 ///    Final Battle and Premium Power Pro, Brave Bangle and Maximum Belt against an ex, Iron Crown
 ///    ex, Lose Cool; + its `DealsMore` / `AttackDealsMore` markers, − its `DealsLess` markers, − the defending Active's "do N less" Abilities, `passive::opp_deals_less`);
-/// 3. only on the Active: Weakness ×2, then Resistance;
+/// 3. only on the Active: Weakness ×2 (×3 under Illumise, `passive::weakness_factor`), then Resistance;
 /// 4. the defender's side, all in `passive::damage_taken`: markers, Abilities, Tool, Bench
 ///    shields, Stadium;
 /// 5. a Benched Tera Pokémon takes nothing (so step 4 is not run for it: no Berry is used up);
@@ -96,7 +96,7 @@ pub(crate) fn deal_attack_damage(
             Some(Ignore::WeaknessResistance | Ignore::All | Ignore::Weakness)
         ) && weak.is_some_and(|w| types.contains(&w))
         {
-            d *= 2;
+            d *= passive::weakness_factor(state);
         }
         if matches!(
             ignore,
@@ -182,8 +182,10 @@ pub(crate) fn react(state: &mut State, player: usize) {
             _ => 0,
         })
         .sum();
-    // Spiteful Swirl counters land the same way.
-    let n = marked + passive::team_dark_retaliate(state, player);
+    // Spiteful Swirl and Counterattack Grouping counters land the same way.
+    let n = marked
+        + passive::team_dark_retaliate(state, player)
+        + passive::named_active_retaliate(state, player);
     if n > 0 {
         let card = mon.top_card();
         state.queued.push((player, Source::Retaliate(card, n)));

@@ -3092,4 +3092,131 @@ pub(super) fn add_all(m: &mut Table) {
             ],
         ),
     );
+    // Illumise 30C 4: Supereffective Pheromones (the hook is `passive::weakness_factor`)
+    add(
+        m,
+        "illumise_makes_weakness_times_three_for_both_active_pokemon",
+        "If you have Volbeat in play, apply Weakness for both Active Pokémon as x3",
+        ability(
+            Trigger::Passive(Passive::WeaknessThreeWithInPlay("Volbeat")),
+            vec![],
+        ),
+    );
+    // Azumarill SSP 74: Glistening Bubbles (the hook is `passive::ability_cost`)
+    add(
+        m,
+        "azumarill_pays_double_edge_with_one_psychic_while_a_tera_pokemon_is_in_play",
+        "If you have any Tera Pokémon in play, this Pokémon can use the Double-Edge attack for Psychic.",
+        ability(
+            Trigger::Passive(Passive::AttackCostWithTera {
+                attack: "Double-Edge",
+                cost: Psychic,
+            }),
+            vec![],
+        ),
+    );
+    // Ampharos CRI 29: Synchro Pulse (the hook is `passive::attack_bonus`)
+    add(
+        m,
+        "ampharos_does_eighty_more_with_the_same_number_of_cards_in_hand",
+        "If you have the same number of cards in your hand as your opponent, attacks used by this Pokémon do 80 more damage to your opponent's Active Pokémon (before applying Weakness and Resistance).",
+        ability(Trigger::Passive(Passive::DealsMoreIfSameHand(80)), vec![]),
+    );
+    // Noivern JTG 128: Tuning Echo (the hook is `passive::ability_cost`)
+    add(
+        m,
+        "noivern_ignores_the_cost_of_frightening_howl_with_equal_hands",
+        "If you have the same number of cards in your hand as your opponent, ignore all Energy in the cost of Frightening Howl used by this Pokémon.",
+        ability(
+            Trigger::Passive(Passive::NoCostIfSameHand("Frightening Howl")),
+            vec![],
+        ),
+    );
+    // Wishiwashi 30C 22: Counterattack Grouping (the hook is `damage::react`)
+    add(
+        m,
+        "wishiwashi_puts_three_counters_on_the_attacking_pokemon",
+        "If your Wishiwashi or Wishiwashi ex is in the Active Spot and is damaged by an attack from your opponent's Pokémon (even if your Pokémon is Knocked Out), place 3 damage counters on the Attacking Pokémon.",
+        ability(
+            Trigger::Passive(Passive::NamedActiveRetaliate("Wishiwashi", 3)),
+            vec![],
+        ),
+    );
+    // Decidueye ex POR 12: Sniper's Eye (the hook is `passive::attack_cost`)
+    add(
+        m,
+        "decidueye_ex_ignores_colorless_energy_while_the_opponent_has_four_cards",
+        "If your opponent has exactly 4 cards in their hand, ignore all Colorless Energy in the costs of attacks used by this Pokémon.",
+        ability(
+            Trigger::Passive(Passive::IgnoreColorlessIfOppHand(4)),
+            vec![],
+        ),
+    );
+    // Slaking ex SSP 147: Born to Slack (the hook is `passive::attack_forbidden`)
+    add(
+        m,
+        "slaking_ex_cannot_attack_without_an_opposing_pokemon_ex",
+        "If your opponent has no Pokémon ex or Pokémon V in play, this Pokémon can't attack.",
+        ability(Trigger::Passive(Passive::CantAttackWithoutOppEx), vec![]),
+    );
+    // Archeops WHT 51: Ancient Wing
+    add(
+        m,
+        "archeops_devolves_one_evolved_opposing_pokemon_into_their_hand",
+        "Once during your turn, if this Pokémon is in the Active Spot, you may devolve 1 of your opponent's evolved Pokémon by putting the highest Stage Evolution card on it into your opponent's hand.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::ThisIsActive),
+                Op::DevolveChosenToHand(Target::OppAny),
+            ],
+        ),
+    );
+    // Linoone PFL 82: Excited Dash
+    add(
+        m,
+        "linoone_switches_in_while_a_mega_evolution_ex_is_in_play",
+        "Once during your turn, if this Pokémon is on your Bench, and if you have any Mega Evolution Pokémon ex in play, you may use this Ability. Switch this Pokémon with your Active Pokémon.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::ThisOnBench),
+                Op::Require(Cond::InPlay(Filter::AllOf(&[
+                    Filter::HasSubtype("MEGA"),
+                    Filter::PokemonEx,
+                ]))),
+                Op::SwitchThisToActive,
+            ],
+        ),
+    );
+    // Misty's Psyduck DRI 45: Flustered Leap
+    add(
+        m,
+        "flustered_leap_discards_the_deck_bottom_and_puts_psyduck_on_top",
+        "Once during your turn, if this Pokémon is on your Bench, you may discard the bottom card of your deck. If you do, discard all cards from this Pokémon and put this Pokémon on top of your deck.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::ThisOnBench),
+                Op::Require(Cond::DeckNotEmpty),
+                Op::DiscardDeckBottom,
+                Op::ThisToDeckTop,
+            ],
+        ),
+    );
+    // Pidove TEF 133: Emergency Evolution
+    add(
+        m,
+        "pidove_evolves_into_unfezant_from_the_deck_at_30_hp_or_less",
+        "Once during your turn, if this Pokémon's remaining HP is 30 or less, you may search your deck for an Unfezant or Unfezant ex and put it onto this Pidove to evolve it. Then, shuffle your deck.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::ThisHpAtMost(30)),
+                Op::Require(Cond::DeckNotEmpty),
+                Op::EvolveThisSkipFromDeck(Filter::NamePrefix("Unfezant")),
+                Op::ShuffleDeck,
+            ],
+        ),
+    );
 }

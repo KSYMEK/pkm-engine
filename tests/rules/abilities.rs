@@ -3375,3 +3375,41 @@ fn swirling_prose_confuses_a_new_active_after_a_switch_in_their_turn() {
     game.step(&mine_slot(Slot::Bench(0))).unwrap();
     assert!(!confused(&game, 0));
 }
+
+#[test]
+fn linoone_switches_in_while_a_mega_evolution_ex_is_in_play() {
+    // Linoone PFL 82 on the Bench; Mega Kangaskhan ex MEG 104 is a Mega Evolution Pokémon ex.
+    let linoone = print("PFL", "82");
+    let board = |active: CardId, bench: Vec<InPlay>| {
+        let mut s = ability_base();
+        s.players[0].active = Some(InPlay::new(active, 0));
+        s.players[0].bench = bench;
+        Game::from_state(s, 1)
+    };
+    let mon = |c| InPlay::new(c, 0);
+    // Mega ex in the Active Spot: Linoone swaps with it.
+    let mut game = board(kangaskhan(), vec![mon(froakie()), mon(linoone)]);
+    assert!(!can_use(&game, Slot::Bench(0)));
+    assert!(can_use(&game, Slot::Bench(1)));
+    game.step(&use_ability(Slot::Bench(1))).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.active.as_ref().unwrap().top_card(), linoone);
+    assert_eq!(me.bench[1].top_card(), kangaskhan());
+    assert!(!can_use(&game, Slot::Active));
+    // A Benched Mega ex counts too.
+    let game = board(charmander(), vec![mon(linoone), mon(kangaskhan())]);
+    assert!(can_use(&game, Slot::Bench(0)));
+    // No Mega ex, a Pokémon ex that is not a Mega, or only the opponent's: not offered.
+    let game = board(charmander(), vec![mon(linoone)]);
+    assert!(!can_use(&game, Slot::Bench(0)));
+    let game = board(dragapult(), vec![mon(linoone)]);
+    assert!(!can_use(&game, Slot::Bench(0)));
+    let mut s = ability_base();
+    s.players[0].bench = vec![mon(linoone)];
+    s.players[1].active = Some(mon(kangaskhan()));
+    assert!(!can_use(&Game::from_state(s, 1), Slot::Bench(0)));
+    // In the Active Spot already: not offered.
+    let game = board(linoone, vec![mon(kangaskhan())]);
+    assert!(!can_use(&game, Slot::Active));
+}

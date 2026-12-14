@@ -175,6 +175,12 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
             }
             frame(state).times = Some(matching);
         }
+        Op::DiscardDeckBottom => {
+            if !state.players[owner].deck.is_empty() {
+                let c = state.players[owner].take_from_deck(0);
+                discard_card(state, owner, c);
+            }
+        }
         Op::LookTop(n) => {
             let looked = state.players[owner].take_top_n(n as usize);
             // Only the owner sees the cards looked at.

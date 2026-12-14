@@ -6,7 +6,7 @@ use super::{
     passive, reachable, remove_from_hand, side_player, slot_actions, take, target_slots, this_slot,
 };
 use crate::actions::{Action, Side};
-use crate::cards::CardId;
+use crate::cards::{CardId, basics_of};
 use crate::effects::{Op, Target, Zone};
 use crate::state::{EventKind, Slot, State, public_event, push_event};
 
@@ -37,6 +37,15 @@ fn evolve_slots(state: &State, owner: usize, c: CardId) -> Vec<(Side, Slot)> {
 fn salvatore_slots(state: &State, owner: usize, c: CardId) -> Vec<(Side, Slot)> {
     target_slots(state, owner, Target::MyAny, |m| {
         evolves_onto(c, m) && !(m.cards.len() > 1 && m.turn_played == state.turn)
+    })
+}
+
+/// Does the deck card `c` evolve this Basic Pokémon, skipping its Stage 1 (Pidove)? No turn or
+/// first-turn limit, like Salvatore.
+fn skip_stage(state: &State, f: &EffectFrame, c: CardId) -> bool {
+    let me = &state.players[f.owner];
+    me.slot(this_slot(f)).is_some_and(|mon| {
+        passive::plays_as_basic(mon) && basics_of(c) == Some(mon.top().name.as_str())
     })
 }
 
@@ -78,6 +87,16 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             }
             Some(&c) => slot_actions(salvatore_slots(state, f.owner, c)),
         },
+        // Pidove: a deck card passing the filter that evolves this Pokémon through its Stage 1.
+        Op::EvolveThisSkipFromDeck(filter) => {
+            let any = |c| fits(filter, c) && skip_stage(state, f, c);
+            choose_or_done(distinct(&me.deck, any), !me.deck.is_empty())
+        }
+        // Archeops: an evolved Pokémon of the target that the effect reaches.
+        Op::DevolveChosenToHand(target) => {
+            let slots = target_slots(state, f.owner, target, |m| m.cards.len() > 1);
+            slot_actions(reachable(state, f, slots))
+        }
         // The Pokémon `EvolveFromDeck(MyBasic)` just evolved (`attached`), once more.
         Op::EvolveAgainFromDeck => match f.attached.and_then(|(p, s)| state.players[p].slot(s)) {
             Some(mon) => choose_or_done(
@@ -124,15 +143,21 @@ pub(super) fn execute(state: &mut State, owner: usize, op: Op) {
     let f = state.effects.last().expect("an effect is running");
     let evolved = target_slots(state, owner, target, |m| m.cards.len() > 1);
     for (side, slot) in reachable(state, f, evolved) {
-        let p = side_player(side, owner);
-        let mon = state.players[p].slot_mut(slot).expect("in play");
-        let top = mon.cards.pop().expect("an evolved Pokémon");
-        // A different top card: its Abilities have not been used yet this turn.
-        mon.ability_used_turn = [0; 2];
-        end_conditions_on_stage_change(state, p, slot, true);
-        state.players[p].hand.push(top);
-        push_event(state, public_event(EventKind::ToHand, p, Some(top), 0));
+        top_to_hand(state, side_player(side, owner), slot);
     }
+}
+
+/// The evolved Pokémon at (`p`, `slot`) loses its top card into `p`'s hand (a public ToHand), for
+/// `DevolveToHand` and `DevolveChosenToHand`. Like `Op::Devolve`: damage, Energy and Tool stay,
+/// the conditions end through the one stage-change path, and a different top card has unused
+/// Abilities.
+fn top_to_hand(state: &mut State, p: usize, slot: Slot) {
+    let mon = state.players[p].slot_mut(slot).expect("in play");
+    let top = mon.cards.pop().expect("an evolved Pokémon");
+    mon.ability_used_turn = [0; 2];
+    end_conditions_on_stage_change(state, p, slot, true);
+    state.players[p].hand.push(top);
+    push_event(state, public_event(EventKind::ToHand, p, Some(top), 0));
 }
 
 /// An answer to an evolve choice op.
@@ -171,6 +196,16 @@ pub(super) fn apply(state: &mut State, owner: usize, op: Op, action: &Action) {
             // on top of it, like a copied attack.
             next_op(state);
             evolve(state, owner, *slot, c, op == Op::RareCandy);
+        }
+        (Op::EvolveThisSkipFromDeck(_), Action::ChooseCard(c)) => {
+            take(state, owner, Zone::Deck, *c);
+            let slot = this_slot(frame(state));
+            next_op(state);
+            evolve(state, owner, slot, *c, false);
+        }
+        (Op::DevolveChosenToHand(_), Action::ChooseSlot { side, slot }) => {
+            top_to_hand(state, side_player(*side, owner), *slot);
+            next_op(state);
         }
         (Op::EvolveAgainFromDeck, Action::ChooseCard(c)) => {
             take(state, owner, Zone::Deck, *c);
