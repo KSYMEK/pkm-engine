@@ -9,7 +9,7 @@ use super::{
 };
 use crate::actions::{Action, MAX_NUMBER, Side};
 use crate::effects::{Count, Op, Target};
-use crate::state::{EventKind, Slot, State};
+use crate::state::{EventKind, Slot, State, TurnStep};
 
 /// Options of a counters choice op right now.
 pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
@@ -191,6 +191,16 @@ pub(super) fn execute(state: &mut State, owner: usize, op: Op) {
                 for i in 0..bench {
                     heal(state, player, Slot::Bench(i), amount);
                 }
+            }
+        }
+        Op::HealMineThenEndTurn(amount) => {
+            let bench = state.players[owner].bench.len() as u8;
+            let mut healed = heal(state, owner, Slot::Active, amount);
+            for i in 0..bench {
+                healed += heal(state, owner, Slot::Bench(i), amount);
+            }
+            if healed > 0 {
+                state.step = TurnStep::Checkup;
             }
         }
         Op::HealEach {

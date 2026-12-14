@@ -1150,3 +1150,29 @@ fn celebratory_fanfare_heals_the_user_and_ends_their_turn() {
     assert!(!use_stadium(&game));
     assert!(in_main(&game));
 }
+
+#[test]
+fn celebratory_fanfare_ends_the_turn_only_when_something_heals() {
+    // Yveltal 30C 100 (Life-Locked): the Active Pokémon of its owner's opponent can't be healed.
+    let mut s = trainer_base(3);
+    s.stadium = Some((celebratory_fanfare(), 1));
+    s.players[1].bench = vec![InPlay::new(print("30C", "100"), 0)];
+    s.players[0].active.as_mut().unwrap().damage = 20;
+    let use_stadium = |game: &Game| game.legal_actions().contains(&Action::UseStadium);
+
+    // Only the locked Active is damaged: nothing to heal, so it is not offered.
+    let game = Game::from_state(s.clone(), 1);
+    assert!(!use_stadium(&game));
+
+    // A damaged Benched Pokémon heals, the Active stays damaged, and the turn ends.
+    let mut hurt = InPlay::new(froakie(), 0);
+    hurt.damage = 30;
+    s.players[0].bench = vec![hurt];
+    let mut game = Game::from_state(s, 1);
+    assert!(use_stadium(&game));
+    game.step(&Action::UseStadium).unwrap();
+    let me = &game.state.players[0];
+    assert_eq!(me.active.as_ref().unwrap().damage, 20);
+    assert_eq!(me.bench[0].damage, 20);
+    assert_eq!((game.state.turn, game.state.current), (4, 1));
+}

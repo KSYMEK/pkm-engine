@@ -73,7 +73,15 @@ def dex_text(t):
 
 
 def from_tcgdex(c):
-    """A TCGdex card in pokemon-tcg-data's shape (only the fields this script reads)."""
+    """A TCGdex card in pokemon-tcg-data's shape (only the fields this script reads). A card
+    without art gets an empty `image`."""
+    try:
+        return convert_tcgdex(c)
+    except KeyError as e:  # an unknown Energy symbol or stage, or a missing field
+        sys.exit(f"error: TCGdex card {c['id']}: unknown or missing value {e}")
+
+
+def convert_tcgdex(c):
     if c["category"] == "Trainer":
         sub = {"Tool": "Pokémon Tool"}.get(c["trainerType"], c["trainerType"])
         out = {"supertype": "Trainer", "subtypes": [sub], "rules": [dex_text(c["effect"])]}
@@ -95,6 +103,10 @@ def from_tcgdex(c):
                "convertedRetreatCost": c.get("retreat", 0)}
         if c.get("evolveFrom"):
             out["evolvesFrom"] = c["evolveFrom"]
+        # Only for matching reprints: the rule a Mega ex prints (some upstream copies print both).
+        if "MEGA" in sub:
+            out["expected_rules"] = ["Mega Evolution ex Rule: When your Mega Evolution Pokémon ex "
+                                     "is Knocked Out, your opponent takes 3 Prize cards."]
     else:
         sys.exit(f"error: TCGdex card {c['id']}: category {c['category']!r} not handled")
     num = str(int(c["localId"])) if c["localId"].isdigit() else c["localId"]
@@ -352,9 +364,9 @@ def main():
                             c.get("images", {}).get("small", "")))
             g["marks"].append(c.get("regulationMark", ""))
     known = {s["id"] for s in sets}
-    reprints = {}  # reprint_key -> group of a pokemon-tcg-data card
+    reprints = {}  # reprint_key -> every group of a pokemon-tcg-data card with that key
     for g in groups.values():
-        reprints.setdefault(reprint_key(g["card"]), g)
+        reprints.setdefault(reprint_key(g["card"]), []).append(g)
     for set_id, code in EXTRA_SETS.items():
         if set_id in known:
             print(f"warning: {set_id} is upstream now: drop it from EXTRA_SETS", file=sys.stderr)
@@ -363,7 +375,16 @@ def main():
         date = "9999/12/31"  # after every upstream printing: a promo set's date is its first card's
         for brief in s["cards"]:
             c = from_tcgdex(get(f"cards/{brief['id']}", base=TCGDEX))
-            g = reprints.get(reprint_key(c))
+            found = reprints.get(reprint_key(c), [])
+            if len(found) > 1:  # e.g. the 2-Prize and 3-Prize Mega ex: the subtypes tell them apart
+                found = [x for x in found if subtypes_of(x["card"]) == subtypes_of(c)]
+                if len(found) > 1 and "expected_rules" in c:  # copies differing in the printed rules
+                    found = [x for x in found
+                             if [norm(r) for r in x["card"].get("rules", [])] == c["expected_rules"]]
+                if len(found) != 1:
+                    sys.exit(f"error: TCGdex card {c['name']} ({code} {c['number']}) matches "
+                             f"{len(found)} known cards by subtypes; make reprint_key stricter")
+            g = found[0] if found else None
             if g is None:
                 g = groups.setdefault(source_key(c), {"card": c, "pr": [], "marks": []})
             g["pr"].append((date, set_id, number_key(c["number"]), code, c["number"], c["images"]["small"]))

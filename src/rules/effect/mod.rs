@@ -905,6 +905,12 @@ fn discard_attacker_energy(state: &mut State, owner: usize, e: CardId) {
     }
 }
 
+/// Can (`player`, `slot`) be healed at all? Yveltal's Life-Locked: the Active Pokémon of its
+/// owner's opponent can't be. `heal` and the heal targets (`heal_slots`) both ask this.
+pub(crate) fn can_heal(state: &State, player: usize, slot: Slot) -> bool {
+    slot != Slot::Active || !passive::any_in_play(state, 1 - player, Passive::OppActiveCantHeal)
+}
+
 /// The one path for healing: removes up to `amount` damage (never below 0) and logs a Heal event
 /// when something was healed. Special Conditions stay. Returns the HP healed.
 pub(crate) fn heal(state: &mut State, player: usize, slot: Slot, amount: u16) -> u16 {
@@ -914,8 +920,7 @@ pub(crate) fn heal(state: &mut State, player: usize, slot: Slot, amount: u16) ->
     } else {
         amount
     };
-    // Yveltal's Life-Locked: the Active Pokémon of its owner's opponent can't be healed.
-    if slot == Slot::Active && passive::any_in_play(state, 1 - player, Passive::OppActiveCantHeal) {
+    if !can_heal(state, player, slot) {
         return 0;
     }
     let Some(mon) = state.players[player].slot_mut(slot) else {
@@ -1028,6 +1033,7 @@ fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
         Op::CountersEach { .. }
         | Op::Heal { .. }
         | Op::HealEach { .. }
+        | Op::HealMineThenEndTurn(_)
         | Op::HealPer { .. }
         | Op::HealAttached(_)
         | Op::CountersOnAttached(_)

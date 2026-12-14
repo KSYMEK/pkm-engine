@@ -32,12 +32,8 @@ pub(super) fn add_all(m: &mut Table) {
         "celebratory_fanfare_heals_the_user_and_ends_their_turn",
         "Once during each player's turn, that player may heal 10 damage from each of their Pokémon. If a player healed any damage in this way, their turn ends.",
         stadium_action(vec![
-            Op::Require(Cond::MyPokemonHasDamage),
-            Op::HealEach {
-                amount: 10,
-                target: Target::MyAny,
-            },
-            Op::EndTurn,
+            Op::Require(Cond::HasHealTarget(Target::MyAny, false)),
+            Op::HealMineThenEndTurn(10),
         ]),
     );
     // Lively Stadium (the hook is `passive::max_hp`)

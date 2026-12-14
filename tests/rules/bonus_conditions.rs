@@ -1129,4 +1129,15 @@ fn retaliatory_claw_needs_50_or_less_hp_left() {
     assert_eq!(hit_with(30), Some(20)); // 60 left
     assert_eq!(hit_with(40), Some(190)); // exactly 50 left
     assert_eq!(hit_with(70), Some(190));
+
+    // Hero's Cape (+100 HP) counts: 100 damage leaves 90, 140 leaves 50.
+    let capped = |damage: u16| {
+        let mut s = duel(print("MEP", "21"), &[Darkness, Darkness]);
+        let weavile = s.players[0].active.as_mut().unwrap();
+        weavile.damage = damage;
+        weavile.tool = Some(print("TEF", "152"));
+        hit(&s, 0)
+    };
+    assert_eq!(capped(100), Some(20));
+    assert_eq!(capped(140), Some(190));
 }

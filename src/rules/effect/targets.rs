@@ -1,6 +1,6 @@
 //! Choosing the Pokémon an effect aims at: the slots a target allows and the ones shields block.
 
-use super::{EffectFrame, attacker_slot, passive, shielded, side_player, this_slot};
+use super::{EffectFrame, attacker_slot, can_heal, passive, shielded, side_player, this_slot};
 use crate::actions::{Action, Side};
 use crate::cards::{CardId, Stage, card};
 use crate::effects::{Filter, Target};
@@ -158,9 +158,14 @@ pub(super) fn heal_slots(
     target: Target,
     recover: bool,
 ) -> Vec<(Side, Slot)> {
-    target_slots(state, owner, target, |m| {
+    let slots = target_slots(state, owner, target, |m| {
         m.damage > 0 || (recover && (m.poisoned || m.burned || m.rotation.is_some()))
-    })
+    });
+    // A Pokémon that can't be healed (Life-Locked) is no heal target, even to recover.
+    slots
+        .into_iter()
+        .filter(|&(side, slot)| can_heal(state, side_player(side, owner), slot))
+        .collect()
 }
 
 pub(super) fn slot_actions(slots: Vec<(Side, Slot)>) -> Vec<Action> {

@@ -1495,6 +1495,9 @@ pub enum Op {
     /// (`Cond::HeadsBetween`, `AttachAnyTimes`). Unlike `FlipCoinsTimes` it stands after
     /// `AttackDamage` and never multiplies the damage (like `FlipUntilTailsHeads`).
     FlipAfter(u8),
+    /// Heal `amount` damage from each of the owner's Pokémon that can be healed; the turn ends
+    /// only when something was healed (Celebratory Fanfare).
+    HealMineThenEndTurn(u16),
 }
 
 /// What an effect decision asks for (`decision[2]` = kind + 1, see docs/interface.md). The order
@@ -1739,6 +1742,7 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         | Op::MillOpp(_)
         | Op::Heal { .. }
         | Op::HealEach { .. }
+        | Op::HealMineThenEndTurn(_)
         | Op::HealDealt
         | Op::HealAttached(_)
         | Op::HandToDeckBottom(_)
