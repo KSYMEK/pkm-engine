@@ -31,6 +31,7 @@ pub(super) fn target_slots(
         | Target::MyMegaEx
         | Target::MyHpAtMost(_)
         | Target::MyAnyOfType(_)
+        | Target::MyAnyOfEither(..)
         | Target::MyNamed(_)
         | Target::MyWithTool(_) => (Side::Mine, owner, true, true),
         Target::MyActive => (Side::Mine, owner, true, false),
@@ -73,6 +74,9 @@ pub(super) fn target_slots(
                 }
                 Target::MyBenchOfTypeExcept(t, name) => {
                     passive::types(mon).contains(&t) && mon.top().name != name
+                }
+                Target::MyAnyOfEither(a, b) => {
+                    passive::types(mon).contains(&a) || passive::types(mon).contains(&b)
                 }
                 Target::MyWithTool(name) => mon.tool.is_some_and(|t| card(t).name == name),
                 _ => true,

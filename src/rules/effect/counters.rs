@@ -69,6 +69,9 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         // Up to `targets` different Pokémon its effects reach (Battle Cage, shields).
         Op::MultiplyCounters {
             targets, target, ..
+        }
+        | Op::CountersOnChosen {
+            targets, target, ..
         } if f.chosen.len() < targets as usize => {
             let mut slots =
                 reachable_counters(state, f, target_slots(state, f.owner, target, |_| true));
@@ -349,6 +352,11 @@ pub(super) fn apply(state: &mut State, owner: usize, op: Op, action: &Action) {
             }
             frame(state).chosen.push((p, *slot));
         }
+        (Op::CountersOnChosen { n, .. }, Action::ChooseSlot { side, slot }) => {
+            let p = side_player(*side, owner);
+            put_counters(state, p, *slot, n as u16);
+            frame(state).chosen.push((p, *slot));
+        }
         (_, Action::Done) => next_op(state),
         (_, other) => unreachable!("{other:?} is not an option of {op:?}"),
     }
@@ -359,7 +367,9 @@ pub(super) fn prompt(f: &EffectFrame, op: Op) -> (u8, u8) {
     let chosen = |t: Option<(usize, Slot)>| t.is_some() as u8;
     match op {
         Op::PlaceCounters(n, _) => (f.count, n),
-        Op::MultiplyCounters { targets, .. } => (f.chosen.len() as u8, targets),
+        Op::MultiplyCounters { targets, .. } | Op::CountersOnChosen { targets, .. } => {
+            (f.chosen.len() as u8, targets)
+        }
         // From, to, how many.
         Op::MoveCounters { .. } => (chosen(f.target) + chosen(f.target2), 3),
         _ => (0, 1),

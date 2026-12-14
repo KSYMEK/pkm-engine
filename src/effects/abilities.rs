@@ -5,7 +5,7 @@ use super::{
 };
 use crate::cards::EnergyType;
 use crate::cards::EnergyType::{
-    Colorless, Darkness, Fighting, Fire, Grass, Lightning, Metal, Water,
+    Colorless, Darkness, Fighting, Fire, Grass, Lightning, Metal, Psychic, Water,
 };
 use crate::state::Special;
 
@@ -1500,6 +1500,149 @@ pub(super) fn add_all(m: &mut Table) {
                     per: None,
                     target: Target::OppAny,
                 },
+            ],
+        ),
+    );
+    // Eevee ex: Rainbow DNA (the hook is `turn::legal_actions`, through `passive::rainbow_dna`)
+    add(
+        m,
+        "rainbow_dna_evolves_into_eevee_ex_lines",
+        "This Pokémon can evolve into any Pokémon ex that evolves from Eevee if you play it from your hand onto this Pokémon. (This Pokémon can't evolve during your first turn or the turn you play it.)",
+        ability(Trigger::Passive(Passive::EvolveIntoExFrom("Eevee")), vec![]),
+    );
+    // Jellicent ex: Oceanic Curse (the hook is `passive::hand_locked`)
+    add(
+        m,
+        "oceanic_curse_locks_items_and_tools",
+        "As long as this Pokémon is in the Active Spot, your opponent can't play any Item cards or Pokémon Tool cards from their hand.",
+        ability(Trigger::Passive(Passive::OppNoItemsOrTools), vec![]),
+    );
+    // Luxio: Fighting Roar (the hooks are `passive::evolve_window` and `passive::may_evolve_now`)
+    add(
+        m,
+        "fighting_roar_evolves_early_against_ex",
+        "If your opponent's Active Pokémon is a Pokémon ex, this Pokémon can evolve during your first turn or the turn you play it.",
+        ability(Trigger::Passive(Passive::EvolveEarlyAgainstEx), vec![]),
+    );
+    // Mamoswine ex: Mammoth Hauler
+    add(
+        m,
+        "mammoth_hauler_searches_a_pokemon",
+        "Once during your turn, you may search your deck for a Pokémon, reveal it, and put it into your hand. Then, shuffle your deck.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::DeckNotEmpty),
+                search(Zone::Deck, Filter::Pokemon, 1, Dest::Hand),
+                Op::ShuffleDeck,
+            ],
+        ),
+    );
+    // Oricorio ex: Excited Turbo
+    add(
+        m,
+        "excited_turbo_attaches_fire_to_bench",
+        "As often as you like during your turn, if you have any Fire Mega Evolution Pokémon ex in play, you may use this Ability. Attach a Basic Fire Energy card from your hand to 1 of your Benched Fire Pokémon.",
+        ability(
+            Trigger::Activated {
+                once_per_turn: false,
+                name_limit: None,
+            },
+            vec![
+                Op::Require(Cond::InPlay(Filter::MegaExOfType(Fire))),
+                Op::Require(Cond::InZone(Zone::Hand, Filter::BasicEnergyOfType(Fire))),
+                Op::Require(Cond::HasTarget(Target::MyBenchOfType(Fire))),
+                Op::AttachFromHand {
+                    max: 1,
+                    min: 1,
+                    filter: Filter::BasicEnergyOfType(Fire),
+                    target: Target::MyBenchOfType(Fire),
+                },
+            ],
+        ),
+    );
+    // Shuckle: Fermented Juice
+    add(
+        m,
+        "fermented_juice_heals_thirty",
+        "Once during your turn, if this Pokémon has any Grass Energy attached, you may use this Ability. Heal 30 damage from 1 of your Pokémon.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::ThisHasEnergy(Grass)),
+                Op::Require(Cond::HasHealTarget(Target::MyAny, false)),
+                Op::HealChosen {
+                    amount: 30,
+                    target: Target::MyAny,
+                    recover: false,
+                    energy_to_hand: false,
+                },
+            ],
+        ),
+    );
+    // Steven's Metagross ex: X-Boot
+    add(
+        m,
+        "x_boot_attaches_psychic_and_metal",
+        "Once during your turn, you may search your deck for a Basic Psychic Energy card, a Basic Metal Energy card, or 1 of each and attach them to your Psychic Pokémon and Metal Pokémon in any way you like. Then, shuffle your deck.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::DeckNotEmpty),
+                Op::AttachAny {
+                    zone: Zone::Deck,
+                    max: 1,
+                    min: 0,
+                    filter: Filter::BasicEnergyOfType(Psychic),
+                    target: Target::MyAnyOfEither(Psychic, Metal),
+                },
+                Op::AttachAny {
+                    zone: Zone::Deck,
+                    max: 1,
+                    min: 0,
+                    filter: Filter::BasicEnergyOfType(Metal),
+                    target: Target::MyAnyOfEither(Psychic, Metal),
+                },
+                Op::ShuffleDeck,
+            ],
+        ),
+    );
+    // Team Rocket's Crobat ex: Biting Spree
+    add(
+        m,
+        "biting_spree_counters_on_two",
+        "When you play this Pokémon from your hand to evolve 1 of your Pokémon during your turn, you may choose 2 of your opponent's Pokémon and put 2 damage counters on each of them.",
+        ability(
+            Trigger::OnEvolveFromHand { name_limit: None },
+            vec![Op::CountersOnChosen {
+                n: 2,
+                targets: 2,
+                target: Target::OppAny,
+            }],
+        ),
+    );
+    // Yanmega ex: Buzzing Boost
+    // ponytail: the window lasts until the end of the turn instead of firing the moment this Pokémon
+    // moves (it may be used later in the turn, and a Yanma that moved and then evolved qualifies);
+    // upgrade: a `Trigger::OnMoveToActive` offered after the frame.
+    add(
+        m,
+        "buzzing_boost_after_moving_to_active",
+        "Once during your turn, when this Pokémon moves from your Bench to the Active Spot, you may search your deck for up to 3 Basic Grass Energy cards and attach them to this Pokémon. Then, shuffle your deck.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::ThisMovedToActiveThisTurn),
+                Op::Require(Cond::ThisIsActive),
+                Op::Require(Cond::DeckNotEmpty),
+                Op::AttachAny {
+                    zone: Zone::Deck,
+                    max: 3,
+                    min: 0,
+                    filter: Filter::BasicEnergyOfType(Grass),
+                    target: Target::This,
+                },
+                Op::ShuffleDeck,
             ],
         ),
     );

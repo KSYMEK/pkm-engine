@@ -2,7 +2,7 @@
 //! Abilities that trigger when a Pokémon is played from the hand to evolve.
 
 use crate::common::*;
-use pkm_engine::actions::Action;
+use pkm_engine::actions::{Action, Side};
 use pkm_engine::cards::CardId;
 use pkm_engine::cards::EnergyType::{Psychic, Water};
 use pkm_engine::effects::PromptKind;
@@ -550,4 +550,206 @@ fn evolution_jammer_stops_evolving_from_hand() {
     assert_eq!((game.state.turn, game.state.current), (6, 1));
     assert!(can_evolve(&game));
     assert!(can_candy(&game));
+}
+
+fn eevee_ex() -> CardId {
+    print("PRE", "75")
+}
+fn sylveon_ex() -> CardId {
+    print("SSP", "86")
+}
+fn espeon() -> CardId {
+    print("30C", "69")
+}
+fn salvatore() -> CardId {
+    print("TEF", "160")
+}
+fn flutter_mane() -> CardId {
+    print("TEF", "78")
+}
+fn shinx() -> CardId {
+    print("POR", "26")
+}
+fn luxio() -> CardId {
+    print("POR", "27")
+}
+fn luxray() -> CardId {
+    print("POR", "28")
+}
+fn golbat() -> CardId {
+    print("DRI", "121")
+}
+fn crobat_ex() -> CardId {
+    print("DRI", "122")
+}
+fn battle_cage() -> CardId {
+    print("PFL", "85")
+}
+
+#[test]
+fn rainbow_dna_evolves_into_eevee_ex_lines() {
+    let evolve = |card| Action::Evolve {
+        card,
+        target: Slot::Active,
+    };
+    let can = |s: State, card| {
+        Game::from_state(s, 1)
+            .legal_actions()
+            .contains(&evolve(card))
+    };
+    // Turn 3, Eevee ex put into play on turn 1: a Pokémon ex that evolves from Eevee, not Espeon.
+    let mut s = ability_base();
+    s.players[0].active = Some(InPlay::new(eevee_ex(), 1));
+    s.players[0].hand = vec![sylveon_ex(), espeon()];
+    assert!(can(s.clone(), sylveon_ex()));
+    assert!(!can(s.clone(), espeon()));
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&evolve(sylveon_ex())).unwrap();
+    let top = game.state.players[0].active.as_ref().unwrap().top_card();
+    assert_eq!(top, sylveon_ex());
+    assert_eq!(
+        logged(&game, EventKind::Evolve),
+        vec![(0, Some(sylveon_ex()), 0)]
+    );
+
+    // Not the turn it was played, not in the owner's first turn.
+    let mut played = s.clone();
+    played.players[0].active = Some(InPlay::new(eevee_ex(), 3));
+    assert!(!can(played, sylveon_ex()));
+    let mut first = s.clone();
+    first.turn = 1;
+    assert!(!can(first, sylveon_ex()));
+
+    // Its Ability off (Flutter Mane on the opposing Active): no.
+    let mut off = s.clone();
+    off.players[1].active = Some(InPlay::new(flutter_mane(), 0));
+    assert!(!can(off, sylveon_ex()));
+
+    // Only from the hand: Salvatore (evolving from the deck) does not see Eevee ex as Eevee.
+    s.players[0].hand = vec![salvatore()];
+    s.players[0].deck = vec![water(), sylveon_ex()];
+    let mut game = Game::from_state(s, 1);
+    play_trainer(&mut game, salvatore());
+    assert_eq!(trainer_options(&game), (vec![], true));
+}
+
+#[test]
+fn fighting_roar_evolves_early_against_ex() {
+    let evolve = |target| Action::Evolve {
+        card: luxray(),
+        target,
+    };
+    let board = |turn, played, opp_active: CardId| {
+        let mut s = trainer_base(turn);
+        s.players[0].active = Some(InPlay::new(charmander(), 0));
+        s.players[0].bench = vec![InPlay::new(luxio(), played), InPlay::new(shinx(), played)];
+        s.players[0].hand = vec![luxray()];
+        s.players[1].active = Some(InPlay::new(opp_active, 0));
+        Game::from_state(s, 1)
+    };
+    // Player 0's first turn, Luxio put into play this turn, their Active is an ex: it evolves
+    // from the Bench; Shinx (no Ability, and Luxray does not evolve from it) does not.
+    let game = board(1, 1, dragapult());
+    assert!(game.legal_actions().contains(&evolve(Slot::Bench(0))));
+    assert!(!game.legal_actions().contains(&evolve(Slot::Bench(1))));
+    // The turn it was played, later in the game.
+    assert!(
+        board(5, 5, dragapult())
+            .legal_actions()
+            .contains(&evolve(Slot::Bench(0)))
+    );
+    // Against a Pokémon that is not an ex: no.
+    assert!(
+        !board(1, 1, charmander())
+            .legal_actions()
+            .contains(&evolve(Slot::Bench(0)))
+    );
+    assert!(
+        !board(5, 5, charmander())
+            .legal_actions()
+            .contains(&evolve(Slot::Bench(0)))
+    );
+    // Its Ability off: no.
+    let mut game = board(5, 5, flutter_mane());
+    game.state.players[1].active = Some(InPlay::new(flutter_mane(), 0));
+    assert!(!game.legal_actions().contains(&evolve(Slot::Bench(0))));
+    // Evolving it works.
+    let mut game = board(1, 1, dragapult());
+    game.step(&evolve(Slot::Bench(0))).unwrap();
+    assert_eq!(game.state.players[0].bench[0].top_card(), luxray());
+}
+
+#[test]
+fn biting_spree_counters_on_two() {
+    let opp_bench = || vec![InPlay::new(froakie(), 0), InPlay::new(charmander(), 0)];
+    let start = |bench: Vec<InPlay>, stadium: bool| {
+        let mut s = ability_base();
+        s.players[0].active = Some(InPlay::new(golbat(), 0));
+        s.players[0].hand = vec![crobat_ex()];
+        s.players[1].bench = bench;
+        if stadium {
+            s.stadium = Some((battle_cage(), 1));
+        }
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Evolve {
+            card: crobat_ex(),
+            target: Slot::Active,
+        })
+        .unwrap();
+        game
+    };
+    let theirs = |slot| choose_slot(Side::Theirs, slot);
+    // "You may": Yes or Done.
+    let mut game = start(opp_bench(), false);
+    assert_eq!(game.legal_actions(), vec![Action::Yes, Action::Done]);
+    game.step(&Action::Yes).unwrap();
+    assert_eq!(
+        effect_prompt(&game.state).map(|p| p.kind),
+        Some(PromptKind::PlaceCounters)
+    );
+    assert_eq!(
+        game.legal_actions(),
+        vec![
+            theirs(Slot::Active),
+            theirs(Slot::Bench(0)),
+            theirs(Slot::Bench(1))
+        ]
+    );
+    game.step(&theirs(Slot::Bench(1))).unwrap();
+    // A different Pokémon, no Done, 2 counters on each.
+    assert_eq!(
+        game.legal_actions(),
+        vec![theirs(Slot::Active), theirs(Slot::Bench(0))]
+    );
+    game.step(&theirs(Slot::Active)).unwrap();
+    assert!(in_main(&game));
+    let hit = |slot| game.state.players[1].slot(slot).unwrap().damage;
+    assert_eq!(
+        (hit(Slot::Active), hit(Slot::Bench(0)), hit(Slot::Bench(1))),
+        (20, 0, 20)
+    );
+    assert_eq!(logged(&game, EventKind::Counters).len(), 2);
+
+    // Done: nothing happens.
+    let mut game = start(opp_bench(), false);
+    game.step(&Action::Done).unwrap();
+    assert!(in_main(&game));
+    assert!(logged(&game, EventKind::Counters).is_empty());
+
+    // One Pokémon of theirs: one target, then it is over.
+    let mut game = start(vec![], false);
+    game.step(&Action::Yes).unwrap();
+    assert_eq!(game.legal_actions(), vec![theirs(Slot::Active)]);
+    game.step(&theirs(Slot::Active)).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[1].active.as_ref().unwrap().damage, 20);
+
+    // Battle Cage keeps the counters off their Bench.
+    let mut game = start(opp_bench(), true);
+    game.step(&Action::Yes).unwrap();
+    assert_eq!(game.legal_actions(), vec![theirs(Slot::Active)]);
+    game.step(&theirs(Slot::Active)).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[1].bench[0].damage, 0);
+    assert_eq!(game.state.players[1].bench[1].damage, 0);
 }

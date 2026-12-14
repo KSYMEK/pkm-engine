@@ -430,7 +430,8 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         | Op::HealChosen { .. }
         | Op::MoveCounters { .. }
         | Op::CountersOn { .. }
-        | Op::MultiplyCounters { .. } => counters::options(state, f, op),
+        | Op::MultiplyCounters { .. }
+        | Op::CountersOnChosen { .. } => counters::options(state, f, op),
         Op::DamageTo { .. }
         | Op::MayDiscardEnergyForBonus { .. }
         | Op::CopyBenchAttack(_)
@@ -554,9 +555,10 @@ pub fn effect_prompt(state: &State) -> Option<EffectPrompt> {
     }
     // Choices this step took so far, and the most it takes.
     let (count, max) = match op {
-        Op::PlaceCounters(..) | Op::MoveCounters { .. } | Op::MultiplyCounters { .. } => {
-            counters::prompt(f, op)
-        }
+        Op::PlaceCounters(..)
+        | Op::MoveCounters { .. }
+        | Op::MultiplyCounters { .. }
+        | Op::CountersOnChosen { .. } => counters::prompt(f, op),
         Op::DiscardFromHand { .. }
         | Op::DiscardUpTo { .. }
         | Op::OppDiscards(_)
@@ -1167,7 +1169,8 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             | Op::MoveCounters { .. }
             | Op::PlaceCounters(..)
             | Op::CountersOn { .. }
-            | Op::MultiplyCounters { .. },
+            | Op::MultiplyCounters { .. }
+            | Op::CountersOnChosen { .. },
             _,
         ) => counters::apply(state, owner, op, action),
         (

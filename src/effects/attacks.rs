@@ -395,6 +395,20 @@ pub(super) fn add_all(m: &mut Table) {
             },
         ]),
     );
+    // Mimikyu ex JTG 69: Mischievous Hands
+    add(
+        m,
+        "mimikyu_ex_counters_on_two",
+        "Choose 2 of your opponent's Pokémon and put 3 damage counters on each of them.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::CountersOnChosen {
+                n: 3,
+                targets: 2,
+                target: Target::OppAny,
+            },
+        ]),
+    );
     // Arboliva ex DRI 23: Oil Salvo and Aroma Shot
     add(
         m,

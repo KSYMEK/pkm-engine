@@ -181,7 +181,9 @@ fn can_play_trainer(state: &State, c: CardId) -> bool {
     let (d, me) = (card(c), state.current);
     // A fossil (an Item with a passive rule) is played with `PlayBasic`, not as a Trainer.
     let allowed = if d.has_subtype("Item") {
-        e.trigger == Trigger::Play && state.item_lock_turn[me] != state.turn
+        e.trigger == Trigger::Play
+            && state.item_lock_turn[me] != state.turn
+            && !passive::hand_locked(state, me, c)
     } else if d.has_subtype("Supporter") {
         e.trigger == Trigger::Play
             && state.flags.supporter.is_none()
@@ -263,9 +265,14 @@ pub(super) fn legal_actions(state: &State) -> Vec<Action> {
         for c in unique_in_hand(state, benchable) {
             out.push(Action::PlayBasic(c));
         }
-        // An Antique fossil is an Item: Itchy Pollen stops it.
+        // An Antique fossil is an Item: Itchy Pollen and Oceanic Curse stop it.
         let item_ok = state.item_lock_turn[state.current] != state.turn;
-        for c in unique_in_hand(state, |c| item_ok && passive::is_fossil(state, c)) {
+        let fossil = |c| {
+            item_ok
+                && passive::is_fossil(state, c)
+                && !passive::hand_locked(state, state.current, c)
+        };
+        for c in unique_in_hand(state, fossil) {
             out.push(Action::PlayBasic(c));
         }
     }
@@ -291,8 +298,13 @@ pub(super) fn legal_actions(state: &State) -> Vec<Action> {
             }
         }
     }
-    // A Pokémon Tool is not an Item: Itchy Pollen does not stop it.
-    for c in unique_in_hand(state, |c| card(c).has_subtype("Pokémon Tool") && allowed(c)) {
+    // A Pokémon Tool is not an Item: Itchy Pollen does not stop it, Oceanic Curse does.
+    let tool = |c: CardId| {
+        card(c).has_subtype("Pokémon Tool")
+            && allowed(c)
+            && !passive::hand_locked(state, state.current, c)
+    };
+    for c in unique_in_hand(state, tool) {
         for target in in_play_slots(state) {
             if me.slot(target).is_some_and(|m| m.tool.is_none()) {
                 out.push(Action::AttachTool { card: c, target });
@@ -307,7 +319,7 @@ pub(super) fn legal_actions(state: &State) -> Vec<Action> {
             let mon = me.slot(target).expect("slot is in play");
             if state.evolve_lock_turn[state.current] != state.turn
                 && passive::evolve_window(state, mon)
-                && evolves_onto(c, mon)
+                && (evolves_onto(c, mon) || passive::rainbow_dna(state, state.current, target, c))
                 && passive::may_evolve_now(state, mon, c)
             {
                 out.push(Action::Evolve { card: c, target });

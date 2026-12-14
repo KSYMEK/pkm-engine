@@ -7,8 +7,8 @@ use pkm_engine::state::{EventKind, InPlay, Slot};
 use pkm_engine::testing::{energy, in_main, logged, options, print};
 
 use crate::common::{
-    ability_base, can_use, charmander, choose_slot, kangaskhan, mine_slot, sorted, use_ability,
-    water,
+    ability_base, can_use, charmander, choose_slot, froakie, kangaskhan, mine_slot, sorted,
+    use_ability, water,
 };
 
 fn talonflame() -> CardId {
@@ -385,4 +385,62 @@ fn bloodmoon_ursaluna_attaches_two_fighting_from_hand() {
     let mut game = Game::from_state(s, 1);
     game.step(&Action::PlayBasic(ursaluna)).unwrap();
     assert!(in_main(&game));
+}
+
+fn oricorio_ex() -> CardId {
+    print("PFL", "18")
+}
+
+fn mega_charizard_x() -> CardId {
+    print("PFL", "13")
+}
+
+#[test]
+fn excited_turbo_attaches_fire_to_bench() {
+    let fire = energy(EnergyType::Fire);
+    let board = |bench: Vec<InPlay>, hand: Vec<CardId>| {
+        let mut s = ability_base();
+        s.players[0].active = Some(InPlay::new(oricorio_ex(), 0));
+        s.players[0].bench = bench;
+        s.players[0].hand = hand;
+        Game::from_state(s, 1)
+    };
+    let bench = || {
+        vec![
+            InPlay::new(mega_charizard_x(), 0),
+            InPlay::new(froakie(), 0),
+            InPlay::new(charmander(), 0),
+        ]
+    };
+    let mut game = board(bench(), vec![fire, fire, fire, water()]);
+    assert!(can_use(&game, Slot::Active));
+    // Twice in a turn ("as often as you like"), only on a Benched Fire Pokémon.
+    for _ in 0..2 {
+        game.step(&use_ability(Slot::Active)).unwrap();
+        // The Pokémon first (only Fire ones on the Bench), then the card.
+        assert_eq!(
+            game.legal_actions(),
+            vec![mine_slot(Slot::Bench(0)), mine_slot(Slot::Bench(2))]
+        );
+        game.step(&mine_slot(Slot::Bench(2))).unwrap();
+        assert_eq!(game.legal_actions(), vec![Action::ChooseCard(fire)]);
+        game.step(&Action::ChooseCard(fire)).unwrap();
+        assert!(in_main(&game));
+    }
+    let me = &game.state.players[0];
+    assert_eq!(me.bench[2].energy, vec![fire, fire]);
+    assert!(me.bench[1].energy.is_empty());
+    assert_eq!(me.hand, vec![fire, water()]);
+    // The attachment for the turn is still there.
+    assert!(!game.state.flags.energy_attached);
+    assert!(game.legal_actions().contains(&Action::AttachEnergy {
+        card: fire,
+        target: Slot::Bench(0)
+    }));
+
+    // No Fire Mega Evolution ex in play: not offered.
+    let no_mega = vec![InPlay::new(froakie(), 0), InPlay::new(charmander(), 0)];
+    assert!(!can_use(&board(no_mega, vec![fire]), Slot::Active));
+    // No Basic Fire Energy in hand: not offered.
+    assert!(!can_use(&board(bench(), vec![water()]), Slot::Active));
 }

@@ -733,3 +733,29 @@ fn grimsleys_move_look_is_private() {
         assert_eq!(benched, vec![token(pawniard)]);
     }
 }
+
+#[test]
+fn x_boot_search_is_private() {
+    let metagross = print("DRI", "145");
+    let (psychic, metal) = (energy(EnergyType::Psychic), energy(EnergyType::Metal));
+    let mut s = observe_base(3);
+    s.players[0].bench.push(InPlay::new(metagross, 0));
+    s.players[0].bench.push(InPlay::new(froakie(), 0));
+    s.players[0].deck = vec![psychic, metal, froakie()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::UseAbility {
+        slot: Slot::Bench(0),
+        index: 0,
+    })
+    .unwrap();
+    let (mine, theirs) = (game.observe(0), game.observe(1));
+    // The searcher sees the candidates and the deck; the opponent sees neither.
+    assert_eq!(mine.choices[0], token(psychic));
+    assert!(mine.deck_cards.iter().any(|&c| c != 0));
+    assert_eq!(theirs.choices, [0; 64]);
+    assert!(theirs.deck_cards.iter().all(|&c| c == 0));
+    // Nothing is revealed: the search does not say "reveal".
+    let reveal = EventKind::Reveal as i32 + 1;
+    assert!(mine.events.iter().all(|r| r[0] != reveal));
+    assert!(theirs.events.iter().all(|r| r[0] != reveal));
+}

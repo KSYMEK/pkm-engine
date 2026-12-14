@@ -154,11 +154,46 @@ fn locate(state: &State, mon: &InPlay) -> Option<(usize, Slot)> {
     None
 }
 
-/// Does `mon` have a working Eevee Ability (`EvolveFirstTurnOrPlayed`, only in the Active Spot)?
+/// Does `mon` have a working Ability that lets it evolve early: Eevee's (`EvolveFirstTurnOrPlayed`,
+/// only in the Active Spot) or Luxio's (`EvolveEarlyAgainstEx`, anywhere, while the opponent's
+/// Active is a Pokémon ex)?
 fn evolves_early(state: &State, mon: &InPlay) -> bool {
-    passives(mon).contains(&Passive::EvolveFirstTurnOrPlayed)
-        && locate(state, mon)
-            .is_some_and(|(owner, slot)| slot == Slot::Active && abilities_on(state, owner, slot))
+    let Some((owner, slot)) = locate(state, mon) else {
+        return false;
+    };
+    if !abilities_on(state, owner, slot) {
+        return false;
+    }
+    let vs_ex = state.players[1 - owner]
+        .active
+        .as_ref()
+        .is_some_and(|m| m.top().has_subtype("ex"));
+    (slot == Slot::Active && passives(mon).contains(&Passive::EvolveFirstTurnOrPlayed))
+        || (vs_ex && passives(mon).contains(&Passive::EvolveEarlyAgainstEx))
+}
+
+/// May card `c` from the hand evolve the Pokémon at (`player`, `slot`) through its Ability
+/// (Eevee ex's Rainbow DNA): `c` is a Pokémon ex that evolves from the named Pokémon. Only the
+/// Evolve action asks it; `turn::evolves_onto` stays the printed name rule of every other path.
+pub(crate) fn rainbow_dna(state: &State, player: usize, slot: Slot, c: CardId) -> bool {
+    let Some(mon) = state.players[player].slot(slot) else {
+        return false;
+    };
+    abilities_on(state, player, slot)
+        && card(c).has_subtype("ex")
+        && passives(mon).iter().any(|p| {
+            matches!(p, Passive::EvolveIntoExFrom(name)
+                if card(c).evolves_from.as_deref() == Some(*name))
+        })
+}
+
+/// Can `player` not play the card `c` from their hand: an Item (an Antique fossil too) or a
+/// Pokémon Tool while the opponent's Active has a working Oceanic Curse. The one gate:
+/// `turn::can_play_trainer`, the fossil's `PlayBasic` and `AttachTool` ask it.
+pub(crate) fn hand_locked(state: &State, player: usize, c: CardId) -> bool {
+    let d = card(c);
+    (d.has_subtype("Item") || d.has_subtype("Pokémon Tool"))
+        && has_passive(state, 1 - player, Slot::Active, Passive::OppNoItemsOrTools)
 }
 
 /// The turn limit of evolving: not in a player's first turn (turns 1 and 2), unless `mon` has a

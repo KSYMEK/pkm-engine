@@ -639,3 +639,180 @@ fn drilbur_discards_fighting_energy_from_deck() {
     assert!(game.state.players[0].discard.is_empty());
     assert_eq!(shuffles(&game), 1);
 }
+
+fn mamoswine_ex() -> CardId {
+    print("JTG", "79")
+}
+
+fn metagross_ex() -> CardId {
+    print("DRI", "145")
+}
+
+fn frillish() -> CardId {
+    print("WHT", "44")
+}
+
+fn yanmega_ex() -> CardId {
+    print("DRI", "3")
+}
+
+#[test]
+fn mammoth_hauler_searches_a_pokemon() {
+    let mut s = ability_base();
+    s.players[0].bench.push(InPlay::new(mamoswine_ex(), 0));
+    let fire = energy(EnergyType::Fire);
+    s.players[0].deck = vec![water(), fire, froakie(), lillie(), charmander()];
+    let mut game = Game::from_state(s, 1);
+    assert!(can_use(&game, Slot::Bench(0)));
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    // Any Pokémon, and Done (the deck is hidden): no Trainer, no Energy.
+    assert_eq!(
+        options(&game),
+        (sorted(vec![froakie(), charmander()]), true)
+    );
+    game.step(&Action::ChooseCard(froakie())).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.hand, vec![froakie()]);
+    assert_eq!(me.deck.len(), 4);
+    assert_eq!(logged(&game, EventKind::Shuffle), vec![(0, None, 0)]);
+    // "reveal it": public.
+    assert!(game.state.events.iter().any(|e| e.kind == EventKind::Reveal
+        && e.private_to.is_none()
+        && e.card == Some(froakie())));
+    // Once per turn.
+    assert!(!can_use(&game, Slot::Bench(0)));
+
+    // An empty deck: not offered.
+    let mut s = ability_base();
+    s.players[0].bench.push(InPlay::new(mamoswine_ex(), 0));
+    s.players[0].deck.clear();
+    assert!(!can_use(&Game::from_state(s, 1), Slot::Bench(0)));
+}
+
+fn x_boot_board(deck: Vec<CardId>) -> Game {
+    let mut s = ability_base();
+    s.players[0].bench = vec![
+        InPlay::new(metagross_ex(), 0),
+        InPlay::new(frillish(), 0),
+        InPlay::new(froakie(), 0),
+    ];
+    s.players[0].deck = deck;
+    Game::from_state(s, 1)
+}
+
+#[test]
+fn x_boot_attaches_psychic_and_metal() {
+    let (psychic, metal) = (energy(EnergyType::Psychic), energy(EnergyType::Metal));
+    let deck = vec![water(), psychic, metal, psychic];
+    let mut game = x_boot_board(deck.clone());
+    assert!(can_use(&game, Slot::Bench(0)));
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    // First a Basic Psychic Energy (or Done): the deck is hidden.
+    assert_eq!(
+        game.legal_actions(),
+        vec![Action::ChooseCard(psychic), Action::Done]
+    );
+    game.step(&Action::ChooseCard(psychic)).unwrap();
+    // Only Psychic and Metal Pokémon: not Froakie, not the Active Charmander.
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine(Slot::Bench(0)), mine(Slot::Bench(1))]
+    );
+    game.step(&mine(Slot::Bench(1))).unwrap();
+    // Then a Basic Metal Energy.
+    assert_eq!(
+        game.legal_actions(),
+        vec![Action::ChooseCard(metal), Action::Done]
+    );
+    game.step(&Action::ChooseCard(metal)).unwrap();
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine(Slot::Bench(0)), mine(Slot::Bench(1))]
+    );
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.bench[1].energy, vec![psychic]);
+    assert_eq!(me.bench[0].energy, vec![metal]);
+    assert!(me.bench[2].energy.is_empty());
+    assert_eq!(sorted(me.deck.clone()), sorted(vec![water(), psychic]));
+    assert_eq!(logged(&game, EventKind::Shuffle), vec![(0, None, 0)]);
+    assert!(!can_use(&game, Slot::Bench(0)));
+
+    // Done after the first Energy: only 1 attached, still shuffled.
+    let mut game = x_boot_board(deck.clone());
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    game.step(&Action::ChooseCard(psychic)).unwrap();
+    game.step(&mine(Slot::Bench(1))).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].bench[1].energy, vec![psychic]);
+    assert!(game.state.players[0].bench[0].energy.is_empty());
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+
+    // Nothing to find: it is offered with a non-empty deck, and attaches nothing.
+    let mut game = x_boot_board(vec![water(), water()]);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    game.step(&Action::Done).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert!(in_main(&game));
+
+    // An empty deck: not offered.
+    assert!(!can_use(&x_boot_board(vec![]), Slot::Bench(0)));
+}
+
+#[test]
+fn buzzing_boost_after_moving_to_active() {
+    let grass = energy(EnergyType::Grass);
+    let board = |active_yanmega: bool| {
+        let mut s = ability_base();
+        let mut charmander_mon = InPlay::new(charmander(), 0);
+        charmander_mon.energy = vec![water(), water()];
+        let yanmega = InPlay::new(yanmega_ex(), 0);
+        if active_yanmega {
+            s.players[0].active = Some(yanmega);
+            s.players[0].bench = vec![charmander_mon];
+        } else {
+            s.players[0].active = Some(charmander_mon);
+            s.players[0].bench = vec![yanmega];
+        }
+        s.players[0].deck = vec![water(), grass, grass, grass, grass];
+        Game::from_state(s, 1)
+    };
+    // On the Bench: no. Active since before the turn (no move): no.
+    assert!(!can_use(&board(false), Slot::Bench(0)));
+    assert!(!can_use(&board(true), Slot::Active));
+
+    // Retreat to the Active Spot: up to 3 Basic Grass Energy on it.
+    let mut game = board(false);
+    game.step(&Action::Retreat { to: 0 }).unwrap();
+    assert!(can_use(&game, Slot::Active));
+    game.step(&use_ability(Slot::Active)).unwrap();
+    assert_eq!(
+        game.legal_actions(),
+        vec![Action::ChooseCard(grass), Action::Done]
+    );
+    for _ in 0..3 {
+        game.step(&Action::ChooseCard(grass)).unwrap();
+    }
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.active.as_ref().unwrap().energy, vec![grass; 3]);
+    assert_eq!(sorted(me.deck.clone()), sorted(vec![water(), grass]));
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    // Once per turn.
+    assert!(!can_use(&game, Slot::Active));
+
+    // Fewer than 3 with Done.
+    let mut game = board(false);
+    game.step(&Action::Retreat { to: 0 }).unwrap();
+    game.step(&use_ability(Slot::Active)).unwrap();
+    game.step(&Action::ChooseCard(grass)).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(
+        game.state.players[0].active.as_ref().unwrap().energy,
+        vec![grass]
+    );
+}

@@ -1740,3 +1740,94 @@ fn mortal_shuriken_places_six_counters() {
     dry.players[0].hand = vec![fire];
     assert!(!can_use(&Game::from_state(dry, 1), Slot::Active));
 }
+
+fn jellicent_ex() -> CardId {
+    print("WHT", "45")
+}
+
+fn shuckle() -> CardId {
+    print("MEG", "11")
+}
+
+#[test]
+fn oceanic_curse_locks_items_and_tools() {
+    let (ultra_ball, helmet, boss, cover) = (
+        print("MEG", "131"),
+        print("TWM", "158"),
+        print("MEG", "114"),
+        print("SCR", "129"),
+    );
+    let cage = print("PFL", "85");
+    let board = |opp_active: CardId, opp_bench: Vec<InPlay>| {
+        let mut s = ability_base();
+        s.players[0].hand = vec![ultra_ball, helmet, boss, cover, cage, water(), water()];
+        s.players[1].active = Some(InPlay::new(opp_active, 0));
+        s.players[1].bench = opp_bench;
+        Game::from_state(s, 1)
+    };
+    let tool = Action::AttachTool {
+        card: helmet,
+        target: Slot::Active,
+    };
+    let playable = |game: &Game| {
+        let acts = game.legal_actions();
+        [
+            acts.contains(&Action::PlayTrainer(ultra_ball)),
+            acts.contains(&tool),
+            acts.contains(&Action::PlayBasic(cover)),
+            acts.contains(&Action::PlayTrainer(boss)),
+            acts.contains(&Action::PlayTrainer(cage)),
+        ]
+    };
+    let bench = || vec![InPlay::new(froakie(), 0)];
+    // Without the Ability everything is playable: Item, Tool, fossil, Supporter, Stadium.
+    assert_eq!(playable(&board(charmander(), bench())), [true; 5]);
+    // Jellicent ex in the Active Spot: no Item (fossils too), no Tool; Supporter and Stadium yes.
+    let game = board(jellicent_ex(), bench());
+    assert_eq!(playable(&game), [false, false, false, true, true]);
+    // On the Bench: no lock.
+    let game = board(charmander(), vec![InPlay::new(jellicent_ex(), 0)]);
+    assert_eq!(playable(&game), [true; 5]);
+    // Its Ability off (Flutter Mane's Midnight Fluttering on the opposing Active): no lock.
+    let mut game = board(jellicent_ex(), bench());
+    game.state.players[0].active = Some(InPlay::new(flutter_mane(), 0));
+    assert_eq!(playable(&game), [true; 5]);
+    // It only locks the opponent: their own Jellicent ex does not stop them.
+    let mut s = ability_base();
+    s.players[0].active = Some(InPlay::new(jellicent_ex(), 0));
+    s.players[0].hand = vec![ultra_ball, water(), water()];
+    let game = Game::from_state(s, 1);
+    assert!(
+        game.legal_actions()
+            .contains(&Action::PlayTrainer(ultra_ball))
+    );
+}
+
+#[test]
+fn fermented_juice_heals_thirty() {
+    let grass = energy(EnergyType::Grass);
+    let board = |energy: Vec<CardId>, damage: u16| {
+        let mut s = ability_base();
+        let mut mon = InPlay::new(shuckle(), 0);
+        mon.energy = energy;
+        s.players[0].active = Some(mon);
+        let mut hurt = InPlay::new(froakie(), 0);
+        hurt.damage = damage;
+        s.players[0].bench = vec![hurt];
+        Game::from_state(s, 1)
+    };
+    let mut game = board(vec![grass], 50);
+    assert!(can_use(&game, Slot::Active));
+    game.step(&use_ability(Slot::Active)).unwrap();
+    // Only a damaged Pokémon of mine.
+    assert_eq!(game.legal_actions(), vec![mine_slot(Slot::Bench(0))]);
+    game.step(&mine_slot(Slot::Bench(0))).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(damage_on(&game, 0, Slot::Bench(0)), 20);
+    // Once per turn.
+    assert!(!can_use(&game, Slot::Active));
+    // Without a Grass Energy: not offered.
+    assert!(!can_use(&board(vec![water()], 50), Slot::Active));
+    // Nothing damaged: not offered.
+    assert!(!can_use(&board(vec![grass], 0), Slot::Active));
+}

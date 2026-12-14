@@ -517,3 +517,52 @@ fn extended_damagriiigus_moves_all_counters() {
     assert_eq!(damage_on(&game, 0, Slot::Bench(1)), 70);
     assert_eq!(damage_on(&game, 1, Slot::Active), 0);
 }
+
+#[test]
+fn mimikyu_ex_counters_on_two() {
+    // Mimikyu ex JTG 69 Mischievous Hands (index 0): 3 counters on each of 2 of their Pokémon.
+    let mimikyu = print("JTG", "69");
+    let bench = || vec![mon(charmander()), mon(froakie())];
+    let mut game = go(duel(mimikyu, &[Psychic, Psychic], bench()), 0);
+    assert_eq!(
+        effect_prompt(&game.state).map(|p| p.kind),
+        Some(PromptKind::PlaceCounters)
+    );
+    assert_eq!(
+        game.legal_actions(),
+        vec![
+            theirs(Slot::Active),
+            theirs(Slot::Bench(0)),
+            theirs(Slot::Bench(1))
+        ]
+    );
+    game.step(&theirs(Slot::Bench(1))).unwrap();
+    // Two different Pokémon: the first is not offered again, and there is no Done.
+    assert_eq!(
+        game.legal_actions(),
+        vec![theirs(Slot::Active), theirs(Slot::Bench(0))]
+    );
+    game.step(&theirs(Slot::Active)).unwrap();
+    assert_eq!(
+        counters(&game),
+        vec![(1, Some(froakie()), 30), (1, Some(kangaskhan()), 30)]
+    );
+    assert!(in_main(&game));
+    assert_eq!(game.state.turn, 4);
+    assert_eq!(damage_on(&game, 1, Slot::Bench(0)), 0);
+
+    // An empty Bench: one target only.
+    let mut game = go(duel(mimikyu, &[Psychic, Psychic], vec![]), 0);
+    assert_eq!(game.legal_actions(), vec![theirs(Slot::Active)]);
+    game.step(&theirs(Slot::Active)).unwrap();
+    assert_eq!(counters(&game), vec![(1, Some(kangaskhan()), 30)]);
+    assert_eq!(game.state.turn, 4);
+
+    // Battle Cage: only their Active.
+    let mut s = duel(mimikyu, &[Psychic, Psychic], bench());
+    s.stadium = Some((battle_cage(), 1));
+    let mut game = go(s, 0);
+    assert_eq!(game.legal_actions(), vec![theirs(Slot::Active)]);
+    game.step(&theirs(Slot::Active)).unwrap();
+    assert_eq!(counters(&game).len(), 1);
+}

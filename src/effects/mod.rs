@@ -137,6 +137,8 @@ pub enum Target {
     /// The owner's Pokémon (Active or Bench) with a Tool of exactly this name attached (Mega
     /// Rayquaza Cap's Delta Gift).
     MyWithTool(&'static str),
+    /// The owner's Pokémon (Active or Bench) of either type (`passive::types`; Steven's Metagross ex).
+    MyAnyOfEither(EnergyType, EnergyType),
 }
 
 /// What a turn marker on a Pokémon does during the turn it applies (`state::Marker`).
@@ -1044,6 +1046,15 @@ pub enum Op {
     /// less damage from attacks (`State::team_takes_less`, read by `passive::damage_taken`; not
     /// observed) (Iron Defender, Jasmine's Gaze).
     TeamTakesLessNextTurn(Filter, u16),
+    /// Choice (`PromptKind::PlaceCounters`): up to `targets` different Pokémon of `target`
+    /// (`OppAny`) that its effects reach; `n` damage counters on each as they are chosen. No `Done`:
+    /// it asks for fewer only when fewer Pokémon are reachable (Crobat ex's Biting Spree, Mimikyu
+    /// ex).
+    CountersOnChosen {
+        n: u8,
+        targets: u8,
+        target: Target,
+    },
 }
 
 /// What an effect decision asks for (`decision[2]` = kind + 1, see docs/interface.md). The order
@@ -1149,7 +1160,7 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         Op::SwitchHealEx(_) => PromptKind::SwitchMine,
         Op::DiscardEnergyThis { .. } | Op::EnergyToHand(_) => PromptKind::DiscardEnergy,
         Op::MoveEnergy { .. } | Op::MoveEnergyAnyToThis(_) => PromptKind::MoveEnergy,
-        Op::MultiplyCounters { .. } => PromptKind::PlaceCounters,
+        Op::MultiplyCounters { .. } | Op::CountersOnChosen { .. } => PromptKind::PlaceCounters,
         Op::DamageRepeat { .. } => PromptKind::DamageTo,
         Op::MarkChosen { .. } => PromptKind::Heal,
         Op::Devolve(_) => PromptKind::Heal,
@@ -1691,6 +1702,17 @@ pub enum Passive {
     /// Tool: a printed rule that does nothing there: the Mega Evolution ex Rule on Mega Rayquaza
     /// Cap (the holder keeps its own Prize count, `knockout::prizes_for`).
     NoEffect,
+    /// Ability: this Pokémon can evolve into a Pokémon ex that evolves from the named Pokémon when
+    /// that card is played from the hand (Eevee ex's Rainbow DNA; `passive::rainbow_dna`, read by
+    /// the Evolve action only).
+    EvolveIntoExFrom(&'static str),
+    /// Ability: while the opponent's Active is a Pokémon ex, this Pokémon can evolve in its owner's
+    /// first turn and the turn it was put into play (Luxio's Fighting Roar; `passive::evolves_early`).
+    EvolveEarlyAgainstEx,
+    /// Ability: while this Pokémon is Active, its opponent can't play Item cards (fossils too) or
+    /// attach Pokémon Tool cards from their hand (Jellicent ex's Oceanic Curse;
+    /// `passive::hand_locked`).
+    OppNoItemsOrTools,
 }
 
 #[derive(Debug)]
