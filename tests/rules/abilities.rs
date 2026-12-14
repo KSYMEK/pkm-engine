@@ -3741,4 +3741,48 @@ fn mentally_calm_keeps_energy_and_evolution_cards_out_of_the_hand() {
     assert_eq!(game.state.turn, 4);
     assert_eq!(game.state.players[0].bench[0].top_card(), froakie());
     assert!(game.state.players[0].hand.is_empty());
+
+    // Chien-Pao's Icicle Loop (an Energy to the hand, no "may"): the damage, the Energy stays.
+    let chien = with_energy(print("SSP", "56"), &[EnergyType::Water; 3]);
+    let mut s = setup(chien, InPlay::new(kangaskhan(), 0));
+    s.players[1].bench = vec![milotic()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.state.turn, 4);
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 120)]);
+    let me = &game.state.players[0];
+    assert_eq!(me.active.as_ref().unwrap().energy, vec![water(); 3]);
+    assert!(me.hand.is_empty());
+    assert!(logged(&game, EventKind::ToHand).is_empty());
+
+    // Chill Teaser Toy (their Energy into their hand) can't be played next to my Milotic.
+    let mut s = blank_state(2, 0);
+    s.players[0].active = Some(InPlay::new(charmander(), 0));
+    s.players[0].hand = vec![chill_teaser_toy()];
+    s.players[1].active = Some(in_play(charmander(), &[water()]));
+    for pl in &mut s.players {
+        pl.deck = vec![water(); 10];
+    }
+    let toy = Action::PlayTrainer(chill_teaser_toy());
+    assert!(
+        Game::from_state(s.clone(), 1)
+            .legal_actions()
+            .contains(&toy)
+    );
+    s.players[0].bench = vec![milotic()];
+    assert!(!Game::from_state(s, 1).legal_actions().contains(&toy));
+
+    // Espathra's Mystical Eyes next to my Milotic: nothing to choose, Drakloak stays evolved.
+    let espathra = with_energy(print("SSP", "95"), &[EnergyType::Psychic]);
+    let (dreepy, drakloak) = (print("TWM", "128"), drakloak());
+    let mut s = setup(espathra, evolved(&[dreepy, drakloak], &[]));
+    s.players[0].bench = vec![milotic()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.state.turn, 4);
+    let theirs = &game.state.players[1];
+    assert_eq!(
+        theirs.active.as_ref().unwrap().cards,
+        vec![dreepy, drakloak]
+    );
 }

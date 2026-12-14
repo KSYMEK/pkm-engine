@@ -100,17 +100,14 @@ pub(crate) fn put_on_bench(state: &mut State, player: usize, mon: InPlay) -> boo
     // Risky Ruins: 2 damage counters (no Weakness/Resistance) on a Basic non-Darkness Pokémon
     // benched during its owner's turn. Knockouts are resolved before anything else can trigger.
     let mut survived = true;
+    let new = state.players[player].bench.last().expect("just pushed");
     if state
         .stadium
         .is_some_and(|(s, _)| card(s).name == "Risky Ruins")
         && state.turn > 0
         && player == state.current
-        && passive::plays_as_basic(state.players[player].bench.last().expect("just pushed"))
-        && !passive::types(
-            state,
-            state.players[player].bench.last().expect("just pushed"),
-        )
-        .contains(&EnergyType::Darkness)
+        && passive::plays_as_basic(new)
+        && !passive::types(state, new).contains(&EnergyType::Darkness)
     {
         let mon = state.players[player].bench.last_mut().expect("just pushed");
         mon.damage += 20;

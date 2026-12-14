@@ -357,6 +357,9 @@ pub(crate) fn can_start(state: &State, owner: usize, source: &Source, ops: &[Op]
 
 /// Would `op` put cards from play into a hand Milotic locks (`passive::in_play_to_hand_locked`)?
 /// For `can_start` and `MayFor`; the ops check the lock themselves too.
+// ponytail: only the ops a program starts with or a `MayFor` covers today; `DevolveToHand`,
+// `HealChosen { energy_to_hand }`, `MayHeldToHand` and the `My*` targets of `EnergyToHandFrom` /
+// `DevolveChosenToHand` are gated only in their own op. Add an arm when a program needs one.
 fn to_locked_hand(state: &State, owner: usize, op: Op) -> bool {
     let locked = |p| passive::in_play_to_hand_locked(state, p);
     match op {
@@ -1528,17 +1531,17 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
         // `Done` declines; `Yes` uses the Ability (marks it used, then runs it).
         if *action == Action::Yes {
             // Like `start`: the leading `Require`s were checked when the offer was made.
-            let f = frame(state);
-            f.offer = false;
-            f.pc = requires(&source);
-            // The offer was the "you may": a leading `MayFor` asks only when the program runs
-            // unoffered (Flygon's Knock Out frame).
-            if let Some(Op::MayFor { bonus: 0, .. }) = ops(&source).get(f.pc as usize) {
-                f.pc += 1;
-            }
             let Source::Ability { slot, card, index } = source else {
                 unreachable!("only Abilities are offered")
             };
+            let f = frame(state);
+            f.offer = false;
+            f.pc = requires(&source);
+            // Flygon: the offer was the "you may"; its program's leading `MayFor` asks only on
+            // its Knock Out frame.
+            if ability_trigger(card, index) == Some(Trigger::OnEvolveOrKnockedOut) {
+                f.pc += 1;
+            }
             mark_used(state, owner, slot, card, index);
             run(state, rng);
         } else {

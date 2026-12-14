@@ -123,9 +123,9 @@ fn printed_types(mon: &InPlay) -> &'static [EnergyType] {
     }
 }
 
-/// The types of `mon`, the one function every type check reads: the printed types, or those an
-/// Ability gives it while the Ability works (`abilities_on`; Carbink, Scovillain ex) or while a
-/// Tool is attached (Iron Treads; Jamming Tower does not matter, the Ability only asks for the Tool). A Pokémon outside `state` has its printed types.
+/// The types of `mon`, the one type check: the printed types, or those its Ability gives while
+/// the Ability works (`abilities_on`; Carbink, Scovillain ex; Iron Treads with its Tool, Jamming
+/// Tower or not). A Pokémon outside `state` has its printed types.
 pub(crate) fn types(state: &State, mon: &InPlay) -> &'static [EnergyType] {
     for p in passives(mon) {
         let given = match *p {
@@ -158,10 +158,7 @@ pub(crate) fn fits_mon(state: &State, f: Filter, mon: &InPlay) -> bool {
         Filter::EvolutionOfType(t) => {
             fits(Filter::Evolution, mon.top_card()) && types(state, mon).contains(&t)
         }
-        Filter::MegaExOfType(t) => {
-            let top = mon.top();
-            top.has_subtype("MEGA") && top.has_subtype("ex") && types(state, mon).contains(&t)
-        }
+        Filter::MegaExOfType(t) => fits(MEGA_EX, mon.top_card()) && types(state, mon).contains(&t),
         // Every Pokémon in play is a Pokémon, an Antique fossil too.
         Filter::Pokemon => true,
         Filter::WithSpecialEnergy => mon.energy.iter().any(|&e| fits(Filter::SpecialEnergy, e)),
