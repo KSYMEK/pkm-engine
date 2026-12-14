@@ -262,8 +262,9 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   limits and last asks for the promotions (`knockout::promote`, the current player first).
 - **A Knocked Out Pokémon's cards.** A reaction that takes from them is `Trigger::OnKnockedOutCards` (Heavy Baton,
   Photon Cord, Diver's Catch). `resolve_knockouts` keeps that Pokémon's cards out of the discard pile in the `held`
-  of the first of its card reactions to resolve; `effect::finish` hands what the frame leaves to the next one, then
-  to the discard pile. Heavy Baton and Photon Cord are not pushed when no Benched Pokémon stays in play.
+  of the first of its card reactions to resolve (a reaction the current player picks first takes them along,
+  `knockout::apply_next_reaction`); `effect::finish` hands what the frame leaves to the next one, then to the
+  discard pile. Heavy Baton and Photon Cord are not pushed when no Benched Pokémon stays in play.
 - **Coin-flip survival.** A "flip a coin to stay at 10 HP" Ability (Annihilape's Durable Body) lives in
   `survives` (step 6), after Sturdy and before Survival Brace; the coin is a public event from the game RNG, so
   `deal_attack_damage` and `survives` take `rng` and flip only when the hit would be a Knock Out.
@@ -682,9 +683,10 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   of both players), the current player picks the next one (`PromptKind::ChooseNextEffect`); not when they all
   come from cards of one name. A reaction to the Knocked Out Pokémon's cards gets what the ones before it left.
   Diver's Catch asks once per Knocked Out Water Pokémon, however many Huntail are in play.
-- Cursed Blast is a Knock Out by an effect, not by attack damage: normal Prize cards, no Briar, Unown or "was hit
-  by an attack" effects. The Pokémon is Knocked Out even when the counters can't be placed, and a Pokémon they
-  can't reach (Battle Cage on the Bench, Hide 'n' Sneak) may be chosen (rulings 2264, 2425).
+- Cursed Blast is a Knock Out by an effect, not by attack damage: normal Prize cards (Plentiful Pollen's 2 more
+  still count), no Briar, Unown or "was hit by an attack" effects. The Pokémon is Knocked Out even when the
+  counters can't be placed, and a Pokémon they can't reach (Battle Cage on the Bench, Hide 'n' Sneak) may be
+  chosen (rulings 2264, 2425).
 - "This turn" attack bonuses (Gladion's Final Battle, Premium Power Pro) apply only to the Active Spot, before
   Weakness, stack per card, and end with the turn. Gladion's Final Battle needs it to be the only card in hand.
 - Briar gives the extra Prize only when the opponent has exactly 2 Prize cards left and a Tera Pokémon's attack
@@ -759,7 +761,7 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   the Ability goes away, the owner chooses the Tool to discard; a lower HP (Hero's Cape) then Knocks Out at once.
   When Rotom ex itself is Knocked Out, that discard comes after the Prize cards and before the promotion.
 - A Knock Out goes in this order: its reactions (Heavy Baton, Photon Cord, `OnKnockedOut` Abilities and Tools,
-  Diver's Catch), the Prize cards (and the Wonder Kiss coin), the Bench and Tool limits, the promotions. A win
+  Diver's Catch, in the current player's order), the Prize cards (and the Wonder Kiss coin), the Bench and Tool limits, the promotions. A win
   is checked once all of it and every running effect are over: each player counts their win conditions (took
   their last Prize card, the opponent has no Pokémon in play); more conditions wins, the same number is a tie
   (https://compendium.pokegym.net/ruling/1832/). A printed "you win the game" wins at once.
