@@ -384,7 +384,9 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   `passive::hand_locked`, the one gate asked by `turn::can_play_trainer`, the fossil's `PlayBasic` and `AttachTool`.
 - **Tools.** Whether a Tool works: `passive::tool_passive(state, mon)` (off under Jamming Tower; an
   ACE Nullifier still blocks because the Tool is attached). A Tool leaving play: `effect::discard_tool`.
-  A Tool-hook test must also check it is off under Jamming Tower.
+  A Tool-hook test must also check it is off under Jamming Tower. An Ability's own "has X attached"
+  condition still holds under Jamming Tower (Iron Treads' Dual Core, like ACE Nullifier): it is the
+  Ability's condition, not the Tool's effect.
 - **Flipping an attack's coins again.** Backtrack Badge asks in `effect::offer_reflip`, right after a coin op of an
   attack frame (`attack_damage::frame_coins`, `FlipBranch`); `Yes` puts back the frame's `CoinStart` (pc, stopped,
   bonus, times, mode_end) and flips again, once per turn (`TurnFlags::coins_reflipped`, not observed).
@@ -430,10 +432,10 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   `Passive::OppInPlayNoHand`) is the one check of every path that puts a Pokémon in play or its attached
   cards into its owner's hand: Scoop Up, `ReturnThisToHand`, devolving into the hand, Energy to the hand
   (`EnergyToHand`, `EnergyThisTo(Hand)`, `EnergyToHandFrom`, `OppEnergyToHand`, Wally's Compassion), Diver's
-  Catch and Infinite Shadow. `effect::to_locked_hand` stops an effect that starts with such an op (like
-  Patrat), and a `MayFor` covering one is not asked and skips its ops (Crobat ex keeps its
-  cards; no free bonus). Nitro Fire and Boomerang Energy come back from the
-  discard pile, so they are not stopped.
+  Catch and Infinite Shadow. `effect::to_locked_hand` (the ops a program starts with or a `MayFor`
+  covers today) stops an effect that starts with such an op (like Patrat), and a `MayFor` covering one is
+  not asked and skips its ops (Crobat ex keeps its cards; no free bonus). Nitro Fire and Boomerang Energy
+  come back from the discard pile, so they are not stopped.
 - **Entering play.** `passive::may_enter_play(card, by)` is the one check of every way a card is put into
   play: setup and the mulligan (`setup::is_basic`), `PlayBasic`, evolving (`turn::evolves_onto`, the Evolve
   action, Rare Candy, Pidove), and effects that put a card onto a Bench or in place of a Pokémon
@@ -451,7 +453,12 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   as a Basic Pokémon (`passive::fossil_hp`, `passive::types` = Colorless in play, `PlayBasic`;
   `UseAbility` index 1 discards it from play). `is_implemented` checks a Trainer's Ability too:
   a fossil whose Ability has no program must not play (`fossil_abilities_must_have_programs`).
-  Types of a Pokémon in play come from `passive::types`, never `top().types`.
+- **Types of a Pokémon in play.** `passive::types(state, mon)` is the one type check: the printed types,
+  or those of `Passive::IsTypes` (Carbink, Scovillain ex) and `Passive::IsTypesWithTool(tool, types)` (Iron
+  Treads) while the Ability works (`abilities_on`: Legendary Pyroduct and Initialization turn them off); never
+  `top().types`. A Pokémon outside `state` has its printed types; Watchtower reads the printed types (reading
+  derived ones would recurse). `passive::fits_mon(state, f, mon)` is the filter check for a Pokémon in play:
+  type filters, compound ones included, read `types`.
 - **Printed data quirks** are fixed in `scripts/fetch_cards.py`, never in `data/cards.json`.
 - **Two-half Legendary Stadiums.** Each half is its own card (`CardDef.half`, split by printing in
   `scripts/fetch_cards.py`). Only the left half is played, with a right half of the same Stadium from the hand

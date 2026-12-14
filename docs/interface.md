@@ -186,7 +186,7 @@ the kind. The order of `PromptKind` is part of the format.
 | `decision[2]` | `PromptKind` | The step | `count` / `max` |
 |---|---|---|---|
 | 0 | none | not an effect decision | |
-| 1 | UseAbility | Yes or Done for any optional effect: a triggered Ability (Meowth ex benched from the hand), an attack's optional extra cost (Metallic Hammer), "You may …" in an attack, "You may draw cards until …", Torrential Pump, "you may shuffle this Pokémon into your deck" (Run Away Draw), "you may discard the Stadium" | 0 / 1 |
+| 1 | UseAbility | Yes or Done for any optional effect: a triggered Ability (Meowth ex benched from the hand), an attack's optional extra cost (Metallic Hammer), "You may …" in an attack, "You may draw cards until …", Torrential Pump, "you may shuffle this Pokémon into your deck" (Run Away Draw), "you may discard the Stadium", a Knock Out reaction asked of the Knocked Out Pokémon's owner in the opponent's turn, after that Pokémon has left play (Huntail, Flygon) | 0 / 1 |
 | 2 | DiscardFromHand | discard cards from the hand (Ultra Ball); for "up to" texts (Gwynn, Rocket Feathers, Slowpoke) `Done` is legal once the minimum is discarded; also Perrin's revealed Pokémon put into the deck (`Done` after the first) | discarded / required ("up to": discarded / most) |
 | 3 | Search | take cards from the deck or the discard pile (Ultra Ball, Poké Pad, Buddy-Buddy Poffin, Night Stretcher, Crispin, Meowth ex), evolve from the deck (Ascension, Evo-Powder), find a Stadium (Lumiose City); `deck_cards` is filled during a search of the deck. Also "attach Energy from your deck in any way you like": a card, then a Pokémon, with `Done` always legal because the deck is hidden | taken / most (attaching: 2·count + 1 while a card waits for its Pokémon, and 2·most) |
 | 4 | SearchEach | Dawn: one card of each kind | taken / number of kinds |
@@ -228,7 +228,8 @@ replay):
   the player whose cards they are;
 - a deck top that a player arranged themselves (Ciphermaniac, Academy at Night) is known only to
   them, through a private `Reveal` and their own `deck_top` / `deck_top_2`;
-- a card found by an effect that says "reveal" (Ultra Ball, Poké Pad) is public;
+- a card found by an effect that says "reveal" (Ultra Ball, Poké Pad) is public, and so is a card a
+  search puts into play in place of a Pokémon (Ditto, Palafin: a public `Reveal`);
 - drawn cards, shuffles and the new hand after Judge are not revealed;
 - events 15–23 are public (a card taken with Recon Directive gives no `ToHand` and stays private).
 
