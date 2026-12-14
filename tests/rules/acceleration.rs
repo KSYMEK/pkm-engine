@@ -930,7 +930,7 @@ fn mud_stock_attaches_a_fighting_energy_to_each_benched_pokemon() {
     let fighting = energy(Fighting);
     let mut s = duel(print("TEF", "92"), &[Fighting]);
     s.players[0].bench = vec![InPlay::new(charmander(), 0), InPlay::new(froakie(), 0)];
-    s.players[0].discard = vec![fighting, fighting, water()];
+    s.players[0].discard = vec![fighting, fighting, fighting, water()];
     let mut game = go(s.clone(), 0);
     assert_eq!(
         game.legal_actions(),
@@ -940,17 +940,15 @@ fn mud_stock_attaches_a_fighting_energy_to_each_benched_pokemon() {
     // Only a Basic Fighting Energy card is offered, not the Water.
     assert_eq!(options(&game), (vec![fighting], false));
     pick(&mut game, fighting);
-    // The other Benched Pokémon is next; `Done` is offered once one got its card.
-    assert_eq!(
-        game.legal_actions(),
-        vec![mine(Slot::Bench(0)), Action::Done]
-    );
+    // "Each": the other Benched Pokémon gets its card too, with no `Done` (the text is mandatory).
+    assert_eq!(game.legal_actions(), vec![mine(Slot::Bench(0))]);
     game.step(&mine(Slot::Bench(0))).unwrap();
+    assert_eq!(options(&game), (vec![fighting], false));
     pick(&mut game, fighting);
     assert!(in_main(&game));
     assert_eq!(on_bench(&game, 0), vec![fighting]);
     assert_eq!(on_bench(&game, 1), vec![fighting]);
-    assert_eq!(game.state.players[0].discard, vec![water()]);
+    assert_eq!(game.state.players[0].discard, vec![fighting, water()]);
     assert_eq!(attaches(&game), vec![fighting, fighting]);
 
     // One card for two Benched Pokémon: the second gets nothing and nothing more is asked.

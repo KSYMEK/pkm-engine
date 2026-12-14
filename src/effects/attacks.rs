@@ -3277,7 +3277,7 @@ pub(super) fn add_all(m: &mut Table) {
             Op::ShuffleHandIntoDeck(Who::Me),
         ]),
     );
-    // Mudsdale: Mud Stock (the player may stop after the first card)
+    // Mudsdale: Mud Stock (every Benched Pokémon gets a card while there is one: no `Done`)
     add(
         m,
         "mud_stock_attaches_a_fighting_energy_to_each_benched_pokemon",
@@ -3286,7 +3286,7 @@ pub(super) fn add_all(m: &mut Table) {
             Op::AttackDamage,
             Op::AttachToEach {
                 targets: 8,
-                min: 1,
+                min: 8,
                 filter: Filter::BasicEnergyOfType(EnergyType::Fighting),
                 target: Target::MyBench,
                 zone: Zone::Discard,

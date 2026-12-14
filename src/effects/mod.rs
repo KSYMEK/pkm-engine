@@ -657,7 +657,8 @@ pub enum Op {
     /// pile, or the hidden deck: `Done` always offered) passing `filter`: a Pokémon, then its card.
     AttachToEach {
         targets: u8,
-        /// `Done` is offered once this many Pokémon got a card (`floor`: "up to" is 0).
+        /// `Done` is offered once this many Pokémon got a card (`floor`: "up to" is 0; "each" is
+        /// `targets`, so it goes on while a Pokémon and a card are left).
         min: u8,
         filter: Filter,
         target: Target,
