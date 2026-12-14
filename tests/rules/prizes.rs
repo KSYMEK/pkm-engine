@@ -132,10 +132,25 @@ fn bother_bot_with_a_prize_already_face_up_switches_the_new_one() {
     assert_eq!(opp.hand, vec![p]);
 }
 
+/// Bother-Bot is played unless the opponent has neither a face-down Prize card nor a hand card;
+/// with only one of them it looks at a card and switches nothing
+/// (https://compendium.pokegym.net/ruling/2167/).
 #[test]
-fn bother_bot_needs_a_face_down_opponent_prize() {
-    let mut s = bother_bot_state(vec![dragapult()]);
+fn bother_bot_needs_a_face_down_prize_or_a_hand_card() {
+    let h = dragapult();
+    let mut s = bother_bot_state(vec![h]);
     s.players[1].prizes_up = 3;
+    let mut game = Game::from_state(s.clone(), 1);
+    assert!(can_play(&game, bother_bot()));
+    play_trainer(&mut game, bother_bot());
+    // Only the hand card is revealed; no switch with an older face-up Prize card.
+    assert!(in_main(&game));
+    assert_eq!(logged(&game, EventKind::Reveal), vec![(1, Some(h), 0)]);
+    let opp = &game.state.players[1];
+    assert_eq!(opp.hand, vec![h]);
+    assert_eq!((opp.prizes_up, opp.prizes.len()), (3, 3));
+
+    s.players[1].hand.clear();
     assert!(!can_play(&Game::from_state(s.clone(), 1), bother_bot()));
     s.players[1].prizes_up = 2;
     assert!(can_play(&Game::from_state(s, 1), bother_bot()));

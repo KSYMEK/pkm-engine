@@ -1565,10 +1565,12 @@ pub enum Op {
         filter: Filter,
     },
     /// No choice: a random face-down Prize card of the opponent turns face up, a public Reveal
-    /// (`deck::turn_prize_up`; nothing when none is face down; Team Rocket's Bother-Bot).
+    /// (`deck::turn_prize_up`; nothing when none is face down; Team Rocket's Bother-Bot). The
+    /// frame's `times` is 1 when a card turned up, else 0.
     TurnOppPrizeUp,
     /// No choice: a random card of the opponent's hand is revealed (public) and waits in `held`;
-    /// nothing for an empty hand (Team Rocket's Bother-Bot).
+    /// nothing for an empty hand. After a `TurnOppPrizeUp` that turned nothing up (`times` 0) the
+    /// card stays in their hand: there is nothing to switch it with (Team Rocket's Bother-Bot).
     RevealRandomOppHand,
     /// Choice (`PromptKind::UseAbility`, Yes / Done), asked only while `held` has the card
     /// `RevealRandomOppHand` took: `Yes` puts the opponent's newest face-up Prize card into their

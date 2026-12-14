@@ -250,14 +250,19 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
                 discard_card(state, 1 - owner, c);
             }
         }
-        // Public; the card waits in `held` (still theirs) for the next op.
+        // Public; the card waits in `held` (still theirs) for the next op, unless `TurnOppPrizeUp`
+        // turned no Prize card up (`times` 0): then there is nothing to switch it with.
         Op::RevealRandomOppHand => {
             let opp = 1 - owner;
             if let Some(c) = random_from_hand(state, rng, opp) {
                 push_event(state, public_event(EventKind::Reveal, opp, Some(c), 0));
-                let f = frame(state);
-                f.held.push(c);
-                f.held_owner = opp;
+                if frame(state).times == Some(0) {
+                    state.players[opp].hand.push(c);
+                } else {
+                    let f = frame(state);
+                    f.held.push(c);
+                    f.held_owner = opp;
+                }
             }
         }
         Op::RandomToDeck(n) => {

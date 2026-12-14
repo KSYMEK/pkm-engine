@@ -2068,6 +2068,15 @@ fn crobat_draws_to_eight_after_janines_secret_art() {
     let me = &game.state.players[0];
     assert_eq!((me.hand.len(), me.deck.len()), (8, 5));
     assert!(!can_use(&game, Slot::Bench(0)));
+
+    // Nothing to draw: 8 cards in hand, or an empty deck
+    // (https://compendium.pokegym.net/ruling/2343/).
+    let mut game = board(Some(janines_secret_art()));
+    game.state.players[0].hand = vec![water(); 8];
+    assert!(!can_use(&game, Slot::Bench(0)));
+    let mut game = board(Some(janines_secret_art()));
+    game.state.players[0].deck.clear();
+    assert!(!can_use(&game, Slot::Bench(0)));
 }
 
 #[test]
@@ -2413,6 +2422,10 @@ fn boisterous_wind_puts_an_energy_of_their_active_into_their_hand_on_heads() {
     s.players[0].bench = vec![InPlay::new(dustox(), 0)];
     // No Energy on any of their Pokémon: not offered.
     assert!(!can_use(&Game::from_state(s.clone(), 1), Slot::Bench(0)));
+    // Energy only on their Bench: their Active has none to put into their hand, so not offered.
+    let mut benched = s.clone();
+    benched.players[1].bench = vec![with_energy(froakie(), &[EnergyType::Water])];
+    assert!(!can_use(&Game::from_state(benched, 1), Slot::Bench(0)));
     s.players[1].active.as_mut().unwrap().energy = vec![water(), fire];
 
     let heads = coin_seed(&s, &use_ability(Slot::Bench(0)), true);
@@ -2625,11 +2638,10 @@ fn sudden_shearing_discards_the_top_card_of_their_deck() {
     assert_eq!(no.state.players[1].deck.len(), 2);
     assert!(no.state.players[1].discard.is_empty());
 
-    // An empty deck: Yes changes nothing.
+    // An empty deck: nothing to discard, so nothing is offered.
     s.players[1].deck.clear();
     let mut game = Game::from_state(s, 1);
     game.step(&Action::PlayBasic(durant_ex())).unwrap();
-    game.step(&Action::Yes).unwrap();
     assert!(in_main(&game));
     assert!(game.state.players[1].discard.is_empty());
 }

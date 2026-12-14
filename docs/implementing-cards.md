@@ -558,7 +558,8 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
     to discard), `MayPrizeUpBonus(n)` (Crescent Purge; not asked without a face-down Prize card).
   - Prize cards: `TurnOppPrizeUp` (through `deck::turn_prize_up`), `RevealRandomOppHand` (a random card of their hand, public, waits
     in `held`) and `MaySwapHeldWithOppPrize` (Yes / Done; `Yes` switches that card with their newest face-up Prize card), with
-    `Cond::OppHasFaceDownPrize` first (Team Rocket's Bother-Bot).
+    `Cond::OppHasFaceDownPrize` or a card in their hand first (Team Rocket's Bother-Bot; when no Prize card turned up,
+    `TurnOppPrizeUp`'s `times` 0, the revealed card stays in their hand and nothing is asked).
 - **Targets added.** `MyBenchDamaged`, `MyBenchSubtype`, `MySubtype`, `OppAnyEx`, `OppWithSpecialEnergy`, `OppCounters(n)`,
   `OppActiveBasic`. Slots come from `targets::target_slots`, counts from `conditions::counted`; both read "Basic" through
   `targets::has_subtype` (the plays-as-basic rule), so a fossil is a Basic. `OppActiveBasic` is only for `KnockOut`, which checks
@@ -706,8 +707,8 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   … face-down Prize cards face up" turns a random one, with no decision. A face-up card is taken first, with no
   decision, and of several the oldest turned up first (in the game the player taking it chooses; it is almost
   always the one they want). Redeemable Ticket puts every Prize card, face-up ones too, into the deck, and the new
-  ones are face down. Bother-Bot needs a face-down Prize card of the opponent; with an empty opponent's hand it only
-  turns one up; the hand card switched in stays face up; Trainer shields (Cetitan ex, Fraxure) protect Pokémon in
+  ones are face down. Bother-Bot needs a face-down Prize card or a hand card of the opponent (ruling 2167); with only
+  one of them it switches nothing: it only turns a Prize card up, or only reveals the hand card; the hand card switched in stays face up; Trainer shields (Cetitan ex, Fraxure) protect Pokémon in
   play, not Prize cards or the hand, so they don't stop it.
 - Rotom ex's Multi Adapter [C]: both Tools work and add up, two copies of one Tool too, but two copies of a
   Technical Machine give its attack once. "For each Pokémon Tool attached" (Gadget Show) counts every Tool; Tool

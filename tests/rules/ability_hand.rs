@@ -699,8 +699,15 @@ fn up_tempo_puts_a_card_under_the_deck_then_draws_to_five() {
     assert_eq!(logged(&game, EventKind::Draw), vec![(0, None, 4)]);
     assert!(!can_use(&game, Slot::Bench(0)));
 
-    // Six cards: the cost leaves five, so nothing is drawn (the cost is paid all the same).
-    let mut game = board(vec![
+    // Five cards: the cost leaves four, and one is drawn.
+    let mut game = board(vec![fire(), grass(), water(), water(), lightning()]);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    game.step(&Action::ChooseCard(lightning())).unwrap();
+    assert_eq!(game.state.players[0].hand.len(), 5);
+    assert_eq!(logged(&game, EventKind::Draw), vec![(0, None, 1)]);
+    // Six cards: the cost would leave five and nothing would be drawn, so the Ability can't be
+    // used (https://compendium.pokegym.net/ruling/2042/).
+    let game = board(vec![
         fire(),
         grass(),
         water(),
@@ -708,12 +715,7 @@ fn up_tempo_puts_a_card_under_the_deck_then_draws_to_five() {
         water(),
         lightning(),
     ]);
-    game.step(&use_ability(Slot::Bench(0))).unwrap();
-    game.step(&Action::ChooseCard(lightning())).unwrap();
-    assert!(in_main(&game));
-    assert_eq!(game.state.players[0].hand.len(), 5);
-    assert_eq!(game.state.players[0].deck.len(), 11);
-    assert!(logged(&game, EventKind::Draw).is_empty());
+    assert!(!can_use(&game, Slot::Bench(0)));
 }
 
 fn infernape() -> CardId {

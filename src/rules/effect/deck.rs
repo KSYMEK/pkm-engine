@@ -408,8 +408,10 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
                 shuffle_deck(state, rng, opp);
             }
         }
+        // `times`: whether a Prize card was turned up, for `RevealRandomOppHand`.
         Op::TurnOppPrizeUp => {
-            turn_prize_up(state, rng, 1 - owner);
+            let up = turn_prize_up(state, rng, 1 - owner).is_some();
+            frame(state).times = Some(up as u16);
         }
         Op::DiscardIntoDeck(filter) => {
             let me = &mut state.players[owner];

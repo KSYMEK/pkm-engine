@@ -1751,6 +1751,8 @@ pub(super) fn add_all(m: &mut Table) {
             ACT,
             vec![
                 Op::Require(Cond::SupporterPlayed("Janine's Secret Art")),
+                Op::Require(Cond::CountAtMost(Count::Hand(Who::Me), 7)),
+                Op::Require(Cond::DeckNotEmpty),
                 Op::DrawUntil {
                     hand: 8,
                     may: false,
@@ -1930,7 +1932,10 @@ pub(super) fn add_all(m: &mut Table) {
         ability(
             ACT,
             vec![
-                Op::Require(Cond::OppPokemonHasEnergy),
+                Op::Require(Cond::CountAtLeast(
+                    Count::HasEnergy(Target::OppActive, Filter::Energy),
+                    1,
+                )),
                 Op::FlipOrStop,
                 Op::OppEnergyToHand(1),
             ],
@@ -2069,7 +2074,13 @@ pub(super) fn add_all(m: &mut Table) {
         "When you play this Pokémon from your hand onto your Bench during your turn, you may discard the top card of your opponent's deck.",
         ability(
             Trigger::OnBenchFromHand { name_limit: None },
-            vec![Op::MillOpp(1)],
+            vec![
+                Op::Require(Cond::CountAtLeast(
+                    Count::InZone(Who::Opp, Zone::Deck, Filter::Any),
+                    1,
+                )),
+                Op::MillOpp(1),
+            ],
         ),
     );
     // Indeedee: Obliging Heal (the same shape as Lumiose Galette)
@@ -2126,7 +2137,8 @@ pub(super) fn add_all(m: &mut Table) {
         ),
     );
     // Quaquaval: Up-Tempo (nothing is played from the hand, so "OtherCardsInHand(0)" is "hand
-    // not empty"; with 5 cards left after the cost, nothing is drawn)
+    // not empty"; with 6 cards the cost would leave 5 and nothing would be drawn, so it can't be
+    // used)
     add(
         m,
         "up_tempo_puts_a_card_under_the_deck_then_draws_to_five",
@@ -2135,6 +2147,7 @@ pub(super) fn add_all(m: &mut Table) {
             ACT,
             vec![
                 Op::Require(Cond::OtherCardsInHand(0)),
+                Op::Require(Cond::CountAtMost(Count::Hand(Who::Me), 5)),
                 Op::HandToDeckBottomOne,
                 Op::DrawUntil {
                     hand: 5,

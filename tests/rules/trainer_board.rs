@@ -424,10 +424,11 @@ fn active_heal_items() {
     let mut s = hurt(2, 100);
     s.players[0].hand = vec![jumbo_ice_cream()];
     assert!(!can_play(&Game::from_state(s, 1), jumbo_ice_cream()));
-    // An undamaged Active is a legal target.
+    // An undamaged Active: nothing to heal, so it can't be played
+    // (https://compendium.pokegym.net/ruling/1085/).
     let mut s = hurt(3, 0);
     s.players[0].hand = vec![jumbo_ice_cream()];
-    assert!(can_play(&Game::from_state(s, 1), jumbo_ice_cream()));
+    assert!(!can_play(&Game::from_state(s, 1), jumbo_ice_cream()));
 
     // Tasty Rice Ball: 30, and 30 more per other copy in the discard pile.
     let mut s = hurt(0, 200);
