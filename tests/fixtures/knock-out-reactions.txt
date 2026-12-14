@@ -1,0 +1,15 @@
+Pokémon: 19
+4 Maractus JTG 8
+4 Pecharunt ASC 143
+4 Clamperl DRI 54
+3 Huntail DRI 55
+4 Froakie SCR 39
+Trainer: 11
+1 Amulet of Hope SSP 162
+4 Ultra Ball MEG 131
+4 Buddy-Buddy Poffin TEF 144
+2 Lillie's Determination MEG 119
+Energy: 30
+14 Grass Energy MEE 9
+8 Water Energy MEE 11
+8 Darkness Energy MEE 15

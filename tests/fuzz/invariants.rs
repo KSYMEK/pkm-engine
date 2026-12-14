@@ -108,6 +108,24 @@ pub fn check_invariants(game: &Game, decks: &[Vec<CardId>; 2]) {
             );
         }
     }
+    // Nothing of a Knock Out is still owed once no frame is open in a running game:
+    // `knockout::settle` runs at the top of every `advance` step, so the Prize cards, the Wonder
+    // Kiss coins and the win check are done before any decision with no frame (a promotion, a
+    // Retreat payment, the Main phase). A finished game is left out: `settle` skips it, so a game
+    // a printed "you win the game" ends (`Op::WinGame` closes every frame) may keep it.
+    if s.effects.is_empty() && !game.is_over() {
+        assert!(
+            !s.ko_pending
+                && s.ko_prizes == [0, 0]
+                && s.coin_prizes == [false; 2]
+                && s.took_prizes == [false; 2],
+            "Knock Out left open: ko_pending {}, ko_prizes {:?}, coin_prizes {:?}, took_prizes {:?}",
+            s.ko_pending,
+            s.ko_prizes,
+            s.coin_prizes,
+            s.took_prizes
+        );
+    }
     // A Pokémon that cannot have Special Conditions (a fossil, Festival Grounds) has none once
     // every effect is done.
     if s.effects.is_empty() && s.pending.is_empty() {

@@ -3,8 +3,8 @@
 use crate::coverage::trainer_key;
 use crate::harness::{
     Mode, abilities, decks, dragapult, evolution, festival, fuzz, fuzz_attacking,
-    fuzz_attacking_with, items_and_tools, meta, modes, ns_zoroark, ns_zoroark_bother_bot, seeds,
-    slowking, special_energy,
+    fuzz_attacking_with, items_and_tools, knock_out_reactions, meta, modes, ns_zoroark,
+    ns_zoroark_bother_bot, seeds, slowking, special_energy,
 };
 use pkm_engine::testing::print;
 
@@ -332,6 +332,15 @@ fn attacking_festival_vs_dragapult_keeps_invariants() {
 fn special_energy_mirror_keeps_invariants() {
     let deck = special_energy();
     fuzz(&deck, &deck, 300, Mode::Uniform);
+}
+
+#[test]
+fn attacking_knock_out_reactions_vs_dragapult_keeps_invariants() {
+    // Knock Outs at once (Phantom Dive's counters on the Bench) or one Knock Out with Amulet of
+    // Hope bring reactions of different names: the current player orders them.
+    let needed = ["choose_next_effect"];
+    let deck = knock_out_reactions();
+    fuzz_attacking_with(&deck, &dragapult(), seeds(200, 10000), &needed);
 }
 
 #[test]

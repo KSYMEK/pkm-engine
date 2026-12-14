@@ -88,6 +88,12 @@ pub fn festival() -> Deck {
     Deck::parse(&fs::read_to_string("tests/fixtures/festival.txt").unwrap()).unwrap()
 }
 
+/// Knock Out reactions of different names: Maractus, Pecharunt, Huntail and Amulet of Hope.
+pub fn knock_out_reactions() -> Deck {
+    let text = fs::read_to_string("tests/fixtures/knock-out-reactions.txt").unwrap();
+    Deck::parse(&text).unwrap()
+}
+
 /// Jet, Ignition, Luminous, Prism, Rocky Fighting, Voltaic Lightning and Legacy Energy.
 pub fn special_energy() -> Deck {
     Deck::parse(&fs::read_to_string("tests/fixtures/special-energy.txt").unwrap()).unwrap()
@@ -219,6 +225,10 @@ pub struct Stats {
     pub marker_boost: u64,
     /// Attacks that put counters on the attacker while the defender had a `Retaliate` marker.
     pub retaliate: u64,
+    /// Steps that asked which waiting effect resolves next (`PromptKind::ChooseNextEffect`).
+    pub choose_next_effect: u64,
+    /// Steps that asked which Prize card to take (`PromptKind::TakePrize`).
+    pub take_prize: u64,
     /// Programs that ran: "attack: <text>", "trainer: <text>", "ability: <text>".
     pub ran: Programs,
 }
@@ -250,6 +260,8 @@ impl Stats {
             "effect_ko" => self.effect_ko,
             "marker_boost" => self.marker_boost,
             "retaliate" => self.retaliate,
+            "choose_next_effect" => self.choose_next_effect,
+            "take_prize" => self.take_prize,
             _ => panic!("unknown stat {name}"),
         }
     }
@@ -333,6 +345,8 @@ pub fn fuzz(deck_a: &Deck, deck_b: &Deck, seeds: u64, mode: Mode) -> Stats {
                 Some(PromptKind::ChooseFromOppHand | PromptKind::OppDiscardsFromHand)
             ) as u64;
             stats.choose_mode += (prompt == Some(PromptKind::ChooseMode)) as u64;
+            stats.choose_next_effect += (prompt == Some(PromptKind::ChooseNextEffect)) as u64;
+            stats.take_prize += (prompt == Some(PromptKind::TakePrize)) as u64;
             stats.evolve_offers += (pick == Action::Yes && evolve_offer(&game.state)) as u64;
             if !game.state.effects.last().is_some_and(|f| f.offer) {
                 let op = current_op(&game.state);

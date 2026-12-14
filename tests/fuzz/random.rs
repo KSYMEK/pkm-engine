@@ -41,13 +41,14 @@ fn random_decks_keep_invariants() {
     let n = seeds(100, 10000);
     let mut ran = BTreeSet::new();
     // Rarely reached ops; the release run asserts that each ran at least once.
-    let mut rare = [0u64; 5];
+    let mut rare = [0u64; 6];
     let names = [
         "attach_any",
         "may_for",
         "effect_ko",
         "marker_boost",
         "retaliate",
+        "take_prize",
     ];
     for s in 0..n {
         let (a, b) = (random_deck(2 * s), random_deck(2 * s + 1));
