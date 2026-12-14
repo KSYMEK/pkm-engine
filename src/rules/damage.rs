@@ -260,10 +260,12 @@ pub(crate) fn deals_less(state: &State, owner: usize) -> u16 {
     markers + passive::opp_deals_less(state, owner)
 }
 
-/// The only path for an attack hurting its own side (self-damage, Confusion). Target: player
-/// `owner`, `slot`. No Weakness, Resistance or modifiers; a Benched Tera Pokémon takes nothing
-/// (its text protects both players' Bench). A Damage event (who = owner) when more than 0.
-/// Returns the damage dealt.
+/// Where every hurt to the attacker's own side lands (self-damage, Confusion). Target: player
+/// `owner`, `slot`. It applies no Weakness, Resistance or modifier itself: an attack's damage to
+/// its own side comes through `attack_damage::hurt_own`, which first takes off "attacks do N less
+/// damage" (`deals_less`); Confusion's counters are no attack damage and change nowhere. A
+/// Benched Tera Pokémon takes nothing (its text protects both players' Bench). A Damage event
+/// (who = owner) when more than 0. Returns the damage dealt.
 pub(crate) fn deal_own_damage(state: &mut State, owner: usize, slot: Slot, amount: u16) -> u16 {
     let Some(target) = state.players[owner].slot_mut(slot) else {
         return 0;
