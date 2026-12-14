@@ -2939,6 +2939,40 @@ pub(super) fn add_all(m: &mut Table) {
         "As long as this Pokémon is on your Bench, Benched Stage 2 Pokémon (both yours and your opponent's) have no Abilities.",
         ability(Trigger::Passive(Passive::BenchStage2NoAbilities), vec![]),
     );
+    // Carbink, Scovillain ex, Iron Treads: Double Type, Dual Core (the hook is `passive::types`)
+    add(
+        m,
+        "carbink_is_fighting_and_psychic_type",
+        "As long as this Pokémon is in play, it is Fighting and Psychic type.",
+        ability(
+            Trigger::Passive(Passive::IsTypes(&[
+                EnergyType::Fighting,
+                EnergyType::Psychic,
+            ])),
+            vec![],
+        ),
+    );
+    add(
+        m,
+        "scovillain_ex_is_grass_and_fire_type_unless_its_ability_is_off",
+        "As long as this Pokémon is in play, it is Grass and Fire type.",
+        ability(
+            Trigger::Passive(Passive::IsTypes(&[EnergyType::Grass, EnergyType::Fire])),
+            vec![],
+        ),
+    );
+    add(
+        m,
+        "iron_treads_is_fighting_and_metal_with_a_future_booster_capsule",
+        "As long as this Pokémon has a Future Booster Energy Capsule attached, it is Fighting and Metal type.",
+        ability(
+            Trigger::Passive(Passive::IsTypesWithTool(
+                "Future Booster Energy Capsule",
+                &[EnergyType::Fighting, EnergyType::Metal],
+            )),
+            vec![],
+        ),
+    );
     // Steven's Carbink: Stone Palace (the hook is `passive::damage_taken`)
     add(
         m,

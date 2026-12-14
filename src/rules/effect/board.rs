@@ -114,7 +114,7 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
                 slot_actions(target_slots(state, f.owner, Target::MyBasic, |_| true))
             }
             Some(_) => slot_actions(target_slots(state, f.owner, Target::MyAny, |m| {
-                fits(filter, m.top_card())
+                passive::fits_mon(state, filter, m)
             })),
         },
         // A Pokémon with a Tool or Special Energy, then one of those cards; or the Stadium.
@@ -442,7 +442,7 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
         Op::InflictActives { special, except } => {
             for p in [owner, 1 - owner] {
                 let hit = (state.players[p].active.as_ref())
-                    .is_some_and(|a| !passive::types(a).contains(&except));
+                    .is_some_and(|a| !passive::types(state, a).contains(&except));
                 if hit {
                     inflict(state, p, Slot::Active, special);
                 }

@@ -1190,3 +1190,78 @@ fn slaking_ex_cannot_attack_without_an_opposing_pokemon_ex() {
     s.players[0].bench = vec![InPlay::new(dragapult(), 0)];
     assert!(!Game::from_state(s, 1).legal_actions().contains(&attack));
 }
+
+/// Player 0 attacks with `attack` into `defender`; the damage player 1's Active takes.
+fn hit_for(s: State, attack: u8) -> i16 {
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(attack)).unwrap();
+    hits(&game, 1)[0].1
+}
+
+// Carbink, Scovillain ex and Iron Treads: the Weakness of the defender reads the attacker's types
+// through `passive::types`.
+fn carbink() -> CardId {
+    print("ASC", "117")
+}
+fn scovillain() -> CardId {
+    print("SSP", "37")
+}
+fn iron_treads() -> CardId {
+    print("TEF", "118")
+}
+fn booster_capsule() -> CardId {
+    print("TEF", "149")
+}
+/// Basic ex, Fighting, Weakness Psychic, 230 HP.
+fn koraidon() -> CardId {
+    print("ASC", "121")
+}
+/// Basic ex, Lightning, Weakness Fighting, 190 HP.
+fn pikachu_ex() -> CardId {
+    print("PRE", "28")
+}
+
+#[test]
+fn carbink_is_fighting_and_psychic_type() {
+    let carbink = with_energy(carbink(), &[EnergyType::Fighting; 3]);
+    // Printed Fighting only; the Ability adds Psychic: Weakness to Psychic applies (70 x 2).
+    let s = setup(carbink.clone(), InPlay::new(koraidon(), 0));
+    assert_eq!(hit_for(s, 0), 140);
+    // Weakness to Fighting still applies, Weakness to another type (Water) does not.
+    let s = setup(carbink.clone(), InPlay::new(pikachu_ex(), 0));
+    assert_eq!(hit_for(s, 0), 140);
+    let s = setup(carbink, InPlay::new(charmander(), 0));
+    assert_eq!(hit_for(s, 0), 70);
+}
+
+#[test]
+fn scovillain_ex_is_grass_and_fire_type_unless_its_ability_is_off() {
+    let attacker = with_energy(scovillain(), &[EnergyType::Fire; 2]);
+    // Printed Fire; Grass is added, so a Grass-weak Carbink takes double (10 x 2)...
+    let s = setup(attacker.clone(), InPlay::new(carbink(), 0));
+    assert_eq!(hit_for(s, 0), 20);
+    // ...and a Fire-weak defender still does (Sprigatito ex is Grass, Weakness Fire).
+    let s = setup(attacker.clone(), InPlay::new(print("PR-SV", "87"), 0));
+    assert_eq!(hit_for(s, 0), 20);
+    // Legendary Pyroduct turns off the Abilities of Evolution Pokémon: Fire only.
+    let mut s = setup(attacker, InPlay::new(carbink(), 0));
+    s.stadium = Some((pyroduct(), 1));
+    assert_eq!(hit_for(s, 0), 10);
+}
+
+#[test]
+fn iron_treads_is_fighting_and_metal_with_a_future_booster_capsule() {
+    let bare = with_energy(iron_treads(), &[EnergyType::Metal; 2]);
+    let mut capsule = bare.clone();
+    capsule.tool = Some(booster_capsule());
+    // 60 + 20 (the capsule), doubled by Weakness to Fighting.
+    let s = setup(capsule.clone(), InPlay::new(pikachu_ex(), 0));
+    assert_eq!(hit_for(s, 0), 160);
+    // Without the capsule Iron Treads is Metal only.
+    let s = setup(bare, InPlay::new(pikachu_ex(), 0));
+    assert_eq!(hit_for(s, 0), 60);
+    // Under Jamming Tower the capsule does nothing: no type, no extra damage.
+    let mut s = setup(capsule, InPlay::new(pikachu_ex(), 0));
+    s.stadium = Some((print("TWM", "153"), 1));
+    assert_eq!(hit_for(s, 0), 60);
+}

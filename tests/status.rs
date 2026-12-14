@@ -111,7 +111,7 @@ fn status_cards_lists_missing_texts_per_card() {
         assert!(["attack", "ability", "rule"].contains(&fields[1]), "{line}");
     }
     assert!(lines.contains(
-        &"Scovillain ex\tability\tAs long as this Pokémon is in play, it is Grass and Fire type."
+        &"Milotic\tability\tYour opponent's Pokémon in play and all attached cards can't be put into your opponent's hand."
     ));
     assert!(!lines.iter().any(|l| l.starts_with("Ultra Ball\t")));
 }

@@ -114,8 +114,8 @@ pub(crate) fn absent(cards: &[CardId]) -> Absent {
     }
 }
 
-/// The types of `mon`: an Antique fossil in play is a Colorless Pokémon (its card prints none).
-pub(crate) fn types(mon: &InPlay) -> &'static [EnergyType] {
+/// The types `mon` prints: an Antique fossil in play is a Colorless Pokémon (its card prints none).
+fn printed_types(mon: &InPlay) -> &'static [EnergyType] {
     if fossil_hp(mon.top_card()).is_some() {
         &[EnergyType::Colorless]
     } else {
@@ -123,13 +123,37 @@ pub(crate) fn types(mon: &InPlay) -> &'static [EnergyType] {
     }
 }
 
+/// The types of `mon`, the one function every type check reads: the printed types, or those an
+/// Ability gives it while the Ability works (`abilities_on`; Carbink, Scovillain ex) or while a
+/// working Tool is attached (Iron Treads). A Pokémon outside `state` has its printed types.
+pub(crate) fn types(state: &State, mon: &InPlay) -> &'static [EnergyType] {
+    let Some((owner, slot)) = locate(state, mon) else {
+        return printed_types(mon);
+    };
+    for p in passives(mon) {
+        let given = match *p {
+            Passive::IsTypes(t) => t,
+            Passive::IsTypesWithTool(name, t)
+                if tools_work(state) && mon.tool.is_some_and(|c| card(c).name == name) =>
+            {
+                t
+            }
+            _ => continue,
+        };
+        if abilities_on(state, owner, slot) {
+            return given;
+        }
+    }
+    printed_types(mon)
+}
+
 /// `fits` for a Pokémon in play: a type filter reads its types in play (`types`), the rest the card.
 /// The one check for "a Pokémon with a Special Energy attached" (`Filter::WithSpecialEnergy`).
-pub(crate) fn fits_mon(f: Filter, mon: &InPlay) -> bool {
+pub(crate) fn fits_mon(state: &State, f: Filter, mon: &InPlay) -> bool {
     match f {
-        Filter::AnyOf(list) => list.iter().any(|&g| fits_mon(g, mon)),
-        Filter::AllOf(list) => list.iter().all(|&g| fits_mon(g, mon)),
-        Filter::PokemonOfType(t) => types(mon).contains(&t),
+        Filter::AnyOf(list) => list.iter().any(|&g| fits_mon(state, g, mon)),
+        Filter::AllOf(list) => list.iter().all(|&g| fits_mon(state, g, mon)),
+        Filter::PokemonOfType(t) => types(state, mon).contains(&t),
         // Every Pokémon in play is a Pokémon, an Antique fossil too.
         Filter::Pokemon => true,
         Filter::WithSpecialEnergy => mon.energy.iter().any(|&e| fits(Filter::SpecialEnergy, e)),
@@ -274,7 +298,9 @@ pub(crate) fn evolve_by_printed_rules(state: &State, mon: &InPlay, c: CardId) ->
         return true;
     }
     match stadium_passive(state) {
-        Some(Passive::EvolveSameTurn(t)) => types(mon).contains(&t) && card(c).types.contains(&t),
+        Some(Passive::EvolveSameTurn(t)) => {
+            types(state, mon).contains(&t) && card(c).types.contains(&t)
+        }
         _ => false,
     }
 }
@@ -386,7 +412,7 @@ pub(crate) fn checkup_extra(state: &State, player: usize) -> u16 {
     let mut extra = 0;
     if let Some(Passive::PoisonedNonTypeMore(t, n)) = stadium_passive(state)
         && mon.poisoned
-        && !types(mon).contains(&t)
+        && !types(state, mon).contains(&t)
     {
         extra += n;
     }
@@ -444,7 +470,9 @@ pub(crate) fn abilities_on(state: &State, owner: usize, slot: Slot) -> bool {
     match stadium_passive(state) {
         Some(Passive::EvolutionsNoAbilities) if me.evolution => return false,
         // Team Rocket's Watchtower: a fossil in play is Colorless too (`types`).
-        Some(Passive::ColorlessNoAbilities) if types(mon).contains(&EnergyType::Colorless) => {
+        Some(Passive::ColorlessNoAbilities)
+            if printed_types(mon).contains(&EnergyType::Colorless) =>
+        {
             return false;
         }
         _ => {}
@@ -604,7 +632,7 @@ pub(crate) fn retreat_cost(state: &State, player: usize, slot: Slot) -> u8 {
     // "Has no Retreat Cost".
     for p in energy_passives(mon) {
         if let Passive::NoRetreatForType(t) = p
-            && types(mon).contains(&t)
+            && types(state, mon).contains(&t)
         {
             return 0;
         }
@@ -659,7 +687,7 @@ pub(crate) fn retreat_cost(state: &State, player: usize, slot: Slot) -> u8 {
         _ => {}
     }
     if let Some(Passive::StadiumRetreatLess(f, n)) = stadium_passive(state)
-        && fits_mon(f, mon)
+        && fits_mon(state, f, mon)
     {
         less += n;
     }
@@ -692,7 +720,7 @@ pub(crate) fn retreat_cost(state: &State, player: usize, slot: Slot) -> u8 {
             };
             for &p in passives(holder) {
                 if let Passive::OppActiveRetreatMore(f, n) = p
-                    && fits_mon(f, mon)
+                    && fits_mon(state, f, mon)
                     && abilities_on(state, opp, at)
                 {
                     more += n;
@@ -730,7 +758,7 @@ pub(crate) fn weakness(
     });
     if markers && named.is_some() {
         named
-    } else if types(mon).contains(&EnergyType::Dragon)
+    } else if types(state, mon).contains(&EnergyType::Dragon)
         && any_in_play(state, 1 - owner, Passive::OppDragonWeakToPsychic)
     {
         Some(EnergyType::Psychic)
@@ -822,7 +850,7 @@ pub fn max_hp(state: &State, mon: &InPlay) -> u16 {
     if !state.absent.type_hp_energy {
         for p in energy_passives(mon) {
             if let Passive::TypeExtraHp(t, n) = p
-                && types(mon).contains(&t)
+                && types(state, mon).contains(&t)
             {
                 hp += n;
             }
@@ -878,7 +906,7 @@ pub(crate) fn attacker_fits(state: &State, attacker: usize, f: Filter) -> bool {
     let Some(a) = &state.players[attacker].active else {
         return false;
     };
-    fits_mon(f, a)
+    fits_mon(state, f, a)
         && (f != Filter::PokemonWithAbility || abilities_on(state, attacker, Slot::Active))
 }
 
@@ -901,7 +929,7 @@ pub(crate) fn typed_passives(state: &State, mon: &InPlay) -> impl Iterator<Item 
     } else {
         &mon.energy
     };
-    let has = |t: &EnergyType| types(mon).contains(t);
+    let has = |t: &EnergyType| types(state, mon).contains(t);
     cards
         .iter()
         .filter_map(|&e| match rule_effect(e)?.trigger {
@@ -936,7 +964,7 @@ pub(crate) fn team_prevents_effects(state: &State, player: usize, slot: Slot) ->
     let shields = |m: &InPlay, s: Slot| {
         passives(m)
             .iter()
-            .any(|p| matches!(p, Passive::TeamPreventEffects(f) if fits_mon(*f, target)))
+            .any(|p| matches!(p, Passive::TeamPreventEffects(f) if fits_mon(state, *f, target)))
             && abilities_on(state, player, s)
     };
     pl.active.as_ref().is_some_and(|m| shields(m, Slot::Active))
@@ -1005,7 +1033,7 @@ pub(crate) fn damage_taken(
             }
             MarkerKind::PreventDamageFromBasicNonColorless
                 if state.players[attacker].active.as_ref().is_some_and(|a| {
-                    plays_as_basic(a) && types(a).iter().any(|&t| t != EnergyType::Colorless)
+                    plays_as_basic(a) && types(state, a).iter().any(|&t| t != EnergyType::Colorless)
                 }) =>
             {
                 return (0, false);
@@ -1018,7 +1046,7 @@ pub(crate) fn damage_taken(
     if let Some(active) = &state.players[player].active {
         for kind in now(active, state.turn) {
             if let MarkerKind::TeamPreventFrom(to, from) = kind
-                && fits_mon(to, target)
+                && fits_mon(state, to, target)
                 && attacker_fits(state, attacker, from)
             {
                 return (0, false);
@@ -1112,7 +1140,7 @@ pub(crate) fn damage_taken(
         });
     d = d.saturating_sub(palace.unwrap_or(0));
     // Curly Wall: once, whatever the number of working holders with another copy in play.
-    if plays_as_basic(target) && types(target).contains(&EnergyType::Colorless) {
+    if plays_as_basic(target) && types(state, target).contains(&EnergyType::Colorless) {
         let wall = pl
             .active
             .iter()
@@ -1145,7 +1173,7 @@ pub(crate) fn damage_taken(
     }
     // Iron Defender, Jasmine's Gaze: played on the owner's last turn, so also new Pokémon.
     for &(turn, f, n) in &state.team_takes_less[player] {
-        if turn == state.turn && fits_mon(f, target) {
+        if turn == state.turn && fits_mon(state, f, target) {
             d = d.saturating_sub(n);
         }
     }
@@ -1160,7 +1188,9 @@ pub(crate) fn damage_taken(
         return (0, false);
     }
     match stadium_passive(state) {
-        Some(Passive::StadiumTakesLess(f, n)) if fits_mon(f, target) => d = d.saturating_sub(n),
+        Some(Passive::StadiumTakesLess(f, n)) if fits_mon(state, f, target) => {
+            d = d.saturating_sub(n)
+        }
         Some(Passive::NoRuleBoxSafeFromEx)
             if fits(Filter::PokemonNoRuleBox, defender)
                 && attacker_fits(state, attacker, Filter::PokemonEx) =>
@@ -1190,7 +1220,7 @@ pub(crate) fn damage_taken(
         d = d.saturating_sub(n);
     }
     if let Some(Passive::TypeTakesLessFromTypes(own, from, n)) = tool_passive(state, target)
-        && types(target).contains(&own)
+        && types(state, target).contains(&own)
         && from
             .iter()
             .any(|&t| attacker_fits(state, attacker, Filter::PokemonOfType(t)))
@@ -1320,7 +1350,7 @@ pub(crate) fn team_dark_retaliate(state: &State, player: usize) -> u16 {
     let dark = pl
         .active
         .as_ref()
-        .is_some_and(|m| types(m).contains(&EnergyType::Darkness));
+        .is_some_and(|m| types(state, m).contains(&EnergyType::Darkness));
     if !dark {
         return 0;
     }
@@ -1466,7 +1496,7 @@ pub(crate) fn attack_bonus(state: &State, owner: usize, defender: &InPlay) -> u1
     let mut n = 0;
     if state.current == owner {
         for &(f, more) in &state.flags.attack_bonuses {
-            if fits_mon(f, atk) {
+            if fits_mon(state, f, atk) {
                 n += more;
             }
         }
@@ -1476,7 +1506,7 @@ pub(crate) fn attack_bonus(state: &State, owner: usize, defender: &InPlay) -> u1
             n: more,
             no_rule_box,
         }) = tool_passive(state, atk)
-        && (!no_rule_box || fits_mon(Filter::PokemonNoRuleBox, atk))
+        && (!no_rule_box || fits_mon(state, Filter::PokemonNoRuleBox, atk))
     {
         n += more;
     }
@@ -1529,7 +1559,7 @@ pub(crate) fn attack_bonus(state: &State, owner: usize, defender: &InPlay) -> u1
                 n: more,
                 stacks,
             } = p
-                && fits_mon(filter, atk)
+                && fits_mon(state, filter, atk)
                 && abilities_on(state, owner, slot)
                 && (stacks || !once.contains(&p))
             {
@@ -1537,7 +1567,7 @@ pub(crate) fn attack_bonus(state: &State, owner: usize, defender: &InPlay) -> u1
                 n += more;
             }
             if let Passive::TeamDealsMoreVs(filter, more) = p
-                && fits_mon(filter, defender)
+                && fits_mon(state, filter, defender)
                 && abilities_on(state, owner, slot)
             {
                 n += more;
@@ -1559,7 +1589,7 @@ pub(crate) fn attack_bonus(state: &State, owner: usize, defender: &InPlay) -> u1
                 }
                 Passive::DealsMoreVsAbility(more)
                     if state.players[1 - owner].active.as_ref().is_some_and(|d| {
-                        fits_mon(Filter::PokemonWithAbility, d)
+                        fits_mon(state, Filter::PokemonWithAbility, d)
                             && abilities_on(state, 1 - owner, Slot::Active)
                     }) =>
                 {
@@ -1571,7 +1601,11 @@ pub(crate) fn attack_bonus(state: &State, owner: usize, defender: &InPlay) -> u1
                     n += more;
                 }
                 Passive::DealsMoreWithInPlay(f, more)
-                    if pl.active.iter().chain(&pl.bench).any(|m| fits_mon(f, m)) =>
+                    if pl
+                        .active
+                        .iter()
+                        .chain(&pl.bench)
+                        .any(|m| fits_mon(state, f, m)) =>
                 {
                     n += more;
                 }

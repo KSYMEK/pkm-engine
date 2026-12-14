@@ -76,7 +76,7 @@ pub(super) fn target_slots(
             ) || mon.damage > 0)
             && (target != Target::OppAnyEx || mon.top().has_subtype("ex"))
             && (target != Target::OppWithSpecialEnergy
-                || passive::fits_mon(Filter::WithSpecialEnergy, mon))
+                || passive::fits_mon(state, Filter::WithSpecialEnergy, mon))
             && (target != Target::MyBasic || passive::plays_as_basic(mon))
             && (target != Target::MyEvolution
                 || matches!(mon.top().stage(), Some(Stage::Stage1 | Stage::Stage2)))
@@ -91,17 +91,18 @@ pub(super) fn target_slots(
             }
             && match target {
                 Target::MyBenchOfType(t) | Target::MyAnyOfType(t) => {
-                    passive::types(mon).contains(&t)
+                    passive::types(state, mon).contains(&t)
                 }
                 Target::MyBenchNamed(prefix) | Target::MyNamed(prefix) => {
                     mon.top().name.starts_with(prefix)
                 }
                 Target::MyBenchOfTypeExcept(t, name) => {
-                    passive::types(mon).contains(&t) && mon.top().name != name
+                    passive::types(state, mon).contains(&t) && mon.top().name != name
                 }
                 Target::MyNamedEither(a, b) => mon.top().name == a || mon.top().name == b,
                 Target::MyAnyOfEither(a, b) => {
-                    passive::types(mon).contains(&a) || passive::types(mon).contains(&b)
+                    passive::types(state, mon).contains(&a)
+                        || passive::types(state, mon).contains(&b)
                 }
                 Target::MyWithTool(name) => mon.tool.is_some_and(|t| card(t).name == name),
                 Target::MyBenchSubtype(subtype) | Target::MySubtype(subtype) => {

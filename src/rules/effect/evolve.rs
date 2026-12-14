@@ -126,7 +126,7 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         // An evolved Pokémon of the filter, then how many cards to take off it.
         Op::Devolve(filter) => match f.target {
             None => slot_actions(target_slots(state, f.owner, Target::MyAny, |m| {
-                evolved_fits(filter, m)
+                evolved_fits(state, filter, m)
             })),
             Some((p, s)) => {
                 let cards = state.players[p].slot(s).map_or(0, |m| m.cards.len());

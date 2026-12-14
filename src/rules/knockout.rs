@@ -57,7 +57,7 @@ fn prizes_for(state: &State, player: usize, slot: Slot, mon: &InPlay, legacy: bo
     {
         fewer += 1;
     }
-    let types = passive::types(mon);
+    let types = passive::types(state, mon);
     if by_ex
         && types
             .iter()
@@ -219,7 +219,7 @@ fn type_reaction(state: &State, owner: usize, mon: &InPlay) -> Option<Source> {
         for index in 0..holder.top().abilities.len() as u8 {
             if let Some(Trigger::OnKnockedOutCards(KoCards::MineOfType(t))) =
                 ability_trigger(card, index)
-                && passive::types(mon).contains(&t)
+                && passive::types(state, mon).contains(&t)
             {
                 return Some(Source::Ability { slot, card, index });
             }

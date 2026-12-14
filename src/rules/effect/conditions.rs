@@ -12,10 +12,10 @@ use crate::effects::{Cond, Count, Filter, Target};
 use crate::state::{InPlay, PlayerState, Rotation, Slot, Source, Special, State};
 
 /// Is `m` an evolved Pokémon (more than one card) passing `filter` (a type reads `passive::types`)?
-pub(super) fn evolved_fits(filter: Filter, m: &InPlay) -> bool {
+pub(super) fn evolved_fits(state: &State, filter: Filter, m: &InPlay) -> bool {
     m.cards.len() > 1
         && match filter {
-            Filter::PokemonOfType(t) => passive::types(m).contains(&t),
+            Filter::PokemonOfType(t) => passive::types(state, m).contains(&t),
             _ => fits(filter, m.top_card()),
         }
 }
@@ -37,7 +37,7 @@ fn this_pokemon(state: &State, owner: usize, source: Source) -> Option<&InPlay> 
 pub(super) fn holds(state: &State, owner: usize, source: &Source, cond: Cond) -> bool {
     let (me, opp) = (&state.players[owner], &state.players[1 - owner]);
     match cond {
-        Cond::AllInPlay(f) => in_play(me).iter().all(|m| fits(f, m.top_card())),
+        Cond::AllInPlay(f) => in_play(me).iter().all(|m| passive::fits_mon(state, f, m)),
         Cond::All(conds) => conds.iter().all(|&c| holds(state, owner, source, c)),
         Cond::AnyOf(conds) => conds.iter().any(|&c| holds(state, owner, source, c)),
         // The card under the top one, in the turn it was put on.
@@ -64,7 +64,7 @@ pub(super) fn holds(state: &State, owner: usize, source: &Source, cond: Cond) ->
                 slot != this
                     && me
                         .slot(slot)
-                        .is_some_and(|m| attacked(m) && fits(f, m.top_card()))
+                        .is_some_and(|m| attacked(m) && passive::fits_mon(state, f, m))
             })
         }
         Cond::KoNamedLastTurn(prefix) => state.ko_cards_last[owner]
@@ -73,8 +73,11 @@ pub(super) fn holds(state: &State, owner: usize, source: &Source, cond: Cond) ->
         Cond::ActiveOfType(t) => me
             .active
             .as_ref()
-            .is_some_and(|m| passive::types(m).contains(&t)),
-        Cond::ActiveIs(f) => me.active.as_ref().is_some_and(|m| fits(f, m.top_card())),
+            .is_some_and(|m| passive::types(state, m).contains(&t)),
+        Cond::ActiveIs(f) => me
+            .active
+            .as_ref()
+            .is_some_and(|m| passive::fits_mon(state, f, m)),
         Cond::CountAtLeast(c, n) => count(state, owner, source, c) >= n as u16,
         // Checked while the played card is still in hand, so "other" is one fewer.
         Cond::OtherCardsInHand(n) => me.hand.len() > n as usize,
@@ -87,7 +90,7 @@ pub(super) fn holds(state: &State, owner: usize, source: &Source, cond: Cond) ->
         Cond::MyHasBench => !me.bench.is_empty(),
         Cond::MyBenchSpace => me.bench.len() < passive::bench_limit(state, owner),
         Cond::MyTeraInPlay => passive::tera_in_play(state, owner),
-        Cond::InPlay(f) => in_play(me).iter().any(|m| fits(f, m.top_card())),
+        Cond::InPlay(f) => in_play(me).iter().any(|m| passive::fits_mon(state, f, m)),
         Cond::StadiumInPlay => state.stadium.is_some(),
         Cond::MorePrizesThanOpp => me.prizes.len() > opp.prizes.len(),
         Cond::MyStage2InPlay => in_play(me)
@@ -207,16 +210,16 @@ pub(super) fn holds(state: &State, owner: usize, source: &Source, cond: Cond) ->
         }
         Cond::OppHasEvolved => in_play(opp)
             .iter()
-            .any(|m| evolved_fits(Filter::Pokemon, m)),
+            .any(|m| evolved_fits(state, Filter::Pokemon, m)),
         Cond::DiscardedTool => state.effects.last().is_some_and(|f| f.discarded.is_some()),
-        Cond::HasEvolved(f) => in_play(me).iter().any(|m| evolved_fits(f, m)),
+        Cond::HasEvolved(f) => in_play(me).iter().any(|m| evolved_fits(state, f, m)),
         Cond::AttachedToActive => state
             .effects
             .last()
             .is_some_and(|f| f.attached == Some((owner, Slot::Active))),
         Cond::CountAtMost(c, n) => count(state, owner, source, c) <= n as u16,
         Cond::OppActiveFits(f) => opp.active.as_ref().is_some_and(|m| match f {
-            Filter::PokemonOfType(t) => passive::types(m).contains(&t),
+            Filter::PokemonOfType(t) => passive::types(state, m).contains(&t),
             Filter::BasicPokemon => passive::plays_as_basic(m),
             _ => fits(f, m.top_card()),
         }),
@@ -244,7 +247,7 @@ pub(super) fn holds(state: &State, owner: usize, source: &Source, cond: Cond) ->
         Cond::NotMyFirstTurn => state.turn != if state.first_player == owner { 1 } else { 2 },
         Cond::ThisWeakToOppActive => match (&me.active, &opp.active) {
             (Some(mine), Some(theirs)) => passive::weakness(state, owner, mine, false)
-                .is_some_and(|t| passive::types(theirs).contains(&t)),
+                .is_some_and(|t| passive::types(state, theirs).contains(&t)),
             _ => false,
         },
         Cond::ActiveTookAtLeast(n) => me
@@ -260,8 +263,9 @@ pub(super) fn holds(state: &State, owner: usize, source: &Source, cond: Cond) ->
         }
         Cond::SharedTypeInPlay => in_play(me).iter().any(|m| {
             let theirs = in_play(opp);
-            let shared = |t: &EnergyType| theirs.iter().any(|o| passive::types(o).contains(t));
-            passive::types(m).iter().any(shared)
+            let shared =
+                |t: &EnergyType| theirs.iter().any(|o| passive::types(state, o).contains(t));
+            passive::types(state, m).iter().any(shared)
         }),
     }
 }
@@ -302,7 +306,10 @@ pub(super) fn counted(
                 .collect()
         }
         Target::MyBenchOfType(t) => {
-            let of_type = me.bench.iter().filter(|m| passive::types(m).contains(&t));
+            let of_type = me
+                .bench
+                .iter()
+                .filter(|m| passive::types(state, m).contains(&t));
             of_type.map(|m| (owner, m)).collect()
         }
         Target::MyBenchNamed(prefix) => {
@@ -344,7 +351,7 @@ pub(super) fn counted(
         Target::OppWithSpecialEnergy => {
             let special = in_play(opp)
                 .into_iter()
-                .filter(|m| passive::fits_mon(Filter::WithSpecialEnergy, m));
+                .filter(|m| passive::fits_mon(state, Filter::WithSpecialEnergy, m));
             special.map(|m| (them, m)).collect()
         }
         other => panic!("{other:?} is not counted"),
@@ -509,7 +516,7 @@ fn count_more(state: &State, owner: usize, source: &Source, c: Count) -> u16 {
             }
             let mons = counted(state, owner, *source, t);
             let passes = |&&(_, m): &&(usize, &InPlay)| match f {
-                Filter::PokemonOfType(ty) => passive::types(m).contains(&ty),
+                Filter::PokemonOfType(ty) => passive::types(state, m).contains(&ty),
                 Filter::BasicPokemon => passive::plays_as_basic(m),
                 Filter::Evolution
                 | Filter::Stage1
@@ -518,7 +525,7 @@ fn count_more(state: &State, owner: usize, source: &Source, c: Count) -> u16 {
                 | Filter::NameContains(_)
                 | Filter::HasSubtype(_)
                 // Several names ("Drifloon and Drifblim"): `fits` tries each filter on the card.
-                | Filter::AnyOf(_) => fits(f, m.top_card()),
+                | Filter::AnyOf(_) => passive::fits_mon(state, f, m),
                 other => panic!("{other:?} is not counted for Pokémon"),
             };
             mons.iter().filter(passes).count() as u16

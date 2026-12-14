@@ -2455,6 +2455,12 @@ pub enum Passive {
     /// Ability: this Pokémon can't attack unless the opponent has a Pokémon ex in play (Slaking
     /// ex's Born to Slack; `passive::attack_forbidden`).
     CantAttackWithoutOppEx,
+    /// Ability: as long as this Pokémon is in play, it is of exactly these types
+    /// (`passive::types`; Carbink, Scovillain ex).
+    IsTypes(&'static [EnergyType]),
+    /// Ability: as long as this Pokémon has the named Tool attached, it is of exactly these types
+    /// (`passive::types`; Iron Treads).
+    IsTypesWithTool(&'static str, &'static [EnergyType]),
 }
 
 #[derive(Debug)]

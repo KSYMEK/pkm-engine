@@ -88,7 +88,7 @@ pub(crate) fn deal_attack_damage(
         }
         d = d.saturating_sub(less);
         d = d.saturating_sub(passive::opp_deals_less(state, owner));
-        let types = passive::types(atk);
+        let types = passive::types(state, atk);
         let effects = !matches!(ignore, Some(Ignore::DefenderEffects | Ignore::All));
         let weak = passive::weakness(state, opp, target, effects);
         if !matches!(

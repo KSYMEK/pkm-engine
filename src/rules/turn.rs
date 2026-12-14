@@ -530,7 +530,7 @@ fn attach_trigger(state: &mut State, rng: &mut ChaCha8Rng, c: CardId, target: Sl
         return;
     };
     let mon = state.players[cur].slot(target);
-    let typed = mon.is_some_and(|m| t.is_none_or(|t| passive::types(m).contains(&t)));
+    let typed = mon.is_some_and(|m| t.is_none_or(|t| passive::types(state, m).contains(&t)));
     if typed {
         start(state, rng, cur, Source::Trainer(c));
     }

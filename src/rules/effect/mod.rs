@@ -922,7 +922,9 @@ fn discard_attacker_energy(state: &mut State, owner: usize, e: CardId) {
     let goes_back = match rule_effect(e).map(|x| x.trigger) {
         Some(Trigger::Passive(Passive::ReturnAfterAttack)) => true,
         // Nitro Fire Energy: only when its Pokémon is of that type.
-        Some(Trigger::Passive(Passive::ToHandAfterAttack(t))) => passive::types(mon).contains(&t),
+        Some(Trigger::Passive(Passive::ToHandAfterAttack(t))) => {
+            passive::types(state, mon).contains(&t)
+        }
         _ => false,
     };
     if goes_back {
@@ -1324,7 +1326,7 @@ fn offer_reflip(state: &mut State, before: CoinStart) {
     let owner = f.owner;
     let badge = state.players[owner].active.as_ref().is_some_and(|a| {
         passive::tool_passive(state, a) == Some(Passive::ReflipAttackCoins)
-            && passive::types(a).contains(&EnergyType::Colorless)
+            && passive::types(state, a).contains(&EnergyType::Colorless)
     });
     if !is_attack(f) || !badge || state.flags.coins_reflipped {
         return;

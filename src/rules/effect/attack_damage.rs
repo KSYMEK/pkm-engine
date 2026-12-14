@@ -7,8 +7,8 @@ use super::count as total;
 use super::{
     EffectFrame, attacker_slot, can_use_trainer, cant_use, choose, count, deal_attack_damage,
     deal_own_damage, discard_attacker_energy, distinct, energy, fits, flip_coin, flip_coins, frame,
-    holds, next_op, now, program, put_counters, shielded, side_player, slot_actions, target_slots,
-    this_slot, use_effect,
+    holds, next_op, now, passive, program, put_counters, shielded, side_player, slot_actions,
+    target_slots, this_slot, use_effect,
 };
 use crate::actions::{Action, Side};
 use crate::cards::{CardId, EnergyType, card};
@@ -45,7 +45,7 @@ fn bench_attacks(state: &State, owner: usize, prefix: &str) -> Vec<Action> {
 /// may use (`copyable_attacks`).
 fn opp_attacks(state: &State, owner: usize, filter: Filter) -> Vec<Action> {
     match state.players[1 - owner].active.as_ref() {
-        Some(active) if fits(filter, active.top_card()) => {
+        Some(active) if passive::fits_mon(state, filter, active) => {
             copyable_attacks(state, owner, active.top_card())
         }
         _ => Vec::new(),
