@@ -201,10 +201,8 @@ fn energy_providing(state: &State, owner: usize, t: EnergyType) -> Vec<CardId> {
 }
 
 /// The coin ops whose coins change only their frame (`CoinStart`), so Backtrack Badge may undo and
-/// flip them again (`offer_reflip`; `FlipBranch` is the run loop's own).
-// ponytail: `DamageFlipEach` and `DamageToFlips` deal damage between or right after their coins,
-// so the Badge never asks there (Tauros's Target Together); flipping those again needs a board
-// snapshot from before the coins.
+/// flip them again (`offer_reflip`; `FlipBranch`, `DamageFlipEach` and `DamageToFlips` are the run
+/// loop's own: `flip_then_damage`).
 pub(super) fn frame_coins(op: Op) -> bool {
     matches!(
         op,
@@ -377,20 +375,6 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
                 damage_each(state, rng, owner, amount * n, target);
             }
         }
-        Op::DamageFlipEach(amount) => {
-            let ignore = frame(state).ignore;
-            let theirs = &state.players[1 - owner];
-            let mut slots = Vec::new();
-            if theirs.active.is_some() {
-                slots.push(Slot::Active);
-            }
-            slots.extend((0..theirs.bench.len() as u8).map(Slot::Bench));
-            for slot in slots {
-                if flip_coin(state, rng, owner) {
-                    deal_attack_damage(state, rng, owner, slot, amount, ignore);
-                }
-            }
-        }
         Op::Times(c) => {
             let source = frame(state).source;
             let n = count(state, owner, &source, c);
@@ -457,6 +441,63 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
     }
 }
 
+/// The opponent's Pokémon, the Active first, then the Bench in order.
+fn opp_slots(state: &State, owner: usize) -> Vec<Slot> {
+    let theirs = &state.players[1 - owner];
+    let mut slots = Vec::new();
+    if theirs.active.is_some() {
+        slots.push(Slot::Active);
+    }
+    slots.extend((0..theirs.bench.len() as u8).map(Slot::Bench));
+    slots
+}
+
+/// `DamageFlipEach`, and `DamageToFlips` once its Pokémon is chosen: all coins first, then the
+/// damage, so Backtrack Badge may ask in between. With no coins in `times` yet, it flips them into
+/// `times` (the heads; for `DamageFlipEach` one bit per Pokémon of `opp_slots`) and returns `true`:
+/// the op stays for the Badge's question (`offer_reflip`). Then it deals the damage and returns
+/// `false`.
+pub(super) fn flip_then_damage(
+    state: &mut State,
+    rng: &mut ChaCha8Rng,
+    owner: usize,
+    op: Op,
+) -> bool {
+    let f = frame(state);
+    let (ignore, source, times) = (f.ignore, f.source, f.times.take());
+    match (op, times) {
+        (Op::DamageFlipEach(_), None) => {
+            let mut heads = 0;
+            for i in 0..opp_slots(state, owner).len() {
+                if flip_coin(state, rng, owner) {
+                    heads |= 1 << i;
+                }
+            }
+            frame(state).times = Some(heads);
+            true
+        }
+        (Op::DamageFlipEach(amount), Some(heads)) => {
+            for (i, slot) in opp_slots(state, owner).into_iter().enumerate() {
+                if heads & (1 << i) != 0 {
+                    deal_attack_damage(state, rng, owner, slot, amount, ignore);
+                }
+            }
+            false
+        }
+        (Op::DamageToFlips { per, .. }, None) => {
+            let coins = total(state, owner, &source, per).min(u8::MAX as u16) as u8;
+            frame(state).times = Some(flip_coins(state, rng, owner, coins));
+            true
+        }
+        (Op::DamageToFlips { amount, .. }, Some(heads)) => {
+            let (_, slot) = frame(state).chosen[0];
+            deal_attack_damage(state, rng, owner, slot, amount * heads, ignore);
+            false
+        }
+        _ => unreachable!("only the two flip-then-damage ops"),
+    }
+}
+
 /// An answer to an attack damage choice op.
 pub(super) fn apply(
     state: &mut State,
@@ -474,13 +515,8 @@ pub(super) fn apply(
             deal_attack_damage(state, rng, owner, *slot, damage, ignore);
             frame(state).chosen.push((1 - owner, *slot));
         }
-        (Op::DamageToFlips { amount, per }, Action::ChooseSlot { slot, .. }) => {
-            let owner = frame(state).owner;
-            let f = frame(state);
-            let (ignore, source) = (f.ignore, f.source);
-            let coins = total(state, owner, &source, per).min(u8::MAX as u16) as u8;
-            let heads = flip_coins(state, rng, owner, coins);
-            deal_attack_damage(state, rng, owner, *slot, amount * heads, ignore);
+        // The coins and the damage follow in the run loop (`flip_then_damage`).
+        (Op::DamageToFlips { .. }, Action::ChooseSlot { slot, .. }) => {
             frame(state).chosen.push((1 - owner, *slot));
         }
         (Op::DamageToByCounters(amount, _), Action::ChooseSlot { slot, .. }) => {

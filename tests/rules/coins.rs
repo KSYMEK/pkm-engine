@@ -432,6 +432,24 @@ fn backtrack_badge_reflips_attack_coins() {
 }
 
 #[test]
+fn backtrack_badge_asks_before_target_together_hits() {
+    // Tauros CRI 69 with the Badge and another Tauros on the Bench: the target, then 2 coins
+    // (tails, tails), then the Badge asks before any damage; flipping again, 2 heads do 100.
+    let mut s = badged(print("CRI", "69"), 2);
+    s.players[0].bench = vec![InPlay::new(print("CRI", "69"), 0)];
+    let mut game = Game::from_state(s, 0);
+    game.force_coins(&[false, false, true, true]);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&theirs(Slot::Active)).unwrap();
+    assert!(badge_asks(&game));
+    assert!(logged(&game, EventKind::Damage).is_empty());
+    game.step(&Action::Yes).unwrap();
+    assert_eq!(flips(&game), [0, 0, 1, 1]);
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 100)]);
+    assert_eq!((game.state.turn, game.state.current), (4, 1));
+}
+
+#[test]
 fn charge_up_dash_attaches_basic_energy_per_heads() {
     // Pikachu 30C 42: flip until tails; up to that many Basic Lightning Energy from the deck onto
     // this Pokémon; shuffle.

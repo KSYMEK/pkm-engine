@@ -929,6 +929,11 @@ fn nullifying_zero_flips_a_coin_for_each_of_their_pokemon() {
     let mut damage = vec![game.state.players[1].active.as_ref().unwrap().damage];
     damage.extend(game.state.players[1].bench.iter().map(|m| m.damage));
     assert_eq!(damage, vec![150, 150, 0]);
+    // Every coin is flipped before any damage is dealt.
+    let kinds: Vec<EventKind> = game.state.events.iter().map(|e| e.kind).collect();
+    let last_coin = kinds.iter().rposition(|&k| k == EventKind::CoinFlip);
+    let first_hit = kinds.iter().position(|&k| k == EventKind::Damage);
+    assert!(last_coin < first_hit);
     let game = flipped_as(&s, 1, &[], &[false, false, true]);
     assert_eq!(game.state.players[1].active.as_ref().unwrap().damage, 0);
     assert_eq!(game.state.players[1].bench[1].damage, 150);

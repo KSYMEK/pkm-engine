@@ -1247,7 +1247,6 @@ fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
         | Op::FlipAfterPer(_)
         | Op::DamageEach { .. }
         | Op::DamageEachPer { .. }
-        | Op::DamageFlipEach(_)
         | Op::Times(_)
         | Op::TimesToBonus(_)
         | Op::BonusPer(..)
@@ -1383,6 +1382,20 @@ pub(crate) fn run(state: &mut State, rng: &mut ChaCha8Rng) {
             f.mode_end = f.pc + 1 + heads + tails;
             f.pc += 1 + if flipped { 0 } else { heads };
             offer_reflip(state, before);
+            continue;
+        }
+        let flips_then_hits = match op {
+            Op::DamageFlipEach(_) => true,
+            Op::DamageToFlips { .. } => !f.chosen.is_empty(),
+            _ => false,
+        };
+        if flips_then_hits {
+            // The coins (Backtrack Badge may ask), then the damage on the next visit.
+            if attack_damage::flip_then_damage(state, rng, owner, op) {
+                offer_reflip(state, before);
+            } else {
+                next_op(state);
+            }
             continue;
         }
         if !is_choice(op) {

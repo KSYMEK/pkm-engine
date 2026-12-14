@@ -1184,12 +1184,14 @@ pub enum Op {
     /// No choice: the opponent's Active gets both Special Conditions (Lilligant's Bemusing Aroma).
     InflictTwo(Special, Special),
     /// No choice: a coin for each Pokémon of the opponent (Active first, then the Bench in order);
-    /// heads: `amount` attack damage to it (Weakness and Resistance only for the Active).
-    /// Stands after `AttackDamage` (Mega Zygarde ex's Nullifying Zero).
+    /// heads: `amount` attack damage to it (Weakness and Resistance only for the Active). All coins
+    /// come before any damage, so Backtrack Badge may ask in between (`times` holds the results;
+    /// `attack_damage::flip_then_damage`). Stands after `AttackDamage` (Mega Zygarde ex's
+    /// Nullifying Zero).
     DamageFlipEach(u16),
     /// Choice (`PromptKind::DamageTo`): 1 Pokémon of the opponent; then a coin for each card of
     /// `per`, `amount` attack damage per heads (Tauros's Target Together). Nothing is asked
-    /// when `per` counts 0.
+    /// when `per` counts 0. The coins come before the damage, as for `DamageFlipEach`.
     DamageToFlips {
         amount: u16,
         per: Count,

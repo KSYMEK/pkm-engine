@@ -425,7 +425,8 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   condition reads `mon.tools` and still holds under Jamming Tower (Iron Treads' Dual Core, like ACE
   Nullifier): it is the Ability's condition, not the Tool's effect.
 - **Flipping an attack's coins again.** Backtrack Badge asks in `effect::offer_reflip`, right after a coin op of an
-  attack frame (`attack_damage::frame_coins`, `FlipBranch`); `Yes` puts back the frame's `CoinStart` (pc, stopped,
+  attack frame (`attack_damage::frame_coins`, `FlipBranch`, and `DamageFlipEach` / `DamageToFlips`, which flip every
+  coin before any damage: `attack_damage::flip_then_damage`); `Yes` puts back the frame's `CoinStart` (pc, stopped,
   bonus, times, mode_end) and flips again, once per turn (`TurnFlags::coins_reflipped`, not observed).
 - **Devolving.** `Op::DevolveToHand` and `Op::DevolveChosenToHand` (Espeon, Archeops) move the top card of
   the stack to its owner's hand through `evolve::top_to_hand`; the Pokémon keeps damage, Energy and Tools
@@ -701,8 +702,9 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   Training) moves nothing. Haughty Order offers only Pokémon with an attack that could be used, attacks that copy an
   attack themselves included.
 - Backtrack Badge: the Confusion coin and an `AttackFlip` marker's coin are not "coins for an attack"; flipping again
-  starts the op over (a bonus counts from zero); `Done` keeps the Badge for later in the turn; ops that deal damage
-  between coins (`DamageFlipEach`, `DamageToFlips`) never ask.
+  starts the op over (a bonus counts from zero); `Done` keeps the Badge for later in the turn. All the coins of an attack
+  are flipped again (ruling 2416), so `DamageFlipEach` and `DamageToFlips` flip every coin before dealing damage and
+  the Badge asks in between (Tauros's Target Together keeps its chosen Pokémon).
 - Face-up Prize cards (Team Rocket's Bother-Bot, Crescent Purge) [C]: face-down Prize cards look alike, so "turn 1 of
   … face-down Prize cards face up" turns a random one, with no decision. A face-up card is taken first, with no
   decision, and of several the oldest turned up first (in the game the player taking it chooses; it is almost
