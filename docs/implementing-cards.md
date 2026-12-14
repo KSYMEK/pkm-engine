@@ -239,6 +239,11 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   `fits(filter, e)` on `mon.energy`. A type filter reads the units' mask, so Prism on a Basic IS a Grass Energy.
 - **Attaching from the hand.** Every Energy card attached from the hand, as the turn's attachment or by an
   effect, goes through `effect::attach_from_hand` (the opponent's Gnawing Curse puts its counters there).
+  Whether a Pokémon may get Energy from the hand at all is `energy::hand_attach_blocked`
+  (`MarkerKind::NoEnergyFromHand`, Glimmora), which `attach_from_hand` itself enforces (the card stays in the
+  hand). The offers (the turn's attachment in `turn.rs`, `AttachFromHand` / `AttachAny` from the hand,
+  `can_start`) go through it and `open_to_hand_energy`, so an Ability or Trainer whose every target is
+  stopped is not offered.
 - **Attaching and sweeping.** Whether a card may be attached from the hand: `energy::can_attach`. Energy
   that sits on the wrong Pokémon (Team Rocket's Energy moved by a fan) is discarded by `energy::sweep` at the
   end of every `apply` and `advance`; Ignition goes in `energy::end_of_turn`, before Pokémon Checkup.
@@ -342,7 +347,7 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
 - **Evolving.** Every evolution (Evolve action, Rare Candy, from the deck) goes through
   `turn::evolve`; it ends what the next item says and offers `OnEvolveFromHand` Abilities.
 - **What ends on an evolve or devolve.** Every evolve and devolve path (`turn::evolve`, `Op::Devolve`,
-  `Op::DevolveOpp`, and any new devolve op) calls `turn::end_conditions_on_stage_change` once its top
+  `Op::DevolveOpp`, `Op::DevolveToHand`, and any new devolve op) calls `turn::end_conditions_on_stage_change` once its top
   card changed, never `InPlay::clear_conditions` or `end_attack_effects` itself: Special Conditions end,
   evolving keeps a Trainer's protection (`SafeFromEx`), devolving ends every marker, and a Confused
   Pokémon stays Confused under Dizzying Valley, with its Confusion damage counters. Poison and Confusion
@@ -350,8 +355,9 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   damage counters `Op::ConditionCounters` set (`InPlay::poison_counters` / `confusion_counters`, not
   observed).
 - **Moving any amount of Energy.** `Op::MoveEnergyAny(filter)` (Delcatty, Forretress; kind 17, Pokémon, card,
-  Pokémon; `Done` only while picking the source, the destination has none) ends by itself after as many moves as the owner has matching Energy cards, so an
-  agent can't shuffle the same card back and forth until the action limit. `Op::TimesToBonus(n)` turns the
+  Pokémon; `Done` only while picking the source, the destination has none) ends by itself after as many
+  moves as the owner has matching Energy cards, so an agent can't shuffle the same card back and forth
+  until the action limit. `Op::TimesToBonus(n)` turns the
   count of a `DiscardUpTo` into `n` more damage each without multiplying the printed damage.
 - **Their hand to their deck / discard.** `Op::OppHandToDeck(n)` (Banette; kind 24): THEY pick exactly `n` cards (their whole hand if
   fewer; no `Done`), which go into their deck with no event and are shuffled after the last one. `Op::OppHandDiscardAll(filter)`
@@ -360,11 +366,8 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
 - **Coins that count tails.** `Op::FlipPerTails(count)` (Hypno): the opponent flips one coin per `count`, `times` = tails.
 - **Taking Prize cards.** `Op::TakePrizes(n)` goes through `knockout::take_prizes`, the helper Knock Outs use (as many as remain, one
   public Prizes event of value `n`), and the shared win check `knockout::check_prize_win` (`board::end_if_won` only clears the frames
-  of a finished game; `AskOppPrizes` uses the same path).
-- **No Energy from the hand.** `MarkerKind::NoEnergyFromHand` (Glimmora) is read only by `energy::hand_attach_blocked`,
-  which `attach_from_hand` itself enforces (the card stays in the hand). The offers (the turn's attachment in `turn.rs`,
-  `AttachFromHand` / `AttachAny` from the hand, `can_start`) go through it and `open_to_hand_energy`, so an Ability or
-  Trainer whose every target is stopped is not offered.
+  of a finished game; `AskOppPrizes` and Wonder Kiss's coin Prize, `knockout::coin_prizes`, use the same
+  path).
 - **Moving damage counters.** `Op::MoveCounters` does nothing, and a card whose only effect it is cannot be
   played, while an Ability with `Passive::CountersCantMove` (Patrat) is in play; the check is
   `passive::counters_cant_move`, called from the counters executor and from playability.
@@ -401,16 +404,18 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   `Done` skips its next `ops`), `DamageToPer`, `OppEnergyToHand`, `DiscardUpTo`.
 
 - **Ops added for single texts.** Pick one by its shape; each has its test in `tests/rules/`.
-  - Energy: `MoveEnergyToOne { n, to }` (this Pokémon's Energy to one chosen Pokémon, `u8::MAX` = all),
+  - Energy: `MoveEnergyToOne { n, to }` (one chosen Pokémon of `to`, then up to `n` of this Pokémon's Energy cards, one at
+    a time; `u8::MAX` = all: Jet Cyclone, Sunny Assist),
     `MoveEnergySpreadToBench` (card by card to Benched Pokémon), `MoveEnergyThisToNew` (to the Pokémon the last `Search` benched),
     `DiscardEnergyFromTimes(target, filter)` (one card per `times`).
   - Counts through `times`: `MillOppTimes`, `SearchTimes` (a `Search` for up to `times` cards), `FlipUntilTailsHeads` (use it
     instead of `FlipUntilTailsTimes` when the text's damage is printed and the flips come after `AttackDamage`; the latter is a
     bonus op that multiplies the damage), `RevealTopTimes`, `RevealFromHand`, `PlaceOwnCountersForDamage`.
   - Knock Outs and boards: `KnockOutChosen`, `KnockOutEachHpAtMost`, `ShuffleOppIntoDeck`, `ShuffleMyBenchedIntoDeck`,
-    `ScoopUpBench`, `DevolveToHand` (the top card goes to the hand; conditions end; a Knock Out resolves after), `SwapThisWithHeld`
+    `ScoopUpBench`, `DevolveToHand` (the top card goes to the hand; `turn::end_conditions_on_stage_change`; a Knock Out resolves after), `SwapThisWithHeld`
     (Ditto: keeps Special Conditions, unlike evolving), `DamageEachPer { amount, target, per }`.
-  - Looking: `LookOppPrize`, `LookOppTop(n)` (the cards wait in `held`, private to the owner), `HeldBackInOrder(who)`.
+  - Looking: `LookOppPrize`, `LookOppTop(n)` (the cards wait in `held`, private to the owner), `HeldBackInOrder(who)` (held
+    cards back on top of a deck, the first one chosen on top; also Deduction Kit, Ciphermaniac, Raifort, Time Manipulation).
   - Attacks: `CopyOppAnyAttack` (never offers an attack that copies an attack), `CostIfDamaged`, `LockThisAttackUntilLeaves`.
   - Bonuses with a question: `MayDiscardStadiumBonus(n)` and `MayDiscardHandForBonus(n)` (Yes / Done; not asked when there is nothing
     to discard).
