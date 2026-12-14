@@ -792,7 +792,7 @@ fn fossil_actions_encode_within_existing_ranges() {
     assert!(encode_action(&game.state, &discard) >= USE_ABILITY);
 }
 
-/// The five newest meta decks, in mirrors and against Dragapult.
+/// The six newest meta decks, in mirrors and against Dragapult.
 #[test]
 fn encoding_is_a_bijection_with_the_newest_meta_decks() {
     let dragapult = read("decks/meta/dragapult.txt");
@@ -803,6 +803,7 @@ fn encoding_is_a_bijection_with_the_newest_meta_decks() {
         "festival-lead",
         "dragapult-blaziken",
         "lopunny-dudunsparce",
+        "mega-charizard-x",
     ];
     for (i, name) in names.iter().enumerate() {
         let deck = read(&format!("decks/meta/{name}.txt"));

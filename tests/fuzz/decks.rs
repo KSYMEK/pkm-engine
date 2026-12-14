@@ -434,3 +434,19 @@ fn attacking_lopunny_dudunsparce_vs_dragapult_keeps_invariants() {
         seeds(200, 10000),
     );
 }
+
+#[test]
+fn mega_charizard_x_mirror_keeps_invariants() {
+    let deck = meta("mega-charizard-x");
+    fuzz(&deck, &deck, 300, Mode::Uniform);
+}
+
+#[test]
+fn mega_charizard_x_vs_dragapult_keeps_invariants() {
+    fuzz(&meta("mega-charizard-x"), &dragapult(), 300, Mode::Uniform);
+}
+
+#[test]
+fn attacking_mega_charizard_x_vs_dragapult_keeps_invariants() {
+    fuzz_attacking(&meta("mega-charizard-x"), &dragapult(), seeds(200, 10000));
+}
