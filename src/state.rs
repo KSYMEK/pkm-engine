@@ -74,7 +74,7 @@ pub struct InPlay {
     pub confusion_counters: u8,
     /// (turn, name) of each attack this Pokémon used during its owner's last turn and this one,
     /// not the ones it copied (`attack::begin_attack`, after the coins; "if this Pokémon used ...
-    /// during your last turn"). Not observed.
+    /// during your last turn"). Evolving or devolving clears it (a new Pokémon). Not observed.
     pub used_attacks: Vec<(u16, &'static str)>,
     /// The turn this Pokémon last tried to attack, also when a coin then stopped the attack
     /// (`attack::begin_attack`; Festival Lead's second try). 0 = never. Not observed.

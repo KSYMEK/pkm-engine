@@ -151,12 +151,14 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             ),
             None => Vec::new(),
         },
-        // Phantump: a card of the hand that evolves from this Pokémon.
+        // Phantump: a card of the hand that evolves from this Pokémon and may be played from the
+        // hand (Potent Glare).
         Op::EvolveThisFromHand => {
             let Some(mon) = me.slot(this_slot(state, f)) else {
                 return Vec::new();
             };
-            choose(distinct(&me.hand, |c| evolves_onto(c, mon)), false)
+            let playable = |c| evolves_onto(c, mon) && !passive::hand_locked(state, f.owner, c);
+            choose(distinct(&me.hand, playable), false)
         }
         _ => Vec::new(),
     }

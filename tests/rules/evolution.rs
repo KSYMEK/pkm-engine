@@ -20,6 +20,15 @@ fn kadabra() -> CardId {
 fn alakazam() -> CardId {
     print("MEG", "56")
 }
+/// Koffing JTG 91 (Basic, 60 HP).
+fn koffing() -> CardId {
+    print("JTG", "91")
+}
+/// Weezing JTG 92: Pervasive Gas (index 0, [D], 30) and Crazy Blast (index 1, [D, C], 50; +120
+/// if this Pokémon used Pervasive Gas during my last turn).
+fn weezing() -> CardId {
+    print("JTG", "92")
+}
 fn rare_candy() -> CardId {
     print("SVI", "191")
 }
@@ -1467,4 +1476,43 @@ fn rare_candy_is_not_playable_under_a_pokemon_with_a_potent_glare() {
     // On the Bench it does nothing.
     s.players[1].bench = vec![InPlay::new(print("DRI", "113"), 0)];
     assert!(can_play(&Game::from_state(s, 1), rare_candy()));
+}
+
+#[test]
+fn evolving_forgets_the_attacks_used_during_the_last_turn() {
+    // An evolved Pokémon is a new Pokémon: what the Koffing used (Pervasive Gas in turn 1, set by
+    // hand) does not count for the Weezing it becomes.
+    let mut mon = with_energy(koffing(), &[Darkness, Darkness]);
+    mon.used_attacks = vec![(1, "Pervasive Gas")];
+    let mut s = setup(mon, InPlay::new(dragapult(), 0));
+    s.players[0].hand = vec![weezing()];
+    let mut game = Game::from_state(s, 1);
+    let evolve = Action::Evolve {
+        card: weezing(),
+        target: Slot::Active,
+    };
+    game.step(&evolve).unwrap();
+    let now = game.state.players[0].active.as_ref().unwrap();
+    assert!(now.used_attacks.is_empty());
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 50)]);
+}
+
+#[test]
+fn devolving_forgets_the_attacks_used_during_the_last_turn() {
+    // My Weezing uses Pervasive Gas in turn 3; in turn 4 their Espathra SSP 95 (Mystical Eyes)
+    // devolves it: the Koffing left is a new Pokémon and used no attack.
+    let weezing = evolved(
+        &[koffing(), weezing()],
+        &[energy(Darkness), energy(Darkness)],
+    );
+    let espathra = with_energy(print("SSP", "95"), &[Psychic]);
+    let mut game = Game::from_state(setup(weezing, espathra), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!((game.state.turn, game.state.current), (4, 1));
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&theirs(Slot::Active)).unwrap();
+    let now = game.state.players[0].active.as_ref().unwrap();
+    assert_eq!(now.cards, vec![koffing()]);
+    assert!(now.used_attacks.is_empty());
 }

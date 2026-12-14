@@ -1433,6 +1433,10 @@ pub(crate) fn run(state: &mut State, rng: &mut ChaCha8Rng) {
             {
                 // "Discard a card. If you do, ...": too few cards to discard stops the rest.
                 frame(state).stopped = true;
+            } else if let Op::EvolveThisFromHand = op {
+                // Every card a hand lock stops (Potent Glare): nothing evolved, so "If you do"
+                // stops the rest.
+                frame(state).stopped = true;
             } else if matches!(
                 op,
                 Op::MayDiscardEnergyFromMine(_)

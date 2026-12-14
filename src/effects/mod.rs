@@ -1300,7 +1300,8 @@ pub enum Op {
     HeldToolToThis,
     /// Choice (`PromptKind::AttachFromHand`): a card of the owner's hand that evolves from this
     /// Pokémon is put onto it to evolve it, played from the hand: "when you play a Pokémon from
-    /// your hand to evolve" effects apply (Phantump).
+    /// your hand to evolve" effects apply (Phantump). A card a hand lock stops (Potent Glare) is
+    /// not offered; with none left nothing evolves and the rest of the frame stops.
     EvolveThisFromHand,
     /// Choice (`PromptKind::HandToDeckTop`): a card of the owner's hand is swapped with the top
     /// card of the deck; the card taken is private to the owner (Gumshoos).

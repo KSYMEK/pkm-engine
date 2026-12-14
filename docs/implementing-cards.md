@@ -406,8 +406,9 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   never one it copied (copying Chaos Crawler is using the copying attack). `attack::begin_attack` then records it:
   its name in `TurnFlags::attack_names` (`turn::close_turn` moves them to `State::attack_names_last`,
   `Cond::UsedAttackLastTurn`: "1 of your Pokémon used"), (turn, name) in `InPlay::used_attacks`
-  (`Cond::ThisUsedAttackLastTurn`: "this Pokémon used", that Pokémon only) and its top card in `TurnFlags::attacker`
-  (`State::attacker_last`, `Cond::OtherAttackedLastTurn`: also a Pokémon that left play since). None is observed.
+  (`Cond::ThisUsedAttackLastTurn`: "this Pokémon used", that Pokémon only, cleared when it evolves or devolves)
+  and its top card in `TurnFlags::attacker` (`State::attacker_last`, `Cond::OtherAttackedLastTurn`: also a
+  Pokémon that left play since). None is observed.
 - **Using another card's effect.** An attack that uses another attack or a Supporter's effect "as this attack"
   (Seek Inspiration, Memory Helix, Haughty Order, Supernatural Shapeshifter, Look-Alike Show) calls
   `effect::use_effect`: the attack's frame moves past the op and the other program runs in a frame of the attacker
@@ -452,12 +453,13 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
 - **Evolving.** Every evolution (Evolve action, Rare Candy, from the deck) goes through
   `turn::evolve`; it ends what the next item says and offers `OnEvolveFromHand` Abilities. A card an effect puts
   onto the Pokémon from the hand (Phantump's Spiteful Evolution, `Op::EvolveThisFromHand`) is played from the hand
-  too: `from_hand` is true, so Team Rocket's Ampharos's counters and those Abilities apply.
+  too: `from_hand` is true, so Team Rocket's Ampharos's counters and those Abilities apply, and a hand lock
+  (Potent Glare) keeps a card out of its options; with none left nothing evolves and "If you do" stops.
 - **What ends on an evolve or devolve.** Every evolve and devolve path (`turn::evolve`, `Op::Devolve`,
   `Op::DevolveOpp`, `Op::DevolveToHand`, `Op::DevolveChosenToHand`, and any new devolve op) calls
   `turn::end_conditions_on_stage_change` once its top
-  card changed, never `InPlay::clear_conditions` or `end_attack_effects` itself: Special Conditions end,
-  evolving keeps a Trainer's protection (`SafeFromEx`), devolving ends every marker, and a Confused
+  card changed, never `InPlay::clear_conditions` or `end_attack_effects` itself: Special Conditions end, the
+  attacks it used are forgotten (`InPlay::used_attacks`: it is a new Pokémon), evolving keeps a Trainer's protection (`SafeFromEx`), devolving ends every marker, and a Confused
   Pokémon stays Confused under Dizzying Valley, with its Confusion damage counters. Poison and Confusion
   end only through `InPlay::set_poisoned` / `set_rotation` (`recover_all` calls them), which drop the
   damage counters `Op::ConditionCounters` set (`InPlay::poison_counters` / `confusion_counters`, columns
