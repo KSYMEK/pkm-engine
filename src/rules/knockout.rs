@@ -321,6 +321,39 @@ pub(crate) fn take_prize(state: &mut State, player: usize) {
     state.prizes_taken_this_turn[player] += 1;
 }
 
+/// The one path for `taker` taking up to `n` Prize cards (as many as remain) with one public
+/// Prizes event of value n, for Knock Outs and for effects. True when at least one was taken.
+pub(crate) fn take_prizes(state: &mut State, taker: usize, n: usize) -> bool {
+    let n = n.min(state.players[taker].prizes.len());
+    for _ in 0..n {
+        take_prize(state, taker);
+    }
+    if n > 0 {
+        push_event(
+            state,
+            public_event(EventKind::Prizes, taker, None, n as i16),
+        );
+    }
+    n > 0
+}
+
+/// The one win check after Prizes were taken (`took[p]`: player p took some now) or a side lost
+/// its last Pokémon: the last Prize card wins, both at once is a tie. Returns true when the game
+/// is over.
+pub(crate) fn check_prize_win(state: &mut State, took: [bool; 2]) -> bool {
+    let wins = |p: usize| {
+        let me = &state.players[p];
+        (took[p] && me.prizes.is_empty()) || !state.players[1 - p].has_pokemon_in_play()
+    };
+    match (wins(0), wins(1)) {
+        (true, true) => state.result = Some(GameResult::Tie),
+        (true, false) => state.result = Some(GameResult::Win(0)),
+        (false, true) => state.result = Some(GameResult::Win(1)),
+        (false, false) => {}
+    }
+    state.is_over()
+}
+
 /// Any change that can lower HP (Tool removal, evolving, playing a Stadium) must call this.
 /// Removes knocked-out Pokémon, awards prizes, decides the game or asks for promotions.
 pub(crate) fn resolve_knockouts(state: &mut State) {
@@ -358,16 +391,8 @@ pub(crate) fn resolve_knockouts(state: &mut State) {
                 piles.push((owner, slot, cards));
             }
             let taker = 1 - owner;
-            let n = value.min(state.players[taker].prizes.len());
-            for _ in 0..n {
-                take_prize(state, taker);
+            if take_prizes(state, taker, value) {
                 took[taker] = true;
-            }
-            if n > 0 {
-                push_event(
-                    state,
-                    public_event(EventKind::Prizes, taker, None, n as i16),
-                );
             }
         }
     }
@@ -378,16 +403,7 @@ pub(crate) fn resolve_knockouts(state: &mut State) {
         }
     }
 
-    let wins = |p: usize| {
-        let me = &state.players[p];
-        (took[p] && me.prizes.is_empty()) || !state.players[1 - p].has_pokemon_in_play()
-    };
-    match (wins(0), wins(1)) {
-        (true, true) => state.result = Some(GameResult::Tie),
-        (true, false) => state.result = Some(GameResult::Win(0)),
-        (false, true) => state.result = Some(GameResult::Win(1)),
-        (false, false) => {}
-    }
+    check_prize_win(state, took);
     if state.is_over() {
         // No reaction runs: the cards kept for them go to the discard pile.
         for (owner, _, cards) in piles {

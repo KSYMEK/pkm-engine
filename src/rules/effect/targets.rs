@@ -14,10 +14,13 @@ pub(super) fn target_slots(
     keep: impl Fn(&InPlay) -> bool,
 ) -> Vec<(Side, Slot)> {
     let (side, player, active, bench) = match target {
-        Target::This | Target::Any | Target::BothActive | Target::Attacker => {
-            panic!("{target:?} is never a choice")
-        }
-        Target::OppActive | Target::OppActiveBasic => (Side::Theirs, 1 - owner, true, false),
+        // `OppActiveBasic` is only read by `KnockOut`, which checks `plays_as_basic` itself.
+        Target::This
+        | Target::Any
+        | Target::BothActive
+        | Target::Attacker
+        | Target::OppActiveBasic => panic!("{target:?} is never a choice"),
+        Target::OppActive => (Side::Theirs, 1 - owner, true, false),
         Target::OppAny
         | Target::OppCounters(_)
         | Target::OppAnyEx
@@ -62,8 +65,7 @@ pub(super) fn target_slots(
         keep(mon)
             && (target != Target::MyStage2 || mon.top().stage() == Some(Stage::Stage2))
             && (target != Target::OppBenchEx || mon.top().has_subtype("ex"))
-            && (!matches!(target, Target::OppBenchBasic | Target::OppActiveBasic)
-                || passive::plays_as_basic(mon))
+            && (target != Target::OppBenchBasic || passive::plays_as_basic(mon))
             && (!matches!(
                 target,
                 Target::OppAnyDamaged | Target::OppBenchDamaged | Target::MyBenchDamaged
@@ -100,13 +102,24 @@ pub(super) fn target_slots(
                 Target::MyAnyOfEither(a, b) => {
                     passive::types(mon).contains(&a) || passive::types(mon).contains(&b)
                 }
-                Target::MySubtype(s) => mon.top().has_subtype(s),
                 Target::MyWithTool(name) => mon.tool.is_some_and(|t| card(t).name == name),
-                Target::MyBenchSubtype(subtype) => mon.top().has_subtype(subtype),
+                Target::MyBenchSubtype(subtype) | Target::MySubtype(subtype) => {
+                    has_subtype(mon, subtype)
+                }
                 _ => true,
             }
     });
     slots.into_iter().map(|s| (side, s)).collect()
+}
+
+/// Does `mon` have `subtype`? "Basic" is a rule (a fossil plays as a Basic), the rest a printed
+/// subtype. The one check for `MySubtype` and `MyBenchSubtype`, in choices and in counts.
+pub(super) fn has_subtype(mon: &InPlay, subtype: &str) -> bool {
+    if subtype == "Basic" {
+        passive::plays_as_basic(mon)
+    } else {
+        mon.top().has_subtype(subtype)
+    }
 }
 
 /// The Pokémon `HealChosen` may pick: the ones of `target` with damage, or with `recover` also

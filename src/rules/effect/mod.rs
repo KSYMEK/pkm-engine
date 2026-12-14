@@ -36,8 +36,8 @@ use super::{PRIZE_COUNT, bench, shuffle};
 use crate::actions::{Action, Side};
 use crate::cards::{CardId, EnergyType, Stage, Supertype, basics_of, card, provides};
 use crate::effects::{
-    EffectPrompt, Filter, MarkerKind, Op, Passive, PromptKind, Target, Trigger, Who, Zone,
-    ability_effect, attack_effect_at, choice_kind, effect, rule_effect,
+    EffectPrompt, Filter, Op, Passive, PromptKind, Target, Trigger, Who, Zone, ability_effect,
+    attack_effect_at, choice_kind, effect, rule_effect,
 };
 use crate::state::{
     CoinStart, Decision, EffectFrame, EventKind, GameResult, InPlay, Pending, Slot, Source,
@@ -307,7 +307,9 @@ fn chooser(op: Op, owner: usize) -> usize {
 /// Is every Pokémon an attach from the hand could go to stopped by `NoEnergyFromHand`?
 fn hand_targets_closed(state: &State, owner: usize, source: &Source, target: Target) -> bool {
     match (target, source) {
-        (Target::This, Source::Ability { slot, .. }) => hand_energy_blocked(state, owner, *slot),
+        (Target::This, Source::Ability { slot, .. }) => {
+            energy::hand_attach_blocked(state, owner, *slot)
+        }
         (Target::This, _) => false,
         _ => {
             let slots = target_slots(state, owner, target, |_| true);
@@ -713,15 +715,6 @@ fn log_counters(state: &mut State, player: usize, slot: Slot, hp: i16) {
     );
 }
 
-/// THE rule "Energy can't be attached from the hand to that Pokémon" (Glimmora's
-/// `NoEnergyFromHand` marker, for the turn in progress). Every offer of a hand attach reads it
-/// (`open_to_hand_energy`, `can_start`, the action list) and `attach_from_hand` enforces it.
-pub(crate) fn hand_energy_blocked(state: &State, player: usize, slot: Slot) -> bool {
-    state.players[player]
-        .slot(slot)
-        .is_some_and(|m| marker::has(m, state.turn, MarkerKind::NoEnergyFromHand))
-}
-
 /// `slots` (of the frame owner's choice, sides relative to `owner`) without the Pokémon that may
 /// not get Energy from the hand.
 pub(super) fn open_to_hand_energy(
@@ -729,18 +722,19 @@ pub(super) fn open_to_hand_energy(
     owner: usize,
     slots: Vec<(Side, Slot)>,
 ) -> Vec<(Side, Slot)> {
-    let open =
-        |&(side, slot): &(Side, Slot)| !hand_energy_blocked(state, side_player(side, owner), slot);
+    let open = |&(side, slot): &(Side, Slot)| {
+        !energy::hand_attach_blocked(state, side_player(side, owner), slot)
+    };
     slots.into_iter().filter(open).collect()
 }
 
 /// The only path for an Energy card `c` that `player` attaches from their hand to their Pokémon
 /// at `slot`, as the turn's attachment or by an effect (public). A Pokémon that may not get
-/// Energy from the hand (`hand_energy_blocked`) gets nothing and the card stays in the hand.
+/// Energy from the hand (`energy::hand_attach_blocked`) gets nothing and the card stays in the hand.
 /// Then the opponent's Gnawing Curse puts its damage counters on that Pokémon (not on a Benched
 /// one under Battle Cage); a Knock Out resolves after the action.
 pub(crate) fn attach_from_hand(state: &mut State, player: usize, c: CardId, slot: Slot) {
-    if hand_energy_blocked(state, player, slot) {
+    if energy::hand_attach_blocked(state, player, slot) {
         return;
     }
     remove_from_hand(state, player, c);
@@ -1574,8 +1568,8 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
 mod tests {
     use super::*;
     use crate::cards::EnergyType;
-    use crate::effects::{Cond, Count};
-    use crate::state::{Rotation, Slot};
+    use crate::effects::{Cond, Count, MarkerKind};
+    use crate::state::{Marker, Rotation, Slot};
     use crate::testing::{blank_state, energy, print};
     use rand::SeedableRng;
 
@@ -1719,5 +1713,26 @@ mod tests {
     fn require_after_other_ops_panics() {
         let mut rng = ChaCha8Rng::seed_from_u64(0);
         execute(&mut base(), &mut rng, 0, Op::Require(Cond::MyHasBench));
+    }
+
+    /// The backstop of `attach_from_hand`: a marked Pokémon gets nothing and the card stays.
+    #[test]
+    fn attach_from_hand_leaves_the_card_with_a_marked_target() {
+        let mut s = base();
+        let water = energy(EnergyType::Water);
+        s.players[0].hand = vec![water];
+        let turn = s.turn;
+        active(&mut s, 0).markers.push(Marker {
+            kind: MarkerKind::NoEnergyFromHand,
+            turn,
+        });
+        attach_from_hand(&mut s, 0, water, Slot::Active);
+        assert_eq!(s.players[0].hand, vec![water]);
+        assert!(active(&mut s, 0).energy.is_empty());
+        // Unmarked, it attaches.
+        active(&mut s, 0).markers.clear();
+        attach_from_hand(&mut s, 0, water, Slot::Active);
+        assert!(s.players[0].hand.is_empty());
+        assert_eq!(active(&mut s, 0).energy, vec![water]);
     }
 }

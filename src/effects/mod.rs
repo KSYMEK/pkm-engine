@@ -229,7 +229,7 @@ pub enum MarkerKind {
     /// Its Weakness is this type (`passive::weakness`; a defender effect, Pikachu's Overwriting Bolt).
     WeaknessIs(EnergyType),
     /// Energy cards can't be attached from the hand to it, by the owner's attachment for the turn
-    /// or by an effect (`effect::hand_energy_blocked`).
+    /// or by an effect (`energy::hand_attach_blocked`).
     NoEnergyFromHand,
 }
 
@@ -1369,7 +1369,7 @@ pub enum Op {
     MayDiscardHandForBonus(u16),
     /// Choice (`PromptKind::MoveEnergy`): one of the owner's Pokémon with an Energy passing the
     /// filter, one of those cards, then another Pokémon of the owner it moves to; repeat, `Done`
-    /// any time. It ends by itself after as many moves as there are such cards (Delcatty).
+    /// while picking the source (the destination has no `Done`). It ends by itself after as many moves as there are such cards (Delcatty).
     MoveEnergyAny(Filter),
     /// Choice (`PromptKind::OppDiscardsFromHand`): the OPPONENT picks `n` cards of their own
     /// hand (all of it if fewer; no `Done`); they go into their deck at once (no event, nobody sees which), and the deck is
@@ -1379,7 +1379,8 @@ pub enum Op {
     /// the number of TAILS, so the printed damage counts once per tails (Team Rocket's Hypno).
     FlipPerTails(Count),
     /// Every card in the opponent's hand passing the filter goes to their discard pile (public
-    /// Discard each), with no choice (Rotom's Crushing Pulse, after `RevealHand(Opp)`).
+    /// Discard each), with no choice. It reveals nothing itself: a card that shows the hand first
+    /// says so with its own `RevealHand(Opp)` op before this one (Rotom's Crushing Pulse).
     OppHandDiscardAll(Filter),
     /// The owner takes up to `n` Prize cards (`knockout::take_prize`, a public Prizes event each);
     /// taking the last one wins the game (Gholdengo's Celebration).

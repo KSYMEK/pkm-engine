@@ -995,3 +995,26 @@ fn devolution_ray_puts_the_highest_stage_card_in_their_hand() {
     assert_eq!(game.state.players[1].hand, vec![water()]);
     assert!(logged(&game, EventKind::ToHand).is_empty());
 }
+
+#[test]
+fn a_forever_marker_ends_when_the_pokemon_evolves() {
+    // A marker that lasts until the Pokémon leaves the Active Spot (`u16::MAX`, Blaze Blitz's
+    // lock) is gone after the Pokémon evolves.
+    let forever = Marker {
+        kind: MarkerKind::CantUseAttack("Memory Skip"),
+        turn: u16::MAX,
+    };
+    let mut ralts = InPlay::new(ralts(), 0);
+    ralts.markers.push(forever);
+    let mut s = setup(ralts, InPlay::new(charmander(), 0));
+    s.players[0].hand = vec![kirlia()];
+    let mut game = Game::from_state(s, 1);
+    assert_eq!(
+        game.state.players[0].active.as_ref().unwrap().markers,
+        vec![forever]
+    );
+    game.step(&evolve(kirlia(), Slot::Active)).unwrap();
+    let active = game.state.players[0].active.as_ref().unwrap();
+    assert_eq!(active.top_card(), kirlia());
+    assert!(active.markers.is_empty());
+}

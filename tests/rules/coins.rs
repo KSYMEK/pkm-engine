@@ -4,10 +4,11 @@ use crate::common::*;
 use pkm_engine::actions::Action;
 use pkm_engine::cards::EnergyType::{Darkness, Fighting, Fire, Grass, Lightning, Psychic, Water};
 use pkm_engine::cards::{CardId, EnergyType};
+use pkm_engine::effects::MarkerKind;
 use pkm_engine::effects::PromptKind;
 use pkm_engine::game::Game;
 use pkm_engine::observe::effect_prompt;
-use pkm_engine::state::{Decision, EventKind, GameResult, InPlay, Rotation, Slot, State};
+use pkm_engine::state::{Decision, EventKind, GameResult, InPlay, Marker, Rotation, Slot, State};
 use pkm_engine::testing::{coin_seed, energy, logged, options, print};
 
 /// The attacker (with `types` attached) in the Active Spot against Mega Kangaskhan ex.
@@ -557,6 +558,29 @@ fn hyper_whirlpool_discards_an_energy_per_heads() {
     assert!(game.state.effects.is_empty());
     assert_eq!(damage_to_kangaskhan(&game), Some(140));
     assert!(game.state.players[1].discard.is_empty());
+}
+
+#[test]
+fn hyper_whirlpool_discards_nothing_from_a_shielded_defender() {
+    // The Energy discard is an effect of the attack: a PreventEffects marker stops it (and the
+    // decision is never asked), the 140 damage still lands.
+    let mut s = duel(print("PRE", "82"), &[Water; 3]);
+    let turn = s.turn;
+    let defender = s.players[1].active.as_mut().unwrap();
+    defender.energy = waters(4);
+    defender.markers.push(Marker {
+        kind: MarkerKind::PreventEffects,
+        turn,
+    });
+    for seed in 0..16 {
+        let (game, _) = run(&s, 0, seed);
+        assert!(game.state.effects.is_empty());
+        assert_eq!(damage_to_kangaskhan(&game), Some(140));
+        assert_eq!(
+            game.state.players[1].active.as_ref().unwrap().energy.len(),
+            4
+        );
+    }
 }
 
 #[test]

@@ -5,10 +5,20 @@
 //! Effects that discard, move or shuffle "N Energy" count cards and stay in `effect.rs`.
 
 use super::effect::fits;
+use super::marker;
 use super::passive;
 use crate::cards::{CardId, EnergyType, Stage, card, provides};
-use crate::effects::{Filter, Passive, Trigger, rule_effect};
-use crate::state::{EventKind, InPlay, State, public_event, push_event};
+use crate::effects::{Filter, MarkerKind, Passive, Trigger, rule_effect};
+use crate::state::{EventKind, InPlay, Slot, State, public_event, push_event};
+
+/// THE rule "Energy can't be attached from the hand to that Pokémon" (Glimmora's
+/// `NoEnergyFromHand` marker, for the turn in progress). Every offer of a hand attach reads it
+/// (`open_to_hand_energy`, `can_start`, the action list) and `attach_from_hand` enforces it.
+pub(crate) fn hand_attach_blocked(state: &State, player: usize, slot: Slot) -> bool {
+    state.players[player]
+        .slot(slot)
+        .is_some_and(|m| marker::has(m, state.turn, MarkerKind::NoEnergyFromHand))
+}
 
 /// One unit of Energy: bit `t as u16` set = it can pay type `t`.
 pub(crate) type Unit = u16;

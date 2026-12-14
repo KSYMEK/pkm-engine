@@ -2,6 +2,7 @@
 
 use std::iter::once;
 
+use super::targets::has_subtype;
 use super::{
     PRIZE_COUNT, candy_slots, energy, evolve, evolves_onto, fits, has_energy, heal_slots, passive,
     players, recoverable, removable_cards, target_slots, zone,
@@ -278,12 +279,30 @@ pub(super) fn counted(
             named.map(|m| (owner, m)).collect()
         }
         Target::MySubtype(s) => {
-            let with = in_play(me).into_iter().filter(|m| m.top().has_subtype(s));
+            let with = in_play(me).into_iter().filter(|m| has_subtype(m, s));
             with.map(|m| (owner, m)).collect()
         }
         Target::MyBenchDamaged => {
             let damaged = me.bench.iter().filter(|m| m.damage > 0);
             damaged.map(|m| (owner, m)).collect()
+        }
+        Target::MyBenchSubtype(subtype) => {
+            let fits = me.bench.iter().filter(|m| has_subtype(m, subtype));
+            fits.map(|m| (owner, m)).collect()
+        }
+        Target::OppAnyDamaged => {
+            let damaged = in_play(opp).into_iter().filter(|m| m.damage > 0);
+            damaged.map(|m| (them, m)).collect()
+        }
+        Target::OppActiveBasic => {
+            let basic = opp.active.iter().filter(|m| passive::plays_as_basic(m));
+            basic.map(|m| (them, m)).collect()
+        }
+        Target::OppCounters(n) => {
+            let exact = in_play(opp)
+                .into_iter()
+                .filter(|m| m.damage == n as u16 * 10);
+            exact.map(|m| (them, m)).collect()
         }
         Target::OppAnyEx => {
             let ex = in_play(opp)
@@ -561,6 +580,51 @@ mod tests {
             )),
             1
         );
+    }
+
+    /// The other counted targets: damaged, exactly n counters, Basic subtype on the Bench, and the
+    /// Active Basic.
+    #[test]
+    fn damaged_counters_bench_subtype_and_active_basic_targets_can_be_counted() {
+        let src = Source::Trainer(print("MEG", "131"));
+        let mut s = blank_state(3, 0);
+        s.players[0].bench = vec![in_play(print("ASC", "20"), &[])];
+        s.players[1].active = Some(in_play(print("ASC", "20"), &[]));
+        s.players[1].bench = vec![in_play(print("TWM", "130"), &[])];
+        s.players[1].active.as_mut().unwrap().damage = 60;
+        let c = |count: Count| count_of(&s, &src, count);
+        let any = Filter::HasSubtype("Basic");
+        assert_eq!(c(Count::Pokemon(Target::OppAnyDamaged, any)), 1);
+        assert_eq!(c(Count::Pokemon(Target::OppCounters(6), any)), 1);
+        assert_eq!(c(Count::Pokemon(Target::OppCounters(5), any)), 0);
+        assert_eq!(c(Count::Pokemon(Target::MyBenchSubtype("Basic"), any)), 1);
+        assert_eq!(c(Count::Pokemon(Target::OppActiveBasic, any)), 1);
+    }
+
+    /// Facade's "Burned or Poisoned" is not met by Asleep, Confused or Paralyzed.
+    #[test]
+    fn burned_or_poisoned_ignores_the_rotation_conditions() {
+        let staraptor = print("ASC", "170");
+        let src = Source::Attack {
+            card: staraptor,
+            index: 0,
+        };
+        let facade = Cond::AnyOf(&[
+            Cond::ThisAffected(Some(Special::Burned)),
+            Cond::ThisAffected(Some(Special::Poisoned)),
+        ]);
+        let mut s = blank_state(3, 0);
+        s.players[0].active = Some(in_play(staraptor, &[]));
+        for rotation in [
+            Rotation::Asleep,
+            Rotation::Confused,
+            Rotation::Paralyzed { since_turn: 3 },
+        ] {
+            s.players[0].active.as_mut().unwrap().rotation = Some(rotation);
+            assert!(!holds(&s, 0, &src, facade), "{rotation:?} is not Burned");
+        }
+        s.players[0].active.as_mut().unwrap().burned = true;
+        assert!(holds(&s, 0, &src, facade));
     }
 
     fn count_of(s: &State, src: &Source, c: Count) -> u16 {

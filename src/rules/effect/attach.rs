@@ -6,9 +6,9 @@ use rand_chacha::ChaCha8Rng;
 
 use super::{
     EffectFrame, attach_from_hand, blocked, choose, choose_or_done, discard_attacker_energy,
-    discard_card, discard_tool, distinct, energy, energy_owner, fits, frame, hand_energy_blocked,
-    has_energy, move_source, next_op, open_to_hand_energy, public_event, push_event, reachable,
-    shuffle_deck, side_player, slot_actions, take, takes_ko_cards, target_slots, this_slot, zone,
+    discard_card, discard_tool, distinct, energy, energy_owner, fits, frame, has_energy,
+    move_source, next_op, open_to_hand_energy, public_event, push_event, reachable, shuffle_deck,
+    side_player, slot_actions, take, takes_ko_cards, target_slots, this_slot, zone,
 };
 use crate::actions::{Action, Side};
 use crate::cards::CardId;
@@ -154,7 +154,7 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
                     ))
                 }
                 _ if target == Target::This
-                    && hand_energy_blocked(state, f.owner, this_slot(f)) =>
+                    && energy::hand_attach_blocked(state, f.owner, this_slot(f)) =>
                 {
                     Vec::new()
                 }
@@ -449,7 +449,7 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             }
             let this_blocked = from_hand
                 && target == Target::This
-                && hand_energy_blocked(state, f.owner, this_slot(f));
+                && energy::hand_attach_blocked(state, f.owner, this_slot(f));
             if f.count >= max || this_blocked || (target != Target::This && slots.is_empty()) {
                 return Vec::new();
             }

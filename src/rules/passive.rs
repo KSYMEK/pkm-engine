@@ -1464,13 +1464,13 @@ pub(crate) fn attack_cost(
         cost.to_mut().remove(pos);
     }
     // Conkeldurr's Gutsy Swing: ignore all Energy in the cost while it is affected.
-    let free =
-        attack_effect_at(text_card, index).is_some_and(|e| e.ops.contains(&Op::NoCostWhenAffected));
+    let effect = attack_effect_at(text_card, index);
+    let free = effect.is_some_and(|e| e.ops.contains(&Op::NoCostWhenAffected));
     if free && (attacker.poisoned || attacker.burned || attacker.rotation.is_some()) {
         return Cow::Owned(Vec::new());
     }
     // Crawdaunt's Cutting Riposte: with damage counters on it, the attack can be used for 1 type.
-    let only = attack_effect_at(text_card, index).and_then(|e| {
+    let only = effect.and_then(|e| {
         e.ops.iter().find_map(|op| match op {
             Op::CostIfDamaged(t) => Some(*t),
             _ => None,
