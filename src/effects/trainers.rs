@@ -1570,7 +1570,7 @@ pub(super) fn add_all(m: &mut Table) {
             Op::Require(Cond::MyBenchSpace),
             Op::LookTop(7),
             Op::HeldSearch {
-                filter: Filter::BasicPokemonOfType(EnergyType::Darkness),
+                filter: Filter::PokemonOfType(EnergyType::Darkness),
                 max: 1,
                 dest: Dest::Bench,
             },

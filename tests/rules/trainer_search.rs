@@ -1204,6 +1204,11 @@ fn firebreather_takes_up_to_seven_fire() {
     assert!(!can_play(&Game::from_state(s, 1), firebreather()));
 }
 
+/// Stage 1 Darkness, evolves from Pawniard.
+fn bisharp() -> CardId {
+    print("PR-SV", "112")
+}
+
 fn grimsleys_move() -> CardId {
     print("PFL", "90")
 }
@@ -1227,7 +1232,7 @@ fn grimsleys_move_benches_darkness_from_top_seven() {
         mawile(),
         froakie(),
         pawniard(),
-        charmander(),
+        bisharp(),
         charmander(),
     ];
     let mut s = trainer_base(3);
@@ -1236,9 +1241,24 @@ fn grimsleys_move_benches_darkness_from_top_seven() {
     let mut game = Game::from_state(s.clone(), 1);
     play_trainer(&mut game, grimsleys_move());
     // Only the Darkness Pokémon among the 7 looked at (and Done).
-    assert_eq!(trainer_options(&game), (vec![pawniard()], true));
-    game.step(&Action::ChooseCard(pawniard())).unwrap();
+    // Evolutions too; other types are not offered.
+    assert_eq!(
+        trainer_options(&game),
+        (sorted(vec![pawniard(), bisharp()]), true)
+    );
+    game.step(&Action::ChooseCard(bisharp())).unwrap();
     assert!(in_main(&game));
+    let p = &game.state.players[0];
+    assert_eq!(p.bench.len(), 1);
+    assert_eq!(p.bench[0].top_card(), bisharp());
+    assert_eq!(
+        logged(&game, EventKind::Bench),
+        vec![(0, Some(bisharp()), 0)]
+    );
+    // The same with the Basic one.
+    let mut game = Game::from_state(s.clone(), 1);
+    play_trainer(&mut game, grimsleys_move());
+    game.step(&Action::ChooseCard(pawniard())).unwrap();
     let p = &game.state.players[0];
     assert_eq!(p.bench.len(), 1);
     assert_eq!(p.bench[0].top_card(), pawniard());
