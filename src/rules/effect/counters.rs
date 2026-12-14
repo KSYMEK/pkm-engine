@@ -4,8 +4,9 @@ use std::mem;
 
 use super::{
     EffectFrame, attacker_slot, count, counters_blocked, discard_card, discard_tool, frame, heal,
-    heal_slots, log_counters, next_op, ops, passive, public_event, push_event, put_counters,
-    reachable, reachable_counters, side_player, slot_actions, target_slots, this_slot,
+    heal_slots, knocks_itself_out, log_counters, next_op, ops, passive, public_event, push_event,
+    put_counters, reachable, reachable_counters, side_player, slot_actions, target_slots,
+    this_slot,
 };
 use crate::actions::{Action, MAX_NUMBER, Side};
 use crate::effects::{Count, Op, Target};
@@ -85,7 +86,7 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         // land nowhere).
         Op::CountersOn { n, per, target } if counters_of(state, f.owner, n, per) > 0 => {
             let slots = target_slots(state, f.owner, target, |_| true);
-            if ops(&f.source).contains(&Op::KnockOut(Target::This)) {
+            if knocks_itself_out(ops(&f.source)) {
                 slot_actions(slots)
             } else {
                 slot_actions(reachable_counters(state, f, slots))

@@ -8,13 +8,14 @@ use rand_chacha::ChaCha8Rng;
 use super::checkup::flip_coin;
 use super::effect::{
     ability_trigger, active_benched, attach_from_hand, can_start, counters_on_evolve,
-    discard_in_play, discard_tool, mark_used, offer, program, start, trainer_trigger,
+    discard_in_play, discard_tool, knocks_itself_out, mark_used, offer, program, start,
+    trainer_trigger,
 };
 use super::knockout::resolve_knockouts;
 use super::{MAX_TURNS, attack, bench, energy, marker, passive, setup::remove_from_hand};
 use crate::actions::Action;
 use crate::cards::{CardId, EnergyType, Half, Stage, Supertype, card, other_half};
-use crate::effects::{Filter, MarkerKind, Op, Passive, Target, Trigger, rule_effect};
+use crate::effects::{Filter, MarkerKind, Op, Passive, Trigger, rule_effect};
 use crate::state::{
     Decision, EventKind, GameResult, InPlay, Pending, Rotation, Slot, Source, State, TurnFlags,
     TurnStep, public_event, push_event,
@@ -605,8 +606,7 @@ fn ability_actions(state: &State, out: &mut Vec<Action>) {
                 name_limit.is_none_or(|n| !state.flags.ability_names_used.iter().any(|u| u == n));
             let ops = program(&source).expect("an Activated Ability has a program");
             // Damp: an Ability that Knocks its own Pokémon Out is off.
-            let self_ko = ops.contains(&Op::KnockOut(Target::This));
-            if self_ko && passive::self_ko_blocked(state) {
+            if knocks_itself_out(ops) && passive::self_ko_blocked(state) {
                 continue;
             }
             if fresh && free && can_start(state, state.current, &source, ops) {

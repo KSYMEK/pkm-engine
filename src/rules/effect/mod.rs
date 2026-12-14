@@ -378,25 +378,27 @@ fn hand_targets_closed(state: &State, owner: usize, source: &Source, target: Tar
     }
 }
 
-/// True when every leading `Require` holds. An Ability that another effect stops from doing
-/// anything can't be used either (it would change nothing, and could be used again and again); a
-/// Trainer such an effect stops is played and does nothing.
+/// True when every leading `Require` holds. An Ability with no cost that another effect stops
+/// from doing anything can't be used either (it would change nothing, and could be used again and
+/// again); a cost op ends the scan. A Trainer such an effect stops is played and does nothing.
 pub(crate) fn can_start(state: &State, owner: usize, source: &Source, ops: &[Op]) -> bool {
     let ability = matches!(source, Source::Ability { .. });
-    // A gust that reaches no Benched Pokémon (Florges, Ledian).
+    let out_of_reach = |s| source_blocked(state, owner, source, false, 1 - owner, s);
     let reaches_none = |op: Op| {
         let slots = target_slots(state, owner, board::gust_target(op), |_| true);
-        let blocked = |s| source_blocked(state, owner, source, false, 1 - owner, s);
-        slots.iter().all(|&(_, s)| blocked(s))
+        slots.iter().all(|&(_, s)| out_of_reach(s))
     };
-    let gust = |op: &Op| matches!(op, Op::Gust | Op::GustBasic | Op::GustHpAtMost(_));
-    if ability && ops.iter().any(|&op| gust(&op) && reaches_none(op)) {
-        return false;
-    }
     for op in ops {
         match op {
             Op::Require(cond) if !holds(state, owner, source, *cond) => return false,
-            Op::Require(_) | Op::FirstTurnSupporter => {}
+            // A coin flipped first changes nothing by itself (Florges, Dustox).
+            Op::Require(_) | Op::FirstTurnSupporter | Op::FlipOrStop => {}
+            // A gust that reaches no Benched Pokémon (Florges, Ledian).
+            Op::Gust | Op::GustBasic | Op::GustHpAtMost(_) if ability && reaches_none(*op) => {
+                return false;
+            }
+            // A switch-out of an Active it can't reach (Arboliva).
+            Op::OppChoosesNewActive if ability && out_of_reach(Slot::Active) => return false,
             // Glimmora's marker: every Pokémon it could attach to from the hand is stopped.
             Op::AttachFromHand { target, .. }
             | Op::AttachAny {
@@ -416,6 +418,12 @@ pub(crate) fn can_start(state: &State, owner: usize, source: &Source, ops: &[Op]
         }
     }
     true
+}
+
+/// Does this program Knock Out its own Pokémon (Dusclops, Dusknoir)? Damp switches such an
+/// Ability off, and Cursed Blast may target a Pokémon its counters can't reach.
+pub(crate) fn knocks_itself_out(ops: &[Op]) -> bool {
+    ops.contains(&Op::KnockOut(Target::This))
 }
 
 /// Would `op` put cards from play into a hand Milotic locks (`passive::in_play_to_hand_locked`)?

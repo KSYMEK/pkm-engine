@@ -2697,6 +2697,41 @@ fn beckoning_tail_discards_a_chill_teaser_toy_to_switch_in_a_benched_pokemon() {
     assert!(!can_use(&game, Slot::Bench(0)));
 }
 
+/// An Ability with a cost may be used even when its effect is blocked
+/// (https://compendium.pokegym.net/ruling/906/, https://compendium.pokegym.net/ruling/307/):
+/// Beckoning Tail with only a Benched Mega Clefable ex (no effects of Abilities) discards the Toy
+/// and switches nothing.
+#[test]
+fn beckoning_tail_is_used_when_its_gust_reaches_no_benched_pokemon() {
+    let mut s = ability_base();
+    s.players[0].bench = vec![InPlay::new(meowstic(), 0)];
+    s.players[0].hand = vec![chill_teaser_toy()];
+    s.players[1].bench = vec![InPlay::new(print("POR", "31"), 0)];
+    let mut game = Game::from_state(s, 1);
+    assert!(can_use(&game, Slot::Bench(0)));
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    game.step(&Action::ChooseCard(chill_teaser_toy())).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].discard, vec![chill_teaser_toy()]);
+    assert!(logged(&game, EventKind::Switch).is_empty());
+    let opp = &game.state.players[1];
+    assert_eq!(opp.active.as_ref().unwrap().top_card(), charmander());
+    assert!(!can_use(&game, Slot::Bench(0)));
+}
+
+/// An Ability with no cost that would change nothing can't be used: Slippery Oil against an
+/// Active out of reach of Abilities (Mega Clefable ex, Shuppet's Hide 'n' Sneak).
+#[test]
+fn slippery_oil_is_not_offered_against_an_active_out_of_its_reach() {
+    for active in [print("POR", "31"), shuppet()] {
+        let mut s = ability_base();
+        s.players[0].bench = vec![InPlay::new(arboliva(), 0)];
+        s.players[1].active = Some(InPlay::new(active, 0));
+        s.players[1].bench = vec![InPlay::new(froakie(), 0)];
+        assert!(!can_use(&Game::from_state(s, 1), Slot::Bench(0)));
+    }
+}
+
 fn feraligatr() -> CardId {
     print("TEF", "41")
 }
@@ -3714,18 +3749,14 @@ fn mentally_calm_keeps_energy_and_evolution_cards_out_of_the_hand() {
             .contains(&Action::PlayTrainer(timepiece))
     );
 
-    // Dustox's Boisterous Wind: my own Milotic leaves the coin, but nothing moves on heads.
+    // Dustox's Boisterous Wind (a coin, then their Energy into their hand) next to my own
+    // Milotic: the coin alone changes nothing, so it is not offered.
     let mut s = ability_base();
-    s.players[0].bench = vec![InPlay::new(dustox(), 0), milotic()];
+    s.players[0].bench = vec![InPlay::new(dustox(), 0)];
     s.players[1].active.as_mut().unwrap().energy = vec![water()];
-    let heads = coin_seed(&s, &use_ability(Slot::Bench(0)), true);
-    let mut game = Game::from_state(s, heads);
-    game.step(&use_ability(Slot::Bench(0))).unwrap();
-    assert!(in_main(&game));
-    assert_eq!(logged(&game, EventKind::CoinFlip).len(), 1);
-    let theirs = &game.state.players[1];
-    assert_eq!(theirs.active.as_ref().unwrap().energy, vec![water()]);
-    assert!(theirs.hand.is_empty());
+    assert!(can_use(&Game::from_state(s.clone(), 1), Slot::Bench(0)));
+    s.players[0].bench.push(milotic());
+    assert!(!can_use(&Game::from_state(s, 1), Slot::Bench(0)));
 
     // Swoobat's Happy Return: no Benched Pokémon to choose; Froakie stays.
     let mut s = setup(

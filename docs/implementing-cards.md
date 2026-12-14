@@ -455,7 +455,8 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   cards into its owner's hand: Scoop Up, `ReturnThisToHand`, devolving into the hand, Energy to the hand
   (`EnergyToHand`, `EnergyThisTo(Hand)`, `EnergyToHandFrom`, `OppEnergyToHand`, Wally's Compassion), Diver's
   Catch and Infinite Shadow. `effect::to_locked_hand` (the ops a program starts with or a `MayFor`
-  covers today): an Ability that starts with such an op is not offered (like Patrat), a Trainer is played and
+  covers today): an Ability that starts with such an op, or a coin and then one (Dustox), is not offered (like
+  Patrat), a Trainer is played and
   does nothing (Scoop Up Cyclone, Strange Timepiece, Chill Teaser Toy; ruling 2129). A `MayFor` with no bonus
   covering one is not asked and skips its ops (Crobat ex keeps its cards); one with a bonus is asked, and `Yes`
   gives the damage while the cards stay (Ninja Spinner, ruling 2370). Nitro Fire and Boomerang Energy
@@ -576,10 +577,11 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
 - King's Order (Kingdra ex) puts any Water Pokémon, Evolutions too, onto the Bench (the text does not say Basic).
 - "Switch in 1 of your opponent's Benched Pokémon" is an effect on the chosen Benched Pokémon. No shield on the
   Active stops it, whatever the source. A Benched Pokémon shielded against that source can't be chosen. An
-  Ability whose gust reaches no Benched Pokémon is not offered (Florges, Ledian); a Trainer's is played and
-  does nothing.
+  Ability with no cost whose gust reaches no Benched Pokémon is not offered (Florges, Ledian; a coin first
+  counts as no cost); one with a cost (Meowstic's Beckoning Tail) and a Trainer are used and do nothing.
 - "Switch out your opponent's Active Pokémon" (`OppChoosesNewActive`) is an effect on the Active: its shield of
-  the matching kind stops it. Damage-only protection stops neither.
+  the matching kind stops it, and an Ability with no cost is then not offered (Arboliva's Slippery Oil).
+  Damage-only protection stops neither.
 - A gust or switch-out that moves nothing (no Bench, every Benched target shielded, or a shielded Active for a
   switch-out) ends that effect, for every source: its "If you do" and "the new Active Pokémon" steps don't run
   (Lisia's Appeal, Prime Catcher), and an attack's "the new Active Pokémon" damage is not dealt (Goad 'n' Grab,
