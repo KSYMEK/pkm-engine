@@ -6,13 +6,13 @@ use rand::RngExt;
 use rand_chacha::ChaCha8Rng;
 
 use super::{
-    EffectFrame, choose, count, discard_card, distinct, draw_cards, fits, flip_coin, frame,
+    EffectFrame, choose, count, discard_card, distinct, draw_cards, fits, flip_coin, frame, holds,
     next_op, passive, players, private_event, public_event, push_event, put_on_bench,
     remove_from_hand, shuffle, shuffle_deck,
 };
 use crate::actions::Action;
 use crate::cards::{CardId, card};
-use crate::effects::{Dest, Op};
+use crate::effects::{Cond, Dest, Op};
 use crate::state::{EventKind, InPlay, Source, State};
 
 /// How many cards the owner draws to hold `hand` (0 when they hold that many already).
@@ -113,12 +113,11 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
         } => {
             let drew = n > 0 && !state.players[owner].deck.is_empty();
             draw_cards(state, owner, n);
-            let Source::Trainer(played) = frame(state).source else {
+            let source = frame(state).source;
+            let Source::Trainer(played) = source else {
                 panic!("only a Trainer keeps itself");
             };
-            let named = state
-                .stadium
-                .is_some_and(|(s, _)| card(s).name.contains(stadium));
+            let named = holds(state, owner, &source, Cond::StadiumNamed(stadium));
             let pos = state.players[owner]
                 .discard
                 .iter()
