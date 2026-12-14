@@ -495,7 +495,7 @@ pub struct TurnFlags {
     /// How many Tools of the Active (in the order attached) had their end-of-turn chance this turn
     /// (Powerglass; `effect::end_of_turn_tool`). Not observed.
     pub end_of_turn_tools: u8,
-    /// The names of the attacks used this turn, copied ones too (`attack::log_attack`).
+    /// The names of the attacks used this turn, not the ones they copied (`attack::begin_attack`).
     pub attack_names: Vec<&'static str>,
     /// Backtrack Badge flipped an attack's coins again this turn (once per turn; not observed).
     pub coins_reflipped: bool,

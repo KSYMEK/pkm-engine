@@ -7,12 +7,12 @@ use super::count as total;
 use super::{
     EffectFrame, attacker_slot, can_use_trainer, cant_use, choose, count, deal_attack_damage,
     deal_own_damage, discard_attacker_energy, distinct, energy, fits, flip_coin, flip_coins, frame,
-    holds, next_op, now, passive, program, put_counters, shielded, side_player, slot_actions,
+    holds, next_op, passive, program, put_counters, shielded, side_player, slot_actions,
     target_slots, this_slot, use_effect,
 };
 use crate::actions::{Action, Side};
 use crate::cards::{CardId, EnergyType, card};
-use crate::effects::{Filter, MarkerKind, Op, Target};
+use crate::effects::{Filter, Op, Target};
 use crate::state::{InPlay, Slot, Source, State};
 
 /// Bench slots of `owner` with an attack `Op::CopyBenchAttack(prefix)` may use, as `AttackWith`.
@@ -23,14 +23,7 @@ fn bench_attacks(state: &State, owner: usize, prefix: &str) -> Vec<Action> {
             continue;
         }
         for i in 0..mon.top().attacks.len() {
-            let source = Source::Attack {
-                card: mon.top_card(),
-                index: i as u8,
-            };
-            // A copied Night Joker would copy again, forever.
-            let usable = program(&source)
-                .is_some_and(|p| !p.iter().any(|op| matches!(op, Op::CopyBenchAttack(_))));
-            if usable && !locked_attack(state, owner, mon.top_card(), i as u8) {
+            if !locked_attack(state, owner, mon.top_card(), i as u8) {
                 out.push(Action::AttackWith {
                     bench: b as u8,
                     index: i as u8,
@@ -52,8 +45,9 @@ fn opp_attacks(state: &State, owner: usize, filter: Filter) -> Vec<Action> {
     }
 }
 
-/// `Attack(i)` for each attack of card `c` the owner may use as their attack: implemented, not
-/// copying an attack itself, not locked (`locked_attack`).
+/// `Attack(i)` for each attack of card `c` the owner may use as their attack: implemented and not
+/// locked (`locked_attack`). An attack that copies an attack may be copied too; it copies by its
+/// own text (`MAX_COPIES` ends the chain).
 fn copyable_attacks(state: &State, owner: usize, c: CardId) -> Vec<Action> {
     copyable_with(state, owner, c, program)
 }
@@ -65,43 +59,48 @@ fn copyable_with(
     c: CardId,
     program: impl Fn(&Source) -> Option<&'static [Op]>,
 ) -> Vec<Action> {
-    let copies = |op: &Op| {
-        matches!(
-            op,
-            Op::CopyBenchAttack(_)
-                | Op::CopyOppActiveAttack(_)
-                | Op::CopyOppAnyAttack
-                | Op::CopyAttack
-                | Op::CopyHeldAttack
-        )
-    };
     (0..card(c).attacks.len() as u8)
         .filter(|&i| {
             let source = Source::Attack { card: c, index: i };
-            let usable = program(&source).is_some_and(|p| !p.iter().any(copies));
-            usable && !locked_attack(state, owner, c, i)
+            program(&source).is_some() && !locked_attack(state, owner, c, i)
         })
         .map(Action::Attack)
         .collect()
 }
 
-/// Can the owner's Active not use attack `i` of `text_card` this turn: a `CantUseAttack` marker
-/// for its name, or its own text (`Op::CantUseIf`, as in `attack::blocker`)?
+/// Does the text of attack `i` of `text_card` forbid using it now (`Op::CantUseIf`, as in
+/// `attack::blocker`)? A lock on the copier (a `CantUseAttack` marker) doesn't count: the
+/// copier's attack is the copying one (https://compendium.pokegym.net/ruling/545/).
 fn locked_attack(state: &State, owner: usize, text_card: CardId, i: u8) -> bool {
-    let name = card(text_card).attacks[i as usize].name.as_str();
-    let marked = state.players[owner].active.as_ref().is_some_and(|a| {
-        now(a, state.turn).any(|k| matches!(k, MarkerKind::CantUseAttack(n) if n == name))
-    });
     let source = Source::Attack {
         card: text_card,
         index: i,
     };
-    marked || program(&source).is_some_and(|ops| cant_use(state, owner, &source, ops))
+    program(&source).is_some_and(|ops| cant_use(state, owner, &source, ops))
+}
+
+/// Most copies one attack may nest (a copy of an attack that copies, and so on): a copying op
+/// that many deep does nothing, so a chain of copies always ends.
+const MAX_COPIES: usize = 3;
+
+/// How many copies the running attack is nested in (`use_effect`'s attack frames).
+fn copies(state: &State) -> usize {
+    let copy = |f: &&EffectFrame| f.by_attack && matches!(f.source, Source::Attack { .. });
+    state.effects.iter().filter(copy).count()
 }
 
 /// Options of an attack damage choice op right now.
 pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
     match op {
+        Op::CopyBenchAttack(_)
+        | Op::CopyOppActiveAttack(_)
+        | Op::CopyHeldAttack
+        | Op::CopyOppAnyAttack
+        | Op::CopyAttack
+            if copies(state) >= MAX_COPIES =>
+        {
+            Vec::new()
+        }
         Op::DamageTo {
             targets, target, ..
         } if f.chosen.len() < targets as usize => {

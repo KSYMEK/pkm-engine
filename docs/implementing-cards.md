@@ -383,14 +383,18 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
 - **An attack's own "can't be used".** `Op::CantUseIf(conds)` runs as nothing; `attack::blocker` (and a copy's
   choice, `attack_damage::locked_attack`) refuses the attack while every condition holds;
   `Op::CantUseUnless(conds)` refuses it unless every condition holds (Moomoo Rolling, Slowing Perfume). Every attack, copied
-  ones and ones a coin then stops, is recorded once by `attack::log_attack` (the Attack event and
-  `TurnFlags::attack_names`); `turn::close_turn` moves the names to `State::attack_names_last`
+  ones and ones a coin then stops, logs its Attack event once through `attack::log_attack`. Only the attack the Pokémon
+  itself used goes into `TurnFlags::attack_names` (`attack::begin_attack`), never one it copied: copying Chaos Crawler
+  is using the copying attack. `turn::close_turn` moves the names to `State::attack_names_last`
   (`Cond::UsedAttackLastTurn`; not observed).
 - **Using another card's effect.** An attack that uses another attack or a Supporter's effect "as this attack"
   (Seek Inspiration, Memory Helix, Haughty Order, Supernatural Shapeshifter, Look-Alike Show) calls
   `effect::use_effect`: the attack's frame moves past the op and the other program runs in a frame of the attacker
   above it; when that frame ends, the attack goes on where it left off, and only the outermost attack ends the attack
-  (`effect::finish`; Knock Outs wait for it). Whether a Supporter's effect can be used is
+  (`effect::finish`; Knock Outs wait for it). An attack that copies an attack may be copied too and copies by its
+  own text; a copying op nested `attack_damage::MAX_COPIES` (3) deep does nothing, so a chain always ends. A copy
+  is refused only by the copied attack's own text (`attack_damage::locked_attack`); a lock on the copier
+  (`CantUseAttack`) does not count. Whether a Supporter's effect can be used is
   `effect::can_use_trainer` (its `Require`s as when played from the hand); the card stays where it is and is not the
   turn's Supporter. Such a frame has `EffectFrame::by_attack` (not observed), which the shields read (section 8).
   An effect that ends the game closes every frame with `effect::close_frames` (held cards go to their owners'
@@ -544,7 +548,7 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
     card (Ditto, Palafin: keeps Special Conditions, unlike evolving; the old card goes into the deck).
   - Looking: `LookOppPrize`, `LookOppTop(n)` (the cards wait in `held`, private to the owner), `HeldBackInOrder(who)` (held
     cards back on top of a deck, the first one chosen on top; also Deduction Kit, Ciphermaniac, Raifort, Time Manipulation).
-  - Attacks: `CopyOppAnyAttack` (never offers an attack that copies an attack), `CostIfDamaged`, `LockThisAttackUntilLeaves`.
+  - Attacks: `CopyOppAnyAttack` (offers attacks that copy an attack too), `CostIfDamaged`, `LockThisAttackUntilLeaves`.
   - Bonuses with a question: `MayDiscardStadiumBonus(n)` and `MayDiscardHandForBonus(n)` (Yes / Done; not asked when there is nothing
     to discard), `MayPrizeUpBonus(n)` (Crescent Purge; not asked without a face-down Prize card).
   - Prize cards: `TurnOppPrizeUp` (through `deck::turn_prize_up`), `RevealRandomOppHand` (a random card of their hand, public, waits
@@ -681,13 +685,14 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   Pokémon (20 times the picks), so damage modifiers apply once to that total; Knock Outs come after all damage.
 - Iron Leaves ex's Rapid Vernier swap is not a retreat: no cost, and it does not use the turn's retreat.
 - Fan Call works only on its owner's first turn.
-- Team Rocket's Mimikyu copies an attack of a Tera Active without paying its cost; copying attacks are not offered.
+- Team Rocket's Mimikyu copies an attack of a Tera Active without paying its cost; attacks that copy an attack are
+  offered too (rulings 656, 657).
 - An attack that uses a Supporter's effect (Supernatural Shapeshifter, Look-Alike Show) uses it only when the card
   could be played from its user's hand now, other than the one-Supporter-a-turn rule. The effect is the attack's, so
   an effect shield against attacks (Mist Energy) stops it. The card is not played from the hand, so a shield against
   the opponent's played Supporters (Fraxure) does not, and "instead of discarding it" (Caretaker, Tate & Liza's
-  Training) moves nothing. Haughty Order offers only Pokémon with an attack that could be used, and not attacks
-  that copy an attack themselves.
+  Training) moves nothing. Haughty Order offers only Pokémon with an attack that could be used, attacks that copy an
+  attack themselves included.
 - Backtrack Badge: the Confusion coin and an `AttackFlip` marker's coin are not "coins for an attack"; flipping again
   starts the op over (a bonus counts from zero); `Done` keeps the Badge for later in the turn; ops that deal damage
   between coins (`DamageFlipEach`, `DamageToFlips`) never ask.

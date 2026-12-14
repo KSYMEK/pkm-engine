@@ -461,17 +461,26 @@ fn night_joker_uses_a_benched_ns_attack() {
     );
 }
 
+/// A copying attack may be copied, and copies by its own text; three copies deep, a copying
+/// attack does nothing, so the chain ends (https://compendium.pokegym.net/ruling/657/).
 #[test]
-fn night_joker_offers_no_night_joker() {
+fn night_joker_may_use_a_benched_night_joker() {
     let mut game = Game::from_state(night_joker_state(vec![InPlay::new(zoroark(), 0)]), 1);
     game.step(&Action::Attack(0)).unwrap();
+    let night_joker = Action::AttackWith { bench: 0, index: 0 };
+    for _ in 0..3 {
+        assert_eq!(game.legal_actions(), vec![night_joker.clone()]);
+        game.step(&night_joker).unwrap();
+    }
     assert!(effect_prompt(&game.state).is_none());
     assert_eq!(game.state.turn, 4);
-    assert_eq!(logged(&game, EventKind::Attack).len(), 1);
+    assert_eq!(logged(&game, EventKind::Attack).len(), 4);
 }
 
+/// A lock on the copier ("can't use Rampaging Thunder") doesn't stop it copying that attack: its
+/// own attack is Night Joker (https://compendium.pokegym.net/ruling/545/).
 #[test]
-fn night_joker_respects_locked_attacks() {
+fn night_joker_ignores_a_lock_on_the_copier() {
     let bench = vec![InPlay::new(zekrom(), 0)];
     let mut s = night_joker_state(bench);
     let name = card(zekrom()).attacks[1].name.as_str();
@@ -484,7 +493,10 @@ fn night_joker_respects_locked_attacks() {
     game.step(&Action::Attack(0)).unwrap();
     assert_eq!(
         game.legal_actions(),
-        vec![Action::AttackWith { bench: 0, index: 0 }]
+        vec![
+            Action::AttackWith { bench: 0, index: 0 },
+            Action::AttackWith { bench: 0, index: 1 }
+        ]
     );
 }
 
@@ -533,28 +545,34 @@ fn gemstone_mimicry_copies_tera_attack() {
     assert!(logged(&game, EventKind::Damage).is_empty());
 }
 
+/// Slowking copying Chaos Crawler used Seek Inspiration, not Chaos Crawler: in its next turn Chaos
+/// Crawler may be copied again (https://compendium.pokegym.net/ruling/2094/). The copied attack's
+/// own "can't be used" still counts a Giratina that used it.
 #[test]
-fn a_copied_chaos_crawler_counts_and_is_blocked() {
-    // Giratina DLR 45 has only Chaos Crawler: copied in turn 3, it can't be copied in turn 5.
+fn a_copied_chaos_crawler_is_not_used_by_the_copier() {
+    // Giratina DLR 45 has only Chaos Crawler: copied in turn 3, and again in turn 5.
     let giratina = print("DLR", "45");
     let mut s = seek(giratina, InPlay::new(kangaskhan(), 0));
     // Under the Water card drawn in turn 5.
     let n = s.players[0].deck.len();
     s.players[0].deck.insert(n - 2, giratina);
-    let mut game = Game::from_state(s, 1);
+    let mut game = Game::from_state(s.clone(), 1);
     game.step(&Action::Attack(0)).unwrap();
     game.step(&Action::Attack(0)).unwrap();
     assert_eq!(damage_on(&game, 1, Slot::Active), 120);
     game.step(&Action::EndTurn).unwrap();
-    // Turn 5: the next Giratina on top is discarded, and nothing is asked.
     assert_eq!(game.state.turn, 5);
     let top = *game.state.players[0].deck.last().unwrap();
     assert_eq!(top, giratina);
     game.step(&Action::Attack(0)).unwrap();
-    assert_eq!(game.state.turn, 6);
-    assert_eq!(damage_on(&game, 1, Slot::Active), 120);
-    let attacks = logged(&game, EventKind::Attack);
-    assert_eq!(attacks[2..], [(0, Some(slowking()), 0)]);
+    assert_eq!(game.legal_actions(), vec![Action::Attack(0)]);
+
+    // A Giratina of Slowking's owner used Chaos Crawler last turn: the copy is not offered.
+    s.attack_names_last[0] = vec!["Chaos Crawler"];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert!(effect_prompt(&game.state).is_none());
+    assert_eq!(game.state.turn, 4);
 }
 
 #[test]
@@ -991,12 +1009,15 @@ fn haughty_order_uses_an_attack_from_the_opponents_top_ten() {
         (sorted(vec![slowking(), dragapult()]), true)
     );
     game.step(&Action::ChooseCard(slowking())).unwrap();
-    // Seek Inspiration copies an attack itself: only Super Psy Bolt, without its cost.
+    // Seek Inspiration (it copies an attack itself) and Super Psy Bolt, without their cost.
     assert_eq!(
         effect_prompt(&game.state).unwrap().kind,
         PromptKind::ChooseAttack
     );
-    assert_eq!(game.legal_actions(), vec![Action::Attack(1)]);
+    assert_eq!(
+        game.legal_actions(),
+        vec![Action::Attack(0), Action::Attack(1)]
+    );
     game.step(&Action::Attack(1)).unwrap();
     // One hit, the used attack's 120 (Haughty Order does no damage of its own).
     assert_eq!(
@@ -1028,6 +1049,38 @@ fn haughty_order_uses_an_attack_from_the_opponents_top_ten() {
     assert_eq!(game.state.turn, 4);
     assert_eq!(logged(&game, EventKind::Shuffle), vec![(1, None, 0)]);
     assert_eq!(game.state.players[1].deck.len(), 9);
+}
+
+/// Haughty Order may use an attack that copies an attack (Clefable's Metronome): it copies by its
+/// own text, here an attack of the opponent's Active (https://compendium.pokegym.net/ruling/656/).
+#[test]
+fn haughty_order_may_use_an_attack_that_copies() {
+    let clefable = print("TWM", "79");
+    let mut game = attacked(haughty(&[clefable], InPlay::new(dragapult(), 0)));
+    game.step(&Action::ChooseCard(clefable)).unwrap();
+    assert_eq!(
+        game.legal_actions(),
+        vec![Action::Attack(0), Action::Attack(1)]
+    );
+    game.step(&Action::Attack(0)).unwrap(); // Metronome
+    assert_eq!(
+        effect_prompt(&game.state).unwrap().kind,
+        PromptKind::ChooseAttack
+    );
+    game.step(&Action::Attack(0)).unwrap(); // Jet Headbutt
+    assert_eq!(
+        logged(&game, EventKind::Damage),
+        vec![(1, Some(dragapult()), 70)]
+    );
+    assert_eq!(
+        logged(&game, EventKind::Attack),
+        vec![
+            (0, Some(persian()), 0),
+            (0, Some(clefable), 0),
+            (0, Some(dragapult()), 0)
+        ]
+    );
+    assert_eq!(game.state.turn, 4);
 }
 
 /// The used attack's own question comes while the revealed cards wait in Haughty Order; Haughty
@@ -1131,7 +1184,7 @@ fn skill_thief_copies_any_attack_of_theirs_when_the_hand_is_empty() {
     let thievul = print("PBL", "54");
     let attacker = || with_energy(thievul, &[EnergyType::Water; 2]);
     let mut s = setup(attacker(), InPlay::new(charmander(), 0));
-    // Team Rocket's Mimikyu copies an attack itself, so it has none to offer.
+    // Team Rocket's Mimikyu's only attack copies an attack itself; it is offered too.
     s.players[1].bench = vec![
         InPlay::new(dragapult(), 0),
         InPlay::new(thievul, 0),
@@ -1146,16 +1199,20 @@ fn skill_thief_copies_any_attack_of_theirs_when_the_hand_is_empty() {
             choose_slot(Side::Theirs, Slot::Active),
             choose_slot(Side::Theirs, Slot::Bench(0)),
             choose_slot(Side::Theirs, Slot::Bench(1)),
+            choose_slot(Side::Theirs, Slot::Bench(2)),
         ]
     );
-    // Another Thievul: its own Skill Thief is not offered, Sharp Fang is.
+    // Another Thievul: its own Skill Thief and Sharp Fang.
     game.step(&choose_slot(Side::Theirs, Slot::Bench(1)))
         .unwrap();
     assert_eq!(
         effect_prompt(&game.state).unwrap().kind,
         PromptKind::ChooseAttack
     );
-    assert_eq!(game.legal_actions(), vec![Action::Attack(1)]);
+    assert_eq!(
+        game.legal_actions(),
+        vec![Action::Attack(0), Action::Attack(1)]
+    );
 
     let mut game = Game::from_state(s.clone(), 1);
     game.step(&Action::Attack(0)).unwrap();
@@ -1185,10 +1242,12 @@ fn skill_thief_copies_any_attack_of_theirs_when_the_hand_is_empty() {
     assert!(logged(&game, EventKind::Damage).is_empty());
     assert_eq!(game.state.turn, 4);
 
-    // Nothing to copy (only Mimikyu in play): nothing is asked.
+    // Nothing to copy (only Giratina in play, and a Giratina of Thievul's owner used Chaos
+    // Crawler last turn): nothing is asked.
     let mut bare = s;
-    bare.players[1].active = Some(InPlay::new(mimikyu(), 0));
+    bare.players[1].active = Some(InPlay::new(print("DLR", "45"), 0));
     bare.players[1].bench.clear();
+    bare.attack_names_last[0] = vec!["Chaos Crawler"];
     let mut game = Game::from_state(bare, 1);
     game.step(&Action::Attack(0)).unwrap();
     assert!(effect_prompt(&game.state).is_none());

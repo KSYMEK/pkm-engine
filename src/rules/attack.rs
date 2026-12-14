@@ -171,13 +171,11 @@ pub(super) fn apply_with(state: &mut State, rng: &mut ChaCha8Rng, bench: u8, ind
     begin_attack(state, rng, text_card, index);
 }
 
-/// The one record of an attack being used, also a copied one and one a coin then stops: the
-/// public Attack event (card = text_card, value = index) and its name in `TurnFlags::attack_names`.
+/// The public Attack event of an attack being used, also a copied one and one a coin then stops
+/// (card = text_card, value = index).
 pub(super) fn log_attack(state: &mut State, player: usize, text_card: CardId, index: u8) {
     let event = public_event(EventKind::Attack, player, Some(text_card), index as i16);
     push_event(state, event);
-    let name = card(text_card).attacks[index as usize].name.as_str();
-    state.flags.attack_names.push(name);
 }
 
 /// Attack event (`log_attack`), an `AttackFlip` marker's coin, Confusion, then the Source::Attack
@@ -191,6 +189,9 @@ pub(super) fn begin_attack(state: &mut State, rng: &mut ChaCha8Rng, text_card: C
     );
     let cur = state.current;
     log_attack(state, cur, text_card, index);
+    // Only the attack the Pokémon uses is "used" (`TurnFlags::attack_names`), not one it copies.
+    let name = card(text_card).attacks[index as usize].name.as_str();
+    state.flags.attack_names.push(name);
     let attacker = state.players[cur].active.as_ref().expect("attacker exists");
     let coin = has(attacker, state.turn, MarkerKind::AttackFlip);
     let both = has(attacker, state.turn, MarkerKind::AttackFlipBoth);

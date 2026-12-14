@@ -544,10 +544,12 @@ fn scyther() -> CardId {
     print("TEF", "1")
 }
 
+/// https://compendium.pokegym.net/ruling/545/: the lock is on Slowking, whose attack is Seek
+/// Inspiration, so it may copy the locked attack again.
 #[test]
-fn a_copied_attack_lock_filters_the_copy_next_time() {
+fn a_copied_attack_lock_does_not_filter_the_copy_next_time() {
     // Slowking SCR 58 Seek Inspiration copies Scyther's Slashing Strike ("this Pokémon can't use
-    // Slashing Strike" during my next turn). On turn 5 the copy is not offered any more.
+    // Slashing Strike" during my next turn). On turn 5 the copy is still offered.
     let slowking = with_energy(print("SCR", "58"), &[Psychic, Water]);
     let mut s = setup(slowking, InPlay::new(kangaskhan(), 0));
     // The top card is the last: turn 3 discards a Scyther, turn 5 draws a Water, then discards one.
@@ -562,7 +564,10 @@ fn a_copied_attack_lock_filters_the_copy_next_time() {
     end_turns(&mut game, 1);
     assert_eq!(game.state.turn, 5);
     game.step(&Action::Attack(0)).unwrap();
-    assert_eq!(game.legal_actions(), vec![Action::Attack(0)]);
+    assert_eq!(
+        game.legal_actions(),
+        vec![Action::Attack(0), Action::Attack(1)]
+    );
 }
 
 #[test]

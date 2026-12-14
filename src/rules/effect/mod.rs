@@ -26,7 +26,7 @@ use super::checkup::flip_coin;
 use super::damage::{attack_name, deal_attack_damage, deal_own_damage, shielded};
 use super::energy;
 use super::knockout::resolve_knockouts;
-use super::marker::{self, now};
+use super::marker;
 use super::passive;
 use super::setup::{draw, remove_from_hand};
 use super::turn::{
@@ -1533,8 +1533,9 @@ pub(crate) fn push_frame(state: &mut State, owner: usize, source: Source) {
 /// frame's op: that frame moves past the op, and `source` runs in a frame of `owner` above it,
 /// past its leading `Require`s (`can_use_trainer` checked them; attacks have none). When that
 /// frame ends, the attack goes on from there (`finish`: only the outermost attack ends the attack,
-/// and Knock Outs wait for it). A used attack is logged (`log_attack`); no cost is paid and no
-/// Confusion coin is flipped. A used Trainer card stays where it is and is not played.
+/// and Knock Outs wait for it). A used attack logs its Attack event (`log_attack`), but its name
+/// is not one the attacker used (`TurnFlags::attack_names`); no cost is paid and no Confusion coin
+/// is flipped. A used Trainer card stays where it is and is not played.
 pub(crate) fn use_effect(state: &mut State, owner: usize, source: Source) {
     next_op(state);
     if let Source::Attack { card: c, index } = source {
