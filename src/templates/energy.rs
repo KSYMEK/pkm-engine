@@ -392,7 +392,13 @@ pub(super) fn template(key: &str, p: &[u16]) -> Option<(&'static str, Vec<Op>)> 
             [],
         ) => (
             FROM_ZONES,
-            attach(Zone::Hand, &60, 0, Filter::BasicEnergy, Target::MyAny)?,
+            attach(
+                Zone::Hand,
+                &(u8::MAX as u16),
+                0,
+                Filter::BasicEnergy,
+                Target::MyAny,
+            )?,
         ),
         // The top of the deck, and Energy moved to the Bench.
         (

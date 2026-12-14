@@ -356,7 +356,7 @@ pub(super) fn template(key: &str, p: &[u16]) -> Option<(&'static str, Vec<Op>)> 
         }
         ("You may discard any number of cards from your hand.", []) => {
             let discard = Op::DiscardUpTo {
-                max: 60,
+                max: u8::MAX,
                 min: 0,
                 filter: Filter::Any,
             };

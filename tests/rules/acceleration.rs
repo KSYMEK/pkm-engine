@@ -636,6 +636,25 @@ fn crescendo_wave_attaches_water_from_the_hand_before_counting() {
 }
 
 #[test]
+fn zip_zap_frenzy_attaches_any_number_of_basic_energy() {
+    // Pikachu ex 30C 54: any number of Basic Energy from my hand onto my Pokémon; the prompt has
+    // no cap ("any number").
+    let (lightning, fire) = (energy(Lightning), energy(Fire));
+    let mut s = duel(print("30C", "54"), &[Lightning]);
+    s.players[0].hand = vec![lightning, fire];
+    let mut game = go(s, 0);
+    assert_eq!(options(&game), (vec![fire, lightning], true));
+    assert_eq!(effect_prompt(&game.state).unwrap().max, u8::MAX);
+    pick(&mut game, fire);
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    pick(&mut game, lightning);
+    game.step(&mine(Slot::Active)).unwrap();
+    assert!(game.state.players[0].hand.is_empty());
+    assert_eq!(on_active(&game), vec![lightning; 2]);
+    assert_eq!(game.state.players[0].bench[0].energy, vec![fire]);
+}
+
+#[test]
 fn peak_acceleration_attaches_basic_energy_to_future_pokemon() {
     let (fire, water) = (energy(Fire), energy(Water));
     // Miraidon TEF 121 (Future, 40 damage) with a Charmander and an Iron Leaves ex TEF 25

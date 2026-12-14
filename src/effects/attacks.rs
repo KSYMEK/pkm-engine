@@ -538,7 +538,7 @@ pub(super) fn add_all(m: &mut Table) {
         "You may discard any number of Supporter cards that have \"Team Rocket\" in their name from your hand, and this attack does 60 damage for each card you discarded in this way.",
         attack(vec![
             Op::DiscardUpTo {
-                max: 60,
+                max: u8::MAX,
                 min: 0,
                 filter: TR_SUPPORTER,
             },
@@ -2627,7 +2627,7 @@ pub(super) fn add_all(m: &mut Table) {
         attack(vec![
             Op::AttachAny {
                 zone: Zone::Hand,
-                max: 60,
+                max: u8::MAX,
                 min: 0,
                 filter: Filter::BasicEnergyOfType(Water),
                 target: Target::This,

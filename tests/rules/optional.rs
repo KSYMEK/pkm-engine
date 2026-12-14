@@ -288,7 +288,8 @@ fn discard_any_number_from_hand() {
     game.step(&Action::ChooseCard(water())).unwrap();
     assert_eq!(game.legal_actions(), expected);
     assert_eq!(effect_prompt(&game.state).unwrap().count, 1);
-    assert_eq!(effect_prompt(&game.state).unwrap().max, 60);
+    // "Any number": no cap.
+    assert_eq!(effect_prompt(&game.state).unwrap().max, u8::MAX);
     game.step(&Action::Done).unwrap();
     assert_eq!(logged(&game, EventKind::Discard).len(), 1);
     assert_eq!(game.state.players[0].hand.len(), 2);

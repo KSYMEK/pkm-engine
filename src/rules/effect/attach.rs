@@ -1179,13 +1179,13 @@ pub(super) fn prompt(f: &EffectFrame, op: Op) -> (u8, u8) {
             target: Target::This,
             ..
         } => (f.count, max),
-        Op::AttachFromHand { max, .. } => (chosen(f.target) + f.count, 1 + max),
+        Op::AttachFromHand { max, .. } => (chosen(f.target) + f.count, max.saturating_add(1)),
         // A Pokémon first, then its energy (only the energy for the opponent's Active).
         Op::DiscardEnergyFrom(Target::OppActive | Target::Attacker, _) => (0, 1),
         Op::DiscardEnergyFrom(..) | Op::EnergyToHandFrom(..) => (chosen(f.target), 2),
         // Cards discarded so far, of the most the coins allow.
         Op::DiscardEnergyFromTimes(..) => (f.count, f.times.unwrap_or(0).min(u8::MAX as u16) as u8),
-        Op::AttachFromDiscard { max, .. } => (chosen(f.target) + f.count, 1 + max),
+        Op::AttachFromDiscard { max, .. } => (chosen(f.target) + f.count, max.saturating_add(1)),
         // A Pokémon, then its card, for each target.
         Op::AttachToEach { targets, .. } => (f.chosen.len() as u8 + f.count, 2 * targets),
         // Cards discarded so far; one more may follow.
@@ -1210,7 +1210,11 @@ pub(super) fn prompt(f: &EffectFrame, op: Op) -> (u8, u8) {
             target: Target::This,
             ..
         } => (f.count, max),
-        Op::AttachAny { max, .. } => (2 * f.count + f.discarded.is_some() as u8, 2 * max),
+        // "Any number" (`u8::MAX`) caps at `u8::MAX`.
+        Op::AttachAny { max, .. } => (
+            2 * f.count + f.discarded.is_some() as u8,
+            max.saturating_mul(2),
+        ),
         Op::MoveEnergyAnyToThis(_) | Op::MoveEnergyToActive(_) => (chosen(f.target), 2),
         // The Pokémon, the card, the Pokémon it goes to.
         Op::MoveEnergyAny(_) => (chosen(f.target) + f.discarded.is_some() as u8, 3),
@@ -1220,9 +1224,10 @@ pub(super) fn prompt(f: &EffectFrame, op: Op) -> (u8, u8) {
             (chosen(f.target) + f.count, n.saturating_add(1))
         }
         // A card, then the Pokémon, per attachment.
-        Op::AttachOppDiscard { max } | Op::OppAttachFromHand { max, .. } => {
-            (2 * f.count + f.discarded.is_some() as u8, 2 * max)
-        }
+        Op::AttachOppDiscard { max } | Op::OppAttachFromHand { max, .. } => (
+            2 * f.count + f.discarded.is_some() as u8,
+            max.saturating_mul(2),
+        ),
         _ => (0, 1),
     }
 }
