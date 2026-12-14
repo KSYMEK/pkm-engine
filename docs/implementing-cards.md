@@ -746,13 +746,14 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   the Badge asks in between (Tauros's Target Together keeps its chosen Pokémon).
 - Face-up Prize cards (Team Rocket's Bother-Bot, Crescent Purge) [C]: face-down Prize cards look alike, so "turn 1 of
   … face-down Prize cards face up" turns a random one, with no decision. While the taker has a face-up Prize card
-  and any other, they pick each Prize card they take, one at a time (`PromptKind::TakePrize`): a face-up one, or
-  `Done` for a face-down one, which one staying hidden (https://compendium.pokegym.net/ruling/809/). Knock Outs and
-  effects (Celebration, Lt. Surge's Bargain) alike. Redeemable Ticket puts every Prize card, face-up ones too, into
-  the deck, and the new ones are face down. Bother-Bot needs a face-down Prize card or a hand card of the opponent
-  (ruling 2167); with only one of them it switches nothing: it only turns a Prize card up, or only reveals the hand
-  card; the hand card switched in stays face up; Trainer shields (Cetitan ex, Fraxure) protect Pokémon in play, not
-  Prize cards or the hand, so they don't stop it.
+  and any other, they pick each Prize card they take, one at a time (`PromptKind::TakePrize`; not when they take
+  every one left): a face-up one, or `Done` for a face-down one, which one staying hidden
+  (https://compendium.pokegym.net/ruling/809/). Knock Outs and effects (Celebration, Lt. Surge's Bargain) alike.
+  Redeemable Ticket puts every Prize card, face-up ones too, into the deck, and the new ones are face down.
+  Bother-Bot needs a face-down Prize card or a hand card of the opponent (ruling 2167); with only one of them it
+  switches nothing: it only turns a Prize card up, or only reveals the hand card; the hand card switched in stays
+  face up; Trainer shields (Cetitan ex, Fraxure) protect Pokémon in play, not Prize cards or the hand, so they
+  don't stop it.
 - Rotom ex's Multi Adapter [C]: both Tools work and add up, two copies of one Tool too, but two copies of a
   Technical Machine give its attack once. "For each Pokémon Tool attached" (Gadget Show) counts every Tool; Tool
   Scrapper and Minccino may take both Tools of one Pokémon; Ruffian and Blowtorch discard both Tools of the chosen

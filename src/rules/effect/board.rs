@@ -5,7 +5,7 @@ use std::mem;
 
 use rand_chacha::ChaCha8Rng;
 
-use super::super::knockout::{prize_options, take_prizes};
+use super::super::knockout::{picks_prizes, take_prizes};
 use super::{
     EffectFrame, attack_name, attacker_slot, bench, blocked, choose, discard_card, discard_tool,
     discard_tools, distinct, draw_cards, end_conditions_on_stage_change, energy, fits, floor,
@@ -441,7 +441,7 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
         // once the effect is over (`knockout::settle`). When the owner picks them, they do it in
         // a frame above this one, which moves on first (like `use_effect`).
         Op::TakePrizes(n) => {
-            if !prize_options(state, owner).is_empty() {
+            if picks_prizes(state, owner, n as usize) {
                 next_op(state);
             }
             take_prizes(state, owner, n as usize);

@@ -10,7 +10,7 @@ use crate::effects::{EffectPrompt, PromptKind};
 use crate::encode;
 use crate::game::Game;
 use crate::rules::{deck_search_owner, effect_prompt};
-use crate::state::{Event, GameResult, InPlay, Rotation, Source, State};
+use crate::state::{Event, GameResult, InPlay, Rotation, RuleStep, Source, State};
 
 /// How many recent events a player view shows.
 const VIEW_EVENTS: usize = 32;
@@ -177,6 +177,10 @@ fn is_attack_frame(state: &State) -> bool {
     matches!(state.effects.last(), Some(f) if matches!(f.source, Source::Attack { .. }))
 }
 
+fn is_move_offer_frame(state: &State) -> bool {
+    matches!(state.effects.last(), Some(f) if matches!(f.source, Source::Rule(_, RuleStep::NextOnMove)))
+}
+
 /// A readable line for an open effect decision: the card and what it asks for.
 fn prompt_text(state: &State, prompt: &EffectPrompt) -> String {
     let name = &card(prompt.source).name;
@@ -210,8 +214,11 @@ fn prompt_text(state: &State, prompt: &EffectPrompt) -> String {
         PromptKind::ChooseFromOppHand => "choose cards from your opponent's hand",
         PromptKind::OppDiscardsFromHand => "discard cards from your hand",
         PromptKind::LockOppAttack => "choose an attack to lock",
+        PromptKind::ChooseNextEffect if is_move_offer_frame(state) => {
+            "choose which Ability to use next (Done: none)"
+        }
         PromptKind::ChooseNextEffect => "choose which effect resolves next",
-        PromptKind::TakePrize => "take a Prize card",
+        PromptKind::TakePrize => "take a Prize card (Done: a face-down one)",
     };
     if prompt.max > 1 {
         format!("{name}: {ask} ({}/{})", prompt.count, prompt.max)

@@ -11,6 +11,7 @@ use pkm_engine::cards::{CardId, EnergyType, card};
 use pkm_engine::effects::PromptKind;
 use pkm_engine::game::Game;
 use pkm_engine::observe::effect_prompt;
+use pkm_engine::replay::player_view;
 use pkm_engine::state::{Decision, EventKind, GameResult, InPlay, Slot, State};
 use pkm_engine::testing::{coin_seed, energy, in_main, logged, options, print};
 
@@ -1536,6 +1537,12 @@ fn the_taker_picks_a_face_up_or_a_face_down_prize_card() {
         game.legal_actions(),
         vec![Action::ChooseCard(up), Action::Done]
     );
+    let text = player_view(&game.state, 0).pending;
+    let ask = format!(
+        "{}: take a Prize card (Done: a face-down one)",
+        card(up).name
+    );
+    assert_eq!(text, Some(ask));
     // A face-down one: the face-up card stays.
     game.step(&Action::Done).unwrap();
     let me = &game.state.players[0];
@@ -1572,4 +1579,16 @@ fn the_taker_picks_a_face_up_or_a_face_down_prize_card() {
     assert_eq!(logged(&game, EventKind::Prizes), vec![(0, None, 2)]);
     assert_eq!(logged(&game, EventKind::Shuffle), vec![(0, None, 0)]);
     assert_eq!(game.state.current, 1);
+
+    // Taking every Prize card left: the order changes nothing, so no question (and the win).
+    let mut s = duel(
+        with_energy(print("30C", "108"), &[Metal]),
+        mon(kangaskhan()),
+    );
+    s.players[0].hand = vec![water(); 30];
+    s.players[0].prizes = vec![water(), up];
+    s.players[0].prizes_up = 1;
+    let game = attack(s, 0);
+    assert_eq!(game.result(), Some(GameResult::Win(0)));
+    assert_eq!(logged(&game, EventKind::Prizes), vec![(0, None, 2)]);
 }

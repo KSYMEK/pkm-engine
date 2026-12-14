@@ -5,6 +5,7 @@ use pkm_engine::cards::{CardId, EnergyType};
 use pkm_engine::effects::PromptKind;
 use pkm_engine::game::Game;
 use pkm_engine::observe::effect_prompt;
+use pkm_engine::replay::player_view;
 use pkm_engine::state::{EventKind, InPlay, Slot};
 use pkm_engine::testing::{blank_state, energy, in_main, in_play, logged, options, print};
 
@@ -1259,6 +1260,11 @@ fn two_move_offers_let_their_owner_pick_the_order() {
     assert_eq!(
         effect_prompt(&game.state).map(|p| p.kind),
         Some(PromptKind::ChooseNextEffect)
+    );
+    let text = player_view(&game.state, 0).pending.unwrap();
+    assert!(
+        text.ends_with("choose which Ability to use next (Done: none)"),
+        "{text}"
     );
     assert_eq!(
         game.legal_actions(),

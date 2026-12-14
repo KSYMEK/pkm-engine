@@ -410,16 +410,24 @@ pub(crate) fn prize_options(state: &State, player: usize) -> Vec<Action> {
     out
 }
 
+/// Does `taker` pick the `n` Prize cards they take, one at a time (`take_prizes` pushes a
+/// `RuleStep::TakePrize` frame)? While they have a face-up Prize card and any other, unless they
+/// take every one left (then the order changes nothing).
+pub(crate) fn picks_prizes(state: &State, taker: usize, n: usize) -> bool {
+    n > 0 && n < state.players[taker].prizes.len() && !prize_options(state, taker).is_empty()
+}
+
 /// The one path for `taker` taking up to `n` Prize cards (as many as remain), for Knock Outs and
-/// for effects, with one public Prizes event of value n. While they have a face-up Prize card and
-/// any other, they pick each one in a frame (`RuleStep::TakePrize`, `apply_take_prize`) pushed
-/// here. The win waits for the win check (`settle`).
+/// for effects, with one public Prizes event of value n. When they pick them (`picks_prizes`), it
+/// is in a frame (`RuleStep::TakePrize`, `apply_take_prize`) pushed here. The win waits for the
+/// win check (`settle`).
 pub(crate) fn take_prizes(state: &mut State, taker: usize, n: usize) {
     let n = n.min(state.players[taker].prizes.len());
     if n == 0 {
         return;
     }
-    if let Some(&Action::ChooseCard(c)) = prize_options(state, taker).first() {
+    if picks_prizes(state, taker, n) {
+        let c = state.players[taker].face_up_prizes()[0];
         push_frame(state, taker, Source::Rule(c, RuleStep::TakePrize));
         state.effects.last_mut().expect("pushed").times = Some(n as u16);
         return;
@@ -453,7 +461,7 @@ pub(crate) fn apply_take_prize(state: &mut State, action: &Action) -> bool {
     };
     take_prize(state, owner, i.expect("an offered Prize card"));
     taken += 1;
-    while taken < n && prize_options(state, owner).is_empty() {
+    while taken < n && !picks_prizes(state, owner, n - taken) {
         let last = state.players[owner].prizes.len() - 1;
         take_prize(state, owner, last);
         taken += 1;

@@ -1678,9 +1678,9 @@ pub enum PromptKind {
     /// the Ability; no `Done`), or the owner's `OnMove` Abilities (`ChooseCard` of the Pokémon,
     /// or `Done` to use none). `count` 0, `max` 1. Public.
     ChooseNextEffect,
-    /// The player taking Prize cards, while they have a face-up Prize card and any other, picks
-    /// each one: `ChooseCard` of a face-up card, or `Done` for a face-down one (which one stays
-    /// hidden). `count` taken so far / `max` to take. Public.
+    /// The player taking Prize cards, while they have a face-up Prize card and any other and do
+    /// not take every one left, picks each one: `ChooseCard` of a face-up card, or `Done` for a
+    /// face-down one (which one stays hidden). `count` taken so far / `max` to take. Public.
     TakePrize,
 }
 
