@@ -5,15 +5,16 @@ use std::mem;
 use rand_chacha::ChaCha8Rng;
 
 use super::{
-    EffectFrame, attach_from_hand, blocked, choose, choose_or_done, discard_attacker_energy,
-    discard_card, discard_tool, distinct, energy, energy_owner, fits, floor, frame, has_energy,
-    move_source, next_op, open_to_hand_energy, passive, public_event, push_event, reachable,
-    shuffle_deck, side_player, slot_actions, take, takes_ko_cards, target_slots, this_slot, zone,
+    EffectFrame, attach_from_hand, attacker_slot, blocked, choose, choose_or_done,
+    discard_attacker_energy, discard_card, discard_tool, distinct, energy, energy_owner, fits,
+    floor, frame, has_energy, move_source, next_op, open_to_hand_energy, passive, public_event,
+    push_event, reachable, shuffle_deck, side_player, slot_actions, take, takes_ko_cards,
+    target_slots, this_slot, zone,
 };
 use crate::actions::{Action, Side};
 use crate::cards::CardId;
 use crate::effects::{Filter, Op, Target, Zone};
-use crate::state::{EventKind, InPlay, Slot, State};
+use crate::state::{EventKind, InPlay, Slot, Source, State};
 
 /// The Energy attached to player `p`'s Pokémon at `slot` passing `filter`
 /// (`energy::attached_fits`), one of each kind, ascending.
@@ -82,6 +83,15 @@ fn movable(
 fn units_of(state: &State, p: usize, slot: Slot, e: CardId) -> u8 {
     let mon = state.players[p].slot(slot).expect("in play");
     energy::card_units(state, p, mon, e).1
+}
+
+/// Where `AttachFromHand` to this Pokémon attaches: an attack's Pokémon wherever it is now
+/// (`attacked_turn`), as the attack may have switched it to the Bench first (Return Charge).
+fn this_now(state: &State, f: &EffectFrame) -> Slot {
+    match f.source {
+        Source::Attack { .. } => attacker_slot(state, 1 - f.owner).map_or(Slot::Active, |(_, s)| s),
+        _ => this_slot(f),
+    }
 }
 
 /// Where `MoveEnergyAnyToThis` (this Pokémon) and `MoveEnergyToActive` (the owner's Active, also
@@ -228,12 +238,12 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
                     slot_actions(slots_taking(state, f.owner, slots, &found))
                 }
                 _ if target == Target::This
-                    && energy::hand_attach_blocked(state, f.owner, this_slot(f)) =>
+                    && energy::hand_attach_blocked(state, f.owner, this_now(state, f)) =>
                 {
                     Vec::new()
                 }
                 _ if (target == Target::This || f.target.is_some()) && f.count < max => {
-                    let (p, s) = f.target.unwrap_or((f.owner, this_slot(f)));
+                    let (p, s) = f.target.unwrap_or((f.owner, this_now(state, f)));
                     choose(
                         cards_for(state, p, found, &[(Side::Mine, s)]),
                         f.count >= floor(f, min, max),
@@ -764,7 +774,9 @@ pub(super) fn apply(
         }
         (Op::AttachFromHand { target, .. }, Action::ChooseCard(c)) => {
             let slot = match (target, frame(state).target) {
-                (Target::This, _) => this_slot(frame(state)),
+                (Target::This, _) => {
+                    this_now(state, state.effects.last().expect("an effect is running"))
+                }
                 (_, Some((_, s))) => s,
                 _ => unreachable!("a Pokémon was chosen first"),
             };

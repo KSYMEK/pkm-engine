@@ -2524,14 +2524,14 @@ pub(super) fn add_all(m: &mut Table) {
         attack(vec![
             Op::AttackDamage,
             Op::StopUnless(Cond::HasTarget(Target::MyBench)),
-            // The attach comes before the switch: `Target::This` is still the Kilowattrel.
+            Op::SwitchMine(Target::MyBench),
+            // `Target::This` follows the Kilowattrel to the Bench (`attach::this_now`).
             Op::AttachFromHand {
                 max: 2,
                 min: 0,
                 filter: Filter::BasicEnergyOfType(Lightning),
                 target: Target::This,
             },
-            Op::SwitchMine(Target::MyBench),
         ]),
     );
     // Malamar: Colluding Tentacles
