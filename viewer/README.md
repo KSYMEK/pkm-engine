@@ -24,7 +24,8 @@ Plain HTML + ES modules + CSS, no build step and no libraries. Two pages share o
 
 At 1280×760 the whole table fits without scrolling. The opponent sits across the top (hand backs at
 the top edge, Bench, Active), you sit at the bottom (Active, Bench, your hand along the bottom edge).
-Each side has its Prizes at the left (six places, face down while the Prize card is there) and Deck
+Each side has its Prizes at the left (six places, face down while the Prize card is there, face up
+once an effect turned it face up) and Deck
 + Discard at the right (deeper as they grow); click a Discard pile to see all of it. The middle band
 holds the Stadium (left, larger than a Bench card, standing 16 px out of the band), the cards played
 this turn (or last turn, until something is played), the prompt (centre) and the buttons (right). The log
@@ -33,7 +34,7 @@ sits in the rail on the right; below 1000px wide it moves under the table.
 - Your cards sit in blue sleeves, the agent's in rust. Amber appears only where **you can act**.
 - A Pokémon shows its HP as `left/max`, a damage chip, its attached Energy as small Energy cards
   fanned over the bottom-left corner (framed in the type colour, with the count), its Tool as a small
-  card over the bottom-right corner, Special Conditions as tags, and evolutions as card edges peeking
+  card over the bottom-right corner (a second Tool, Rotom ex's Multi Adapter, just left of it), Special Conditions as tags, and evolutions as card edges peeking
   out above it, with a "Stage 1/2" tag.
 - **Read any card:** hover it for a moment, right-click (or long-press) it, or press Z on a focused
   card; a large scan opens beside it. Escape or moving away closes it. This works everywhere: table,
@@ -140,8 +141,11 @@ A replay is one JSON object; the Rust types in `src/replay.rs` (`Replay`, `Step`
   `pending` (the open decision, `null` in the plain main phase), `players`, `stadium` (`card`,
   `owner`) and `events` (the events the action caused).
 - A player in `players` has `deck`, `prizes` and `hand_count` (counts), `hand` and `discard` (card
-  ids), and `active` and `bench`, where a Pokémon has `cards` (its evolution stack, bottom first),
-  `energy`, `tool`, `damage`, `hp`, `conditions` and `ability_used`. In the per-player view that the
+  ids), `prizes_up` (the face-up Prize cards, public, the most recently turned up first; left out
+  when there are none), and `active` and `bench`, where a Pokémon has `cards` (its evolution stack,
+  bottom first), `energy`, `tool` (the first Tool), `tool2` (the second Tool of a Pokémon that may
+  hold two, Rotom ex's Multi Adapter; left out when there is none), `damage`, `hp`, `conditions` and
+  `ability_used`. In the per-player view that the
   play page receives, the opponent's `hand` is empty, and `deck_cards` (the whole deck, sorted)
   appears only for the player who is searching their own deck.
 - An event has `kind` (the event kind's name, as in [`docs/interface.md`](../docs/interface.md#events)),

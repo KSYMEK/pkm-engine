@@ -174,6 +174,9 @@ fn determinize_keeps_face_up_prizes_in_place() {
                     "{p} {seed} {q}"
                 );
                 assert_eq!(after.prizes_up, 1);
+                // Both players' `prizes` rows stay as they were.
+                assert_eq!(copy.observe(q).prizes, game.observe(q).prizes);
+                assert_ne!(copy.observe(q).prizes, [[0; 6]; 2]);
                 assert_eq!(after.prizes.len(), before.prizes.len());
                 assert_eq!(pool(&copy, q), pool(&game, q));
             }

@@ -11,7 +11,7 @@ use pkm_engine::encode::{
     mask_from,
 };
 use pkm_engine::game::Game;
-use pkm_engine::observe::effect_prompt;
+use pkm_engine::observe::{EVENT_FEATS, EVENT_ROWS, GLOBAL_FEATS, POKEMON_FEATS, effect_prompt};
 use pkm_engine::state::{InPlay, Slot, State};
 use pkm_engine::testing::{blank_state, energy, print};
 use rand::{RngExt, SeedableRng};
@@ -45,7 +45,7 @@ fn base() -> State {
 #[test]
 fn layout_is_fixed() {
     // The layout of docs/interface.md; any change to it raises ENCODING_VERSION.
-    assert_eq!(ENCODING_VERSION, 6);
+    assert_eq!(ENCODING_VERSION, 7);
     assert_eq!(ACTION_SPACE, 1951);
     let starts = [
         DONE,
@@ -71,6 +71,17 @@ fn layout_is_fixed() {
             2, 3, 4, 5, 6, 67, 85, 93, 97, 129, 147, 207, 267, 807, 1347, 1887
         ]
     );
+}
+
+/// The AI model reserves room for the observation to grow: 48 Pokémon columns, 32 global ones,
+/// and events of (32, 4). Checked when the test compiles.
+#[test]
+fn v7_layout_fits_the_model_reserves() {
+    const {
+        assert!(POKEMON_FEATS <= 48);
+        assert!(GLOBAL_FEATS <= 32);
+        assert!(EVENT_ROWS == 32 && EVENT_FEATS == 4);
+    }
 }
 
 #[test]

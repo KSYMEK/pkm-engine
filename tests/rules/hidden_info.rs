@@ -163,9 +163,9 @@ fn setup_placement_is_hidden_in_turn_zero() {
     };
     let other = 1 - first;
     let seen = game.observe(other);
-    assert_eq!(seen.pokemon[1], [[0; 4]; 9]);
+    assert_eq!(seen.pokemon[1], [[0; 5]; 9]);
     assert_eq!(seen.energy[1], [[0; 16]; 9]);
-    assert_eq!(seen.pokemon_feats[1], [[0.0; 29]; 9]);
+    assert_eq!(seen.pokemon_feats[1], [[0.0; 34]; 9]);
     // Setup Bench events of `first` are private too.
     let bench = EventKind::Bench as i32 + 1;
     assert!(!seen.events.iter().any(|r| r[0] == bench && r[1] == 1));
@@ -1887,4 +1887,64 @@ fn prize_turned_up_and_bother_bot_reveals_are_public() {
     let p = game.state.players[0].face_up_prizes()[0];
     assert_eq!(rows(&game, 0), vec![[reveal, 0, token(p), 0]]);
     assert_eq!(rows(&game, 1), rows(&game, 0));
+}
+
+/// Face-up Prize cards are in the `prizes` key of both observations (row 0 mine, row 1 the
+/// opponent's, tokens ascending): after Team Rocket's Bother-Bot and Cresselia's Crescent Purge.
+/// Face-down Prize cards never are.
+#[test]
+fn face_up_prizes_show_in_both_observations() {
+    let (bother_bot, cresselia, ultra) =
+        (print("DRI", "172"), print("SFA", "21"), print("MEG", "131"));
+    let prizes = vec![print("SSP", "76"), print("ASC", "142"), dragapult()];
+    let none = [0; 6];
+    // The row of `cards`: tokens ascending, then zeros.
+    let row = |cards: &[CardId]| {
+        let mut r = [0; 6];
+        for (o, &c) in r.iter_mut().zip(cards) {
+            *o = token(c);
+        }
+        r[..cards.len()].sort();
+        r
+    };
+    // Both rows of both views, as player 0 sees them; no face-down Prize card in any row.
+    let rows = |game: &Game| {
+        let (mine, theirs) = (game.observe(0).prizes, game.observe(1).prizes);
+        assert_eq!(mine, [theirs[1], theirs[0]]);
+        for p in &game.state.players {
+            for &c in &p.prizes[..p.face_down_prizes()] {
+                assert!(!mine.as_flattened().contains(&token(c)));
+            }
+        }
+        mine
+    };
+
+    let mut s = observe_base(3);
+    s.players[0].hand = vec![bother_bot];
+    s.players[1].prizes = prizes.clone();
+    s.players[1].hand = vec![ultra];
+    let mut game = Game::from_state(s, 1);
+    assert_eq!(rows(&game), [none; 2]);
+    game.step(&Action::PlayTrainer(bother_bot)).unwrap();
+    let up = game.state.players[1].face_up_prizes()[0];
+    assert_eq!(rows(&game), [none, row(&[up])]);
+    // Switched: the hand card is the face-up Prize card now.
+    game.step(&Action::Yes).unwrap();
+    assert_eq!(rows(&game), [none, row(&[ultra])]);
+
+    // Crescent Purge turns up a second Prize card of the attacker.
+    let mut s = observe_base(3);
+    let mut attacker = InPlay::new(cresselia, 0);
+    attacker.energy = vec![energy(EnergyType::Psychic); 3];
+    s.players[0].active = Some(attacker);
+    s.players[0].prizes = prizes;
+    s.players[0].prizes_up = 1;
+    s.players[1].active = Some(InPlay::new(print("MEG", "104"), 0));
+    let mut game = Game::from_state(s, 1);
+    assert_eq!(rows(&game), [row(&[dragapult()]), none]);
+    game.step(&Action::Attack(1)).unwrap();
+    game.step(&Action::Yes).unwrap();
+    let up = game.state.players[0].face_up_prizes().to_vec();
+    assert_eq!(up.len(), 2);
+    assert_eq!(rows(&game), [row(&up), none]);
 }

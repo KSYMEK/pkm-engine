@@ -515,16 +515,16 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
             let event = public_event(EventKind::ItemLock, opp, None, turn as i16);
             push_event(state, event);
         }
-        // ponytail: no event, so the observation does not show these two locks (contract v6).
+        // No event: the observation shows these locks (`global` 25-28; the Poisoned retreat lock in
+        // column 21).
         Op::LockStadiumsNextTurn => state.stadium_lock_turn[1 - owner] = state.turn + 1,
         Op::LockEvolveNextTurn => state.evolve_lock_turn[1 - owner] = state.turn + 1,
         Op::LockPoisonedRetreatNextTurn => {
             state.poison_retreat_lock_turn[1 - owner] = state.turn + 1;
         }
-        // ponytail: no event, so the observation does not show it (contract v6).
         Op::TrainerCoinNextTurn => state.trainer_coin_turn[1 - owner] = state.turn + 1,
         Op::LockSupportersNextTurn => state.supporter_lock_turn[1 - owner] = state.turn + 1,
-        // ponytail: no event, so the observation does not show it (contract v6).
+        // No event: the observation shows it in column 22.
         Op::TeamTakesLessNextTurn(filter, n) => {
             let turn = state.turn;
             let mine = &mut state.team_takes_less[owner];
@@ -548,7 +548,7 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
             discard_in_play(state, owner, slot);
         }
         Op::DiscardPokemon(other) => panic!("{other:?} is not discarded from play"),
-        // ponytail: no event, so the observation does not show it (contract v6).
+        // No event: the observation shows it in column 19.
         Op::TeamAttackLock { opp, max_energy } => {
             // The opponent's next turn is turn + 1, mine is turn + 2.
             let (player, turn) = if opp {

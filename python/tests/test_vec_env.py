@@ -25,10 +25,11 @@ def test_shapes_and_dtypes():
     assert b["reward"].shape == (16, 2) and b["done"].dtype == bool and b["player"].dtype == np.int32
     assert b["reward"].dtype == np.float32 and b["player"].shape == (16,)
     assert b["truncated"].shape == (16,) and b["truncated"].dtype == bool
-    assert b["pokemon"].shape == (16, 2, 9, 4) and b["pokemon_feats"].shape == (16, 2, 9, 29)
-    assert b["global"].shape == (16, 25) and b["decision"].shape == (16, 3) and b["events"].shape == (16, 32, 4)
+    assert b["pokemon"].shape == (16, 2, 9, 5) and b["pokemon_feats"].shape == (16, 2, 9, 34)
+    assert b["global"].shape == (16, 29) and b["decision"].shape == (16, 3) and b["events"].shape == (16, 32, 4)
     assert b["decklist"].shape == (16, 60) and b["deck_cards"].shape == (16, 60)
     assert b["deck_top"].shape == (16, 1) and b["deck_top_2"].shape == (16, 1)
+    assert b["prizes"].shape == (16, 2, 6) and b["prizes"].dtype == np.int32
     assert b["events"].dtype == np.int32
 
 

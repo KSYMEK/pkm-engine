@@ -410,16 +410,17 @@ mod tests {
             discard: r(&f.discard, 120),
             decklist: r(&f.decklist, 60),
             deck_cards: r(&f.deck_cards, 60),
-            pokemon: r(&f.pokemon, 72),
+            pokemon: r(&f.pokemon, 90),
             energy: r(&f.energy, 288),
-            pokemon_feats: f.pokemon_feats[i * 522..(i + 1) * 522].to_vec(),
-            global: f.global[i * 25..(i + 1) * 25].to_vec(),
+            pokemon_feats: f.pokemon_feats[i * 612..(i + 1) * 612].to_vec(),
+            global: f.global[i * 29..(i + 1) * 29].to_vec(),
             stadium: r(&f.stadium, 1),
             decision: r(&f.decision, 3),
             choices: r(&f.choices, 64),
             events: r(&f.events, 128),
             deck_top: r(&f.deck_top, 1),
             deck_top_2: r(&f.deck_top_2, 1),
+            prizes: r(&f.prizes, 12),
         }
     }
 
@@ -474,8 +475,8 @@ mod tests {
                 assert_eq!(obs_row(&batch.obs, i), expected);
                 assert_eq!(row(&batch, i), e.game.action_mask());
                 searches += (batch.obs.deck_cards[i * 60] != 0) as usize;
-                let feats = &batch.obs.pokemon_feats[i * 522..(i + 1) * 522];
-                markers += feats.chunks(29).filter(|f| f[19..] != [0.0; 10]).count();
+                let feats = &batch.obs.pokemon_feats[i * 612..(i + 1) * 612];
+                markers += feats.chunks(34).filter(|f| f[19..] != [0.0; 15]).count();
             }
             let mut actions = random_legal(&batch, n, &mut rng);
             for (i, a) in actions.iter_mut().enumerate() {

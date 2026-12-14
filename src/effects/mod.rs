@@ -1187,8 +1187,8 @@ pub enum Op {
     /// No choice: flip `n` coins (public events); the frame stops unless all are heads (Energy Coin).
     FlipAllOrStop(u8),
     /// No choice: during the opponent's next turn the owner's Pokémon passing the filter take `n`
-    /// less damage from attacks (`State::team_takes_less`, read by `passive::damage_taken`; not
-    /// observed) (Iron Defender, Jasmine's Gaze).
+    /// less damage from attacks (`State::team_takes_less`, read by `passive::damage_taken`;
+    /// observed in column 22) (Iron Defender, Jasmine's Gaze).
     TeamTakesLessNextTurn(Filter, u16),
     /// Choice (`PromptKind::PlaceCounters`): up to `targets` different Pokémon of `target`
     /// (`OppAny`) that its effects reach; `n` damage counters on each as they are chosen. No `Done`:

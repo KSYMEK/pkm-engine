@@ -410,7 +410,7 @@ function deducedPrizes() {
   const left = new Map(state.decklist.map((d) => [d.card, d.count]));
   const seen = [...me.deck_cards, ...me.hand, ...me.discard];
   for (const m of [me.active, ...me.bench]) {
-    if (m) seen.push(...m.cards, ...m.energy, ...(m.tool != null ? [m.tool] : []));
+    if (m) seen.push(...m.cards, ...m.energy, ...[m.tool, m.tool2].filter((t) => t != null));
   }
   if (state.view.stadium?.owner === state.human) seen.push(state.view.stadium.card);
   for (const id of seen) {
@@ -608,7 +608,7 @@ function koBanner(main) {
 function changes(a, b) {
   const marks = {};
   if (!a) return marks;
-  const sig = (m) => (m ? JSON.stringify([m.cards, m.energy, m.tool, m.damage, m.hp, m.conditions]) : "");
+  const sig = (m) => (m ? JSON.stringify([m.cards, m.energy, m.tool, m.tool2, m.damage, m.hp, m.conditions]) : "");
   for (const p of [0, 1]) {
     const pa = a.players[p];
     const pb = b.players[p];
@@ -644,7 +644,7 @@ function changeNotes(a, b) {
         if (m.cards.length > was.cards.length) text.push("Evolved");
         const e = m.energy.length - was.energy.length;
         if (e) text.push(`${e > 0 ? "+" : "−"}${Math.abs(e)} Energy`);
-        if (m.tool != null && m.tool !== was.tool) text.push("New Tool");
+        if ((m.tool != null && m.tool !== was.tool) || (m.tool2 != null && m.tool2 !== was.tool2)) text.push("New Tool");
       }
       const hit = m.damage - (was?.damage ?? 0);
       if (hit || text.length) notes[i ? `${p}:bench:${i - 1}` : `${p}:active:0`] = { hit, text };
@@ -659,7 +659,7 @@ function changeNotes(a, b) {
 // The name of the Pokémon an Attach event went to: the place of `player` whose Energy (or Tool)
 // holds one more of that card after the step than before. null when none does.
 function attachTarget(before, after, player, card) {
-  const n = (m) => (m ? m.energy.filter((c) => c === card).length + (m.tool === card ? 1 : 0) : 0);
+  const n = (m) => (m ? m.energy.filter((c) => c === card).length + (m.tool === card) + (m.tool2 === card) : 0);
   const old = [before.players[player].active, ...before.players[player].bench];
   const now = [after.players[player].active, ...after.players[player].bench];
   const m = now.find((x, i) => x && n(x) > n(old[i]));

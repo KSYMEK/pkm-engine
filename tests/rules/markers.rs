@@ -716,10 +716,10 @@ fn overwriting_bolt_makes_the_defender_weak_to_lightning_until_the_end_of_my_nex
     let mut game = after(pikachu(), 0, with_energy(kangaskhan(), &[]));
     // Its own damage is dealt before the Weakness changes.
     assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 10)]);
-    // One marker for the opponent's next turn and one for mine, both in the "other markers"
-    // column (value 9).
+    // One marker for the opponent's next turn and one for mine, both in the Weakness column
+    // (value 12).
     let marked = logged(&game, EventKind::Marker);
-    assert_eq!(marked, vec![(1, Some(kangaskhan()), 9); 2]);
+    assert_eq!(marked, vec![(1, Some(kangaskhan()), 12); 2]);
     end_turns(&mut game, 1);
     assert_eq!(game.state.turn, 5);
     game.step(&Action::Attack(0)).unwrap();
@@ -753,10 +753,10 @@ fn now_youre_in_my_power_makes_the_defenders_weakness_colorless() {
     let oranguru = || with_energy(print("SSP", "156"), &[Water, Water, Water]);
     let mut game = after(oranguru(), 0, with_energy(kangaskhan(), &[]));
     assert!(hits(&game, 1).is_empty());
-    // One marker for each of the two turns, in the "other markers" column (value 9).
+    // One marker for each of the two turns, in the Weakness column (value 12).
     assert_eq!(
         logged(&game, EventKind::Marker),
-        vec![(1, Some(kangaskhan()), 9); 2]
+        vec![(1, Some(kangaskhan()), 12); 2]
     );
     end_turns(&mut game, 1);
     assert_eq!(game.state.turn, 5);

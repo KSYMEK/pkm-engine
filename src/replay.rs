@@ -21,6 +21,9 @@ pub struct MonView {
     pub energy: Vec<CardId>,
     /// The first (oldest) Pokémon Tool.
     pub tool: Option<CardId>,
+    /// The second Pokémon Tool (Rotom ex's Multi Adapter).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool2: Option<CardId>,
     pub damage: u16,
     pub hp: u16,
     pub conditions: Vec<String>,
@@ -31,6 +34,9 @@ pub struct MonView {
 pub struct PlayerView {
     pub deck: usize,
     pub prizes: usize,
+    /// The face-up Prize cards (public), the most recently turned up first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub prizes_up: Vec<CardId>,
     pub hand: Vec<CardId>,
     /// Cards in hand (a player view leaves `hand` empty for the opponent).
     #[serde(default)]
@@ -134,6 +140,7 @@ fn mon_view(state: &State, mon: &InPlay) -> MonView {
         cards: mon.cards.clone(),
         energy: mon.energy.clone(),
         tool: mon.tools.first().copied(),
+        tool2: mon.tools.get(1).copied(),
         damage: mon.damage,
         hp: crate::max_hp(state, mon),
         conditions,
@@ -146,6 +153,7 @@ fn side_view(state: &State, i: usize) -> PlayerView {
     PlayerView {
         deck: p.deck.len(),
         prizes: p.prizes.len(),
+        prizes_up: p.face_up_prizes().to_vec(),
         hand: p.hand.clone(),
         hand_count: p.hand.len(),
         discard: p.discard.clone(),

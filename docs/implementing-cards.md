@@ -139,7 +139,10 @@ Every rule has ONE function; a new card only adds a source to it, never a second
 - Attack damage to the opponent: `damage::deal_attack_damage` (order: base + bonuses, Weakness and
   Resistance, then the defender's markers and shields). To your own Pokémon: `damage::deal_own_damage`.
 - Healing: `effect::heal`. Special Conditions: `effect::inflict`. A turn marker: `marker::place`
-  (a new kind goes at the END of `MarkerKind`; add its column in `marker::column`).
+  (a new kind goes at the END of `MarkerKind`; add its column in `marker::column`: the existing
+  column with the same meaning, else column 28, "other markers", value 9. A new column changes the
+  observation and raises `ENCODING_VERSION`). A lasting effect on a whole team (`State` entries such
+  as `team_takes_less`) shows the same way, in the column with its meaning, in `observe::fill_pokemon`.
 - Does an Ability work: `passive::abilities_on`. HP: `passive::max_hp` / `knocked_out` (a new HP
   source such as Hero's Cape or Gravity Mountain goes into `max_hp`). Bench size: `passive::bench_limit`.
 - A new shield or damage modifier from a Tool, Stadium or Ability: a `Passive` variant in
@@ -163,7 +166,7 @@ Every rule has ONE function; a new card only adds a source to it, never a second
   `damage::react` builds (`passive::team_dark_retaliate`), so one frame and one counters event cover all holders.
 - Prize cards face up: `deck::turn_prize_up`, taken first by `knockout::take_prize` (the oldest turned up
   first), kept by `determinize`. `PlayerState::prizes_up` counts the last Prize cards that are face up
-  (`face_up_prizes`; not observed); `prizes` stays the one Prize zone, so every count of Prize cards is unchanged.
+  (`face_up_prizes`; the observation key `prizes`); `prizes` stays the one Prize zone, so every count of Prize cards is unchanged.
   `Game::set_hidden` refuses new Prize cards that don't end with the face-up ones; Redeemable Ticket
   (`Op::PrizesToDeckAndBack`) turns them all face down, and `Op::LookOppPrize` offers only the face-down ones.
 - Pokémon Tools: `InPlay::tools`, oldest first. How many a Pokémon may have: `passive::tool_limit` (2 for a Pokémon
@@ -171,7 +174,8 @@ Every rule has ONE function; a new card only adds a source to it, never a second
   `AttachTool` and `Op::HeldToolToThis`. When the limit drops (Rotom ex leaves play or loses its Ability),
   `effect::discard_extra_tools`, called by `rules::advance_steps` once no frame or decision is open (like a Bench over
   its limit), opens a Multi Adapter frame where the owner discards Tools down to it (`Op::DiscardToolsToLimit`, kind 9).
-  Every Tool hook reads both Tools through `passive::tool_passives`; only the first is observed.
+  Every Tool hook reads both Tools through `passive::tool_passives`; the observation shows both (`pokemon`
+  index 3 and 4).
 - Texts of one shape: add a template arm in `src/templates/` first (the family file of the text's
   shape, section 2; `ability_template` for Ability texts); `status --cards` prints
   `card<TAB>kind<TAB>text` for every missing text, so you can see which shapes repeat.
@@ -220,8 +224,8 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   incl. Berries; a prevented hit uses up no Berry). Drednaw's `PreventDamageAtLeast` ("N or more")
   compares the same final damage and is the one check after Harden, the last in `damage_taken`.
   Retaliate counters resolve after the attack (`damage::react` queues `Source::Retaliate`, like Rocky
-  Helmet), so a later heal of the attacker comes first. Columns 24 / 28 and `Marker` values 5 / 9
-  carry them.
+  Helmet), so a later heal of the attacker comes first. Columns 24, 29, 30 and 28 (`Marker` values 5,
+  10, 11 and 9) carry them.
 - **Knock Out prizes.** `knockout::prizes_for` is the one count (ex, Mega, Tera, extra-prize
   Abilities, and the turn flags `TurnFlags.tera_extra_prize` (Briar) and `attack_extra_prize` (Unown, set by
   `Op::ExtraPrizeThisAttack` after `AttackDamage`)). Prizes of all simultaneous KOs are counted before any
@@ -339,17 +343,17 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
 - **Locks and costs from attacks.** `Op::LockStadiumsNextTurn` / `Op::LockEvolveNextTurn` /
   `Op::LockSupportersNextTurn` set `State::stadium_lock_turn` / `evolve_lock_turn` / `supporter_lock_turn`
   (checked in `turn::can_play_trainer`, the Evolve
-  actions and `Cond::RareCandyTarget`; not observed). `MarkerKind::AttackAndRetreatCostMore` is read by
+  actions and `Cond::RareCandyTarget`; `global` 25–27). `MarkerKind::AttackAndRetreatCostMore` is read by
   `passive::attack_cost` and `passive::retreat_cost` (a card that prints it clears
   `Absent::retreat_sources`); `Op::NoCostWhenAffected` empties an attack's cost in `passive::attack_cost`; `Op::CostIfDamaged(t)` makes it `[t]` while the attacker has damage counters.
   `Count::OppPrizesTakenLastTurn` reads `State::prizes_taken_last`, set in `turn::close_turn`.
 - **A coin on every Trainer.** `Op::TrainerCoinNextTurn` (Seismitoad) sets `State::trainer_coin_turn`; `turn::apply` asks
   `trainer_coin_stops` before a `PlayTrainer`, `AttachTool` or fossil `PlayBasic`: tails discards the card (both halves of a
-  Legendary Stadium), still uses the turn's Supporter / Stadium, and nothing else happens. Not observed.
+  Legendary Stadium), still uses the turn's Supporter / Stadium, and nothing else happens (`global` 28).
 - **End-of-turn discards and next-turn locks.** `turn::end_of_turn_discards` (from `close_turn`) discards a
   Technical Machine (`Passive::ToolAttackUntilEndOfTurn`) and the hand `Op::DiscardHandAtEnd` asked for
   (`TurnFlags::discard_hand_at_end`). `Op::LockPoisonedRetreatNextTurn` sets `State::poison_retreat_lock_turn`
-  (checked where `Retreat` is listed; not observed). `Op::NamedExtraPrize` sets `TurnFlags::named_extra_prize`
+  (checked where `Retreat` is listed; column 21 of a Poisoned Pokémon). `Op::NamedExtraPrize` sets `TurnFlags::named_extra_prize`
   (read by `knockout::prizes_for` beside `tera_extra_prize`). `Passive::StadiumReplaces` (Ange Floette) changes
   the Stadium play rule in `turn::can_play_trainer` and adds HP in `passive::max_hp`; `Passive::ConfusionStaysOnEvolve`
   (Dizzying Valley) is read by `passive::keeps_confusion` in `turn::end_conditions_on_stage_change`.
@@ -360,8 +364,8 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
 - **Team attack locks and hand-attach markers.** (`Passive::CantAttackWithoutOppEx` and `AttacksOnFirstTurn` are
   `attack_forbidden` / `attack::blocker` too.) `Op::TeamAttackLock { opp, max_energy }` pushes onto
   `State::attack_locks` (turn, most Energy units); `passive::attack_forbidden` (so `legal_actions` and
-  `attack_blockers`) refuses every Pokémon of that player at or under the limit, new ones too (not
-  observed). `MarkerKind::NoEnergyFromHand` is read only by `energy::hand_attach_blocked` (section 9).
+  `attack_blockers`) refuses every Pokémon of that player at or under the limit, new ones too (column
+  19). `MarkerKind::NoEnergyFromHand` is read only by `energy::hand_attach_blocked` (section 9).
   `MarkerKind::HandAttachCounters(n)` puts its counters in `effect::attach_from_hand`, and
   `HandAttachEndsTurn` ends the turn there. `AttackFlipBoth` is two coins in `attack::begin_attack`.
 - **Torment.** `Op::LockOppAttack` asks the attacker (kind 25, answered with `Attack(i)`, public); the marker
@@ -418,8 +422,8 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   evolving keeps a Trainer's protection (`SafeFromEx`), devolving ends every marker, and a Confused
   Pokémon stays Confused under Dizzying Valley, with its Confusion damage counters. Poison and Confusion
   end only through `InPlay::set_poisoned` / `set_rotation` (`recover_all` calls them), which drop the
-  damage counters `Op::ConditionCounters` set (`InPlay::poison_counters` / `confusion_counters`, not
-  observed).
+  damage counters `Op::ConditionCounters` set (`InPlay::poison_counters` / `confusion_counters`, columns
+  32 / 33).
 - **Moving any amount of Energy.** `Op::MoveEnergyAny(filter)` (Delcatty, Forretress; kind 17, Pokémon, card,
   Pokémon; `Done` only while picking the source, the destination has none) ends by itself after as many
   moves as the owner has matching Energy cards, so an agent can't shuffle the same card back and forth

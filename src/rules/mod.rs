@@ -28,7 +28,7 @@ pub use bench::MAX_BENCH_SLOTS;
 pub use effect::{deck_search_owner, effect_prompt, face_down, shown_hidden};
 pub(crate) use energy::{card_units, changes_units};
 pub(crate) use marker::column as marker_column;
-pub(crate) use passive::absent;
+pub(crate) use passive::{absent, fits_mon};
 pub use passive::{bench_limit, condition_immune, knocked_out, max_hp, tool_limit};
 
 pub const MAX_BENCH: usize = 5;

@@ -206,9 +206,9 @@ fn next_turn_markers_follow_the_damage_steps() {
     let claws = || with_energy(charmander(), &[Fire, Fire]);
     // Screech (Vibrava SSP 206): their Kangaskhan takes 50 more in my next turn, after W/R.
     let mut game = screech(mon(kangaskhan()), claws());
-    // Marker value 9 = column 28 (other markers).
-    assert_eq!(markers(&game), vec![(1, Some(kangaskhan()), 9)]);
-    assert_eq!(feat(&game, 1, 28), 1.0);
+    // Marker value 10 = column 29 (takes more damage).
+    assert_eq!(markers(&game), vec![(1, Some(kangaskhan()), 10)]);
+    assert_eq!(feat(&game, 1, 29), 50.0);
     swap_and_attack(&mut game, 0);
     assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 80)]);
     // Dudunsparce ex JTG 121 Destructive Drill ignores effects on their Active: no 50 more.
@@ -247,8 +247,8 @@ fn next_turn_markers_follow_the_damage_steps() {
     );
     let mut game = attack(s, 1);
     assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 210)]);
-    assert_eq!(markers(&game), vec![(0, Some(mabosstiff), 9)]);
-    assert_eq!(feat(&game, 0, 28), 1.0);
+    assert_eq!(markers(&game), vec![(0, Some(mabosstiff), 10)]);
+    assert_eq!(feat(&game, 0, 29), 100.0);
     game.step(&Action::Attack(0)).unwrap();
     assert_eq!(hits(&game, 0), vec![(Some(mabosstiff), 170)]);
 
@@ -257,8 +257,9 @@ fn next_turn_markers_follow_the_damage_steps() {
     let metapod = print("JTG", "2");
     let harden = |their: InPlay| attack(setup(with_energy(metapod, &[Grass]), their), 0);
     let mut game = harden(with_energy(dragapult(), &[Water]));
-    assert_eq!(markers(&game), vec![(0, Some(metapod), 9)]);
-    assert_eq!(feat(&game, 0, 28), 1.0);
+    // Marker value 11 = column 30 (damage up to this much is prevented).
+    assert_eq!(markers(&game), vec![(0, Some(metapod), 11)]);
+    assert_eq!(feat(&game, 0, 30), 60.0);
     game.step(&Action::Attack(0)).unwrap();
     assert_eq!(hits(&game, 0), vec![(Some(metapod), 70)]);
     let mut game = harden(with_energy(froakie(), &[Water, Water]));

@@ -84,38 +84,35 @@ pub(crate) fn expire(state: &mut State) {
 }
 
 /// The Marker event value: the marker's observation column minus 19 (docs/interface.md,
-/// "Turn markers").
+/// "Turn markers"). A new kind takes the existing column with its meaning, else 9 ("other").
 pub(crate) fn column(kind: MarkerKind) -> i16 {
     match kind {
         MarkerKind::CantAttack => 0,
         MarkerKind::CantUseAttack(_) => 1,
         MarkerKind::CantRetreat => 2,
-        MarkerKind::TakesLess(_) => 3,
+        MarkerKind::TakesLess(_) | MarkerKind::TakesLessFrom(..) => 3,
         MarkerKind::DealsLess(_) => 4,
-        MarkerKind::PreventDamage(_) => 6,
-        MarkerKind::PreventEffects => 7,
-        MarkerKind::AttackFlip => 8,
-        // Column 24 (deals more) and column 28 (other markers).
         MarkerKind::DealsMore(_) | MarkerKind::AttackDealsMore(..) => 5,
-        MarkerKind::TakesMore(_)
-        | MarkerKind::Retaliate(_)
-        | MarkerKind::PreventDamageUpTo(_)
+        MarkerKind::PreventDamage(_)
         | MarkerKind::SafeFromEx
-        | MarkerKind::TakesLessFrom(..)
+        | MarkerKind::PreventDamageFromBasicNonColorless
+        | MarkerKind::PreventDamageFromBurned
+        | MarkerKind::TeamPreventFrom(..) => 6,
+        MarkerKind::PreventEffects => 7,
+        MarkerKind::AttackFlip | MarkerKind::AttackFlipBoth => 8,
+        MarkerKind::Retaliate(_)
         | MarkerKind::AttackAndRetreatCostMore(_)
         | MarkerKind::NoWeakness
         | MarkerKind::KnockOutAtEnd
-        | MarkerKind::PreventDamageFromBasicNonColorless
-        | MarkerKind::WeaknessIs(_)
         | MarkerKind::NoEnergyFromHand
         | MarkerKind::DiscardAtEnd
         | MarkerKind::CountersAtEnd(_)
         | MarkerKind::ExtraPrizes(_)
-        | MarkerKind::AttackFlipBoth
         | MarkerKind::HandAttachEndsTurn
         | MarkerKind::RetaliateEqual
-        | MarkerKind::TeamPreventFrom(..)
-        | MarkerKind::PreventDamageFromBurned
         | MarkerKind::HandAttachCounters(_) => 9,
+        MarkerKind::TakesMore(_) => 10,
+        MarkerKind::PreventDamageUpTo(_) => 11,
+        MarkerKind::WeaknessIs(_) => 12,
     }
 }

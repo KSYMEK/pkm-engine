@@ -7,7 +7,7 @@ use pkm_engine::cards::{EnergyType, card, find_print};
 use pkm_engine::deck::Deck;
 use pkm_engine::encode;
 use pkm_engine::game::Game;
-use pkm_engine::replay::{EventView, Recorder, Replay, player_view};
+use pkm_engine::replay::{EventView, Recorder, Replay, Step, player_view};
 use pkm_engine::state::{Event, EventKind, GameResult, InPlay, public_event, push_event};
 use pkm_engine::testing::{blank_state, energy, print};
 use rand::{RngExt, SeedableRng};
@@ -283,4 +283,45 @@ fn view_shows_whole_deck_only_during_own_deck_search() {
 
     game.step(&Action::ChooseCard(charmander)).unwrap();
     assert_eq!(player_view(&game.state, 0).players[0].deck_cards, None);
+}
+
+/// A second Tool (Rotom ex's Multi Adapter) and face-up Prize cards are public: both views show
+/// them. The fields are left out when empty, so a replay written before them still loads.
+#[test]
+fn views_show_a_second_tool_and_face_up_prizes() {
+    let (rotom_ex, helmet, cape) = (print("PFL", "29"), print("TWM", "158"), print("TEF", "152"));
+    let (ultra_ball, water) = (print("MEG", "131"), energy(EnergyType::Water));
+    let mut s = blank_state(3, 0);
+    for pl in &mut s.players {
+        pl.active = Some(InPlay::new(print("ASC", "20"), 0));
+        pl.deck = vec![water; 10];
+        pl.prizes = vec![water; 5];
+    }
+    let mut rotom = InPlay::new(rotom_ex, 0);
+    rotom.tools = vec![helmet, cape];
+    s.players[0].active = Some(rotom);
+    s.players[1].prizes.push(ultra_ball);
+    s.players[1].prizes_up = 1;
+    let game = Game::from_state(s, 1);
+    for viewer in 0..2 {
+        let view = player_view(&game.state, viewer);
+        let rotom = view.players[0].active.as_ref().unwrap();
+        assert_eq!((rotom.tool, rotom.tool2), (Some(helmet), Some(cape)));
+        assert_eq!(view.players[1].active.as_ref().unwrap().tool2, None);
+        assert_eq!(view.players[1].prizes_up, vec![ultra_ball]);
+        assert!(view.players[0].prizes_up.is_empty());
+        assert_eq!(view.players[1].prizes, 6);
+    }
+
+    let view = player_view(&game.state, 0);
+    let json = serde_json::to_string(&view).unwrap();
+    assert!(json.contains("\"tool2\":") && json.contains("\"prizes_up\":"));
+    // Without them (an older replay): no keys, and it reads back the same.
+    let mut old = view.clone();
+    old.players[0].active.as_mut().unwrap().tool2 = None;
+    old.players[1].prizes_up.clear();
+    let text = serde_json::to_string(&old).unwrap();
+    assert!(!text.contains("tool2") && !text.contains("prizes_up"));
+    let back: Step = serde_json::from_str(&text).unwrap();
+    assert_eq!(back, old);
 }

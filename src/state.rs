@@ -65,10 +65,10 @@ pub struct InPlay {
     /// (`turn::after_swap`), waiting for `turn::offer_on_move`. Not observed.
     pub move_offer: [bool; 2],
     /// Damage counters Poison puts on this Pokémon in Pokémon Checkup; 0 = the usual 1. Set by
-    /// `Op::ConditionCounters`; reset with the condition (`set_poisoned`). Not observed.
+    /// `Op::ConditionCounters`; reset with the condition (`set_poisoned`). Observed in column 32.
     pub poison_counters: u8,
     /// Damage counters Confusion puts on this Pokémon on tails; 0 = the usual 3. Set by
-    /// `Op::ConditionCounters`; reset with the condition (`set_rotation`). Not observed.
+    /// `Op::ConditionCounters`; reset with the condition (`set_rotation`). Observed in column 33.
     pub confusion_counters: u8,
 }
 
@@ -162,7 +162,7 @@ pub struct PlayerState {
     pub known_top: u8,
     /// How many of the last Prize cards are face up: both players see them (Team Rocket's
     /// Bother-Bot, Crescent Purge; `deck::turn_prize_up`), and they are taken first
-    /// (`knockout::take_prize`). Not observed.
+    /// (`knockout::take_prize`). Observed in `prizes`.
     pub prizes_up: u8,
 }
 
@@ -566,20 +566,20 @@ pub struct State {
     /// The player cannot play Pokémon from their hand to evolve on this turn number; 0 = none.
     pub evolve_lock_turn: [u16; 2],
     /// The player flips a coin for each Trainer card they try to play from their hand on this turn
-    /// number (`Op::TrainerCoinNextTurn`, `turn::trainer_coin_stops`); 0 = none. Not observed.
+    /// number (`Op::TrainerCoinNextTurn`, `turn::trainer_coin_stops`); 0 = none. `global` 28.
     pub trainer_coin_turn: [u16; 2],
     /// The player's Poisoned Pokémon can't retreat on this turn number; 0 = none (Roxie's
-    /// Performance). Not observed.
+    /// Performance). Observed in column 21.
     pub poison_retreat_lock_turn: [u16; 2],
     /// The player cannot play Supporter cards from their hand on this turn number; 0 = none.
     pub supporter_lock_turn: [u16; 2],
     /// By player: (turn number, most Energy units) entries; on that turn that player's Pokémon
     /// with at most that many units of Energy attached can't attack, new ones too
-    /// (`Op::TeamAttackLock`, read by `passive::attack_forbidden`). Not observed.
+    /// (`Op::TeamAttackLock`, read by `passive::attack_forbidden`). Observed in column 19.
     pub attack_locks: [Vec<(u16, u8)>; 2],
     /// By owner: (turn number, filter, amount) entries; that player's Pokémon passing the filter
     /// take `amount` less damage from attacks on that turn (`Op::TeamTakesLessNextTurn`, read by
-    /// `passive::damage_taken`). Not observed.
+    /// `passive::damage_taken`). Observed in column 22.
     pub team_takes_less: [Vec<(u16, Filter, u16)>; 2],
     /// By player: Prize cards that player took this turn.
     pub prizes_taken_this_turn: [u8; 2],

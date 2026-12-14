@@ -4,7 +4,7 @@
 use crate::actions::Action;
 use crate::cards::{CardId, EnergyType, all_cards};
 use crate::effects::{MarkerKind, PromptKind};
-use crate::rules::{self, card_units, deck_search_owner, marker_column};
+use crate::rules::{self, card_units, deck_search_owner, fits_mon, marker_column};
 use crate::state::{Decision, EventKind, InPlay, Rotation, Special, State};
 
 pub use crate::rules::effect_prompt;
@@ -13,10 +13,13 @@ pub const MAX_HAND: usize = 60;
 pub const MAX_DISCARD: usize = 60;
 /// Active + a Bench of up to 8.
 pub const SLOTS: usize = 9;
-pub const STACK: usize = 4;
+/// Top card, the two cards under it, the first Tool, the second Tool.
+pub const STACK: usize = 5;
 pub const MAX_ENERGY: usize = 16;
-pub const POKEMON_FEATS: usize = 29;
-pub const GLOBAL_FEATS: usize = 25;
+pub const POKEMON_FEATS: usize = 34;
+pub const GLOBAL_FEATS: usize = 29;
+/// Face-up Prize cards per player (`prizes`).
+pub const PRIZES: usize = 6;
 /// Cards in a deck list (`decklist`, `deck_cards`).
 pub const DECK_SIZE: usize = 60;
 pub const MAX_CHOICES: usize = 64;
@@ -58,6 +61,8 @@ pub struct Observation {
     pub deck_top: i32,
     /// The second card from the top of my own deck when I know it (0 = unknown).
     pub deck_top_2: i32,
+    /// The face-up Prize cards, row 0 mine and row 1 the opponent's, sorted.
+    pub prizes: [[i32; PRIZES]; 2],
 }
 
 impl Observation {
@@ -78,6 +83,7 @@ impl Observation {
             events: [[0; EVENT_FEATS]; EVENT_ROWS],
             deck_top: 0,
             deck_top_2: 0,
+            prizes: [[0; PRIZES]; 2],
         }
     }
 }
@@ -183,13 +189,12 @@ fn fill_pokemon(
     mon: &InPlay,
     slot: usize,
 ) {
-    // Stack: top first, up to 3 cards; index 3 is the tool.
-    for (i, c) in mon.cards.iter().rev().take(STACK - 1).enumerate() {
+    // Stack: top first, up to 3 cards; then the first and the second Tool.
+    for (i, c) in mon.cards.iter().rev().take(3).enumerate() {
         obs.pokemon[side][slot][i] = token(*c);
     }
-    // ponytail: only the first Tool is observed; a second Tool column needs an encoding bump
-    if let Some(&tool) = mon.tools.first() {
-        obs.pokemon[side][slot][STACK - 1] = token(tool);
+    for (i, &tool) in mon.tools.iter().take(2).enumerate() {
+        obs.pokemon[side][slot][3 + i] = token(tool);
     }
     let energy = &mut obs.energy[side][slot];
     if mon.energy.len() <= MAX_ENERGY {
@@ -214,9 +219,11 @@ fn fill_pokemon(
     f[8] = matches!(mon.rotation, Some(Rotation::Paralyzed { .. })) as u8 as f32;
     f[9] = (mon.turn_played == state.turn) as u8 as f32;
     // 10-17: units by type; a unit that pays several types counts in each. Dragon and Colorless
-    // (bits 8, 9) are not tracked.
+    // (bits 8, 9) are not tracked. `units` is the total (`energy::count` of `Filter::Energy`).
+    let mut units = 0;
     for &e in &mon.energy {
         let (mask, n) = card_units(state, owner, mon, e);
+        units += n as u16;
         let mut types = mask & 0xFF;
         while types != 0 {
             f[10 + types.trailing_zeros() as usize] += n as f32;
@@ -225,15 +232,17 @@ fn fill_pokemon(
     }
     // Turn 0 is the "never used" mark, not a real turn.
     f[18] = (state.turn > 0 && mon.ability_used_turn.contains(&state.turn)) as u8 as f32;
-    // 19-28: turn markers, from placement until they expire (column 19 + the Marker event value).
+    // 19-31: turn markers, from placement until they expire (column 19 + the Marker event value).
     for m in &mon.markers {
         let col = 19 + marker_column(m.kind) as usize;
         f[col] = match m.kind {
             MarkerKind::TakesLess(n)
+            | MarkerKind::TakesLessFrom(n, _)
             | MarkerKind::DealsLess(n)
-            // Column 24 sums like 22 and 23.
+            // Columns 24 and 29 sum like 22 and 23.
             | MarkerKind::DealsMore(n)
-            | MarkerKind::AttackDealsMore(_, n) => f[col] + n as f32,
+            | MarkerKind::AttackDealsMore(_, n)
+            | MarkerKind::TakesMore(n) => f[col] + n as f32,
             // The locked attack's number on the top card + 1.
             MarkerKind::CantUseAttack(name) => {
                 let attacks = &mon.top().attacks;
@@ -242,7 +251,49 @@ fn fill_pokemon(
                     .position(|a| a.name == name)
                     .map_or(0.0, |i| (i + 1) as f32)
             }
-            _ => 1.0,
+            MarkerKind::PreventDamageUpTo(n) => f[col].max(n as f32),
+            MarkerKind::WeaknessIs(t) => (t as usize + 1) as f32,
+            // Column 27: the number of coins.
+            MarkerKind::AttackFlipBoth => 2.0,
+            _ => f[col].max(1.0),
+        };
+    }
+    // Lasting effects on the owner's whole team, in the columns of the same meaning.
+    let turn = state.turn;
+    let locks = &state.attack_locks[owner];
+    if locks
+        .iter()
+        .any(|&(t, max)| t >= turn && units <= max as u16)
+    {
+        f[19] = 1.0;
+    }
+    let lock = state.poison_retreat_lock_turn[owner];
+    if mon.poisoned && lock != 0 && lock >= turn {
+        f[21] = 1.0;
+    }
+    for &(t, filter, n) in &state.team_takes_less[owner] {
+        if t >= turn && fits_mon(state, filter, mon) {
+            f[22] += n as f32;
+        }
+    }
+    // C.O.D.E.: Protect works from the Active Spot for every Pokémon passing its first filter.
+    if let Some(active) = &state.players[owner].active {
+        for m in &active.markers {
+            if let MarkerKind::TeamPreventFrom(to, _) = m.kind
+                && fits_mon(state, to, mon)
+            {
+                f[25] = 1.0;
+            }
+        }
+    }
+    // 32, 33: damage counters of the next Poison Checkup and of a Confusion tails.
+    if mon.poisoned {
+        f[32] = mon.poison_counters.max(1) as f32;
+    }
+    if mon.rotation == Some(Rotation::Confused) {
+        f[33] = match mon.confusion_counters {
+            0 => 3.0,
+            n => n as f32,
         };
     }
 }
@@ -275,6 +326,8 @@ pub(crate) fn observe_into(state: &State, player: usize, legal: &[Action], obs: 
     put_sorted(&mut obs.discard[0], &me.discard, "discard");
     put_sorted(&mut obs.discard[1], &them.discard, "discard");
     put_sorted(&mut obs.decklist, &state.cards_of(player), "decklist");
+    put_sorted(&mut obs.prizes[0], me.face_up_prizes(), "face-up prizes");
+    put_sorted(&mut obs.prizes[1], them.face_up_prizes(), "face-up prizes");
     if deck_search_owner(state) == Some(player) {
         put_sorted(&mut obs.deck_cards, &me.deck, "deck");
     }
@@ -308,6 +361,11 @@ pub(crate) fn observe_into(state: &State, player: usize, legal: &[Action], obs: 
     };
     let flag = |b: bool| b as u8 as f32;
     let lock = state.item_lock_turn;
+    // 1: I am locked this turn, 2: the opponent is during their next turn (as 16 and 17).
+    let locked = |lock: [u16; 2]| {
+        flag(lock[player] != 0 && lock[player] == state.turn)
+            + 2.0 * flag(lock[opp] == state.turn + 1)
+    };
     obs.global = [
         state.turn as f32,
         (state.current == player) as u8 as f32,
@@ -340,6 +398,10 @@ pub(crate) fn observe_into(state: &State, player: usize, legal: &[Action], obs: 
         flag(state.ko_by_attack_last[opp]),
         flag(state.ko_by_attack[player]),
         flag(state.ko_by_attack[opp]),
+        locked(state.supporter_lock_turn),
+        locked(state.stadium_lock_turn),
+        locked(state.evolve_lock_turn),
+        locked(state.trainer_coin_turn),
     ];
     obs.stadium = stadium;
     obs.decision = [
@@ -371,6 +433,7 @@ pub struct FlatObs {
     pub events: Vec<i32>,
     pub deck_top: Vec<i32>,
     pub deck_top_2: Vec<i32>,
+    pub prizes: Vec<i32>,
 }
 
 /// One buffer of `obs.len() * row_len` values, written row by row by `copy_row`.
@@ -417,6 +480,9 @@ pub fn flatten(obs: &[Observation]) -> FlatObs {
         }),
         deck_top: fill(obs, 1, |o, row| row[0] = o.deck_top),
         deck_top_2: fill(obs, 1, |o, row| row[0] = o.deck_top_2),
+        prizes: fill(obs, 2 * PRIZES, |o, row| {
+            row.copy_from_slice(o.prizes.as_flattened())
+        }),
     }
 }
 
@@ -528,12 +594,12 @@ mod tests {
             assert_eq!(flat.decklist[r * 60..(r + 1) * 60], o.decklist);
             assert_eq!(flat.deck_cards[r * 60..(r + 1) * 60], o.deck_cards);
             let pokemon = o.pokemon.concat().concat();
-            assert_eq!(flat.pokemon[r * 72..(r + 1) * 72], pokemon);
+            assert_eq!(flat.pokemon[r * 90..(r + 1) * 90], pokemon);
             let energy = o.energy.concat().concat();
             assert_eq!(flat.energy[r * 288..(r + 1) * 288], energy);
             let feats = o.pokemon_feats.concat().concat();
-            assert_eq!(flat.pokemon_feats[r * 522..(r + 1) * 522], feats);
-            assert_eq!(flat.global[r * 25..(r + 1) * 25], o.global);
+            assert_eq!(flat.pokemon_feats[r * 612..(r + 1) * 612], feats);
+            assert_eq!(flat.global[r * 29..(r + 1) * 29], o.global);
             assert_eq!(flat.stadium[r], o.stadium);
             assert_eq!(flat.decision[r * 3..(r + 1) * 3], o.decision);
             assert_eq!(flat.choices[r * 64..(r + 1) * 64], o.choices);
@@ -542,6 +608,7 @@ mod tests {
                 (flat.deck_top[r], flat.deck_top_2[r]),
                 (o.deck_top, o.deck_top_2)
             );
+            assert_eq!(flat.prizes[r * 12..(r + 1) * 12], o.prizes.concat());
         }
         assert_eq!(flat.choices.len(), 37 * 64);
         assert_eq!(flat.events.len(), 37 * 128);

@@ -2,7 +2,7 @@
 // replay files: give it one game state ("step") and the card table, and it draws the card table.
 //
 // renderBoard(root, step, cards, opts) rebuilds everything inside `root`.
-//   step  : { players: [{deck, prizes, hand, hand_count, discard, active, bench}, ...], stadium }
+//   step  : { players: [{deck, prizes, prizes_up, hand, hand_count, discard, active, bench}, ...], stadium }
 //   cards : { "<id>": {name, supertype, subtypes, hp, types, image} }
 //   opts  : {
 //     labels:      ["You", "Agent"]  side names
@@ -149,6 +149,7 @@ function monLabel(p, cards, where) {
   if (p.cards.length > 1) parts.push(`evolved (${p.cards.length} cards)`);
   if (p.energy.length) parts.push(`Energy: ${p.energy.map((id) => cardInfo(cards, id).name).join(", ")}`);
   if (p.tool != null) parts.push(`Tool: ${cardInfo(cards, p.tool).name}`);
+  if (p.tool2 != null) parts.push(`second Tool: ${cardInfo(cards, p.tool2).name}`);
   for (const c of p.conditions || []) parts.push(c);
   if (p.ability_used) parts.push("Ability used this turn");
   return parts.join(" · ");
@@ -193,6 +194,7 @@ function pokemon(p, cards, player, zone, index, where, opts, before) {
   }
   if (p.energy.length) card.append(energyFan(p, cards));
   if (p.tool != null) card.append(cardEl(cardInfo(cards, p.tool), "mini tool"));
+  if (p.tool2 != null) card.append(cardEl(cardInfo(cards, p.tool2), "mini tool tool2"));
   if (note) card.append(noteEl(note));
   holder.append(card);
   o.append(holder);
@@ -241,14 +243,19 @@ function caption(count, before, text) {
   return c;
 }
 
-// Prizes: six places in a 2×3 grid, face down while the Prize card is still there.
-function prizes(player, count, before, owner, note) {
+// Prizes: six places in a 2×3 grid, face down while the Prize card is still there; the face-up
+// Prize cards (`up`, public) last, face up.
+function prizes(player, count, up, cards, before, owner, note) {
   const p = el("div", "obj prizes");
   p.dataset.key = `${player}:prizes:0`;
   p.setAttribute("role", "img");
-  p.setAttribute("aria-label", `${possessive(owner)} Prizes: ${count} left${note ? ` (${noteLabel(note)})` : ""}`);
+  const shown = up.length ? `, face up: ${up.map((id) => cardInfo(cards, id).name).join(", ")}` : "";
+  p.setAttribute("aria-label", `${possessive(owner)} Prizes: ${count} left${shown}${note ? ` (${noteLabel(note)})` : ""}`);
   const grid = el("div", "prize-grid");
-  for (let i = 0; i < Math.max(6, count); i++) grid.append(i < count ? backEl() : el("div", "card empty"));
+  const down = count - up.length;
+  for (let i = 0; i < Math.max(6, count); i++) {
+    grid.append(i < down ? backEl() : i < count ? cardEl(cardInfo(cards, up[i - down])) : el("div", "card empty"));
+  }
   const cap = caption(count, before, "Prizes");
   if (note) cap.append(noteEl(note, "inline"));
   p.append(grid, cap);
@@ -382,7 +389,7 @@ function side(root, p, pos, step, cards, opts) {
   const row = el("div", "active-row");
   const left = el("div", "piles left");
   const name = el("span", "side-name", owner);
-  left.append(name, prizes(p, pl.prizes, before?.prizes, owner, opts.notes?.[`${p}:prizes:0`]));
+  left.append(name, prizes(p, pl.prizes, pl.prizes_up || [], cards, before?.prizes, owner, opts.notes?.[`${p}:prizes:0`]));
   const centre = el("div", "active-place");
   const where = `${possessive(owner)} Active`;
   if (pl.active) {
