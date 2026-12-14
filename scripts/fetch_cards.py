@@ -123,6 +123,24 @@ def reprint_key(c):
                        [a["name"] for a in c.get("abilities", [])]], ensure_ascii=False)
 
 
+def with_stage(c, upstream):
+    """`c`, unless it is a Standard Pokémon printing upstream gives no stage: then the one card of
+    `upstream` it reprints (equal but for its missing subtypes and rules), else `c` as a Basic when
+    it evolves from nothing. Exits when neither fits."""
+    stages = set(STAGES.values())
+    st = set(c.get("subtypes", []))
+    if c["supertype"] != "Pokémon" or st & stages or (c.get("regulationMark") or "") < MIN_REGULATION_MARK:
+        return c
+    found = {source_key(x): x for x in upstream
+             if stages & set(x.get("subtypes", [])) and st <= set(x["subtypes"])
+             and source_key(dict(c, subtypes=x["subtypes"], rules=x.get("rules", []))) == source_key(x)}
+    if len(found) == 1:
+        return found.popitem()[1]
+    if not found and not c.get("evolvesFrom"):
+        return dict(c, subtypes=["Basic", *c.get("subtypes", [])])
+    sys.exit(f"error: {c['name']} ({c['id']}) has no stage upstream and matches {len(found)} cards")
+
+
 def subtypes_of(c):
     """Sorted subtypes; a few Special Energy printings lack the key."""
     st = c.get("subtypes", [])
@@ -308,7 +326,7 @@ def check(cards):
                 print(f"warning: {code} {num} maps to more than one id: {seen[(code, num)]} and {c['id']} ({c['name']!r})",
                       file=sys.stderr)
             seen[(code, num)] = c["id"]
-        if c["supertype"] == "Pokemon" and not {"Basic", "Stage 1", "Stage 2"} & set(c["subtypes"]):
+        if c["legal"] and c["supertype"] == "Pokemon" and not {"Basic", "Stage 1", "Stage 2"} & set(c["subtypes"]):
             print(f"warning: {c['name']} {c['printings'][:1]} has no stage", file=sys.stderr)
         if c["evolves_from"] and c["evolves_from"] not in names:
             print(f"warning: {c['name']} evolves from unknown {c['evolves_from']!r}", file=sys.stderr)
@@ -351,18 +369,21 @@ def main():
         old_ids.setdefault(gameplay_key(c), []).append(c["id"])
 
     sets = [s for s in get("sets/en.json") if s["releaseDate"] >= MIN_RELEASE_DATE]
-    groups = {}  # key -> {"card": first card, "pr": [(date, setid, num, code, number)], "marks": []}
+    printed = []  # (set, printing code, card) of every upstream card
     for s in sets:
         cards = get(f"cards/en/{s['id']}.json", missing_ok=True)
         if cards is None:
             print(f"warning: no card file for set {s['id']} (404)", file=sys.stderr)
             continue
-        code = s.get("ptcgoCode") or s["id"].upper()
-        for c in cards:
-            g = groups.setdefault(source_key(c), {"card": c, "pr": [], "marks": []})
-            g["pr"].append((s["releaseDate"], s["id"], number_key(c["number"]), code, c["number"],
-                            c.get("images", {}).get("small", "")))
-            g["marks"].append(c.get("regulationMark", ""))
+        printed += [(s, s.get("ptcgoCode") or s["id"].upper(), c) for c in cards]
+    upstream = [c for _, _, c in printed]
+    groups = {}  # key -> {"card": first card, "pr": [(date, setid, num, code, number)], "marks": []}
+    for s, code, c in printed:
+        card = with_stage(c, upstream)
+        g = groups.setdefault(source_key(card), {"card": card, "pr": [], "marks": []})
+        g["pr"].append((s["releaseDate"], s["id"], number_key(c["number"]), code, c["number"],
+                        c.get("images", {}).get("small", "")))
+        g["marks"].append(c.get("regulationMark", ""))
     known = {s["id"] for s in sets}
     reprints = {}  # reprint_key -> every group of a pokemon-tcg-data card with that key
     for g in groups.values():

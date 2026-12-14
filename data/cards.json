@@ -90352,6 +90352,10 @@
     [
      "PBL",
      "99"
+    ],
+    [
+     "PBL",
+     "115"
     ]
    ],
    "hp": 350,
@@ -90540,7 +90544,9 @@
    "id": 1887,
    "name": "Mankey",
    "supertype": "Pokemon",
-   "subtypes": [],
+   "subtypes": [
+    "Basic"
+   ],
    "regulation_mark": "J",
    "printings": [
     [
@@ -92481,12 +92487,7 @@
     "ex"
    ],
    "regulation_mark": "J",
-   "printings": [
-    [
-     "PBL",
-     "115"
-    ]
-   ],
+   "printings": [],
    "hp": 350,
    "types": [
     "Psychic"
@@ -92521,7 +92522,7 @@
    "rules": [],
    "provides": [],
    "image": "https://images.scrydex.com/pokemon/me5-115/small",
-   "legal": true
+   "legal": false
   },
   {
    "id": 1931,

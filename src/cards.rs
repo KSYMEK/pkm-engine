@@ -449,7 +449,9 @@ mod tests {
             };
             assert_eq!(c.prize_value, want, "{}", c.name);
         }
-        assert!(!is_implemented(find_print("PBL", "42").unwrap())); // Mankey: no stage in data
+        // Upstream gives these printings no stage: scripts/fetch_cards.py fills it in.
+        assert!(card(find_print("PBL", "42").unwrap()).is_basic_pokemon()); // Mankey
+        assert_eq!(find_print("PBL", "115"), find_print("PBL", "38")); // Mega Chandelure ex
     }
 
     #[test]
