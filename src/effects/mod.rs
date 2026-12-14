@@ -1183,6 +1183,18 @@ pub enum Op {
     /// (`InPlay::poison_counters` / `confusion_counters`). Stands after the `Inflict`; nothing
     /// when it does not have that condition (Mega Dragalge ex, Lanturn).
     ConditionCounters(Special, u8),
+    /// Choice (`PromptKind::HeldAttach`): 1 Pokémon of `to`, then up to `max` held cards passing
+    /// the filter are attached to it, one at a time, `Done` any time. Nothing is asked when no
+    /// held card passes (Miraidon's Photon Cord).
+    HeldAttachToOne {
+        filter: Filter,
+        max: u8,
+        to: Target,
+    },
+    /// Choice (`PromptKind::UseAbility`) Yes / Done, not asked when no held card passes the
+    /// filter: Yes puts every held card passing it into the owner's hand, a public ToHand each
+    /// (Huntail's Diver's Catch).
+    MayHeldToHand(Filter),
 }
 
 /// What an effect decision asks for (`decision[2]` = kind + 1, see docs/interface.md). The order
@@ -1257,7 +1269,9 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         Op::Search { .. } => PromptKind::Search,
         Op::SearchEach(_) => PromptKind::SearchEach,
         Op::HeldOneToHand => PromptKind::HeldToHand,
-        Op::HeldAttachTo(_) | Op::HeldAttachAny { .. } => PromptKind::HeldAttach,
+        Op::HeldAttachTo(_) | Op::HeldAttachAny { .. } | Op::HeldAttachToOne { .. } => {
+            PromptKind::HeldAttach
+        }
         Op::AttachFromDiscard { .. } | Op::AttachToEach { .. } => PromptKind::AttachFromDiscard,
         Op::AttachFromHand { .. } => PromptKind::AttachFromHand,
         Op::HeldSearch { .. } => PromptKind::LookTop,
@@ -1300,7 +1314,7 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         Op::SearchNamedLikeOpp => PromptKind::Search,
         Op::EnergyToHandFrom(..) => PromptKind::DiscardEnergy,
         Op::DiscardToolSpecialOrStadium | Op::DiscardTools { .. } => PromptKind::DiscardEnergy,
-        Op::MayDiscardStadium => PromptKind::UseAbility,
+        Op::MayDiscardStadium | Op::MayHeldToHand(_) => PromptKind::UseAbility,
         Op::OppDiscards(_) | Op::OppDiscardsDownTo(_) => PromptKind::OppDiscardsFromHand,
         Op::DiscardDownTo(_) => PromptKind::DiscardFromHand,
         Op::FromOppHand { .. } => PromptKind::ChooseFromOppHand,
@@ -1514,6 +1528,24 @@ pub enum Trigger {
         to_active: bool,
         named: Option<&'static str>,
     },
+    /// Ability, or a working Tool: like `OnKnockedOut`, but the program takes cards from the
+    /// Knocked Out Pokémon. Its cards (the Pokémon, Energy and Tool) wait in the frame's `held`
+    /// instead of the discard pile, and what the program leaves there goes to the discard pile
+    /// when it ends (`knockout::resolve_knockouts`, `effect::finish`). Its owner promotes only
+    /// after it, so Energy moved to the Bench can reach the next Active (Heavy Baton, Miraidon's
+    /// Photon Cord, Huntail's Diver's Catch).
+    OnKnockedOutCards(KoCards),
+}
+
+/// Which Knocked Out Pokémon an `OnKnockedOutCards` reaction takes cards from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KoCards {
+    /// The Ability's Pokémon or the Tool's holder, Knocked Out in the Active Spot; with `Some(n)`
+    /// only when its Retreat Cost (`passive::retreat_cost`) is exactly n (Heavy Baton).
+    Active(Option<u8>),
+    /// Each of the owner's Pokémon of the type (`passive::types`), the Ability's own Pokémon too;
+    /// one reaction per Knocked Out Pokémon however many hold the Ability (Diver's Catch).
+    MineOfType(EnergyType),
 }
 
 /// Rules of a card that need no program steps, only a hook in the engine.
@@ -2240,7 +2272,10 @@ mod tests {
         for ((text, _), e) in EFFECTS.iter() {
             if matches!(
                 e.trigger,
-                Trigger::Attack | Trigger::OnDamagedActive | Trigger::OnKnockedOut { .. }
+                Trigger::Attack
+                    | Trigger::OnDamagedActive
+                    | Trigger::OnKnockedOut { .. }
+                    | Trigger::OnKnockedOutCards(_)
             ) {
                 let any = e.ops.iter().any(|op| matches!(op, Op::Require(_)));
                 assert!(!any, "Require in an attack or reaction program: {text}");

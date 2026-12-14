@@ -416,7 +416,8 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         | Op::SearchNamedLikeOpp
         | Op::HeldBasicsToOppBench
         | Op::HeldToDeckTopChosen
-        | Op::HeldOneToHand => deck::options(state, f, op),
+        | Op::HeldOneToHand
+        | Op::MayHeldToHand(_) => deck::options(state, f, op),
         Op::AttachFromHand { .. }
         | Op::MayDiscardEnergyFromMine(_)
         | Op::MayDiscardBenchEnergy { .. }
@@ -431,6 +432,7 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         | Op::HeldAttachTo(_)
         | Op::DiscardEnergyFrom(..)
         | Op::HeldAttachAny { .. }
+        | Op::HeldAttachToOne { .. }
         | Op::AttachFromDiscard { .. }
         | Op::AttachToEach { .. }
         | Op::AttachAny { .. }
@@ -605,6 +607,7 @@ pub fn effect_prompt(state: &State) -> Option<EffectPrompt> {
         | Op::MoveEnergyAnyToThis(_)
         | Op::MoveEnergyToActive(_)
         | Op::MoveEnergyToOne { .. }
+        | Op::HeldAttachToOne { .. }
         | Op::AttachAny { .. }
         | Op::AttachAnyTimes { .. }
         | Op::AttachToEachFromDeck(..)
@@ -958,10 +961,41 @@ fn is_attack(f: &EffectFrame) -> bool {
     matches!(f.source, Source::Attack { .. })
 }
 
+/// A reaction to a Knocked Out Pokémon's cards (`Trigger::OnKnockedOutCards`): its `held` are
+/// those cards, and its owner promotes only after it (`knockout::resolve_knockouts`).
+pub(crate) fn takes_ko_cards(f: &EffectFrame) -> bool {
+    let trigger = match f.source {
+        Source::Trainer(c) => trainer_trigger(c),
+        Source::Ability { card, index, .. } => ability_trigger(card, index),
+        _ => None,
+    };
+    matches!(trigger, Some(Trigger::OnKnockedOutCards(_)))
+}
+
 /// Pops the finished frame. The outermost attack frame ends the attack (`end_attack`);
 /// knockouts wait until no frame is left.
 fn finish(state: &mut State) {
-    let f = state.effects.pop().expect("an effect is running");
+    let mut f = state.effects.pop().expect("an effect is running");
+    if takes_ko_cards(&f) {
+        // The Knocked Out Pokémon's cards it left go to the next reaction to them (pushed just
+        // below, not started, holding nothing), else to the discard pile.
+        let held = mem::take(&mut f.held);
+        match state.effects.last_mut() {
+            Some(next)
+                if takes_ko_cards(next)
+                    && next.owner == f.owner
+                    && next.pc == 0
+                    && next.held.is_empty() =>
+            {
+                next.held = held;
+            }
+            _ => {
+                for c in held {
+                    discard_card(state, f.held_owner, c);
+                }
+            }
+        }
+    }
     assert!(f.held.is_empty(), "an effect ended while holding cards");
     if is_attack(&f) && !state.effects.iter().any(is_attack) {
         reattach_energy(state, f.owner);
@@ -1252,7 +1286,8 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             | Op::HeldToDeckTopChosen
             | Op::HeldBasicsToOppBench
             | Op::SearchNamedLikeOpp
-            | Op::LookTopTakeOne(_),
+            | Op::LookTopTakeOne(_)
+            | Op::MayHeldToHand(_),
             _,
         ) => deck::apply(state, owner, source, op, action),
         (
@@ -1294,6 +1329,7 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             | Op::MoveEnergyToActive(_)
             | Op::MoveEnergyToOne { .. }
             | Op::HeldAttachAny { .. }
+            | Op::HeldAttachToOne { .. }
             | Op::MayDiscardEnergyFromMine(_)
             | Op::MayDiscardBenchEnergy { .. }
             | Op::MayDiscardEnergyThis { .. }

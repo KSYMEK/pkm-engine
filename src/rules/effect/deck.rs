@@ -82,6 +82,10 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             }
             choose(distinct(&f.held, |c| fits(Filter::BasicPokemon, c)), true)
         }
+        // The held cards are a Knocked Out Pokémon's, public: asked only when one passes.
+        Op::MayHeldToHand(filter) if f.held.iter().any(|&c| fits(filter, c)) => {
+            vec![Action::Yes, Action::Done]
+        }
         _ => Vec::new(),
     }
 }
@@ -337,6 +341,17 @@ pub(super) fn apply(state: &mut State, owner: usize, source: Source, op: Op, act
                 deck.insert(i, rest);
             }
             state.players[owner].hand.push(taken);
+            next_op(state);
+        }
+        (Op::MayHeldToHand(filter), Action::Yes) => {
+            let held = mem::take(&mut frame(state).held);
+            let (found, rest): (Vec<CardId>, Vec<CardId>) =
+                held.into_iter().partition(|&c| fits(filter, c));
+            frame(state).held = rest;
+            for c in found {
+                state.players[owner].hand.push(c);
+                push_event(state, public_event(EventKind::ToHand, owner, Some(c), 0));
+            }
             next_op(state);
         }
         (_, Action::Done) => next_op(state),

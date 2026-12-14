@@ -274,6 +274,7 @@ fn is_ability(t: Trigger) -> bool {
             | Trigger::OnDamagedActive
             | Trigger::OnKnockedOut { .. }
             | Trigger::OnMove { .. }
+            | Trigger::OnKnockedOutCards(_)
             | Trigger::Passive(_)
     )
 }
@@ -299,6 +300,7 @@ fn is_tool_rule(t: Trigger) -> bool {
             | Trigger::Passive(_)
             | Trigger::EndOfTurnActive
             | Trigger::OnKnockedOut { .. }
+            | Trigger::OnKnockedOutCards(_)
     )
 }
 
@@ -530,7 +532,7 @@ mod tests {
         assert!(is_implemented(find_basic_energy(EnergyType::Water)));
         assert!(is_implemented(find_print("MEG", "131").unwrap())); // Ultra Ball has a program
         assert!(is_implemented(find_print("JTG", "98").unwrap())); // N's Zoroark ex: Night Joker
-        assert!(!is_implemented(find_print("TEF", "151").unwrap())); // Heavy Baton has none
+        assert!(!is_implemented(find_print("DRI", "172").unwrap())); // Team Rocket's Bother-Bot has none
         assert!(is_implemented(find_print("TWM", "163").unwrap())); // Secret Box has one
         // Cinderace ex: the Tera and prize rules need no program; both attacks have one (Flare
         // Strike's attack lock since the turn markers).

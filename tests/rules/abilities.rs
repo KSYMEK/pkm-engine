@@ -5,6 +5,7 @@ use pkm_engine::cards::{CardId, EnergyType};
 use pkm_engine::effects::MarkerKind;
 use pkm_engine::game::Game;
 use pkm_engine::observe::effect_prompt;
+use pkm_engine::observe::token;
 use pkm_engine::state::{
     Decision, EventKind, GameResult, InPlay, Marker, Pending, Rotation, Slot, State, TurnStep,
 };
@@ -3077,4 +3078,116 @@ fn lava_zone_burns_the_new_active() {
     assert!(in_main(&game));
     assert!(!game.state.players[1].active.as_ref().unwrap().burned);
     assert!(logged(&game, EventKind::Condition).is_empty());
+}
+
+/// Huntail DRI 55: Stage 1 Water, 110 HP; Diver's Catch.
+fn huntail() -> CardId {
+    print("DRI", "55")
+}
+
+fn promotes_next(game: &Game) -> bool {
+    game.state.pending.last().map(|p| p.decision) == Some(Decision::PromoteActive)
+}
+
+#[test]
+fn divers_catch_may_put_basic_water_into_the_hand() {
+    let fire = energy(EnergyType::Fire);
+    // Their Froakie (Water, 60 HP) holds 2 Water and a Fire; Huntail waits on their Bench.
+    let state = |defender: CardId, attached: Vec<CardId>| {
+        let mon = in_play(defender, &attached);
+        let mut s = setup(with_energy(dragapult(), &[EnergyType::Water]), mon);
+        s.players[1].bench = vec![InPlay::new(huntail(), 0)];
+        s
+    };
+    let jet = Action::Attack(0);
+    // Jet Headbutt (70) Knocks it Out: the Prize card first, then its owner may take the Water.
+    let mut game = Game::from_state(state(froakie(), vec![water(), water(), fire]), 1);
+    game.step(&jet).unwrap();
+    assert_eq!(game.state.players[0].prizes.len(), 5);
+    assert_eq!(game.state.decision_player(), 1);
+    assert_eq!(game.legal_actions(), vec![Action::Yes, Action::Done]);
+    game.step(&Action::Yes).unwrap();
+    assert!(promotes_next(&game));
+    let them = &game.state.players[1];
+    assert_eq!(them.hand, vec![water(); 2]);
+    assert_eq!(sorted(them.discard.clone()), sorted(vec![froakie(), fire]));
+    assert_eq!(
+        logged(&game, EventKind::ToHand),
+        vec![(1, Some(water()), 0); 2]
+    );
+    // Public: both players see the Water go into the hand.
+    let to_hand = EventKind::ToHand as i32 + 1;
+    let seen = |viewer: usize| {
+        let rows = game.observe(viewer).events;
+        rows.iter()
+            .filter(|r| r[0] == to_hand && r[2] == token(water()))
+            .count()
+    };
+    assert_eq!((seen(0), seen(1)), (2, 2));
+    // `Done`: the Water goes to the discard pile.
+    let mut game = Game::from_state(state(froakie(), vec![water(), water(), fire]), 1);
+    game.step(&jet).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert!(promotes_next(&game));
+    assert!(game.state.players[1].hand.is_empty());
+    assert_eq!(game.state.players[1].discard.len(), 4);
+    // Huntail itself is a Water Pokémon (40 HP left): its own Water.
+    let mut s = state(huntail(), vec![water()]);
+    s.players[1].active.as_mut().unwrap().damage = 70;
+    s.players[1].bench = vec![InPlay::new(huntail(), 0)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&jet).unwrap();
+    game.step(&Action::Yes).unwrap();
+    assert_eq!(game.state.players[1].hand, vec![water()]);
+
+    // Nothing is asked, the promotion comes at once:
+    // not a Water Pokémon (Charmander, 70 HP left);
+    let mut s = state(charmander(), vec![water()]);
+    s.players[1].active.as_mut().unwrap().damage = 10;
+    let mut game = Game::from_state(s, 1);
+    game.step(&jet).unwrap();
+    assert!(promotes_next(&game));
+    assert_eq!(game.state.players[1].discard.len(), 2);
+    // no Basic Water Energy attached;
+    let mut game = Game::from_state(state(froakie(), vec![fire]), 1);
+    game.step(&jet).unwrap();
+    assert!(promotes_next(&game));
+    // Knocked Out by Poison in Pokémon Checkup, not by an attack.
+    let mut s = state(froakie(), vec![water()]);
+    let froakie_ = s.players[1].active.as_mut().unwrap();
+    froakie_.damage = 50;
+    froakie_.poisoned = true;
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::EndTurn).unwrap();
+    assert!(promotes_next(&game));
+    assert_eq!(game.state.players[1].discard, vec![froakie(), water()]);
+}
+
+#[test]
+fn divers_catch_asks_for_each_knocked_out_water_pokemon() {
+    // Articuno 30C 18 does 30 to each of their Pokémon: their Active Froakie (1 Water) and
+    // Benched Froakie (2 Water), 30 HP left each, are Knocked Out together; Huntail stays.
+    let mut s = setup(
+        with_energy(print("30C", "18"), &[EnergyType::Water; 3]),
+        in_play(froakie(), &[water()]),
+    );
+    s.players[1].active.as_mut().unwrap().damage = 30;
+    let mut benched = in_play(froakie(), &[water(), water()]);
+    benched.damage = 30;
+    s.players[1].bench = vec![InPlay::new(huntail(), 0), benched];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.state.players[0].prizes.len(), 4);
+    // One question per Knocked Out Pokémon: Yes for the Benched one, Done for the Active.
+    game.step(&Action::Yes).unwrap();
+    assert_eq!(game.legal_actions(), vec![Action::Yes, Action::Done]);
+    game.step(&Action::Done).unwrap();
+    assert!(promotes_next(&game));
+    let them = &game.state.players[1];
+    assert_eq!(them.hand, vec![water(); 2]);
+    assert_eq!(
+        sorted(them.discard.clone()),
+        sorted(vec![froakie(), froakie(), water()])
+    );
+    assert_eq!(game.legal_actions(), vec![mine_slot(Slot::Bench(0))]);
 }

@@ -197,6 +197,10 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   `knockout::take_prize` is the only path that takes a Prize card (Okidogi's count reads it).
   `Trigger::OnKnockedOut` reactions (Maractus, Pecharunt, and a working Tool such as Amulet of Hope) are frames pushed by `resolve_knockouts`; the Wonder
   Kiss coin (Togekiss) is flipped at the top of `advance_steps`, before the promotion and before those frames.
+- **A Knocked Out Pokémon's cards.** A reaction that takes from them is `Trigger::OnKnockedOutCards` (Heavy Baton,
+  Photon Cord, Diver's Catch). `resolve_knockouts` keeps that Pokémon's cards out of the discard pile in the `held`
+  of the first of its card reactions to resolve; `effect::finish` hands what the frame leaves to the next one, then
+  to the discard pile (also when the game ends first). The owner promotes after these frames.
 - **Coin-flip survival.** A "flip a coin to stay at 10 HP" Ability (Annihilape's Durable Body) lives in
   `survives` (step 6), after Sturdy and Survival Brace; the coin is a public event from the game RNG, so
   `deal_attack_damage` and `survives` take `rng` and flip only when the hit would be a Knock Out.
@@ -377,6 +381,11 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   damage hits the Active that stays. The rule lives in `effect::run`, for every gust op.
 - Psyduck's Damp switches off every Ability whose program Knocks Out its own Pokémon, for both players, as long as
   a Psyduck with a working Damp is in play.
+- Heavy Baton and Photon Cord move Energy before their owner promotes (the Prize cards are already taken), so it
+  can reach the next Active. "Retreat Cost of exactly 4" is the current one (`passive::retreat_cost`); "in the
+  Active Spot" is where it is Knocked Out. On one Pokémon, the Tool's move resolves first, then its Abilities',
+  then Diver's Catch with what is left; Diver's Catch asks once per Knocked Out Water Pokémon, however many
+  Huntail are in play.
 - Cursed Blast is a Knock Out by an effect, not by attack damage: normal Prize cards, no Briar, Unown or "was hit
   by an attack" effects. The Pokémon is Knocked Out even when the counters can't be placed (Battle Cage).
 - "This turn" attack bonuses (Gladion's Final Battle, Premium Power Pro) apply only to the Active Spot, before

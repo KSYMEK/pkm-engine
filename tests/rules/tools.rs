@@ -11,7 +11,7 @@ use pkm_engine::effects::{MarkerKind, PromptKind};
 use pkm_engine::game::Game;
 use pkm_engine::max_hp;
 use pkm_engine::observe::effect_prompt;
-use pkm_engine::state::{EventKind, InPlay, Marker, Slot, State};
+use pkm_engine::state::{Decision, EventKind, InPlay, Marker, Slot, State};
 use pkm_engine::testing::{energy, in_main, logged, print};
 
 fn cape() -> CardId {
@@ -1445,4 +1445,103 @@ fn tremendous_bomb_puts_12_counters_on_a_mega_ex_that_hit_for_240() {
         Some(tower()),
     );
     assert_eq!(game.state.players[0].active.as_ref().unwrap().damage, 0);
+}
+
+fn heavy_baton() -> CardId {
+    print("TEF", "151")
+}
+
+/// Snorlax TWM 136: Basic Colorless, 160 HP, Retreat Cost 4.
+fn snorlax() -> CardId {
+    print("TWM", "136")
+}
+
+fn promotes_next(game: &Game) -> bool {
+    game.state.pending.last().map(|p| p.decision) == Some(Decision::PromoteActive)
+}
+
+#[test]
+fn heavy_baton_moves_up_to_three_basic_energy_to_the_bench() {
+    let mist = print("TEF", "161");
+    // Their Snorlax (60 HP left) holds the Baton, 4 Water and a Mist Energy; 2 Froakie wait on
+    // their Bench.
+    let state = |holder: CardId, slot: Slot, stadium: Option<CardId>| {
+        let attached = [water(), water(), water(), water(), mist];
+        let mut mon = holding(with_cards(InPlay::new(holder, 0), &attached), heavy_baton());
+        mon.damage = 100;
+        let mut s = board(with_energy(dragapult(), &[Fire]), InPlay::new(froakie(), 0));
+        s.players[1].bench.push(InPlay::new(froakie(), 0));
+        match slot {
+            Slot::Active => s.players[1].active = Some(mon),
+            Slot::Bench(_) => s.players[1].bench.push(mon),
+        }
+        s.stadium = stadium.map(|c| (c, 1));
+        s
+    };
+    // Jet Headbutt (70) Knocks it Out. Its Prize card is taken first; then, before promoting,
+    // its owner moves up to 3 Basic Energy (not the Mist Energy) to their Benched Pokémon.
+    let mut game = attack_with(state(snorlax(), Slot::Active, None), 0);
+    assert_eq!(game.state.players[0].prizes.len(), 5);
+    assert_eq!(game.state.decision_player(), 1);
+    assert!(game.state.players[1].active.is_none());
+    assert_eq!(
+        effect_prompt(&game.state).map(|p| p.kind),
+        Some(PromptKind::HeldAttach)
+    );
+    assert_eq!(trainer_options(&game), (vec![water()], true));
+    for i in [0, 1, 0] {
+        game.step(&Action::ChooseCard(water())).unwrap();
+        game.step(&mine(Slot::Bench(i))).unwrap();
+    }
+    // Three moved: the rest goes to the discard pile, then the owner promotes.
+    let bench = [mine(Slot::Bench(0)), mine(Slot::Bench(1))];
+    assert_eq!(game.legal_actions(), bench);
+    let them = &game.state.players[1];
+    assert_eq!(them.bench[0].energy, vec![water(); 2]);
+    assert_eq!(them.bench[1].energy, vec![water()]);
+    let rest = sorted(vec![snorlax(), water(), mist, heavy_baton()]);
+    assert_eq!(sorted(them.discard.clone()), rest);
+    let attached: Vec<_> = logged(&game, EventKind::Attach);
+    assert_eq!(attached, vec![(1, Some(water()), 0); 3]);
+    // The Froakie with the 2 Water becomes the Active.
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert!(in_main(&game));
+    let active = game.state.players[1].active.as_ref().unwrap();
+    assert_eq!(active.energy, vec![water(); 2]);
+
+    // `Done` at once: nothing moves, every card goes to the discard pile.
+    let mut game = attack_with(state(snorlax(), Slot::Active, None), 0);
+    game.step(&Action::Done).unwrap();
+    assert!(promotes_next(&game));
+    assert_eq!(game.state.players[1].discard.len(), 7);
+    assert!(
+        game.state.players[1]
+            .bench
+            .iter()
+            .all(|m| m.energy.is_empty())
+    );
+
+    // Nothing is asked, the Energy goes to the discard pile:
+    let nothing = |s: State| {
+        let game = attack_with(s, 0);
+        assert!(promotes_next(&game));
+        assert_eq!(game.state.players[1].discard.len(), 7);
+    };
+    // under Jamming Tower;
+    nothing(state(snorlax(), Slot::Active, Some(tower())));
+    // with a Retreat Cost of 1 (Froakie);
+    let mut s = state(froakie(), Slot::Active, None);
+    s.players[1].active.as_mut().unwrap().damage = 0;
+    nothing(s);
+    // with no Retreat Cost (Latias ex's Skyliner: their Basic Pokémon have none).
+    let mut s = state(snorlax(), Slot::Active, None);
+    s.players[1].bench.push(InPlay::new(latias(), 0));
+    nothing(s);
+    // On the Bench (Fezandipiti ex's Cruel Arrow, 100 to it): nothing, no promotion.
+    let mut s = state(snorlax(), Slot::Bench(2), None);
+    s.players[0].active = Some(with_energy(fezandipiti(), &[Water; 3]));
+    let mut game = attack_with(s, 0);
+    game.step(&attack_theirs(Slot::Bench(2))).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[1].discard.len(), 7);
 }

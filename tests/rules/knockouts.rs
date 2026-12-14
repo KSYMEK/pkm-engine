@@ -1,13 +1,16 @@
 //! Knock Outs by an attack's effect and the Victory Symbol win (attack templates,
-//! `Op::KnockOut`, `Op::WinGame`).
+//! `Op::KnockOut`, `Op::WinGame`), and reactions that take a Knocked Out Pokémon's cards
+//! (`Trigger::OnKnockedOutCards`).
 
 use crate::common::*;
 use pkm_engine::actions::Action;
-use pkm_engine::cards::EnergyType::{Darkness, Fighting, Fire, Metal, Psychic, Water};
-use pkm_engine::cards::{CardId, card};
+use pkm_engine::cards::EnergyType::{
+    Darkness, Fighting, Fire, Grass, Lightning, Metal, Psychic, Water,
+};
+use pkm_engine::cards::{CardId, EnergyType, card};
 use pkm_engine::game::Game;
-use pkm_engine::state::{EventKind, GameResult, InPlay, Slot, State};
-use pkm_engine::testing::{coin_seed, logged, print};
+use pkm_engine::state::{Decision, EventKind, GameResult, InPlay, Slot, State};
+use pkm_engine::testing::{coin_seed, energy, in_main, logged, options, print};
 
 fn mon(card: CardId) -> InPlay {
     InPlay::new(card, 0)
@@ -387,4 +390,154 @@ fn anthea_and_concordia_takes_3_more_prizes_for_a_knock_out_by_an_ns_pokemon() {
     // With the other Bench cards, it can.
     let game = Game::from_state(anthea_board(), 1);
     assert!(can_play(&game, anthea_and_concordia()));
+}
+
+/// Miraidon PBL 28: Basic Lightning, 120 HP; Photon Cord; Thunder (L L) 90, 30 to itself.
+fn miraidon() -> CardId {
+    print("PBL", "28")
+}
+
+fn promotes_next(game: &Game) -> bool {
+    game.state.pending.last().map(|p| p.decision) == Some(Decision::PromoteActive)
+}
+
+#[test]
+fn photon_cord_moves_up_to_two_lightning_to_one_benched_pokemon() {
+    let lightning = energy(Lightning);
+    // Their Miraidon (60 HP left); a Froakie and a Charmander on their Bench.
+    let state = |attached: &[EnergyType]| {
+        let mut m = with_energy(miraidon(), attached);
+        m.damage = 60;
+        let mut s = setup(with_energy(dragapult(), &[Water]), m);
+        s.players[1].bench = vec![mon(froakie()), mon(charmander())];
+        s
+    };
+    // Jet Headbutt (70) Knocks it Out: the Prize card first, then, before promoting, its owner
+    // picks 1 Benched Pokémon and moves up to 2 Basic Lightning Energy to it.
+    let mut game = attack(state(&[Lightning, Lightning, Lightning, Water]), 0);
+    assert_eq!(prizes_taken(&game, 0), vec![1]);
+    assert_eq!(game.state.decision_player(), 1);
+    let bench = vec![mine(Slot::Bench(0)), mine(Slot::Bench(1))];
+    assert_eq!(game.legal_actions(), bench);
+    game.step(&mine(Slot::Bench(1))).unwrap();
+    assert_eq!(options(&game), (vec![lightning], true));
+    game.step(&Action::ChooseCard(lightning)).unwrap();
+    game.step(&Action::ChooseCard(lightning)).unwrap();
+    // Two moved: the rest goes to the discard pile, then the promotion.
+    assert!(promotes_next(&game));
+    let them = &game.state.players[1];
+    assert_eq!(them.bench[1].energy, vec![lightning; 2]);
+    assert!(them.bench[0].energy.is_empty());
+    let rest = vec![miraidon(), lightning, water()];
+    assert_eq!(sorted(them.discard.clone()), sorted(rest));
+    assert_eq!(
+        logged(&game, EventKind::Attach),
+        vec![(1, Some(lightning), 0); 2]
+    );
+    // `Done` after one: only that one moves.
+    let mut game = attack(state(&[Lightning, Lightning]), 0);
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    game.step(&Action::ChooseCard(lightning)).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert!(promotes_next(&game));
+    assert_eq!(game.state.players[1].bench[0].energy, vec![lightning]);
+    // No Basic Lightning Energy attached: nothing is asked.
+    let game = attack(state(&[Water, Water]), 0);
+    assert!(promotes_next(&game));
+    assert_eq!(game.state.players[1].discard.len(), 3);
+}
+
+#[test]
+fn photon_cord_answers_only_the_opponents_attack() {
+    let lightning = energy(Lightning);
+    // Both Actives are Miraidon. Thunder (90) Knocks out theirs (30 damage), then does 30 to
+    // itself (90 damage): both are Knocked Out, each player takes 1 Prize card.
+    let mut mine_ = with_energy(miraidon(), &[Lightning, Lightning]);
+    mine_.damage = 90;
+    let mut theirs_ = with_energy(miraidon(), &[Lightning, Lightning]);
+    theirs_.damage = 30;
+    let mut game = attack(duel(mine_, theirs_), 0);
+    assert_eq!(kos(&game), 2);
+    assert_eq!(prizes_taken(&game, 0), vec![1]);
+    assert_eq!(prizes_taken(&game, 1), vec![1]);
+    // The attacker's own Miraidon was Knocked Out by its own attack: no Photon Cord, its owner
+    // (the current player) promotes first, as always.
+    assert_eq!(game.state.decision_player(), 0);
+    assert!(promotes_next(&game));
+    assert_eq!(
+        sorted(game.state.players[0].discard.clone()),
+        sorted(vec![miraidon(), lightning, lightning])
+    );
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    // Then the defender's Photon Cord, then the defender's promotion.
+    assert_eq!(game.state.decision_player(), 1);
+    assert_eq!(game.legal_actions(), vec![mine(Slot::Bench(0))]);
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    game.step(&Action::ChooseCard(lightning)).unwrap();
+    game.step(&Action::ChooseCard(lightning)).unwrap();
+    assert!(promotes_next(&game));
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert!(in_main(&game));
+    let active = game.state.players[1].active.as_ref().unwrap();
+    assert_eq!(active.energy, vec![lightning; 2]);
+}
+
+#[test]
+fn knocked_out_cards_go_to_each_reaction_in_turn() {
+    let (heavy_baton, huntail) = (print("TEF", "151"), print("DRI", "55"));
+    let grass = energy(Grass);
+    // Their Abomasnow DRI 60 (Water, 150 HP, Retreat Cost 4, 80 HP left) holds Heavy Baton, 3
+    // Water and a Grass; Huntail and a Froakie on their Bench.
+    let mut abomasnow = with_energy(print("DRI", "60"), &[Water, Water, Water, Grass]);
+    abomasnow.tool = Some(heavy_baton);
+    abomasnow.damage = 80;
+    let mut s = setup(with_energy(dragapult(), &[Water]), abomasnow);
+    s.players[1].bench = vec![mon(huntail), mon(froakie())];
+    let mut game = attack(s, 0);
+    // Heavy Baton first: a Water and the Grass to the Froakie.
+    assert_eq!(options(&game), (sorted(vec![water(), grass]), true));
+    for c in [water(), grass] {
+        game.step(&Action::ChooseCard(c)).unwrap();
+        game.step(&mine(Slot::Bench(1))).unwrap();
+    }
+    game.step(&Action::Done).unwrap();
+    // Then Diver's Catch takes the 2 Water left into the hand.
+    assert_eq!(game.legal_actions(), vec![Action::Yes, Action::Done]);
+    game.step(&Action::Yes).unwrap();
+    assert!(promotes_next(&game));
+    let them = &game.state.players[1];
+    assert_eq!(them.bench[1].energy, vec![water(), grass]);
+    assert_eq!(them.hand, vec![water(); 2]);
+    assert_eq!(
+        sorted(them.discard.clone()),
+        sorted(vec![print("DRI", "60"), heavy_baton])
+    );
+
+    // The Knock Out takes the last Prize card: the game is over, every card is discarded.
+    let mut abomasnow = with_energy(print("DRI", "60"), &[Water, Grass]);
+    abomasnow.tool = Some(heavy_baton);
+    abomasnow.damage = 80;
+    let mut s = setup(with_energy(dragapult(), &[Water]), abomasnow);
+    s.players[1].bench = vec![mon(huntail)];
+    s.players[0].prizes.truncate(1);
+    let game = attack(s, 0);
+    assert_eq!(game.result(), Some(GameResult::Win(0)));
+    assert!(game.state.effects.is_empty());
+    let all = vec![print("DRI", "60"), water(), grass, heavy_baton];
+    assert_eq!(sorted(game.state.players[1].discard.clone()), sorted(all));
+    // Togekiss's Wonder Kiss coin takes the last Prize card while Heavy Baton is still to be
+    // answered: the game is over and the cards it held go to the discard pile.
+    let mut snorlax = with_energy(print("TWM", "136"), &[Water, Grass]);
+    snorlax.tool = Some(heavy_baton);
+    snorlax.damage = 20;
+    let mut s = setup(with_energy(print("SSP", "72"), &[Water; 3]), snorlax);
+    s.players[1].bench = vec![mon(froakie())];
+    s.players[0].prizes.truncate(2);
+    let heads = coin_seed(&s, &Action::Attack(0), true);
+    let mut game = Game::from_state(s, heads);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.result(), Some(GameResult::Win(0)));
+    assert!(game.state.effects.is_empty());
+    let all = vec![print("TWM", "136"), water(), grass, heavy_baton];
+    assert_eq!(sorted(game.state.players[1].discard.clone()), sorted(all));
 }

@@ -8,7 +8,7 @@ use super::{
     EffectFrame, attach_from_hand, blocked, choose, choose_or_done, discard_attacker_energy,
     discard_card, discard_tool, distinct, energy, energy_owner, fits, frame, has_energy,
     move_source, next_op, public_event, push_event, reachable, shuffle_deck, side_player,
-    slot_actions, take, target_slots, this_slot, zone,
+    slot_actions, take, takes_ko_cards, target_slots, this_slot, zone,
 };
 use crate::actions::{Action, Side};
 use crate::cards::CardId;
@@ -289,13 +289,23 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             Some(_) => Vec::new(),
         },
         // A held card first (`discarded` remembers it), then the Pokémon it goes to. The cards
-        // looked at are private, so with nothing to attach the decision still offers `Done`.
+        // looked at are private, so with nothing to attach the decision still offers `Done`; a
+        // Knocked Out Pokémon's cards are public, so then nothing is asked.
         Op::HeldAttachAny { max, .. } if f.count >= max => Vec::new(),
         Op::HeldAttachAny { filter, target, .. } => match f.discarded {
             Some(_) => slot_actions(target_slots(state, f.owner, target, |_| true)),
             None if f.held.is_empty() => Vec::new(),
-            None => choose_or_done(distinct(&f.held, |c| fits(filter, c)), true),
+            None => choose_or_done(distinct(&f.held, |c| fits(filter, c)), !takes_ko_cards(f)),
         },
+        // A Pokémon of `to` (only when a held card passes), then up to `max` cards, `Done` any time.
+        Op::HeldAttachToOne { filter, max, to } => {
+            let cards = distinct(&f.held, |c| fits(filter, c));
+            match f.target {
+                _ if cards.is_empty() || f.count >= max => Vec::new(),
+                None => slot_actions(target_slots(state, f.owner, to, |_| true)),
+                Some(_) => choose(cards, true),
+            }
+        }
         Op::AttachFromDiscard {
             max,
             min,
@@ -709,6 +719,23 @@ pub(super) fn apply(
             push_event(state, public_event(EventKind::Attach, owner, Some(*e), 0));
             frame(state).count += 1;
         }
+        (Op::HeldAttachToOne { .. }, Action::ChooseSlot { side, slot }) => {
+            frame(state).target = Some((side_player(*side, owner), *slot));
+        }
+        (Op::HeldAttachToOne { .. }, Action::ChooseCard(c)) => {
+            let f = frame(state);
+            let (player, slot) = f.target.expect("a Pokémon was chosen first");
+            let pos = f
+                .held
+                .iter()
+                .position(|h| h == c)
+                .expect("the card is held");
+            f.held.remove(pos);
+            f.count += 1;
+            let mon = state.players[player].slot_mut(slot).expect("in play");
+            mon.energy.push(*c);
+            push_event(state, public_event(EventKind::Attach, player, Some(*c), 0));
+        }
         (Op::HeldAttachAny { .. }, Action::ChooseCard(c)) => frame(state).discarded = Some(*c),
         (Op::HeldAttachAny { .. }, Action::ChooseSlot { side, slot }) => {
             let f = frame(state);
@@ -837,7 +864,9 @@ pub(super) fn prompt(f: &EffectFrame, op: Op) -> (u8, u8) {
         Op::MoveEnergyAnyToThis(_) | Op::MoveEnergyToActive(_) => (chosen(f.target), 2),
         Op::OppEnergyToHand(n) => (f.count, n),
         // A Pokémon, then up to `n` cards.
-        Op::MoveEnergyToOne { n, .. } => (chosen(f.target) + f.count, 1 + n),
+        Op::MoveEnergyToOne { n, .. } | Op::HeldAttachToOne { max: n, .. } => {
+            (chosen(f.target) + f.count, 1 + n)
+        }
         _ => (0, 1),
     }
 }

@@ -565,7 +565,8 @@ pub struct State {
     /// pushes the reaction frames and the promotion, `effect::run` stops on the pending promotion,
     /// and the coin is flipped at the top of the advance loop, i.e. before the promotion and
     /// before any `OnKnockedOut` reaction frame (Maractus, Pecharunt): the attacking player's
-    /// Prize cards and coin come first.
+    /// Prize cards and coin come first. An `OnKnockedOutCards` frame comes before its owner's
+    /// promotion, so `run` stops on its first choice instead; a win then discards what it holds.
     // ponytail: a bool, so two Active Knock Outs before one flip would collapse into one coin;
     // impossible with the current cards, make it a count if one can happen.
     pub coin_prizes: [bool; 2],

@@ -1,8 +1,8 @@
 //! Ability programs of the effect table. Keys are copied verbatim from data/cards.json.
 
 use super::{
-    ACT, Cond, Count, Dest, Filter, MarkerKind, Op, Passive, Table, Target, Trigger, When, Who,
-    Zone, ability, add, search,
+    ACT, Cond, Count, Dest, Filter, KoCards, MarkerKind, Op, Passive, Table, Target, Trigger, When,
+    Who, Zone, ability, add, search,
 };
 use crate::cards::EnergyType;
 use crate::cards::EnergyType::{
@@ -1343,6 +1343,30 @@ pub(super) fn add_all(m: &mut Table) {
                 search(Zone::Deck, Filter::Any, 1, Dest::Hand),
                 Op::ShuffleDeck,
             ],
+        ),
+    );
+    // Miraidon: Photon Cord (the hook is `knockout::resolve_knockouts`)
+    add(
+        m,
+        "photon_cord_moves_up_to_two_lightning_to_one_benched_pokemon",
+        "If this Pokémon is in the Active Spot and is Knocked Out by damage from an attack from your opponent's Pokémon, move up to 2 Basic Lightning Energy cards from this Pokémon to 1 of your Benched Pokémon.",
+        ability(
+            Trigger::OnKnockedOutCards(KoCards::Active(None)),
+            vec![Op::HeldAttachToOne {
+                filter: Filter::BasicEnergyOfType(Lightning),
+                max: 2,
+                to: Target::MyBench,
+            }],
+        ),
+    );
+    // Huntail: Diver's Catch (the hook is `knockout::resolve_knockouts`)
+    add(
+        m,
+        "divers_catch_may_put_basic_water_into_the_hand",
+        "When 1 of your Water Pokémon is Knocked Out by damage from an attack from your opponent's Pokémon, you may put all Basic Water Energy attached to that Pokémon into your hand instead of the discard pile.",
+        ability(
+            Trigger::OnKnockedOutCards(KoCards::MineOfType(Water)),
+            vec![Op::MayHeldToHand(Filter::BasicEnergyOfType(Water))],
         ),
     );
     // Team Rocket's Porygon-Z: Reconstitute

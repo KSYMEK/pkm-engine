@@ -1,8 +1,8 @@
 //! Pokémon Tool rules of the effect table. Keys are copied verbatim from data/cards.json.
 
 use super::{
-    Cond, Dest, Filter, Op, Passive, Table, Target, Trigger, Who, Zone, ability, add, passive_rule,
-    search,
+    Cond, Dest, Filter, KoCards, Op, Passive, Table, Target, Trigger, Who, Zone, ability, add,
+    passive_rule, search,
 };
 use crate::cards::EnergyType;
 use crate::state::Special;
@@ -280,6 +280,20 @@ pub(super) fn add_all(m: &mut Table) {
                 search(Zone::Deck, Filter::Any, 3, Dest::Hand),
                 Op::ShuffleDeck,
             ],
+        ),
+    );
+    // Heavy Baton (the hook is `knockout::resolve_knockouts`)
+    add(
+        m,
+        "heavy_baton_moves_up_to_three_basic_energy_to_the_bench",
+        "If the Pokémon this card is attached to has a Retreat Cost of exactly 4, is in the Active Spot, and is Knocked Out by damage from an attack from your opponent's Pokémon, move up to 3 Basic Energy cards from that Pokémon to your Benched Pokémon in any way you like.",
+        ability(
+            Trigger::OnKnockedOutCards(KoCards::Active(Some(4))),
+            vec![Op::HeldAttachAny {
+                filter: Filter::BasicEnergy,
+                target: Target::MyBench,
+                max: 3,
+            }],
         ),
     );
     // Core Memory (the hook is `attack::attack_list`; Geobuster is a template)
