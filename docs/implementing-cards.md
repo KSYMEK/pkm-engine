@@ -291,9 +291,12 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   through it and `open_to_hand_energy`: a Trainer or an Ability whose every target is stopped is used and does
   nothing, and an Ability's "If you attached Energy in this way" steps don't run (Teal Dance; `effect::run`).
   See section 13 for blocked effects and the one engine guard.
-- **Attaching and sweeping.** Whether a card may be attached from the hand: `energy::can_attach`. Energy
-  that sits on the wrong Pokémon (Team Rocket's Energy moved by a fan) is discarded by `energy::sweep` at the
-  end of every `apply` and `advance`; Ignition goes in `energy::end_of_turn`, before Pokémon Checkup.
+- **Attaching and sweeping.** Whether a card may be attached: `energy::can_attach`. Every attach and move
+  option of an effect (`attach::fits_on`; Zinnia's Trust in `board.rs`) leaves out a Pokémon the card may not go
+  onto, and a card that may go nowhere: Team Rocket's Energy only onto a Team Rocket's Pokémon. Energy that
+  still sits on the wrong Pokémon (a held card with no other Pokémon, `HeldAttachTo`) is discarded by
+  `energy::sweep` at the end of every `apply` and `advance`; Ignition goes in `energy::end_of_turn`, before
+  Pokémon Checkup.
 - **Legacy Energy** is spent at the first Knock Out of its holder by damage from an attack, even when the cut
   removes nothing (`State.legacy_used`, once per player per game; of several holders, the first in slot order).
 

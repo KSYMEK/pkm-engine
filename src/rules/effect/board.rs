@@ -94,7 +94,10 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             None => slot_actions(target_slots(state, f.owner, Target::MyBench, |_| true)),
             Some((p, s)) if any || f.count == 0 => {
                 let benched = state.players[p].slot(s).expect("in play");
-                choose(distinct(&benched.energy, |_| true), any)
+                let active = state.players[p].active.as_ref().expect("switched in");
+                // Team Rocket's Energy goes only onto a Team Rocket's Pokémon.
+                let fits = |e| super::energy::can_attach(e, active);
+                choose(distinct(&benched.energy, fits), any)
             }
             Some(_) => Vec::new(),
         },

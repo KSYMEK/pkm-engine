@@ -194,29 +194,43 @@ fn rocket_energy_attaches_only_to_team_rockets_pokemon() {
 }
 
 #[test]
-fn rocket_energy_moved_to_another_pokemon_is_discarded() {
-    // Their Handheld Fan moves one of my Honchkrow's Energy to my Benched Charmander.
+fn rocket_energy_is_moved_only_to_a_team_rockets_pokemon() {
+    // Their Handheld Fan moves one of my Honchkrow's Energy to 1 of my Benched Pokémon. Team
+    // Rocket's Energy goes only onto a Team Rocket's Pokémon: not to Charmander.
     let mut defender = InPlay::new(kangaskhan(), 0);
     defender.tools = vec![handheld_fan()];
     let psychic = energy(EnergyType::Psychic);
     let dark = energy(EnergyType::Darkness);
-    let mut s = setup(
-        in_play(honchkrow(), &[rocket_energy(), dark, psychic]),
-        defender,
-    );
+    let attacker = || in_play(honchkrow(), &[rocket_energy(), dark, psychic]);
+    let mut s = setup(attacker(), defender.clone());
     s.players[0].bench = vec![InPlay::new(charmander(), 0)];
     let mut game = Game::from_state(s, 1);
     game.step(&Action::Attack(1)).unwrap();
-    game.step(&Action::ChooseCard(rocket_energy())).unwrap();
+    let mut cards = vec![dark, psychic];
+    cards.sort();
+    let offered: Vec<Action> = cards.into_iter().map(Action::ChooseCard).collect();
+    assert_eq!(game.legal_actions(), offered);
+    game.step(&Action::ChooseCard(dark)).unwrap();
     game.step(&theirs(Slot::Bench(0))).unwrap();
     let me = &game.state.players[0];
-    assert_eq!(me.discard, vec![rocket_energy()]);
-    assert!(me.bench[0].energy.is_empty());
-    assert_eq!(me.active.as_ref().unwrap().energy, vec![dark, psychic]);
+    assert_eq!(me.bench[0].energy, vec![dark]);
     assert_eq!(
-        logged(&game, EventKind::Discard),
-        vec![(0, Some(rocket_energy()), 0)]
+        me.active.as_ref().unwrap().energy,
+        vec![rocket_energy(), psychic]
     );
+    assert!(me.discard.is_empty());
+
+    // With a Team Rocket's Pokémon on the Bench it may go there, and only there.
+    let mut s = setup(attacker(), defender);
+    s.players[0].bench = vec![InPlay::new(charmander(), 0), InPlay::new(honchkrow(), 0)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(1)).unwrap();
+    game.step(&Action::ChooseCard(rocket_energy())).unwrap();
+    assert_eq!(game.legal_actions(), vec![theirs(Slot::Bench(1))]);
+    game.step(&theirs(Slot::Bench(1))).unwrap();
+    let me = &game.state.players[0];
+    assert_eq!(me.bench[1].energy, vec![rocket_energy()]);
+    assert!(me.discard.is_empty());
 }
 
 #[test]

@@ -397,6 +397,33 @@ fn ns_plan_moves_up_to_two_energy_to_the_active() {
     assert!(!can_play(&Game::from_state(s, 1), ns_plan()));
 }
 
+#[test]
+fn ns_plan_moves_no_team_rockets_energy_to_another_pokemon() {
+    // Team Rocket's Energy goes only onto a Team Rocket's Pokémon: N's Plan does not offer it for a
+    // Charmander in the Active Spot, nor a Benched Pokémon that has only that Energy.
+    let rocket = print("DRI", "182");
+    let dark = energy(EnergyType::Darkness);
+    let honchkrow = print("ASC", "127");
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![ns_plan()];
+    s.players[0].active = Some(InPlay::new(charmander(), 0));
+    s.players[0].bench = vec![
+        in_play(honchkrow, &[rocket]),
+        in_play(honchkrow, &[rocket, dark]),
+    ];
+    let mut game = Game::from_state(s, 1);
+    play_trainer(&mut game, ns_plan());
+    assert_eq!(game.legal_actions(), vec![mine(Slot::Bench(1))]);
+    game.step(&mine(Slot::Bench(1))).unwrap();
+    assert_eq!(trainer_options(&game), (vec![dark], false));
+    game.step(&Action::ChooseCard(dark)).unwrap();
+    // Nothing else can move: the effect is over.
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.active.as_ref().unwrap().energy, vec![dark]);
+    assert_eq!(me.bench[1].energy, vec![rocket]);
+}
+
 fn philippe() -> CardId {
     print("CRI", "79")
 }

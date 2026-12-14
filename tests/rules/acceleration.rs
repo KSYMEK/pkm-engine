@@ -352,6 +352,15 @@ fn discard_and_hand_energy_attaches() {
     assert_eq!(options(&game), (vec![mist()], false));
     pick(&mut game, mist());
     assert_eq!(on_active(&game), vec![f, mist()]);
+    // Team Rocket's Energy goes only onto a Team Rocket's Pokémon: not offered for Landorus.
+    let rocket = print("DRI", "182");
+    let mut s = duel(print("SSP", "110"), &[Fighting]);
+    s.players[0].discard = vec![rocket, mist()];
+    let game = go(s.clone(), 0);
+    assert_eq!(options(&game), (vec![mist()], false));
+    s.players[0].discard = vec![rocket];
+    let game = go(s, 0);
+    assert!(in_main(&game));
 
     // Furfrou SFA 51: a Basic Energy to a Benched Pokémon; an empty Bench asks nothing.
     let mut s = duel(print("SFA", "51"), &[Water]);
