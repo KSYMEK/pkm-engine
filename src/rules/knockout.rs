@@ -19,7 +19,7 @@ use crate::state::{
 };
 
 /// Prize cards the Knocked Out Pokémon `mon` (of `player`, at `slot`) gives. The printed value;
-/// then, only when attack damage Knocked it Out, 1 fewer for each different source (its Tool,
+/// then, only when attack damage Knocked it Out, 1 fewer for each source (each of its Tools,
 /// the owner's Ability, the Stadium) and 1 more for each of: the attacker's Ability, Briar
 /// (`TurnFlags::tera_extra_prize`: the Active, by a Tera attacker) and Unown's Mysterious Signal
 /// (`TurnFlags::attack_extra_prize`), never below 0; "can't take any" gives 0.

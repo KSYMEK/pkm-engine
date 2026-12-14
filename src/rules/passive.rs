@@ -1520,9 +1520,9 @@ pub(crate) fn coin_prevents(state: &State, player: usize, slot: Slot) -> bool {
 }
 
 /// Step 6: attack damage `d` that would Knock the Pokémon at (`player`, `slot`) Out. At full HP it
-/// keeps 10 HP instead, by its Ability (Sturdy) or else its Tool (Survival Brace). Otherwise
-/// Durable Body flips a coin (the holder's player flips; heads: 10 HP left). Only one of them
-/// applies, the full-HP ones first. Returns the damage and the Tool used up.
+/// keeps 10 HP instead, by its Ability (Sturdy) or else one of its Tools (the first Survival
+/// Brace). Otherwise Durable Body flips a coin (the holder's player flips; heads: 10 HP left). Only
+/// one of them applies, the full-HP ones first. Returns the damage and the Tool used up.
 pub(crate) fn survives(
     state: &mut State,
     rng: &mut ChaCha8Rng,
@@ -1557,7 +1557,7 @@ pub(crate) fn survives(
 
 /// Step 2: the extra damage the Active of player `owner` does to the opponent's Active
 /// (`defender`): this turn's cards (`TurnFlags::attack_bonuses`, by the attacker's types in play), its
-/// Tool (Brave Bangle, Maximum Belt), the owner's working team Abilities (Iron Crown ex, not for
+/// Tools (Brave Bangle, Maximum Belt), the owner's working team Abilities (Iron Crown ex, not for
 /// Pokémon named like the holder) and its own Lose Cool; `defender` is the opponent's Active.
 pub(crate) fn attack_bonus(state: &State, owner: usize, defender: &InPlay) -> u16 {
     let vs_ex = defender.top().has_subtype("ex");

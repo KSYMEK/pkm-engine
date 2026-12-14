@@ -338,8 +338,9 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   Damage counters put on every Pokémon with an Ability (Froslass's Freezing Shroud) are `checkup::freezing_shroud`,
   after those extras; "has an Ability" is `passive::has_working_ability`, one definition, shared with Law of the Underworld; Battle Cage stops the opponent's holders' counters on a Benched Pokémon.
 - **End of the turn.** A Tool with `Trigger::EndOfTurnActive` (Powerglass) runs from `effect::end_of_turn_tool`
-  once per turn when the turn ends (after an attack or `EndTurn`), before Pokémon Checkup, while its holder is Active;
-  two such Tools on one Pokémon run one after the other, in the order attached (`TurnFlags::end_of_turn_tools`).
+  when the turn ends (after an attack or `EndTurn`), before Pokémon Checkup, while its holder is Active, each such
+  Tool once per turn; two such Tools on one Pokémon run one after the other, in the order attached
+  (`TurnFlags::end_of_turn_tools`).
 - **Locks and costs from attacks.** `Op::LockStadiumsNextTurn` / `Op::LockEvolveNextTurn` /
   `Op::LockSupportersNextTurn` set `State::stadium_lock_turn` / `evolve_lock_turn` / `supporter_lock_turn`
   (checked in `turn::can_play_trainer`, the Evolve

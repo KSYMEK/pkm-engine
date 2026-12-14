@@ -1258,7 +1258,7 @@ pub enum Op {
     /// During the opponent's next turn their Poisoned Pokémon can't retreat, also the ones Poisoned
     /// later (`State::poison_retreat_lock_turn`; Roxie's Performance).
     LockPoisonedRetreatNextTurn,
-    /// The held cards (a Pokémon Tool found by a search) are attached to this Pokémon as its Tool;
+    /// The held cards (a Pokémon Tool found by a search) are attached to this Pokémon as a Tool;
     /// one that has as many Tools as `passive::tool_limit` discards them (Farfetch'd). A public
     /// Attach event each.
     HeldToolToThis,

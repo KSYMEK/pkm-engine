@@ -40,6 +40,7 @@ pub fn check_invariants(game: &Game, decks: &[Vec<CardId>; 2]) {
         );
         // At most 2 Tools, and no more than the limit (2 only on a Rotom while a Rotom ex's Multi
         // Adapter works) once no effect or decision is open (the Multi Adapter discard frame).
+        // The name check does not trust `tool_limit`: only a Rotom ever holds 2.
         let active = pl.active.iter().map(|m| (Slot::Active, m));
         let benched = pl.bench.iter().enumerate();
         for (slot, m) in active.chain(benched.map(|(i, m)| (Slot::Bench(i as u8), m))) {
@@ -49,6 +50,11 @@ pub fn check_invariants(game: &Game, decks: &[Vec<CardId>; 2]) {
                     m.tools.len() <= tool_limit(s, p, slot),
                     "{} Tools on {}, player {p}",
                     m.tools.len(),
+                    m.top().name
+                );
+                assert!(
+                    m.tools.len() < 2 || m.top().name.contains("Rotom"),
+                    "2 Tools on {}, player {p}",
                     m.top().name
                 );
             }

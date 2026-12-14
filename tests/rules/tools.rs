@@ -2172,3 +2172,33 @@ fn a_berry_in_the_second_tool_slot_works() {
         vec![(1, Some(haban), 0), (1, Some(haban), 0)]
     );
 }
+
+#[test]
+fn a_survival_brace_in_the_second_tool_slot_works() {
+    // Dragapult ex's Jet Headbutt (70) against their Rotom (60 HP) holding Air Balloon, then
+    // Survival Brace; their Rotom ex is on the Bench.
+    let brace = print("TWM", "164");
+    let hit = |damage: u16| {
+        let mut rotom = holding_two(InPlay::new(gadget_rotom(), 0), balloon(), brace);
+        rotom.damage = damage;
+        let mut s = board(with_energy(dragapult(), &[Water]), rotom);
+        s.players[1].bench.push(InPlay::new(rotom_ex(), 0));
+        attack_with(s, 0)
+    };
+    // At full HP: 10 HP left, only the Brace goes.
+    let game = hit(0);
+    assert_eq!(hits(&game, 1), vec![(Some(gadget_rotom()), 50)]);
+    assert!(logged(&game, EventKind::KnockOut).is_empty());
+    assert_eq!(discards(&game), vec![(1, Some(brace), 0)]);
+    let active = game.state.players[1].active.as_ref().unwrap();
+    assert_eq!((active.damage, active.tools.clone()), (50, vec![balloon()]));
+    // Not at full HP: nothing saves it, and both Tools go with the Knocked Out Rotom.
+    let game = hit(10);
+    assert_eq!(hits(&game, 1), vec![(Some(gadget_rotom()), 70)]);
+    assert_eq!(
+        logged(&game, EventKind::KnockOut),
+        vec![(1, Some(gadget_rotom()), 0)]
+    );
+    let discard = sorted(game.state.players[1].discard.clone());
+    assert_eq!(discard, sorted(vec![gadget_rotom(), balloon(), brace]));
+}

@@ -1,8 +1,8 @@
 # Contributing to pkm-engine
 
-Thank you for helping. Most of the work left is card effects: about two thirds of the legal
-Standard cards play today, and `cargo run --release -- status` lists the missing texts, the ones
-that unlock the most cards first. Bug reports about rules are just as welcome.
+Thank you for helping. Every legal Standard card plays today. New sets bring new card texts, and
+`cargo run --release -- status` lists the missing ones, those that unlock the most cards first. Bug
+reports about rules are just as welcome.
 
 ## Getting started
 
