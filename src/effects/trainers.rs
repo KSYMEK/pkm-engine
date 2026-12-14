@@ -1176,13 +1176,14 @@ pub(super) fn add_all(m: &mut Table) {
             Op::Devolve(Filter::PokemonOfType(EnergyType::Psychic)),
         ]),
     );
-    // Naveen
+    // Naveen: it must draw at least 1 card, so a hand of more than 4 is discarded down to 4 first.
     add(
         m,
         "naveen_discards_then_draws_to_five",
         "Draw cards until you have 5 cards in your hand. Before drawing cards, you may discard any number of cards from your hand. (If you can't draw any cards in this way, you can't use this card.)",
         play(vec![
             Op::Require(Cond::DeckNotEmpty),
+            Op::DiscardDownTo(4),
             Op::DiscardUpTo {
                 max: u8::MAX,
                 min: 0,

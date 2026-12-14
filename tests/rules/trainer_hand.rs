@@ -350,6 +350,7 @@ fn naveen_discards_then_draws_to_five() {
         naveen(),
         charmander(),
         charmander(),
+        charmander(),
         froakie(),
         froakie(),
         froakie(),
@@ -357,10 +358,17 @@ fn naveen_discards_then_draws_to_five() {
     s.players[0].deck.clear();
     assert!(!can_play(&Game::from_state(s.clone(), 1), naveen()));
 
+    // 6 cards after Naveen: it must draw at least 1, so 2 discards come before `Done`.
     s.players[0].deck = vec![water(); 10];
     let mut game = Game::from_state(s, 1);
     game.step(&Action::PlayTrainer(naveen())).unwrap();
+    let both = sorted(vec![charmander(), froakie()]);
+    assert_eq!(trainer_options(&game), (both.clone(), false));
     game.step(&Action::ChooseCard(charmander())).unwrap();
+    assert_eq!(trainer_options(&game), (both.clone(), false));
+    game.step(&Action::ChooseCard(froakie())).unwrap();
+    // More may go ("any number"), or none.
+    assert_eq!(trainer_options(&game), (both, true));
     game.step(&Action::ChooseCard(froakie())).unwrap();
     game.step(&Action::Done).unwrap();
     assert!(in_main(&game));
@@ -368,7 +376,7 @@ fn naveen_discards_then_draws_to_five() {
     assert_eq!(p.hand.len(), 5);
     assert_eq!(
         sorted(p.discard.clone()),
-        sorted(vec![naveen(), charmander(), froakie()])
+        sorted(vec![naveen(), charmander(), froakie(), froakie()])
     );
     assert_eq!(p.deck.len(), 8);
 }
