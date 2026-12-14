@@ -1764,15 +1764,9 @@ pub(crate) fn opp_deals_less(state: &State, attacker: usize) -> u16 {
     less
 }
 
-/// Is an attack printed on `text_card` the attacker's own ("this Pokémon"), so that effects on its
-/// attacks change the cost: one of its own cards (its top card or, with Relicanth, a previous
-/// Evolution) or one of its Tools (Mega Rayquaza Cap). A Benched Pokémon's attack (Memory Helix)
-/// is not.
-fn own_attack(attacker: &InPlay, text_card: CardId) -> bool {
-    attacker.cards.contains(&text_card) || attacker.tools.contains(&text_card)
-}
-
-/// Cost of attack `index` of `text_card`, used by the Active Pokémon of `player`.
+/// Cost of attack `index` of `text_card`, used by the Active Pokémon of `player`. Effects on the
+/// cost of the attacker's attacks change any attack it uses, a Benched Pokémon's too (Memory
+/// Helix; ruling 1799).
 pub(crate) fn attack_cost(
     state: &State,
     player: usize,
@@ -1783,9 +1777,6 @@ pub(crate) fn attack_cost(
     let Some(attacker) = &state.players[player].active else {
         return cost;
     };
-    if !own_attack(attacker, text_card) {
-        return cost;
-    }
     // Rillaboom's Drum Beating on this Pokémon.
     for kind in now(attacker, state.turn) {
         if let MarkerKind::AttackAndRetreatCostMore(n) = kind {
@@ -1910,10 +1901,7 @@ fn ability_cost(
     let Some(attacker) = &state.players[player].active else {
         return Cow::Borrowed(&attack.cost);
     };
-    if !own_attack(attacker, text_card)
-        || passives(attacker).is_empty()
-        || !abilities_on(state, player, Slot::Active)
-    {
+    if passives(attacker).is_empty() || !abilities_on(state, player, Slot::Active) {
         return Cow::Borrowed(&attack.cost);
     }
     for &p in passives(attacker) {

@@ -323,6 +323,24 @@ fn memory_helix_pays_the_printed_trifrost_cost() {
     assert!(make(&full).legal_actions().contains(&with(0, 0)));
 }
 
+/// Effects on the cost of the attacker's attacks change any attack it uses, a Benched Pokémon's
+/// too (https://compendium.pokegym.net/ruling/1799/).
+#[test]
+fn memory_helix_pays_less_with_counter_gain() {
+    let make = |prizes: usize| {
+        let mut mew_ex = with_energy(mew(), &[EnergyType::Psychic]);
+        mew_ex.tools = vec![print("SSP", "169")]; // Counter Gain
+        let mut s = setup(mew_ex, InPlay::new(kangaskhan(), 0));
+        s.players[0].bench.push(InPlay::new(slowpoke(), 0));
+        s.players[0].prizes = vec![water(); prizes];
+        s.players[1].prizes = vec![water(); 3];
+        Game::from_state(s, 1)
+    };
+    // Behind in Prize cards: Tackle (P C) costs (P).
+    assert!(make(4).legal_actions().contains(&with(0, 1)));
+    assert!(!make(3).legal_actions().contains(&with(0, 1)));
+}
+
 fn mew_of(s: &mut State) -> &mut InPlay {
     s.players[0].active.as_mut().unwrap()
 }

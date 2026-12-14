@@ -338,9 +338,8 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
 - **Retreat Cost.** One function, `passive::retreat_cost(state, player, slot)`: printed + "more" - "less", "has no
   Retreat Cost" wins, Toedscruel/Zoroark/Ariados/Gravity Gemstone/Magnetic Metal Energy/Archaludon included. Attacks
   that read a Retreat Cost call it too.
-- **Attack costs.** An attack is the Pokémon's own for cost changes (`passive::own_attack`) when it is printed on one
-  of its cards or on one of its Tools (Mega Rayquaza Cap); attacks borrowed from the Bench (Memory Helix) keep the
-  printed cost. Sparkling Crystal's 1-Energy discount is applied last in `attack_cost`. Abilities that change a cost
+- **Attack costs.** Effects on the cost of a Pokémon's attacks change any attack it uses: its own, one printed on a
+  Tool (Mega Rayquaza Cap) and one borrowed from the Bench (Memory Helix) alike (ruling 1799). Sparkling Crystal's 1-Energy discount is applied last in `attack_cost`. Abilities that change a cost
   (`OppBasicAttacksCostMore`, `ColorlessLessPerOppBench`, `IgnoreColorlessIfOppHand`) are arms of `attack_cost`;
   the ones for one named attack (`AttackCostWithTera`, `NoCostIfSameHand`) are in `passive::ability_cost`.
 - **Self-Knock Out Abilities.** Whether Dusclops / Dusknoir may use their Ability is decided once, in
