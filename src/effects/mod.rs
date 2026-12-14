@@ -156,6 +156,12 @@ pub enum Target {
     /// The opponent's Benched Pokémon with at most this much HP remaining (max HP minus damage;
     /// Ledian).
     OppBenchHpAtMost(u16),
+    /// The owner's Benched Pokémon with damage counters on them.
+    MyBenchDamaged,
+    /// The owner's Benched Pokémon whose top card has this subtype ("Ancient").
+    MyBenchSubtype(&'static str),
+    /// The opponent's Active Pokémon when it plays as a Basic Pokémon (`KnockOut` only).
+    OppActiveBasic,
 }
 
 /// What a turn marker on a Pokémon does during the turn it applies (`state::Marker`).
@@ -433,6 +439,16 @@ pub enum Cond {
     ActiveTookAtLeast(u16),
     /// A card in the owner's hand evolves from the Pokémon of the effect (Phantump).
     HandEvolvesThis,
+    /// Every condition holds.
+    All(&'static [Cond]),
+    /// The owner has a Benched Pokémon and every one of them has damage counters.
+    AllBenchDamaged,
+    /// The frame's attack has added bonus damage (`EffectFrame.bonus` > 0), after a coin or a
+    /// condition (Floragato's Magical Leaf).
+    BonusAdded,
+    /// Another Pokémon of the owner passing the filter attacked during the owner's last turn
+    /// (`InPlay::attacked_turn`; it must still be in play). Not this Pokémon.
+    OtherAttackedLastTurn(Filter),
 }
 
 /// Where found cards go. `Held` keeps them in the effect frame for a later operation.
@@ -1211,6 +1227,33 @@ pub enum Op {
     /// themselves and attacks locked on the attacker are not offered (Team Rocket's Persian ex's
     /// Haughty Order).
     CopyHeldAttack,
+    /// Choice (`PromptKind::DiscardEnergy`): an Energy card passing the filter from `target` (the
+    /// opponent's Active, this Pokémon or the Attacker: no Pokémon choice), once for each of
+    /// the frame's `times` (none when it is unset); it stops when no Energy is left (Lugia ex's
+    /// Hyper Whirlpool).
+    DiscardEnergyFromTimes(Target, Filter),
+    /// No choice: the top card of the opponent's deck goes to their discard pile for each of the
+    /// frame's `times` (Team Rocket's Diglett, Tyrantrum).
+    MillOppTimes,
+    /// Choice, a deck search like `Search` (`up_to`, so `Done` any time) for up to the frame's
+    /// `times` cards (none when it is unset) (Gholdengo's All-You-Can-Grab).
+    SearchTimes {
+        filter: Filter,
+        dest: Dest,
+    },
+    /// Choice (`PromptKind::Heal`): 1 Pokémon of `target` its effects reach is Knocked Out by the
+    /// effect (damage = its max HP; not damage from an attack) (Alolan Exeggutor ex).
+    KnockOutChosen(Target),
+    /// Choice (`PromptKind::Heal`): 1 of the opponent's Pokémon of `target` (`OppAny`) its effects
+    /// reach and every card on it go into their deck, which is shuffled (Shiftry's Reversing Gust).
+    ShuffleOppIntoDeck(Target),
+    /// No choice: the held Pokémon card replaces the top card of this Pokémon (damage, Energy,
+    /// Tool, conditions, markers and turns in play stay) and the old card goes into the deck.
+    /// Nothing happens when nothing is held (Ditto's Surprisingly Transform).
+    SwapThisWithHeld,
+    /// No choice: flip a coin until tails; the frame's `times` is the number of heads. Unlike
+    /// `FlipUntilTailsTimes` it stands after `AttackDamage` and never multiplies the damage.
+    FlipUntilTailsHeads,
 }
 
 /// What an effect decision asks for (`decision[2]` = kind + 1, see docs/interface.md). The order
@@ -1385,6 +1428,9 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         Op::DiscardToolAndSpecialChosen => PromptKind::DiscardEnergy,
         Op::SwitchMoveEnergy(_) => PromptKind::SwitchMine,
         Op::MoveEnergyToOne { .. } => PromptKind::MoveEnergy,
+        Op::DiscardEnergyFromTimes(..) => PromptKind::DiscardEnergy,
+        Op::SearchTimes { .. } => PromptKind::Search,
+        Op::KnockOutChosen(_) | Op::ShuffleOppIntoDeck(_) => PromptKind::Heal,
         Op::Require(_)
         | Op::FirstTurnSupporter
         | Op::ShuffleDeck
@@ -1487,7 +1533,7 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         | Op::TeamTakesLessNextTurn(..)
         | Op::MultiplyCountersEach { .. }
         | Op::TrainerCoinNextTurn
-        | Op::DiscardTopTimes(..) => return None,
+        | Op::DiscardTopTimes(..)
         | Op::DrawKeepTrainer { .. }
         | Op::HandToDeckBottomRedraw
         | Op::DiscardHandAtEnd(_)
@@ -1495,7 +1541,10 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         | Op::RandomToDeckTimes
         | Op::HealAllDiscardEnergy { .. }
         | Op::LockPoisonedRetreatNextTurn
-        | Op::UseDiscardedSupporter => return None,
+        | Op::UseDiscardedSupporter
+        | Op::MillOppTimes
+        | Op::SwapThisWithHeld
+        | Op::FlipUntilTailsHeads => return None,
     };
     Some(kind)
 }

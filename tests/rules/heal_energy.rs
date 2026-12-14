@@ -784,3 +784,44 @@ fn clemonts_quick_wit_heals_60_from_each_lightning_pokemon() {
     let game = Game::from_state(s, 1);
     assert!(!can_play(&game, clemonts_quick_wit()));
 }
+
+#[test]
+fn supportive_singing_heals_a_benched_ancient_pokemon() {
+    // Scream Tail TEF 77 Supportive Singing (0, [C]): heal 100 from 1 of your Benched Ancient
+    // Pokémon (Koraidon SSP 116 is Ancient, Charmander is not).
+    let koraidon = print("SSP", "116");
+    let mut hurt_ancient = InPlay::new(koraidon, 0);
+    hurt_ancient.damage = 120;
+    let mut hurt_other = InPlay::new(charmander(), 0);
+    hurt_other.damage = 30;
+    let mut hurt_active = with_energy(print("TEF", "77"), &[Water]);
+    hurt_active.damage = 40;
+    let mut s = setup(hurt_active, InPlay::new(kangaskhan(), 0));
+    s.players[0].bench = vec![hurt_other, hurt_ancient, InPlay::new(koraidon, 0)];
+    let mut game = attack(s.clone(), 0);
+    // Only the damaged Ancient Pokémon on the Bench: not the Active, not Charmander.
+    assert_eq!(game.legal_actions(), vec![mine(Slot::Bench(1))]);
+    assert_eq!(
+        effect_prompt(&game.state).map(|p| p.kind),
+        Some(PromptKind::Heal)
+    );
+    game.step(&mine(Slot::Bench(1))).unwrap();
+    assert_eq!(damage_on(&game, 0, Slot::Bench(1)), 20);
+    assert_eq!(damage_on(&game, 0, Slot::Bench(0)), 30);
+    assert_eq!(damage_on(&game, 0, Slot::Active), 40);
+    assert_eq!(logged(&game, EventKind::Heal).len(), 1);
+    assert_eq!(logged(&game, EventKind::Heal)[0].2, 100);
+
+    // Less damage than 100: all of it is healed.
+    s.players[0].bench[1].damage = 60;
+    let mut game = attack(s.clone(), 0);
+    game.step(&mine(Slot::Bench(1))).unwrap();
+    assert_eq!(damage_on(&game, 0, Slot::Bench(1)), 0);
+    assert_eq!(logged(&game, EventKind::Heal)[0].2, 60);
+
+    // No damaged Ancient Pokémon on the Bench: nothing is asked.
+    s.players[0].bench[1].damage = 0;
+    let game = attack(s, 0);
+    assert_eq!(game.state.turn, 4);
+    assert!(logged(&game, EventKind::Heal).is_empty());
+}

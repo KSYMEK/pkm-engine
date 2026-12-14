@@ -7,7 +7,7 @@ use pkm_engine::cards::{CardId, EnergyType};
 use pkm_engine::effects::PromptKind;
 use pkm_engine::game::Game;
 use pkm_engine::observe::effect_prompt;
-use pkm_engine::state::{Decision, EventKind, InPlay, Rotation, Slot, State};
+use pkm_engine::state::{Decision, EventKind, GameResult, InPlay, Rotation, Slot, State};
 use pkm_engine::testing::{coin_seed, energy, logged, options, print};
 
 /// The attacker (with `types` attached) in the Active Spot against Mega Kangaskhan ex.
@@ -499,4 +499,172 @@ fn miraculous_paint_chooses_a_special_condition_on_heads() {
     let game = run(&s, 0, tails_seed).0;
     assert!(logged(&game, EventKind::Condition).is_empty());
     assert_eq!(game.state.turn, 4);
+}
+
+/// Answers every open effect decision with its first option.
+fn finish(game: &mut Game) {
+    while !game.state.effects.is_empty() {
+        let action = game.legal_actions()[0].clone();
+        game.step(&action).unwrap();
+    }
+}
+
+/// `n` Water Energy cards.
+fn waters(n: usize) -> Vec<CardId> {
+    vec![water(); n]
+}
+
+#[test]
+fn hyper_whirlpool_discards_an_energy_per_heads() {
+    // Lugia ex PRE 82: 140 once (not per heads), then an Energy of their Active per heads.
+    let lugia = print("PRE", "82");
+    let mut s = duel(lugia, &[Water; 3]);
+    s.players[1].active.as_mut().unwrap().energy = waters(4);
+    let mut seen = [false; 3];
+    for seed in 0..64 {
+        let (mut game, flips) = run(&s, 0, seed);
+        let h = heads(&flips) as usize;
+        assert_eq!(flips.len(), h + 1);
+        finish(&mut game);
+        assert_eq!(damage_to_kangaskhan(&game), Some(140));
+        let left = game.state.players[1].active.as_ref().unwrap().energy.len();
+        assert_eq!(left, 4 - h.min(4));
+        assert_eq!(game.state.players[1].discard.len(), h.min(4));
+        seen[h.min(2)] = true;
+    }
+    assert_eq!(seen, [true; 3], "no heads, one head and more were played");
+
+    // The decision asks for one Energy of their Active, once per heads.
+    let seed = (0..64)
+        .find(|&sd| heads(&run(&s, 0, sd).1) == 2)
+        .expect("a seed with two heads");
+    let mut game = Game::from_state(s.clone(), seed);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.legal_actions(), vec![Action::ChooseCard(water())]);
+    game.step(&Action::ChooseCard(water())).unwrap();
+    assert_eq!(game.legal_actions(), vec![Action::ChooseCard(water())]);
+    game.step(&Action::ChooseCard(water())).unwrap();
+    assert!(game.state.effects.is_empty());
+    assert_eq!(
+        game.state.players[1].active.as_ref().unwrap().energy.len(),
+        2
+    );
+
+    // Nothing to discard: the damage only, no decision, however many heads.
+    let mut bare = duel(lugia, &[Water; 3]);
+    bare.players[1].active.as_mut().unwrap().energy.clear();
+    let (game, _) = run(&bare, 0, seed);
+    assert!(game.state.effects.is_empty());
+    assert_eq!(damage_to_kangaskhan(&game), Some(140));
+    assert!(game.state.players[1].discard.is_empty());
+}
+
+#[test]
+fn relentless_burrowing_mills_a_card_per_heads() {
+    // Team Rocket's Diglett ASC 100 (no damage) and Tyrantrum POR 45 (160, not per heads): the
+    // top card of their deck per heads.
+    // Fighting hits Kangaskhan's Weakness, so the defender is Dragapult ex.
+    let vs_dragapult =
+        |c, types: &[EnergyType]| setup(with_energy(c, types), with_energy(dragapult(), &[]));
+    let diglett = vs_dragapult(print("ASC", "100"), &[Fighting]);
+    let tyrantrum = vs_dragapult(print("POR", "45"), &[Fighting, Water]);
+    for (s, damage) in [(&diglett, None), (&tyrantrum, Some(160))] {
+        let mut most = 0;
+        for seed in 0..32 {
+            let (game, flips) = run(s, 0, seed);
+            let h = heads(&flips) as usize;
+            assert_eq!(flips.len(), h + 1);
+            assert_eq!(damage_to_kangaskhan(&game), damage);
+            // The milled cards are in the discard pile; they drew 1 for their turn.
+            assert_eq!(game.state.players[1].discard.len(), h);
+            assert_eq!(game.state.players[1].deck.len(), 9 - h);
+            assert_eq!(game.state.players[1].hand.len(), 1);
+            // Their own deck and discard pile are untouched.
+            assert_eq!(game.state.players[0].deck.len(), 10);
+            assert!(game.state.players[0].discard.is_empty());
+            most = most.max(h);
+        }
+        assert!(most > 1, "some seed flips several heads");
+    }
+
+    // A deck with fewer cards than heads is milled out (no crash); they then can't draw.
+    let mut short = tyrantrum.clone();
+    short.players[1].deck = waters(1);
+    let seed = (0..64)
+        .find(|&sd| heads(&run(&short, 0, sd).1) >= 2)
+        .expect("a seed with two heads");
+    let (game, _) = run(&short, 0, seed);
+    assert!(game.state.players[1].deck.is_empty());
+    assert_eq!(game.state.players[1].discard.len(), 1);
+    assert_eq!(game.state.result, Some(GameResult::Win(0)));
+}
+
+#[test]
+fn all_you_can_grab_searches_a_card_per_heads() {
+    // Gholdengo MEG 99: flip until tails, then search up to that many cards into the hand; the
+    // deck is shuffled even with no heads.
+    let gholdengo = duel(print("MEG", "99"), &[Water]);
+    let deck = vec![water(), charmander(), froakie(), dragapult(), kangaskhan()];
+    let mut s = gholdengo.clone();
+    s.players[0].deck = deck.clone();
+
+    let none = (0..64)
+        .find(|&sd| heads(&run(&s, 0, sd).1) == 0)
+        .expect("a seed with tails first");
+    let (game, _) = run(&s, 0, none);
+    assert!(game.state.effects.is_empty() && game.state.players[0].hand.is_empty());
+    assert_eq!(logged(&game, EventKind::Shuffle), vec![(0, None, 0)]);
+
+    let two = (0..64)
+        .find(|&sd| heads(&run(&s, 0, sd).1) == 2)
+        .expect("a seed with two heads");
+    let mut game = Game::from_state(s.clone(), two);
+    game.step(&Action::Attack(0)).unwrap();
+    // Every distinct card of the deck, and `Done`.
+    let (cards, done) = options(&game);
+    assert_eq!(cards, sorted(deck.clone()));
+    assert!(done);
+    game.step(&Action::ChooseCard(dragapult())).unwrap();
+    game.step(&Action::ChooseCard(froakie())).unwrap();
+    // Two heads, two cards: the search is over.
+    assert!(game.state.effects.is_empty());
+    assert_eq!(
+        sorted(game.state.players[0].hand.clone()),
+        sorted(vec![dragapult(), froakie()])
+    );
+    assert_eq!(game.state.players[0].deck.len(), 3);
+    assert_eq!(logged(&game, EventKind::Shuffle), vec![(0, None, 0)]);
+
+    // "Up to": the player may stop early.
+    let mut game = Game::from_state(s, two);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert!(game.state.players[0].hand.is_empty());
+    assert_eq!(game.state.players[0].deck.len(), 5);
+    assert_eq!(logged(&game, EventKind::Shuffle), vec![(0, None, 0)]);
+}
+
+#[test]
+fn magical_leaf_heals_thirty_on_heads() {
+    // Floragato JTG 17: 30; on heads 30 more and 30 damage healed from itself.
+    let mut hurt = with_energy(print("JTG", "17"), &[Water, Water]);
+    hurt.damage = 50;
+    let s = setup(hurt.clone(), with_energy(kangaskhan(), &[]));
+    let heads_seed = coin_seed(&s, &Action::Attack(0), true);
+    let (game, _) = run(&s, 0, heads_seed);
+    assert_eq!(damage_to_kangaskhan(&game), Some(60));
+    assert_eq!(game.state.players[0].active.as_ref().unwrap().damage, 20);
+    assert_eq!(logged(&game, EventKind::Heal).len(), 1);
+    // Tails: 30, no healing.
+    let tails_seed = coin_seed(&s, &Action::Attack(0), false);
+    let (game, _) = run(&s, 0, tails_seed);
+    assert_eq!(damage_to_kangaskhan(&game), Some(30));
+    assert_eq!(game.state.players[0].active.as_ref().unwrap().damage, 50);
+    assert!(logged(&game, EventKind::Heal).is_empty());
+    // Heads without damage to heal: the bonus only.
+    hurt.damage = 0;
+    let s = setup(hurt, with_energy(kangaskhan(), &[]));
+    let (game, _) = run(&s, 0, heads_seed);
+    assert_eq!(damage_to_kangaskhan(&game), Some(60));
+    assert!(logged(&game, EventKind::Heal).is_empty());
 }

@@ -266,6 +266,13 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         Op::HeldAttachTo(t) if !f.held.is_empty() => {
             slot_actions(target_slots(state, f.owner, t, |_| true))
         }
+        // One card per `times`, from a Pokémon that needs no choice (the opponent's Active).
+        Op::DiscardEnergyFromTimes(t, filter) => match energy_owner(state, f, t) {
+            Some((p, s)) if (f.count as u16) < f.times.unwrap_or(0) && !blocked(state, f, p, s) => {
+                choose(energy_of(state, p, s, filter), false)
+            }
+            _ => Vec::new(),
+        },
         Op::DiscardEnergyFrom(t, filter) => match energy_owner(state, f, t) {
             None if t == Target::Attacker => Vec::new(),
             None => {
@@ -535,7 +542,7 @@ pub(super) fn apply(
         ) => frame(state).target = Some((side_player(*side, owner), *slot)),
         // Energy of the attacker itself must go through `discard_attacker_energy` (Nitro Fire
         // Energy); this generic path serves other Pokémon.
-        (Op::DiscardEnergyFrom(t, _), Action::ChooseCard(e)) => {
+        (Op::DiscardEnergyFrom(t, _) | Op::DiscardEnergyFromTimes(t, _), Action::ChooseCard(e)) => {
             let f = state.effects.last().expect("an effect is running");
             let (p, s) = energy_owner(state, f, t).expect("a target was chosen");
             let mon = state.players[p].slot_mut(s).expect("target is in play");
@@ -836,6 +843,8 @@ pub(super) fn prompt(f: &EffectFrame, op: Op) -> (u8, u8) {
         // A Pokémon first, then its energy (only the energy for the opponent's Active).
         Op::DiscardEnergyFrom(Target::OppActive | Target::Attacker, _) => (0, 1),
         Op::DiscardEnergyFrom(..) | Op::EnergyToHandFrom(..) => (chosen(f.target), 2),
+        // Cards discarded so far, of the most the coins allow.
+        Op::DiscardEnergyFromTimes(..) => (f.count, f.times.unwrap_or(0).min(u8::MAX as u16) as u8),
         Op::AttachFromDiscard { max, .. } => (chosen(f.target) + f.count, 1 + max),
         // A Pokémon, then its card, for each target.
         Op::AttachToEach { targets, .. } => (f.chosen.len() as u8 + f.count, 2 * targets),

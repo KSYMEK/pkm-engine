@@ -7,7 +7,7 @@ use pkm_engine::effects::PromptKind;
 use pkm_engine::game::Game;
 use pkm_engine::observe::effect_prompt;
 use pkm_engine::state::{Decision, EventKind, GameResult, InPlay, Slot};
-use pkm_engine::testing::{logged, print};
+use pkm_engine::testing::{coin_seed, logged, print};
 
 use crate::common::{
     attack_theirs, charmander, choose_slot, damage_on, dragapult, fezandipiti, froakie, kangaskhan,
@@ -596,4 +596,72 @@ fn team_rocket_sneasel_snipes_per_counter() {
     game.step(&Action::Attack(1)).unwrap();
     assert_eq!(game.state.turn, 4);
     assert_eq!(damage_on(&game, 1, Slot::Active), 0);
+}
+
+#[test]
+fn reversing_gust_shuffles_a_chosen_pokemon_into_their_deck() {
+    // Shiftry MEG 15 Reversing Gust (0, [G]): on heads 1 of their Pokémon, Active or Benched,
+    // and everything on it, goes into their deck.
+    let shiftry = print("MEG", "15");
+    let mut hurt = with_energy(charmander(), &[Water]);
+    hurt.damage = 30;
+    let mut s = setup(with_energy(shiftry, &[EnergyType::Grass]), hurt);
+    s.players[1].bench = vec![InPlay::new(froakie(), 0)];
+    let heads = coin_seed(&s, &Action::Attack(0), true);
+    let tails = coin_seed(&s, &Action::Attack(0), false);
+
+    // Heads: every Pokémon of theirs may be chosen.
+    let mut game = Game::from_state(s.clone(), heads);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(
+        game.legal_actions(),
+        vec![
+            choose_slot(Side::Theirs, Slot::Active),
+            choose_slot(Side::Theirs, Slot::Bench(0))
+        ]
+    );
+    assert_eq!(
+        effect_prompt(&game.state).map(|p| p.kind),
+        Some(PromptKind::Heal)
+    );
+    // The Active leaves with its Energy; the deck is shuffled; they promote the Benched one.
+    game.step(&choose_slot(Side::Theirs, Slot::Active)).unwrap();
+    assert!(game.state.players[1].active.is_none());
+    assert_eq!(game.state.players[1].deck.len(), 12);
+    assert!(game.state.players[1].discard.is_empty());
+    assert_eq!(logged(&game, EventKind::Shuffle), vec![(1, None, 0)]);
+    assert_eq!(
+        game.state.pending.last().unwrap().decision,
+        Decision::PromoteActive
+    );
+    assert!(game.state.result.is_none());
+
+    // A Benched Pokémon: the Active stays.
+    let mut game = Game::from_state(s.clone(), heads);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&choose_slot(Side::Theirs, Slot::Bench(0)))
+        .unwrap();
+    assert!(game.state.players[1].bench.is_empty());
+    // They drew 1 for their turn.
+    assert_eq!(game.state.players[1].deck.len(), 10);
+    assert_eq!(damage_on(&game, 1, Slot::Active), 30);
+    assert_eq!(game.state.turn, 4);
+
+    // Tails: nothing happens.
+    let mut game = Game::from_state(s.clone(), tails);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.state.players[1].deck.len(), 9);
+    assert_eq!(game.state.turn, 4);
+
+    // Their only Pokémon shuffled away: they have none left and lose.
+    let mut alone = s;
+    alone.players[1].bench.clear();
+    let mut game = Game::from_state(alone, heads);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(
+        game.legal_actions(),
+        vec![choose_slot(Side::Theirs, Slot::Active)]
+    );
+    game.step(&choose_slot(Side::Theirs, Slot::Active)).unwrap();
+    assert_eq!(game.state.result, Some(GameResult::Win(0)));
 }

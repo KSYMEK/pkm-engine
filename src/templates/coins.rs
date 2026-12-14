@@ -62,6 +62,14 @@ pub(super) fn template(key: &str, p: &[u16]) -> Option<(&'static str, Vec<Op>)> 
                 Op::ShuffleDeck,
             ],
         ),
+        // The damage is printed (Tyrantrum 160, Diglett none), the coins only count the cards.
+        (
+            "Flip a coin until you get tails. For each heads, discard the top card of your opponent's deck.",
+            [],
+        ) => (
+            "relentless_burrowing_mills_a_card_per_heads",
+            vec![dmg, Op::FlipUntilTailsHeads, Op::MillOppTimes],
+        ),
         _ => return None,
     };
     Some(found)

@@ -795,3 +795,79 @@ fn precocious_evolution_evolves_in_the_first_turn_of_the_player_who_goes_first()
             .contains(&Action::Attack(0))
     );
 }
+
+#[test]
+fn surprisingly_transform_swaps_ditto_for_a_searched_pokemon() {
+    // Ditto 30C 115 Surprisingly Transform ([C, C]): on heads a Pokémon from the deck takes
+    // Ditto's place, keeping everything on Ditto; Ditto goes into the deck, which is shuffled.
+    let ditto = print("30C", "115");
+    let mut mon = InPlay::new(ditto, 1);
+    mon.energy = vec![water(), water()];
+    mon.damage = 20;
+    mon.poisoned = true;
+    mon.ability_used_turn = [2, 0];
+    let mut s = setup(mon, InPlay::new(kangaskhan(), 0));
+    s.players[0].deck = vec![water(), dragapult(), froakie(), charmander()];
+    let heads = coin_seed(&s, &Action::Attack(0), true);
+    let tails = coin_seed(&s, &Action::Attack(0), false);
+
+    let mut game = Game::from_state(s.clone(), heads);
+    game.step(&Action::Attack(0)).unwrap();
+    // Any Pokémon of the deck, and `Done`.
+    let (cards, done) = options(&game);
+    assert_eq!(cards, sorted(vec![dragapult(), froakie(), charmander()]));
+    assert!(done);
+    game.step(&Action::ChooseCard(dragapult())).unwrap();
+    let new = game.state.players[0].active.as_ref().unwrap();
+    assert_eq!(new.cards, vec![dragapult()]);
+    assert_eq!(new.energy, vec![water(), water()]);
+    // 20 damage and 10 more from the Poison at the Checkup after the attack.
+    assert_eq!((new.damage, new.poisoned, new.turn_played), (30, true, 1));
+    assert_eq!(new.ability_used_turn, [2, 0]);
+    assert!(game.state.players[0].deck.contains(&ditto));
+    assert_eq!(game.state.players[0].deck.len(), 4);
+    assert_eq!(logged(&game, EventKind::Shuffle), vec![(0, None, 0)]);
+    assert!(game.state.effects.is_empty());
+
+    // Tails: nothing changes, nothing is shuffled.
+    let mut game = Game::from_state(s.clone(), tails);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(
+        game.state.players[0].active.as_ref().unwrap().cards,
+        vec![ditto]
+    );
+    assert!(logged(&game, EventKind::Shuffle).is_empty());
+    assert_eq!(game.state.turn, 4);
+
+    // Heads, but the player takes nothing: Ditto stays; the search still shuffles.
+    let mut game = Game::from_state(s.clone(), heads);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert_eq!(
+        game.state.players[0].active.as_ref().unwrap().cards,
+        vec![ditto]
+    );
+    assert!(!game.state.players[0].deck.contains(&ditto));
+    assert_eq!(logged(&game, EventKind::Shuffle), vec![(0, None, 0)]);
+
+    // No Pokémon in the deck: only `Done`.
+    let mut none = s.clone();
+    none.players[0].deck = vec![water(); 3];
+    let mut game = Game::from_state(none, heads);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.legal_actions(), vec![Action::Done]);
+
+    // The new Pokémon with too little HP for the damage is Knocked Out: Froakie has 60 HP.
+    let mut hurt = s;
+    hurt.players[0].active.as_mut().unwrap().damage = 60;
+    hurt.players[0].bench = vec![InPlay::new(charmander(), 0)];
+    let mut game = Game::from_state(hurt, heads);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&Action::ChooseCard(froakie())).unwrap();
+    assert_eq!(
+        logged(&game, EventKind::KnockOut),
+        vec![(0, Some(froakie()), 0)]
+    );
+    assert!(game.state.players[0].active.is_none());
+    assert_eq!(game.state.players[1].prizes.len(), 5);
+}

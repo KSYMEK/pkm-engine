@@ -947,3 +947,127 @@ fn chomp_whole_needs_their_active_to_have_no_retreat_cost() {
     let s = duel(print("CRI", "4"), &[Water; 3]);
     assert_eq!(hit(&s, 0), Some(80));
 }
+
+#[test]
+fn unrelenting_onslaught_after_another_ancient_attacked() {
+    // Koraidon SSP 116 Unrelenting Onslaught (30+, [C, C]): +150 if 1 of your other Ancient
+    // Pokémon attacked during your last turn (turn 3 now, so turn 1).
+    let koraidon = print("SSP", "116");
+    let base = || vs(koraidon, &[Water; 2], dragapult_ex());
+    let after = |card: CardId, turn: u16| {
+        let mut other = mon(card);
+        other.attacked_turn = turn;
+        benched(base(), 0, vec![other])
+    };
+    let scream_tail = print("TEF", "77");
+    assert_eq!(hit(&after(scream_tail, 1), 0), Some(180));
+    // Another Koraidon counts as well.
+    assert_eq!(hit(&after(koraidon, 1), 0), Some(180));
+    // Not an Ancient Pokémon, not during your last turn, or never.
+    assert_eq!(hit(&after(charmander(), 1), 0), Some(30));
+    assert_eq!(hit(&after(scream_tail, 2), 0), Some(30));
+    assert_eq!(hit(&after(scream_tail, 0), 0), Some(30));
+    assert_eq!(
+        hit(&benched(base(), 0, vec![mon(scream_tail)]), 0),
+        Some(30)
+    );
+    // This Pokémon itself attacking last turn does not count.
+    let mut s = base();
+    s.players[0].active.as_mut().unwrap().attacked_turn = 1;
+    assert_eq!(hit(&s, 0), Some(30));
+}
+
+#[test]
+fn conjoined_beams_needs_beldum_and_metang_on_the_bench() {
+    // Metagross JTG 63 Conjoined Beams (130+, [P, P]): +150 with Beldum and Metang on the Bench.
+    let (beldum, metang) = (print("JTG", "61"), print("JTG", "62"));
+    let base = || vs(print("JTG", "63"), &[Psychic; 2], dragapult_ex());
+    assert_eq!(
+        hit(&benched(base(), 0, vec![mon(beldum), mon(metang)]), 1),
+        Some(280)
+    );
+    // Either one alone, or neither, or other Pokémon: the printed damage.
+    assert_eq!(hit(&benched(base(), 0, vec![mon(beldum)]), 1), Some(130));
+    assert_eq!(hit(&benched(base(), 0, vec![mon(metang)]), 1), Some(130));
+    assert_eq!(
+        hit(&benched(base(), 0, vec![mon(charmander())]), 1),
+        Some(130)
+    );
+    assert_eq!(hit(&base(), 1), Some(130));
+}
+
+#[test]
+fn love_impact_counts_nidoking_anywhere_in_the_name() {
+    // Team Rocket's Nidoqueen DRI 116 Love Impact (60+, [D]): +120 with a Pokémon with "Nidoking"
+    // in its name on the Bench; "Team Rocket's Nidoking ex" is one.
+    let nidoking = print("DRI", "119");
+    let base = || vs(print("DRI", "116"), &[Darkness], dragapult_ex());
+    assert_eq!(hit(&benched(base(), 0, vec![mon(nidoking)]), 0), Some(180));
+    let nidorino = print("DRI", "118");
+    assert_eq!(hit(&benched(base(), 0, vec![mon(nidorino)]), 0), Some(60));
+    assert_eq!(hit(&base(), 0), Some(60));
+}
+
+#[test]
+fn raging_cannon_needs_every_benched_pokemon_damaged() {
+    // Drampa TEF 138 Raging Cannon (100+, [C, C, C]): +120 when all your Benched Pokémon have a
+    // damage counter; an empty Bench is not "all".
+    let base = || duel(print("TEF", "138"), &[Water; 3]);
+    let hurt = |card: CardId| {
+        let mut m = mon(card);
+        m.damage = 10;
+        m
+    };
+    let s = benched(base(), 0, vec![hurt(charmander()), hurt(froakie())]);
+    assert_eq!(hit(&s, 1), Some(220));
+    let s = benched(base(), 0, vec![hurt(charmander()), mon(froakie())]);
+    assert_eq!(hit(&s, 1), Some(100));
+    assert_eq!(hit(&base(), 1), Some(100));
+}
+
+#[test]
+fn bone_vengeance_needs_a_damaged_benched_cubone() {
+    // Marowak SCR 73 Bone Vengeance (60+, [C, C]): +120 if any Benched Cubone has damage counters.
+    let cubone = print("SCR", "72");
+    let base = || vs(print("SCR", "73"), &[Water; 2], dragapult_ex());
+    let hurt = |card: CardId| {
+        let mut m = mon(card);
+        m.damage = 10;
+        m
+    };
+    assert_eq!(hit(&benched(base(), 0, vec![hurt(cubone)]), 1), Some(180));
+    // Another Cubone printing is Cubone too; one damaged is enough.
+    let other = print("JTG", "76");
+    assert_eq!(
+        hit(&benched(base(), 0, vec![mon(cubone), hurt(other)]), 1),
+        Some(180)
+    );
+    // An undamaged Cubone, or a damaged Pokémon that is not Cubone.
+    assert_eq!(hit(&benched(base(), 0, vec![mon(cubone)]), 1), Some(60));
+    assert_eq!(
+        hit(&benched(base(), 0, vec![hurt(charmander())]), 1),
+        Some(60)
+    );
+    assert_eq!(hit(&base(), 1), Some(60));
+}
+
+#[test]
+fn masters_punch_needs_a_damaged_benched_pancham() {
+    // Pangoro ASC 140 Master's Punch (80+, [D, D, C]): +120 if any Benched Pancham has damage
+    // counters.
+    let pancham = print("SCR", "85");
+    let cost = [Darkness, Darkness, Water];
+    let base = || vs(print("ASC", "140"), &cost, dragapult_ex());
+    let hurt = |card: CardId| {
+        let mut m = mon(card);
+        m.damage = 20;
+        m
+    };
+    assert_eq!(hit(&benched(base(), 0, vec![hurt(pancham)]), 1), Some(200));
+    assert_eq!(hit(&benched(base(), 0, vec![mon(pancham)]), 1), Some(80));
+    assert_eq!(
+        hit(&benched(base(), 0, vec![hurt(charmander())]), 1),
+        Some(80)
+    );
+    assert_eq!(hit(&base(), 1), Some(80));
+}

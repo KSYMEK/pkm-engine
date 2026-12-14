@@ -3,7 +3,7 @@
 //! (`Trigger::OnKnockedOutCards`).
 
 use crate::common::*;
-use pkm_engine::actions::Action;
+use pkm_engine::actions::{Action, Side};
 use pkm_engine::cards::EnergyType::{
     Darkness, Fighting, Fire, Grass, Lightning, Metal, Psychic, Water,
 };
@@ -680,4 +680,65 @@ fn bring_down_the_axe_knocks_out_a_pokemon_with_special_energy() {
     let game = attack(duel(axe(), target), 0);
     assert!(logged(&game, EventKind::KnockOut).is_empty());
     assert!(game.state.players[1].active.is_some());
+}
+
+#[test]
+fn swinging_sphene_knocks_out_a_basic_pokemon_by_coin() {
+    // Alolan Exeggutor ex SSP 133 Swinging Sphene (0, [G, W, F]): heads Knocks Out their Active
+    // Basic Pokémon, tails 1 of their Benched Basic Pokémon.
+    let sphene = || with_energy(print("SSP", "133"), &[Grass, Water, Fighting]);
+    let abra_kadabra = || evolved(&[print("MEG", "54"), print("MEG", "55")], &[]);
+    let mut s = setup(sphene(), mon(charmander()));
+    s.players[1].bench = vec![mon(froakie()), abra_kadabra(), mon(froakie())];
+    let heads = coin_seed(&s, &Action::Attack(1), true);
+    let tails = coin_seed(&s, &Action::Attack(1), false);
+
+    // Heads: the Basic Active goes, with the normal Prize card.
+    let mut game = Game::from_state(s.clone(), heads);
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(kos(&game), 1);
+    assert!(game.state.players[1].active.is_none());
+    assert_eq!(game.state.players[1].bench.len(), 3);
+    assert_eq!(prizes_taken(&game, 0), vec![1]);
+    assert!(logged(&game, EventKind::Damage).is_empty());
+    assert_eq!(game.state.ko_by_attack, [false, false]);
+
+    // Tails: the Benched Basic Pokémon are the options (not the evolved one); the chosen one goes.
+    let mut game = Game::from_state(s.clone(), tails);
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(
+        game.legal_actions(),
+        vec![
+            choose_slot(Side::Theirs, Slot::Bench(0)),
+            choose_slot(Side::Theirs, Slot::Bench(2))
+        ]
+    );
+    game.step(&choose_slot(Side::Theirs, Slot::Bench(2)))
+        .unwrap();
+    assert_eq!(kos(&game), 1);
+    assert_eq!(game.state.players[1].bench.len(), 2);
+    assert!(game.state.players[1].active.is_some());
+    assert_eq!(prizes_taken(&game, 0), vec![1]);
+
+    // Heads against an Active that is not Basic: nothing happens.
+    let mut s2 = s.clone();
+    s2.players[1].active = Some(abra_kadabra());
+    let mut game = Game::from_state(s2, heads);
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(kos(&game), 0);
+    assert_eq!(game.state.players[1].bench.len(), 3);
+    assert_eq!(game.state.turn, 4);
+    // Tails with no Benched Basic Pokémon: nothing is asked and nothing happens.
+    let mut s3 = s.clone();
+    s3.players[1].bench = vec![abra_kadabra()];
+    let mut game = Game::from_state(s3, tails);
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(kos(&game), 0);
+    assert_eq!(game.state.turn, 4);
+    // An effect shield on the Active stops heads (Mist Energy).
+    let mut s4 = s;
+    s4.players[1].active.as_mut().unwrap().energy = vec![mist()];
+    let mut game = Game::from_state(s4, heads);
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(kos(&game), 0);
 }

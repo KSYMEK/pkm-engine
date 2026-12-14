@@ -394,6 +394,8 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         | Op::DiscardBenchToLimit
         | Op::MarkChosen { .. }
         | Op::ShuffleOppBenchedIntoDeck
+        | Op::ShuffleOppIntoDeck(_)
+        | Op::KnockOutChosen(_)
         | Op::SwitchHealEx(_)
         | Op::SwitchMoveEnergy(_)
         | Op::ScoopUpChosen
@@ -412,6 +414,7 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         | Op::DrawUntil { .. } => hand::options(state, f, op),
         Op::HeldSearch { .. }
         | Op::Search { .. }
+        | Op::SearchTimes { .. }
         | Op::SearchEach(_)
         | Op::LookTopTakeOne(_)
         | Op::SearchNamedLikeOpp
@@ -432,6 +435,7 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         | Op::MoveEnergyToOne { .. }
         | Op::HeldAttachTo(_)
         | Op::DiscardEnergyFrom(..)
+        | Op::DiscardEnergyFromTimes(..)
         | Op::HeldAttachAny { .. }
         | Op::HeldAttachToOne { .. }
         | Op::AttachFromDiscard { .. }
@@ -499,6 +503,7 @@ pub fn deck_search_owner(state: &State) -> Option<usize> {
         Op::Search {
             zone: Zone::Deck, ..
         }
+        | Op::SearchTimes { .. }
         | Op::SearchEach(_)
         | Op::SearchNamedLikeOpp
         | Op::EvolveFromDeck(_)
@@ -603,6 +608,7 @@ pub fn effect_prompt(state: &State) -> Option<EffectPrompt> {
         | Op::DiscardBenchToLimit => board::prompt(state, f, op),
         Op::AttachFromHand { .. }
         | Op::DiscardEnergyFrom(..)
+        | Op::DiscardEnergyFromTimes(..)
         | Op::AttachFromDiscard { .. }
         | Op::AttachToEach { .. }
         | Op::MayDiscardEnergyFromMine(_)
@@ -621,7 +627,7 @@ pub fn effect_prompt(state: &State) -> Option<EffectPrompt> {
         | Op::DiscardEnergyFromHealed
         | Op::EnergyToHandFrom(..)
         | Op::OppEnergyToHand(_) => attach::prompt(f, op),
-        Op::Search { .. } | Op::SearchEach(_) => deck::prompt(f, op),
+        Op::Search { .. } | Op::SearchTimes { .. } | Op::SearchEach(_) => deck::prompt(f, op),
         Op::DamageTo { .. }
         | Op::DamageToPer { .. }
         | Op::DamageToFlips { .. }
@@ -858,6 +864,7 @@ fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
         | Op::HeldToDiscard
         | Op::HeldAllToHand
         | Op::MillOpp(_)
+        | Op::MillOppTimes
         | Op::DiscardDeckTop
         | Op::DiscardTopTimes(..)
         | Op::LookTop(_)
@@ -917,6 +924,7 @@ fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
         | Op::FlipCoins { .. }
         | Op::FlipCoinsTimes(_)
         | Op::FlipUntilTailsTimes
+        | Op::FlipUntilTailsHeads
         | Op::DamageEach { .. }
         | Op::DamageFlipEach(_)
         | Op::Times(_)
@@ -945,6 +953,7 @@ fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
         | Op::ReturnThisToHand
         | Op::DiscardStadium
         | Op::KnockOut(_)
+        | Op::SwapThisWithHeld
         | Op::SwitchThisToActive
         | Op::RecoverThis
         | Op::InflictActives { .. }
@@ -1332,6 +1341,7 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
         ) => hand::apply(state, owner, op, action),
         (
             Op::Search { .. }
+            | Op::SearchTimes { .. }
             | Op::SearchEach(_)
             | Op::HeldSearch { .. }
             | Op::HeldOneToHand
@@ -1358,6 +1368,8 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             | Op::DiscardToolSpecialOrStadium
             | Op::MarkChosen { .. }
             | Op::ShuffleOppBenchedIntoDeck
+            | Op::ShuffleOppIntoDeck(_)
+            | Op::KnockOutChosen(_)
             | Op::SwitchHealEx(_)
             | Op::SwitchMoveEnergy(_)
             | Op::ScoopUpChosen
@@ -1370,6 +1382,7 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             Op::AttachFromHand { .. }
             | Op::HeldAttachTo(_)
             | Op::DiscardEnergyFrom(..)
+            | Op::DiscardEnergyFromTimes(..)
             | Op::AttachFromDiscard { .. }
             | Op::AttachToEach { .. }
             | Op::DiscardEnergyThis { .. }

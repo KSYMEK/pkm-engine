@@ -22,6 +22,10 @@ const HIDERS: Count = Count::InZone(
     Filter::AbilityNamed("Hide 'n' Sneak"),
 );
 
+/// The owner's Benched Beldum and Metang (Metagross's Conjoined Beams).
+const BENCHED_BELDUM: Count = Count::Pokemon(Target::MyBench, Filter::NamePrefix("Beldum"));
+const BENCHED_METANG: Count = Count::Pokemon(Target::MyBench, Filter::NamePrefix("Metang"));
+
 pub(super) fn add_all(m: &mut Table) {
     // Elgyem
     add(
@@ -1931,6 +1935,186 @@ pub(super) fn add_all(m: &mut Table) {
                 n: u8::MAX,
                 to: Target::MyBench,
             },
+        ]),
+    );
+
+    // Lugia ex: Hyper Whirlpool. The coins come after the damage: it is printed, not per heads.
+    add(
+        m,
+        "hyper_whirlpool_discards_an_energy_per_heads",
+        "Flip a coin until you get tails. For each heads, discard an Energy from your opponent's Active Pokémon.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::FlipUntilTailsHeads,
+            Op::DiscardEnergyFromTimes(Target::OppActive, Filter::Energy),
+        ]),
+    );
+    // Gholdengo: All-You-Can-Grab. The deck is shuffled also after no heads.
+    add(
+        m,
+        "all_you_can_grab_searches_a_card_per_heads",
+        "Flip a coin until you get tails. Search your deck for a number of cards up to the number of heads and put them into your hand. Then, shuffle your deck.",
+        attack(vec![
+            Op::FlipUntilTailsTimes,
+            Op::AttackDamage,
+            Op::SearchTimes {
+                filter: Filter::Any,
+                dest: Dest::Hand,
+            },
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Alolan Exeggutor ex: Swinging Sphene (each coin result is one op)
+    add(
+        m,
+        "swinging_sphene_knocks_out_a_basic_pokemon_by_coin",
+        "Flip a coin. If heads, Knock Out your opponent's Active Basic Pokémon. If tails, Knock Out 1 of your opponent's Benched Basic Pokémon.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::FlipBranch { heads: 1, tails: 1 },
+            Op::KnockOut(Target::OppActiveBasic),
+            Op::KnockOutChosen(Target::OppBenchBasic),
+        ]),
+    );
+    // Shiftry: Reversing Gust
+    add(
+        m,
+        "reversing_gust_shuffles_a_chosen_pokemon_into_their_deck",
+        "Flip a coin. If heads, choose 1 of your opponent's Pokémon. Shuffle that Pokémon and all attached cards into their deck.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::FlipOrStop,
+            Op::ShuffleOppIntoDeck(Target::OppAny),
+        ]),
+    );
+    // Ditto: Surprisingly Transform
+    add(
+        m,
+        "surprisingly_transform_swaps_ditto_for_a_searched_pokemon",
+        "Flip a coin. If heads, search your deck for a Pokémon and switch it with this Pokémon. Any attached cards, damage counters, Special Conditions, turns in play, and any other effects remain on the new Pokémon. If you switched a Pokémon in this way, put this card into your deck. Then, shuffle your deck.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::FlipOrStop,
+            search(Zone::Deck, Filter::Pokemon, 1, Dest::Held),
+            Op::SwapThisWithHeld,
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Floragato: Magical Leaf
+    add(
+        m,
+        "magical_leaf_heals_thirty_on_heads",
+        "Flip a coin. If heads, this attack does 30 more damage, and heal 30 damage from this Pokémon.",
+        attack(vec![
+            Op::FlipCoins { coins: 1, per: 30 },
+            Op::AttackDamage,
+            Op::StopUnless(Cond::BonusAdded),
+            Op::Heal {
+                amount: 30,
+                target: Target::This,
+            },
+        ]),
+    );
+    // Scream Tail: Supportive Singing
+    add(
+        m,
+        "supportive_singing_heals_a_benched_ancient_pokemon",
+        "Heal 100 damage from 1 of your Benched Ancient Pokémon.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::HealChosen {
+                amount: 100,
+                target: Target::MyBenchSubtype("Ancient"),
+                recover: false,
+                energy_to_hand: false,
+            },
+        ]),
+    );
+    // Koraidon: Unrelenting Onslaught
+    add(
+        m,
+        "unrelenting_onslaught_after_another_ancient_attacked",
+        "If 1 of your other Ancient Pokémon used an attack during your last turn, this attack does 150 more damage.",
+        attack(vec![
+            Op::BonusDamage(
+                150,
+                Cond::OtherAttackedLastTurn(Filter::HasSubtype("Ancient")),
+            ),
+            Op::AttackDamage,
+        ]),
+    );
+    // Metagross: Conjoined Beams
+    add(
+        m,
+        "conjoined_beams_needs_beldum_and_metang_on_the_bench",
+        "If Beldum and Metang are on your Bench, this attack does 150 more damage.",
+        attack(vec![
+            Op::BonusDamage(
+                150,
+                Cond::All(&[
+                    Cond::CountAtLeast(BENCHED_BELDUM, 1),
+                    Cond::CountAtLeast(BENCHED_METANG, 1),
+                ]),
+            ),
+            Op::AttackDamage,
+        ]),
+    );
+    // Team Rocket's Nidoqueen: Love Impact
+    add(
+        m,
+        "love_impact_counts_nidoking_anywhere_in_the_name",
+        "If a Pokémon that has \"Nidoking\" in its name is on your Bench, this attack does 120 more damage.",
+        attack(vec![
+            Op::BonusDamage(
+                120,
+                Cond::CountAtLeast(
+                    Count::Pokemon(Target::MyBench, Filter::NameContains("Nidoking")),
+                    1,
+                ),
+            ),
+            Op::AttackDamage,
+        ]),
+    );
+    // Drampa: Raging Cannon
+    add(
+        m,
+        "raging_cannon_needs_every_benched_pokemon_damaged",
+        "If all of your Benched Pokémon have at least 1 damage counter on them, this attack does 120 more damage.",
+        attack(vec![
+            Op::BonusDamage(120, Cond::AllBenchDamaged),
+            Op::AttackDamage,
+        ]),
+    );
+    // Marowak: Bone Vengeance
+    add(
+        m,
+        "bone_vengeance_needs_a_damaged_benched_cubone",
+        "If any of your Benched Cubone have any damage counters on them, this attack does 120 more damage.",
+        attack(vec![
+            Op::BonusDamage(
+                120,
+                Cond::CountAtLeast(
+                    Count::Pokemon(Target::MyBenchDamaged, Filter::NamePrefix("Cubone")),
+                    1,
+                ),
+            ),
+            Op::AttackDamage,
+        ]),
+    );
+    // Pangoro: Master's Punch
+    add(
+        m,
+        "masters_punch_needs_a_damaged_benched_pancham",
+        "If any of your Benched Pancham have any damage counters on them, this attack does 120 more damage.",
+        attack(vec![
+            Op::BonusDamage(
+                120,
+                Cond::CountAtLeast(
+                    Count::Pokemon(Target::MyBenchDamaged, Filter::NamePrefix("Pancham")),
+                    1,
+                ),
+            ),
+            Op::AttackDamage,
         ]),
     );
 }

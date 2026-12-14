@@ -1055,3 +1055,39 @@ fn fruity_aroma_looks_privately_and_reveals_what_it_takes() {
     let theirs = game.observe(1);
     assert_eq!(reveals(&theirs.events), vec![token(froakie())]);
 }
+
+#[test]
+fn all_you_can_grab_search_is_private_to_its_owner() {
+    // Gholdengo MEG 99: after the coins the owner searches their deck; only they see the
+    // candidates, and the other player sees the same whatever the deck holds.
+    let gholdengo = print("MEG", "99");
+    let state = |deck: Vec<CardId>| {
+        let mut s = observe_base(3);
+        let mut mon = InPlay::new(gholdengo, 0);
+        mon.energy = vec![energy(EnergyType::Water)];
+        s.players[0].active = Some(mon);
+        s.players[0].deck = deck;
+        s
+    };
+    let water = energy(EnergyType::Water);
+    let hit = state(vec![water, charmeleon(), froakie()]);
+    let seed = (0..64)
+        .find(|&seed| {
+            let mut game = Game::from_state(hit.clone(), seed);
+            game.step(&Action::Attack(0)).unwrap();
+            deck_search_owner(&game.state).is_some()
+        })
+        .expect("a seed with heads");
+    let mut a = Game::from_state(hit, seed);
+    a.step(&Action::Attack(0)).unwrap();
+    let mut b = Game::from_state(state(vec![water; 3]), seed);
+    b.step(&Action::Attack(0)).unwrap();
+    assert_eq!(deck_search_owner(&a.state), Some(0));
+    assert_eq!(deck_search_owner(&b.state), Some(0));
+    let (mine, theirs) = (a.observe(0), a.observe(1));
+    let mut found = [token(water), token(charmeleon()), token(froakie())];
+    found.sort();
+    assert_eq!(mine.choices[..4], [found[0], found[1], found[2], 0]);
+    assert_eq!(theirs.choices, [0; 64]);
+    assert_eq!(a.observe(1), b.observe(1));
+}

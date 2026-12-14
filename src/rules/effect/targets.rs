@@ -17,7 +17,7 @@ pub(super) fn target_slots(
         Target::This | Target::Any | Target::BothActive | Target::Attacker => {
             panic!("{target:?} is never a choice")
         }
-        Target::OppActive => (Side::Theirs, 1 - owner, true, false),
+        Target::OppActive | Target::OppActiveBasic => (Side::Theirs, 1 - owner, true, false),
         Target::OppAny => (Side::Theirs, 1 - owner, true, true),
         Target::OppBench
         | Target::OppBenchEx
@@ -42,7 +42,9 @@ pub(super) fn target_slots(
         Target::MyBench
         | Target::MyBenchOfType(_)
         | Target::MyBenchNamed(_)
-        | Target::MyBenchOfTypeExcept(..) => (Side::Mine, owner, false, true),
+        | Target::MyBenchOfTypeExcept(..)
+        | Target::MyBenchDamaged
+        | Target::MyBenchSubtype(_) => (Side::Mine, owner, false, true),
     };
     let p = &state.players[player];
     let mut slots = Vec::new();
@@ -57,9 +59,12 @@ pub(super) fn target_slots(
         keep(mon)
             && (target != Target::MyStage2 || mon.top().stage() == Some(Stage::Stage2))
             && (target != Target::OppBenchEx || mon.top().has_subtype("ex"))
-            && (target != Target::OppBenchBasic || passive::plays_as_basic(mon))
-            && (!matches!(target, Target::OppAnyDamaged | Target::OppBenchDamaged)
-                || mon.damage > 0)
+            && (!matches!(target, Target::OppBenchBasic | Target::OppActiveBasic)
+                || passive::plays_as_basic(mon))
+            && (!matches!(
+                target,
+                Target::OppAnyDamaged | Target::OppBenchDamaged | Target::MyBenchDamaged
+            ) || mon.damage > 0)
             && (target != Target::MyBasic || passive::plays_as_basic(mon))
             && (target != Target::MyEvolution
                 || matches!(mon.top().stage(), Some(Stage::Stage1 | Stage::Stage2)))
@@ -87,6 +92,7 @@ pub(super) fn target_slots(
                 }
                 Target::MySubtype(s) => mon.top().has_subtype(s),
                 Target::MyWithTool(name) => mon.tool.is_some_and(|t| card(t).name == name),
+                Target::MyBenchSubtype(subtype) => mon.top().has_subtype(subtype),
                 _ => true,
             }
     });

@@ -51,6 +51,11 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             let slots = target_slots(state, f.owner, Target::OppBench, |_| true);
             slot_actions(reachable(state, f, slots))
         }
+        // Any Pokémon of the target the attack's effects reach.
+        Op::ShuffleOppIntoDeck(t) | Op::KnockOutChosen(t) if f.count == 0 => {
+            let slots = target_slots(state, f.owner, t, |_| true);
+            slot_actions(reachable(state, f, slots))
+        }
         Op::SwitchMine(t) if f.count == 0 => {
             slot_actions(target_slots(state, f.owner, t, |_| true))
         }
@@ -202,6 +207,24 @@ fn shuffle_this_into_deck(state: &mut State, rng: &mut ChaCha8Rng, owner: usize)
     me.deck.extend(mon.energy);
     me.deck.extend(mon.tool);
     shuffle_deck(state, rng, owner);
+}
+
+/// The held Pokémon card takes the place of this Pokémon's top card; the old card goes into the
+/// deck (a `ShuffleDeck` follows). Everything else on the Pokémon stays. Nothing happens when
+/// no card is held.
+fn swap_this_with_held(state: &mut State, owner: usize) {
+    let f = frame(state);
+    let slot = this_slot(f);
+    let Some(new) = f.held.pop() else {
+        return;
+    };
+    let mon = state.players[owner]
+        .slot_mut(slot)
+        .expect("this Pokémon is in play");
+    let old = mem::replace(mon.cards.last_mut().expect("a stack is never empty"), new);
+    state.players[owner].deck.push(old);
+    // The new card is on the board now, so both players see it.
+    push_event(state, public_event(EventKind::Reveal, owner, Some(new), 0));
 }
 
 /// Each of the opponent's evolved Pokémon the effect reaches loses its top card into their deck
@@ -404,10 +427,11 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
                 }
             }
         }
+        Op::SwapThisWithHeld => swap_this_with_held(state, owner),
         Op::KnockOut(target) => {
             let (player, slot) = match target {
                 Target::This => (owner, this_slot(frame(state))),
-                Target::OppActive => (1 - owner, Slot::Active),
+                Target::OppActive | Target::OppActiveBasic => (1 - owner, Slot::Active),
                 Target::Attacker => match attacker_slot(state, owner) {
                     Some(found) => found,
                     None => return,
@@ -418,7 +442,9 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
             let Some(mon) = state.players[player].slot(slot) else {
                 return;
             };
-            if blocked(state, f, player, slot) {
+            if blocked(state, f, player, slot)
+                || (target == Target::OppActiveBasic && !passive::plays_as_basic(mon))
+            {
                 return;
             }
             let hp = passive::max_hp(state, mon);
@@ -564,16 +590,27 @@ pub(super) fn apply(
             discard_tool(state, side_player(*side, owner), *slot);
             frame(state).count += 1;
         }
+        (Op::KnockOutChosen(_), Action::ChooseSlot { side, slot }) => {
+            // Like `Op::KnockOut`: damage equal to its max HP; the Knock Out resolves after the frame.
+            let p = side_player(*side, owner);
+            let mon = state.players[p]
+                .slot(*slot)
+                .expect("the chosen Pokémon is in play");
+            let hp = passive::max_hp(state, mon);
+            state.players[p].slot_mut(*slot).expect("in play").damage = hp;
+            next_op(state);
+        }
         (
-            Op::ShuffleOppBenchedIntoDeck,
-            Action::ChooseSlot {
-                slot: Slot::Bench(i),
-                ..
-            },
+            Op::ShuffleOppBenchedIntoDeck | Op::ShuffleOppIntoDeck(_),
+            Action::ChooseSlot { slot, .. },
         ) => {
             // The Pokémon and every card on it, like `shuffle_this_into_deck`.
             let opp = 1 - owner;
-            let mon = state.players[opp].bench.remove(*i as usize);
+            let mon = match slot {
+                Slot::Active => state.players[opp].active.take(),
+                Slot::Bench(i) => Some(state.players[opp].bench.remove(*i as usize)),
+            };
+            let mon = mon.expect("the chosen Pokémon is in play");
             let deck = &mut state.players[opp].deck;
             deck.extend(mon.cards);
             deck.extend(mon.energy);

@@ -37,6 +37,25 @@ pub(super) fn holds(state: &State, owner: usize, source: &Source, cond: Cond) ->
     let (me, opp) = (&state.players[owner], &state.players[1 - owner]);
     match cond {
         Cond::AllInPlay(f) => in_play(me).iter().all(|m| fits(f, m.top_card())),
+        Cond::All(conds) => conds.iter().all(|&c| holds(state, owner, source, c)),
+        Cond::AllBenchDamaged => !me.bench.is_empty() && me.bench.iter().all(|m| m.damage > 0),
+        Cond::BonusAdded => state.effects.last().is_some_and(|f| f.bonus > 0),
+        // `attacked_turn` 0 is "never"; the owner's last turn was two turns ago.
+        Cond::OtherAttackedLastTurn(f) => {
+            let this = match source {
+                Source::Ability { slot, .. } => *slot,
+                _ => Slot::Active,
+            };
+            let bench = (0..me.bench.len()).map(|i| Slot::Bench(i as u8));
+            once(Slot::Active).chain(bench).any(|slot| {
+                let attacked =
+                    |m: &InPlay| m.attacked_turn > 0 && m.attacked_turn + 2 == state.turn;
+                slot != this
+                    && me
+                        .slot(slot)
+                        .is_some_and(|m| attacked(m) && fits(f, m.top_card()))
+            })
+        }
         Cond::KoNamedLastTurn(prefix) => state.ko_cards_last[owner]
             .iter()
             .any(|&c| card(c).name.starts_with(prefix)),
@@ -252,6 +271,10 @@ pub(super) fn counted(
             let with = in_play(me).into_iter().filter(|m| m.top().has_subtype(s));
             with.map(|m| (owner, m)).collect()
         }
+        Target::MyBenchDamaged => {
+            let damaged = me.bench.iter().filter(|m| m.damage > 0);
+            damaged.map(|m| (owner, m)).collect()
+        }
         other => panic!("{other:?} is not counted"),
     }
 }
@@ -418,6 +441,7 @@ fn count_more(state: &State, owner: usize, source: &Source, c: Count) -> u16 {
                 | Filter::Stage1
                 | Filter::Stage2
                 | Filter::NamePrefix(_)
+                | Filter::NameContains(_)
                 | Filter::HasSubtype(_) => fits(f, m.top_card()),
                 other => panic!("{other:?} is not counted for Pokémon"),
             };

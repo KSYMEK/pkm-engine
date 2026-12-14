@@ -14,10 +14,26 @@ use crate::cards::{CardId, card};
 use crate::effects::{Dest, Filter, Op, Zone};
 use crate::state::{EventKind, InPlay, Source, State, private_event};
 
+/// `SearchTimes` as the `Search` it stands for: up to the frame's `times` cards from the deck
+/// (none when unset). Any other op stays as it is.
+fn plain(f: &EffectFrame, op: Op) -> Op {
+    match op {
+        Op::SearchTimes { filter, dest } => Op::Search {
+            zone: Zone::Deck,
+            filter,
+            max: f.times.unwrap_or(0).min(u8::MAX as u16) as u8,
+            dest,
+            distinct_types: false,
+            up_to: true,
+        },
+        other => other,
+    }
+}
+
 /// Options of a deck choice op right now.
 pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
     let me = &state.players[f.owner];
-    match op {
+    match plain(f, op) {
         // The cards looked at wait in `held`; only the owner decides, and may take none.
         Op::HeldSearch {
             filter, max, dest, ..
@@ -108,15 +124,10 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
                 discard_card(state, owner, c);
             }
         }
-        Op::MillOpp(n) => {
-            let opp = 1 - owner;
-            for _ in 0..n {
-                let Some(c) = state.players[opp].take_top() else {
-                    break;
-                };
-                state.players[opp].discard.push(c);
-                push_event(state, public_event(EventKind::Discard, opp, Some(c), 0));
-            }
+        Op::MillOpp(n) => mill_opp(state, owner, n as u16),
+        Op::MillOppTimes => {
+            let n = frame(state).times.unwrap_or(0);
+            mill_opp(state, owner, n);
         }
         Op::DiscardDeckTop => {
             let top = state.players[owner].take_top();
@@ -231,8 +242,22 @@ pub(super) fn put_last_held_on_top(state: &mut State, owner: usize) {
     }
 }
 
+/// The top `n` cards of the opponent's deck go to their discard pile (fewer when it runs out).
+fn mill_opp(state: &mut State, owner: usize, n: u16) {
+    let opp = 1 - owner;
+    for _ in 0..n {
+        let Some(c) = state.players[opp].take_top() else {
+            break;
+        };
+        state.players[opp].discard.push(c);
+        push_event(state, public_event(EventKind::Discard, opp, Some(c), 0));
+    }
+}
+
 /// An answer to a deck choice op.
 pub(super) fn apply(state: &mut State, owner: usize, source: Source, op: Op, action: &Action) {
+    // `SearchTimes` takes cards like `Search` does; only its `max` (read by `options`) differs.
+    let op = plain(frame(state), op);
     match (op, action) {
         (Op::Search { zone: z, dest, .. }, Action::ChooseCard(c)) => {
             take(state, owner, z, *c);
@@ -361,7 +386,7 @@ pub(super) fn apply(state: &mut State, owner: usize, source: Source, op: Op, act
 
 /// (Choices made, most choices) of a deck choice op.
 pub(super) fn prompt(f: &EffectFrame, op: Op) -> (u8, u8) {
-    match op {
+    match plain(f, op) {
         Op::Search { max: n, .. } => (f.count, n),
         Op::SearchEach(filters) => (f.count.count_ones() as u8, filters.len() as u8),
         _ => (0, 1),

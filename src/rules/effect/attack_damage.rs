@@ -250,7 +250,8 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
             let heads = flip_coins(state, rng, owner, coins);
             frame(state).times = Some(heads);
         }
-        Op::FlipUntilTailsTimes => {
+        // `FlipUntilTailsHeads` counts the same heads, but stands after the damage.
+        Op::FlipUntilTailsTimes | Op::FlipUntilTailsHeads => {
             let mut heads = 0;
             while flip_coin(state, rng, owner) {
                 heads += 1;
