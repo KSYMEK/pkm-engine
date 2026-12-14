@@ -1057,6 +1057,17 @@ fn plentiful_pollen_takes_2_more_prizes_if_the_defending_pokemon_is_knocked_out_
     shielded.energy = vec![mist_energy()];
     let game = pollen(shielded, mon(froakie()));
     assert!(markers(&game).is_empty());
+
+    // Any Knock Out of it during that turn counts: Dusknoir SFA 20's Cursed Blast (13 counters,
+    // an Ability) from my Bench, 1 + 2 Prize cards. Dusknoir is Knocked Out too: 1 for them.
+    let mut game = pollen(mon(froakie()), mon(froakie()));
+    end_turn(&mut game);
+    game.state.players[0].bench.push(mon(print("SFA", "20")));
+    game.step(&use_ability(Slot::Bench(1))).unwrap();
+    game.step(&theirs(Slot::Active)).unwrap();
+    assert_eq!(logged(&game, EventKind::KnockOut).len(), 2);
+    assert_eq!(prizes_taken(&game, 0), vec![3]);
+    assert_eq!(prizes_taken(&game, 1), vec![1]);
 }
 
 #[test]

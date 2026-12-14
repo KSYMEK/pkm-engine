@@ -19,13 +19,24 @@ use crate::state::{
     public_event, push_event,
 };
 
-/// Prize cards the Knocked Out Pokémon `mon` (of `player`, at `slot`) gives. The printed value;
-/// then, only when attack damage Knocked it Out, 1 fewer for each source (each of its Tools,
-/// the owner's Ability, the Stadium) and 1 more for each of: the attacker's Ability, Briar
+/// Prize cards the Knocked Out Pokémon `mon` (of `player`, at `slot`) gives. The printed value and
+/// Ribombee's Plentiful Pollen (any Knock Out); then, only when attack damage Knocked it Out, 1
+/// fewer for each source (each of its Tools, the owner's Ability, the Stadium) and 1 more for
+/// each of: the attacker's Ability, Briar
 /// (`TurnFlags::tera_extra_prize`: damaged in the Active Spot, by a Tera attacker) and Unown's Mysterious Signal
 /// (`TurnFlags::attack_extra_prize`), never below 0; "can't take any" gives 0.
 fn prizes_for(state: &State, player: usize, slot: Slot, mon: &InPlay, legacy: bool) -> usize {
-    let base = mon.top().prize_value as usize;
+    // Ribombee's Plentiful Pollen: its marker on the Knocked Out Pokémon, for this turn, whatever
+    // Knocked it Out.
+    // ponytail: a Knock Out at the Pokémon Checkup right after that turn counts too (the marker
+    // lives until the next turn starts); a between-turns flag if it matters
+    let marked: u8 = now(mon, state.turn)
+        .map(|k| match k {
+            MarkerKind::ExtraPrizes(n) => n,
+            _ => 0,
+        })
+        .sum();
+    let base = mon.top().prize_value as usize + marked as usize;
     if !mon.hit_by_attack {
         return base;
     }
@@ -73,14 +84,7 @@ fn prizes_for(state: &State, player: usize, slot: Slot, mon: &InPlay, legacy: bo
     {
         fewer += 1;
     }
-    // Ribombee's Plentiful Pollen: its marker on the Knocked Out Pokémon, for this turn.
-    let marked: u8 = now(mon, state.turn)
-        .map(|k| match k {
-            MarkerKind::ExtraPrizes(n) => n,
-            _ => 0,
-        })
-        .sum();
-    let mut more = marked as usize;
+    let mut more = 0;
     if let Some((p, s, _)) = attacker
         && passive::plays_as_basic(mon)
         && passive::has_passive(state, p, s, Passive::MorePrizesVsBasic)
