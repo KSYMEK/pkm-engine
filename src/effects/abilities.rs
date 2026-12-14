@@ -2243,7 +2243,7 @@ pub(super) fn add_all(m: &mut Table) {
             ],
         ),
     );
-    // Phantump (CRI 38): Spiteful Evolution (an evolution by an effect, so no "from the hand" Ability)
+    // Phantump (CRI 38): Spiteful Evolution (the card is played from the hand to evolve)
     add(
         m,
         "phantump_evolves_itself_from_the_hand_and_takes_two_counters",

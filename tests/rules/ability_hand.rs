@@ -922,6 +922,15 @@ fn phantump_evolves_itself_from_the_hand_and_takes_two_counters() {
     assert_eq!(me.bench[0].damage, 20);
     assert_eq!(me.hand, vec![water()]);
 
+    // The card is put onto Phantump from the hand, so the evolution is "played from the hand":
+    // Team Rocket's Ampharos DRI 74 (Darkest Impulse) puts its 4 counters on it too.
+    let mut darkest = s.clone();
+    darkest.players[1].bench = vec![InPlay::new(print("DRI", "74"), 0)];
+    let mut game = Game::from_state(darkest, 1);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    game.step(&Action::ChooseCard(trevenant())).unwrap();
+    assert_eq!(game.state.players[0].bench[0].damage, 40 + 20);
+
     // No card in the hand that evolves from Phantump: not offered.
     s.players[0].hand = vec![water()];
     assert!(!can_use(&Game::from_state(s.clone(), 1), Slot::Bench(0)));

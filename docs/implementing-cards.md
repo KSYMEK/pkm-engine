@@ -438,7 +438,9 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   `Passive::EvolveEarlyWithInPlay` (Shelmet) is an arm of `passive::evolves_early`, read by `evolve_window`.
   `Op::EvolveThisSkipFromDeck` and `EvolveFromDeck` end in `turn::evolve`.
 - **Evolving.** Every evolution (Evolve action, Rare Candy, from the deck) goes through
-  `turn::evolve`; it ends what the next item says and offers `OnEvolveFromHand` Abilities.
+  `turn::evolve`; it ends what the next item says and offers `OnEvolveFromHand` Abilities. A card an effect puts
+  onto the Pokémon from the hand (Phantump's Spiteful Evolution, `Op::EvolveThisFromHand`) is played from the hand
+  too: `from_hand` is true, so Team Rocket's Ampharos's counters and those Abilities apply.
 - **What ends on an evolve or devolve.** Every evolve and devolve path (`turn::evolve`, `Op::Devolve`,
   `Op::DevolveOpp`, `Op::DevolveToHand`, `Op::DevolveChosenToHand`, and any new devolve op) calls
   `turn::end_conditions_on_stage_change` once its top

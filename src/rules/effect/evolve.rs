@@ -199,11 +199,12 @@ pub(super) fn apply(state: &mut State, owner: usize, op: Op, action: &Action) {
             remove_from_hand(state, owner, *c);
             frame(state).held.push(*c);
         }
+        // Played from the hand: "evolve from the hand" effects apply (Darkest Impulse).
         (Op::EvolveThisFromHand, Action::ChooseCard(c)) => {
             remove_from_hand(state, owner, *c);
             let slot = this_slot(frame(state));
             next_op(state);
-            evolve(state, owner, slot, *c, false);
+            evolve(state, owner, slot, *c, true);
         }
         (Op::EvolveFromDeck(Target::This), Action::ChooseCard(c)) => {
             take(state, owner, Zone::Deck, *c);
