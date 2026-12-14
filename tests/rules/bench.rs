@@ -120,16 +120,19 @@ fn losing_the_last_tera_discards_down_to_five() {
     s.players[1].active = Some(with_energy(charmander(), &[Fire, Fire]));
     let mut game = Game::from_state(s, 1);
     game.step(&Action::Attack(0)).unwrap();
-    assert_eq!(game.decision_player(), 0); // promote first
-    game.step(&mine(Slot::Bench(0))).unwrap();
+    // The Bench limit comes before the promotion: 2 of the 7 go, then 1 of the 5 is promoted.
     assert_eq!(game.decision_player(), 0);
     assert_eq!(
         effect_prompt(&game.state).map(|p| p.kind),
         Some(PromptKind::DiscardBench)
     );
-    assert_eq!(game.legal_actions(), bench_choices(6));
+    assert_eq!(game.legal_actions(), bench_choices(7));
+    game.step(&mine(Slot::Bench(0))).unwrap();
     game.step(&mine(Slot::Bench(0))).unwrap();
     assert_eq!(game.state.players[0].bench.len(), 5);
+    assert_eq!(game.decision_player(), 0);
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert_eq!(game.state.players[0].bench.len(), 4);
     assert_eq!(game.state.players[1].prizes.len(), 4); // 2 for the ex, nothing for the discard
     assert!(in_main(&game));
 }

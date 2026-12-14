@@ -1392,8 +1392,7 @@ fn final_chain_searches_for_any_card_when_knocked_out_by_an_attack() {
     };
     let mut game = Game::from_state(state(), 1);
     game.step(&Action::Attack(0)).unwrap();
-    // The Knocked Out Pokémon's owner promotes, then searches (on the opponent's turn).
-    game.step(&mine_slot(Slot::Bench(0))).unwrap();
+    // The Knocked Out Pokémon's owner searches (on the opponent's turn), then promotes.
     assert_eq!(game.state.decision_player(), 1);
     // Private: the attacker sees no candidates, the owner sees the deck's cards.
     assert_eq!(game.observe(0).choices, [0; 64]);
@@ -1404,6 +1403,7 @@ fn final_chain_searches_for_any_card_when_knocked_out_by_an_attack() {
         (sorted(vec![froakie(), charmander(), water()]), false)
     );
     game.step(&Action::ChooseCard(froakie())).unwrap();
+    game.step(&mine_slot(Slot::Bench(0))).unwrap();
     assert!(in_main(&game));
     let me = &game.state.players[1];
     // The searched card, then the draw of their own turn that follows.
@@ -1493,7 +1493,7 @@ fn exploding_needles_edges() {
 }
 
 #[test]
-fn wonder_kiss_coin_flips_before_the_promotion_and_before_maractus_reacts() {
+fn wonder_kiss_coin_flips_after_maractus_reacts_and_before_the_promotion() {
     let mut maractus = InPlay::new(print("JTG", "8"), 0);
     maractus.damage = 50;
     let mut s = setup(with_energy(dragapult(), &[EnergyType::Water]), maractus);
@@ -1501,12 +1501,17 @@ fn wonder_kiss_coin_flips_before_the_promotion_and_before_maractus_reacts() {
     s.players[1].bench = vec![InPlay::new(charmander(), 0)];
     let mut game = Game::from_state(s, 1);
     game.step(&Action::Attack(0)).unwrap();
-    // The attacker's Togekiss coin is already flipped; Exploding Needles waits for the promotion.
-    assert_eq!(logged(&game, EventKind::CoinFlip).len(), 1);
-    assert_eq!(damage_on(&game, 0, Slot::Active), 0);
-    assert!(!game.state.pending.is_empty());
-    game.step(&mine_slot(Slot::Bench(0))).unwrap();
+    // Exploding Needles first, then the Prize card and the attacker's Togekiss coin; the
+    // promotion waits.
     assert_eq!(damage_on(&game, 0, Slot::Active), 60);
+    let at = |kind: EventKind| game.state.events.iter().position(|e| e.kind == kind);
+    assert!(at(EventKind::Damage) < at(EventKind::Prizes));
+    assert!(at(EventKind::Prizes) < at(EventKind::CoinFlip));
+    assert_eq!(game.state.decision_player(), 1);
+    assert_eq!(
+        game.state.pending.last().map(|p| p.decision),
+        Some(Decision::PromoteActive)
+    );
 }
 
 fn victini() -> CardId {
@@ -3223,13 +3228,14 @@ fn divers_catch_may_put_basic_water_into_the_hand() {
         s
     };
     let jet = Action::Attack(0);
-    // Jet Headbutt (70) Knocks it Out: the Prize card first, then its owner may take the Water.
+    // Jet Headbutt (70) Knocks it Out: its owner may take the Water, then the Prize card.
     let mut game = Game::from_state(state(froakie(), vec![water(), water(), fire]), 1);
     game.step(&jet).unwrap();
-    assert_eq!(game.state.players[0].prizes.len(), 5);
+    assert_eq!(game.state.players[0].prizes.len(), 6);
     assert_eq!(game.state.decision_player(), 1);
     assert_eq!(game.legal_actions(), vec![Action::Yes, Action::Done]);
     game.step(&Action::Yes).unwrap();
+    assert_eq!(game.state.players[0].prizes.len(), 5);
     assert!(promotes_next(&game));
     let them = &game.state.players[1];
     assert_eq!(them.hand, vec![water(); 2]);
@@ -3302,11 +3308,13 @@ fn divers_catch_asks_for_each_knocked_out_water_pokemon() {
     s.players[1].bench = vec![InPlay::new(huntail(), 0), benched];
     let mut game = Game::from_state(s, 1);
     game.step(&Action::Attack(0)).unwrap();
-    assert_eq!(game.state.players[0].prizes.len(), 4);
-    // One question per Knocked Out Pokémon: Yes for the Benched one, Done for the Active.
+    // One question per Knocked Out Pokémon: Yes for the Benched one, Done for the Active. Then
+    // the Prize cards.
     game.step(&Action::Yes).unwrap();
     assert_eq!(game.legal_actions(), vec![Action::Yes, Action::Done]);
+    assert_eq!(game.state.players[0].prizes.len(), 6);
     game.step(&Action::Done).unwrap();
+    assert_eq!(game.state.players[0].prizes.len(), 4);
     assert!(promotes_next(&game));
     let them = &game.state.players[1];
     assert_eq!(them.hand, vec![water(); 2]);

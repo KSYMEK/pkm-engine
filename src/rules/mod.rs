@@ -94,17 +94,14 @@ pub(crate) fn advance(state: &mut State, rng: &mut ChaCha8Rng) {
 
 fn advance_steps(state: &mut State, rng: &mut ChaCha8Rng) {
     loop {
-        knockout::coin_prizes(state, rng);
+        // Once every Knock Out reaction is over: the Prize cards and the win check.
+        knockout::settle(state, rng);
         if state.is_over() || !state.pending.is_empty() {
             return;
         }
         if !state.effects.is_empty() {
-            // A frame paused for another decision (e.g. a promotion) resumes here.
+            // A frame paused for another decision resumes here.
             effect::run(state, rng);
-            continue;
-        }
-        // No frame or decision is open: the frame or action that moved a Pokémon is over.
-        if turn::offer_on_move(state) {
             continue;
         }
         if bench::any_above_normal(state) {
@@ -116,6 +113,14 @@ fn advance_steps(state: &mut State, rng: &mut ChaCha8Rng) {
         }
         // Rotom ex's Multi Adapter went away: discard Tools down to the limit.
         if effect::discard_extra_tools(state) {
+            continue;
+        }
+        // The last step of a Knock Out, after the Bench and Tool limits: the promotions.
+        if knockout::promote(state) {
+            continue;
+        }
+        // No frame or decision is open: the frame or action that moved a Pokémon is over.
+        if turn::offer_on_move(state) {
             continue;
         }
         if state.turn == 0 && state.step == TurnStep::Main {

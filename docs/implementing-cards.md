@@ -182,7 +182,7 @@ Every rule has ONE function; a new card only adds a source to it, never a second
   named like a working `Passive::TwoToolsNamed` Ability of its owner, Rotom ex's Multi Adapter; else 1), asked by
   `AttachTool` and `Op::HeldToolToThis`. When the limit drops (Rotom ex leaves play or loses its Ability),
   `effect::discard_extra_tools`, called by `rules::advance_steps` once no frame or decision is open (like a Bench over
-  its limit), opens a Multi Adapter frame where the owner discards Tools down to it (`Op::DiscardToolsToLimit`, kind 9).
+  its limit; after a Knock Out's Prize cards, before the promotions), opens a Multi Adapter frame where the owner discards Tools down to it (`Op::DiscardToolsToLimit`, kind 9).
   Every Tool hook reads both Tools through `passive::tool_passives`; the observation shows both (`pokemon`
   index 3 and 4).
 - Texts of one shape: add a template arm in `src/templates/` first (the family file of the text's
@@ -248,17 +248,16 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   `Trigger::OnKnockedOut` reactions (Maractus, Pecharunt, and a working Tool such as Amulet of Hope) are frames pushed by `resolve_knockouts`;
   Flygon's `Trigger::OnEvolveOrKnockedOut` is offered like `OnEvolveFromHand` and runs there like
   `OnKnockedOut { active_only: true }`; its program's leading `MayFor` asks the owner then (an offer's
-  `Yes` skips it, and the gone Pokémon is never marked used). The Wonder
-  Kiss coin (Togekiss) is flipped at the top of `advance_steps`, before a promotion and before those frames,
-  except for a player who has a card reaction below: their `OnKnockedOut` frames start at once, before the
-  coin, and they promote after them (see the next item).
+  `Yes` skips it, and the gone Pokémon is never marked used).
+- **The Knock Out process.** `resolve_knockouts` counts the Prize values (owed in `State::ko_prizes`), removes the
+  Knocked Out Pokémon and pushes the reaction frames. Once no frame is open, `knockout::settle` (top of
+  `advance_steps`) takes the owed Prize cards (the current player first), flips the Wonder Kiss coins (Togekiss)
+  and runs the win check (`check_prize_win`, the only one). Then `advance_steps` applies the Bench and Tool
+  limits and last asks for the promotions (`knockout::promote`, the current player first).
 - **A Knocked Out Pokémon's cards.** A reaction that takes from them is `Trigger::OnKnockedOutCards` (Heavy Baton,
   Photon Cord, Diver's Catch). `resolve_knockouts` keeps that Pokémon's cards out of the discard pile in the `held`
   of the first of its card reactions to resolve; `effect::finish` hands what the frame leaves to the next one, then
-  to the discard pile (also when the game ends first). The owner promotes after these frames, and also after
-  their `OnKnockedOut` frames from the same Knock Out, which are stacked above them and start first; without a card
-  reaction, `OnKnockedOut` frames run after the owner promotes. So Fainting Spell's coin (Gengar ex) can come
-  before the Wonder Kiss coin when Diver's Catch is part of the same Knock Out.
+  to the discard pile. Heavy Baton and Photon Cord are not pushed when no Benched Pokémon stays in play.
 - **Coin-flip survival.** A "flip a coin to stay at 10 HP" Ability (Annihilape's Durable Body) lives in
   `survives` (step 6), after Sturdy and Survival Brace; the coin is a public event from the game RNG, so
   `deal_attack_damage` and `survives` take `rng` and flip only when the hit would be a Knock Out.
@@ -481,9 +480,8 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   offered even when no card passes, so the decision does not show what their hand holds.
 - **Coins that count tails.** `Op::FlipPerTails(count)` (Hypno): the opponent flips one coin per `count`, `times` = tails.
 - **Taking Prize cards.** `Op::TakePrizes(n)` goes through `knockout::take_prizes`, the helper Knock Outs use (as many as remain, one
-  public Prizes event of value `n`), and the shared win check `knockout::check_prize_win` (`board::end_if_won` only clears the frames
-  of a finished game; `AskOppPrizes` and Wonder Kiss's coin Prize, `knockout::coin_prizes`, use the same
-  path).
+  public Prizes event of value `n`); `AskOppPrizes` and Wonder Kiss's coin Prize use the same path. The effect goes
+  on; the win check (`knockout::settle`) comes once no frame is open.
 - **Moving damage counters.** `Op::MoveCounters` does nothing while an Ability with
   `Passive::CountersCantMove` (Patrat) is in play: a Trainer or an Ability whose only effect it is is used and
   does nothing (section 13). The check is `passive::counters_cant_move`, called from the counters executor and
@@ -664,7 +662,7 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   Trainer's shielded choice.
 - Psyduck's Damp switches off every Ability whose program Knocks Out its own Pokémon, for both players, as long as
   a Psyduck with a working Damp is in play.
-- Heavy Baton and Photon Cord move Energy before their owner promotes (the Prize cards are already taken), so it
+- Heavy Baton and Photon Cord move Energy before the Prize cards are taken and before their owner promotes, so it
   can reach the next Active. "Retreat Cost of exactly 4" is the current one (`passive::retreat_cost`); "in the
   Active Spot" is checked where the Pokémon is at the Knock Out. The ruling is where it was when the damage was
   done; the two differ only if an effect moves a damaged Active before the Knock Out resolves, which no current card
@@ -742,6 +740,11 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   read the phrase the same way).
   Every damage-reducing Berry is used while the damage is still above 0, but only the first Survival Brace. When
   the Ability goes away, the owner chooses the Tool to discard; a lower HP (Hero's Cape) then Knocks Out at once.
-  When Rotom ex itself is Knocked Out, that discard comes after its owner promotes a new Active Pokémon [C].
+  When Rotom ex itself is Knocked Out, that discard comes after the Prize cards and before the promotion.
+- A Knock Out goes in this order: its reactions (Heavy Baton, Photon Cord, `OnKnockedOut` Abilities and Tools,
+  Diver's Catch), the Prize cards (and the Wonder Kiss coin), the Bench and Tool limits, the promotions. A win
+  is checked once all of it and every running effect are over: each player counts their win conditions (took
+  their last Prize card, the opponent has no Pokémon in play); more conditions wins, the same number is a tie
+  (https://compendium.pokegym.net/ruling/1832/). A printed "you win the game" wins at once.
 - For a rules doubt, check the rules compendium at https://compendium.pokegym.net/ first, then ask the
   maintainers; never guess.

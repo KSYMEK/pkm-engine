@@ -171,6 +171,50 @@ fn an_attack_and_its_recoil_that_take_both_last_prizes_tie() {
 }
 
 #[test]
+fn the_win_check_counts_the_win_conditions_after_both_knock_outs() {
+    // The same Gurdurr is my only Pokémon: its recoil also leaves me with no Pokémon in play.
+    // I took my last Prize card (1 condition); they took theirs and I have no Pokémon (2).
+    // https://compendium.pokegym.net/ruling/1832/
+    let mut attacker = with_energy(print("TWM", "104"), &[Fighting, Water, Water]);
+    attacker.damage = 80;
+    let mut defender = mon(dragapult());
+    defender.damage = 280;
+    let mut s = setup(attacker, defender);
+    s.players[1].bench.push(mon(froakie()));
+    s.players[0].prizes.truncate(1);
+    s.players[1].prizes.truncate(1);
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(1)).unwrap();
+    game.step(&Action::Yes).unwrap();
+    assert_eq!(game.result(), Some(GameResult::Win(1)));
+}
+
+#[test]
+fn knock_out_reactions_come_before_the_prize_cards() {
+    // Their Abomasnow DRI 60 (Retreat Cost 4) holds Heavy Baton and 2 Water; Dragapult ex's Jet
+    // Headbutt Knocks it Out. Heavy Baton moves Energy before anyone takes a Prize card.
+    let heavy_baton = print("TEF", "151");
+    let mut abomasnow = with_energy(print("DRI", "60"), &[Water, Water]);
+    abomasnow.tools = vec![heavy_baton];
+    abomasnow.damage = 80;
+    let mut s = setup(with_energy(dragapult(), &[Water]), abomasnow);
+    s.players[1].bench = vec![mon(froakie())];
+    let mut game = attack(s, 0);
+    assert_eq!(game.state.players[0].prizes.len(), 6);
+    for a in [
+        Action::ChooseCard(water()),
+        mine(Slot::Bench(0)),
+        Action::Done,
+    ] {
+        game.step(&a).unwrap();
+    }
+    let at = |kind: EventKind| game.state.events.iter().position(|e| e.kind == kind);
+    assert!(at(EventKind::Attach).unwrap() < at(EventKind::Prizes).unwrap());
+    assert_eq!(prizes_taken(&game, 0), vec![1]);
+    assert!(promotes_next(&game));
+}
+
+#[test]
 fn durable_body_survives_on_heads() {
     // Annihilape PBL 41 (150 HP) takes Eon Blade (200).
     let ape = print("PBL", "41");
@@ -308,17 +352,13 @@ fn fainting_spell_knocks_out_attacker_on_heads() {
         s.players[0].prizes.truncate(prizes);
         s
     };
-    let mut game = Game::from_state(state(6), 1);
-    game.step(&Action::Attack(0)).unwrap();
-    // Gengar ex gave 2 Prize cards; its owner promotes before the coin.
-    assert_eq!(game.state.players[0].prizes.len(), 4);
-    assert!(logged(&game, EventKind::CoinFlip).is_empty());
-    let promote = mine(Slot::Bench(0));
-    let after = game.state.clone();
-    // Heads: the Attacking Pokémon is Knocked Out by the effect; Gengar ex's owner takes its 2
-    // Prize cards and the attacker's owner promotes.
-    let mut game = Game::from_state(after.clone(), coin_seed(&after, &promote, true));
-    game.step(&promote).unwrap();
+    let s = state(6);
+    let jet = Action::Attack(0);
+    // Heads: Fainting Spell (a Knock Out reaction) comes before the Prize cards, and Knocks Out
+    // the Attacking Pokémon too. Each player takes 2 Prize cards, then both promote, the current
+    // player first.
+    let mut game = Game::from_state(s.clone(), coin_seed(&s, &jet, true));
+    game.step(&jet).unwrap();
     assert_eq!(logged(&game, EventKind::CoinFlip), vec![(1, None, 1)]);
     let kos: Vec<_> = logged(&game, EventKind::KnockOut)
         .into_iter()
@@ -326,21 +366,26 @@ fn fainting_spell_knocks_out_attacker_on_heads() {
         .collect();
     assert_eq!(kos, vec![(1, Some(gengar_card)), (0, Some(dragapult()))]);
     assert!(game.state.players[0].active.is_none());
+    assert_eq!(game.state.players[0].prizes.len(), 4);
     assert_eq!(game.state.players[1].prizes.len(), 4);
+    assert_eq!(game.state.decision_player(), 0);
     assert_eq!(game.legal_actions(), vec![mine(Slot::Bench(0))]);
-    // Tails: the attacker stays.
-    let mut game = Game::from_state(after.clone(), coin_seed(&after, &promote, false));
-    game.step(&promote).unwrap();
+    // Tails: the attacker stays, and only Gengar ex's owner promotes.
+    let mut game = Game::from_state(s.clone(), coin_seed(&s, &jet, false));
+    game.step(&jet).unwrap();
     assert_eq!(
         game.state.players[0].active.as_ref().unwrap().top_card(),
         dragapult()
     );
+    assert_eq!(game.state.players[0].prizes.len(), 4);
     assert_eq!(game.state.players[1].prizes.len(), 6);
-    // Gengar ex's Knock Out takes the last Prize cards: the game is over, no coin.
+    assert_eq!(game.state.decision_player(), 1);
+    // Gengar ex's Knock Out takes the last Prize cards: the coin still comes first, and the
+    // game is won once the Knock Out is over (heads or tails, the attacker's owner has a Bench).
     let mut game = Game::from_state(state(2), 1);
-    game.step(&Action::Attack(0)).unwrap();
+    game.step(&jet).unwrap();
     assert_eq!(game.state.result, Some(GameResult::Win(0)));
-    assert!(logged(&game, EventKind::CoinFlip).is_empty());
+    assert_eq!(logged(&game, EventKind::CoinFlip).len(), 1);
 }
 
 fn anthea_and_concordia() -> CardId {
@@ -414,10 +459,10 @@ fn photon_cord_moves_up_to_two_lightning_to_one_benched_pokemon() {
         s.players[1].bench = vec![mon(froakie()), mon(charmander())];
         s
     };
-    // Jet Headbutt (70) Knocks it Out: the Prize card first, then, before promoting, its owner
-    // picks 1 Benched Pokémon and moves up to 2 Basic Lightning Energy to it.
+    // Jet Headbutt (70) Knocks it Out: its owner picks 1 Benched Pokémon and moves up to 2 Basic
+    // Lightning Energy to it, then the Prize card is taken and its owner promotes.
     let mut game = attack(state(&[Lightning, Lightning, Lightning, Water]), 0);
-    assert_eq!(prizes_taken(&game, 0), vec![1]);
+    assert!(prizes_taken(&game, 0).is_empty());
     assert_eq!(game.state.decision_player(), 1);
     let bench = vec![mine(Slot::Bench(0)), mine(Slot::Bench(1))];
     assert_eq!(game.legal_actions(), bench);
@@ -428,7 +473,8 @@ fn photon_cord_moves_up_to_two_lightning_to_one_benched_pokemon() {
     game.step(&Action::ChooseCard(lightning)).unwrap();
     assert_eq!(options(&game), (vec![lightning], true));
     game.step(&Action::ChooseCard(lightning)).unwrap();
-    // Two moved: the rest goes to the discard pile, then the promotion.
+    // Two moved: the rest goes to the discard pile, then the Prize card and the promotion.
+    assert_eq!(prizes_taken(&game, 0), vec![1]);
     assert!(promotes_next(&game));
     let them = &game.state.players[1];
     assert_eq!(them.bench[1].energy, vec![lightning; 2]);
@@ -463,10 +509,17 @@ fn photon_cord_answers_only_the_opponents_attack() {
     theirs_.damage = 30;
     let mut game = attack(duel(mine_, theirs_), 0);
     assert_eq!(kos(&game), 2);
+    // The attacker's own Miraidon was Knocked Out by its own attack: no Photon Cord. The
+    // defender's Photon Cord comes first, before the Prize cards.
+    assert!(prizes_taken(&game, 0).is_empty());
+    assert_eq!(game.state.decision_player(), 1);
+    assert_eq!(game.legal_actions(), vec![mine(Slot::Bench(0))]);
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    game.step(&Action::ChooseCard(lightning)).unwrap();
+    game.step(&Action::ChooseCard(lightning)).unwrap();
+    // Then each player takes 1 Prize card, and both promote, the current player first.
     assert_eq!(prizes_taken(&game, 0), vec![1]);
     assert_eq!(prizes_taken(&game, 1), vec![1]);
-    // The attacker's own Miraidon was Knocked Out by its own attack: no Photon Cord, its owner
-    // (the current player) promotes first, as always.
     assert_eq!(game.state.decision_player(), 0);
     assert!(promotes_next(&game));
     assert_eq!(
@@ -474,12 +527,7 @@ fn photon_cord_answers_only_the_opponents_attack() {
         sorted(vec![miraidon(), lightning, lightning])
     );
     game.step(&mine(Slot::Bench(0))).unwrap();
-    // Then the defender's Photon Cord, then the defender's promotion.
     assert_eq!(game.state.decision_player(), 1);
-    assert_eq!(game.legal_actions(), vec![mine(Slot::Bench(0))]);
-    game.step(&mine(Slot::Bench(0))).unwrap();
-    game.step(&Action::ChooseCard(lightning)).unwrap();
-    game.step(&Action::ChooseCard(lightning)).unwrap();
     assert!(promotes_next(&game));
     game.step(&mine(Slot::Bench(0))).unwrap();
     assert!(in_main(&game));
@@ -523,29 +571,36 @@ fn knocked_out_cards_go_to_each_reaction_in_turn() {
         sorted(vec![print("DRI", "60"), heavy_baton])
     );
 
-    // The Knock Out takes the last Prize card: the game is over, every card is discarded.
+    // The Knock Out takes the last Prize card: the reactions still come first, then the game is
+    // over, and every card they left is discarded.
     let mut abomasnow = with_energy(print("DRI", "60"), &[Water, Grass]);
     abomasnow.tools = vec![heavy_baton];
     abomasnow.damage = 80;
     let mut s = setup(with_energy(dragapult(), &[Water]), abomasnow);
     s.players[1].bench = vec![mon(huntail)];
     s.players[0].prizes.truncate(1);
-    let game = attack(s, 0);
+    let mut game = attack(s, 0);
+    assert_eq!(game.result(), None);
+    game.step(&Action::Done).unwrap();
+    assert_eq!(game.legal_actions(), vec![Action::Yes, Action::Done]);
+    game.step(&Action::Done).unwrap();
     assert_eq!(game.result(), Some(GameResult::Win(0)));
     assert!(game.state.effects.is_empty());
     let all = vec![print("DRI", "60"), water(), grass, heavy_baton];
     assert_eq!(sorted(game.state.players[1].discard.clone()), sorted(all));
-    // Togekiss's Wonder Kiss coin takes the last Prize card while Heavy Baton is still to be
-    // answered: the game is over and the cards it held go to the discard pile.
+    // Togekiss's Wonder Kiss coin comes with the Prize cards, after Heavy Baton: heads takes the
+    // last Prize card, and the cards Heavy Baton left go to the discard pile.
     let mut snorlax = with_energy(print("TWM", "136"), &[Water, Grass]);
     snorlax.tools = vec![heavy_baton];
     snorlax.damage = 20;
     let mut s = setup(with_energy(print("SSP", "72"), &[Water; 3]), snorlax);
     s.players[1].bench = vec![mon(froakie())];
     s.players[0].prizes.truncate(2);
-    let heads = coin_seed(&s, &Action::Attack(0), true);
-    let mut game = Game::from_state(s, heads);
-    game.step(&Action::Attack(0)).unwrap();
+    let game = attack(s, 0);
+    assert!(logged(&game, EventKind::CoinFlip).is_empty());
+    let heads = coin_seed(&game.state, &Action::Done, true);
+    let mut game = Game::from_state(game.state.clone(), heads);
+    game.step(&Action::Done).unwrap();
     assert_eq!(game.result(), Some(GameResult::Win(0)));
     assert!(game.state.effects.is_empty());
     let all = vec![print("TWM", "136"), water(), grass, heavy_baton];
@@ -647,6 +702,8 @@ fn a_nested_attack_knock_out_feeds_heavy_baton_then_divers_catch() {
         Action::Attack(0),
         Action::ChooseCard(snorlax),
         Action::Attack(1),
+        Action::Done,
+        Action::Done,
     ] {
         game.step(&a).unwrap();
     }

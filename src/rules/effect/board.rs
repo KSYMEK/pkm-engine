@@ -5,13 +5,13 @@ use std::mem;
 
 use rand_chacha::ChaCha8Rng;
 
-use super::super::knockout::{check_prize_win, take_prizes};
+use super::super::knockout::take_prizes;
 use super::{
-    EffectFrame, attack_name, attacker_slot, bench, blocked, choose, close_frames, discard_card,
-    discard_tool, discard_tools, distinct, draw_cards, end_conditions_on_stage_change, energy,
-    fits, floor, frame, heal, marker, next_op, over_tool_limit, passive, public_event, push_event,
-    reachable, removable_cards, shuffle_deck, side_player, slot_actions, stadium_to_discard,
-    swap_active, take, target_slots, this_slot, top,
+    EffectFrame, attack_name, attacker_slot, bench, blocked, choose, discard_card, discard_tool,
+    discard_tools, distinct, draw_cards, end_conditions_on_stage_change, energy, fits, floor,
+    frame, heal, marker, next_op, over_tool_limit, passive, public_event, push_event, reachable,
+    removable_cards, shuffle_deck, side_player, slot_actions, stadium_to_discard, swap_active,
+    take, target_slots, this_slot, top,
 };
 use crate::actions::{Action, Side};
 use crate::cards::{CardId, card};
@@ -439,23 +439,13 @@ fn marker_turn(state: &State, when: When) -> u16 {
     }
 }
 
-/// After an effect took Prize cards: the shared win check; a finished game closes every frame
-/// (`close_frames`).
-fn end_if_won(state: &mut State, took: [bool; 2]) -> bool {
-    if check_prize_win(state, took) {
-        close_frames(state);
-    }
-    state.is_over()
-}
-
 /// A board op that needs no choice.
 pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
     match op {
-        // Up to `n` Prize cards (one public Prizes event, like a Knock Out); the last one wins.
+        // Up to `n` Prize cards (one public Prizes event, like a Knock Out); the last one wins
+        // once the effect is over (`knockout::settle`).
         Op::TakePrizes(n) => {
-            let mut took = [false; 2];
-            took[owner] = take_prizes(state, owner, n as usize);
-            end_if_won(state, took);
+            take_prizes(state, owner, n as usize);
         }
         Op::Mark { target, kind, when } => {
             let (player, slot) = match target {
@@ -879,9 +869,7 @@ pub(super) fn apply(
             for p in [owner, 1 - owner] {
                 take_prizes(state, p, 1);
             }
-            if !end_if_won(state, [true; 2]) {
-                next_op(state);
-            }
+            next_op(state);
         }
         (Op::AskOppPrizes, Action::Done) => {
             draw_cards(state, owner, 4);

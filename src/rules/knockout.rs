@@ -5,9 +5,7 @@ use std::mem;
 use rand_chacha::ChaCha8Rng;
 
 use super::checkup::flip_coin;
-use super::effect::{
-    ability_trigger, attacker_slot, close_frames, discard_cards, push_frame, takes_ko_cards,
-};
+use super::effect::{ability_trigger, attacker_slot, discard_cards, push_frame};
 use super::marker::now;
 use super::passive::{self, knocked_out};
 use super::turn::after_swap;
@@ -164,9 +162,13 @@ fn knocked_out_reactions(state: &State) -> Vec<(usize, Source, Option<Slot>)> {
                 continue;
             }
             let active = slot == Slot::Active;
-            // `KoCards::Active`: from the Active Spot, with that Retreat Cost if one is named.
+            // `KoCards::Active`: from the Active Spot, with that Retreat Cost if one is named, and
+            // a Benched Pokémon that stays in play to move the Energy to.
+            let to = p.bench.iter().any(|m| !knocked_out(state, m));
             let fits = |retreat: Option<u8>| {
-                active && retreat.is_none_or(|n| passive::retreat_cost(state, owner, slot) == n)
+                active
+                    && to
+                    && retreat.is_none_or(|n| passive::retreat_cost(state, owner, slot) == n)
             };
             // Resolve order: the Tools' (in the order attached), its Abilities', then Diver's Catch.
             let mut takers = Vec::new();
@@ -239,7 +241,7 @@ fn type_reaction(state: &State, owner: usize, mon: &InPlay) -> Option<Source> {
 }
 
 /// Wonder Kiss: the players who take a Prize card for a Knocked Out Active Pokémon while they
-/// have a working Togekiss in play get a coin (`coin_prizes`), once however many Togekiss.
+/// have a working Togekiss in play get a coin (flipped in `settle`), once however many Togekiss.
 fn mark_coin_prizes(state: &mut State) {
     for owner in 0..2 {
         let taker = 1 - owner;
@@ -253,27 +255,30 @@ fn mark_coin_prizes(state: &mut State) {
     }
 }
 
-/// Wonder Kiss: flips the owed coins (the current player's first); heads takes 1 more Prize
-/// card through the Knock Out path (`take_prizes`, `check_prize_win`), and the last one wins. Runs before every automatic step (`rules::advance`), the first
-/// place after a Knock Out that has the game RNG.
-pub(crate) fn coin_prizes(state: &mut State, rng: &mut ChaCha8Rng) {
+/// The Knock Out process after its reactions, once no frame is open (`rules::advance`, the first
+/// place after a Knock Out that has the game RNG): both players take the Prize cards of the Knock
+/// Outs (the current player first), Wonder Kiss flips its coins (heads: 1 more Prize card), then
+/// the win check. The Bench and Tool limits and the promotions come after it (`rules::advance`).
+/// A Prize card an effect took meanwhile (`Op::TakePrizes`) is counted by the same win check.
+pub(crate) fn settle(state: &mut State, rng: &mut ChaCha8Rng) {
+    let took = state.took_prizes.contains(&true);
+    if !(state.ko_pending || took) || !state.effects.is_empty() || state.is_over() {
+        return;
+    }
     for taker in [state.current, 1 - state.current] {
-        if !state.coin_prizes[taker] {
-            continue;
-        }
-        state.coin_prizes[taker] = false;
-        if state.is_over() || state.players[taker].prizes.is_empty() {
-            continue;
-        }
-        if flip_coin(state, rng, taker) {
-            let mut took = [false; 2];
-            took[taker] = take_prizes(state, taker, 1);
-            // A reaction to a Knocked Out Pokémon's cards may hold them.
-            if check_prize_win(state, took) {
-                close_frames(state);
-            }
+        let n = mem::take(&mut state.ko_prizes[taker]);
+        take_prizes(state, taker, n as usize);
+    }
+    for taker in [state.current, 1 - state.current] {
+        if mem::take(&mut state.coin_prizes[taker])
+            && !state.players[taker].prizes.is_empty()
+            && flip_coin(state, rng, taker)
+        {
+            take_prizes(state, taker, 1);
         }
     }
+    state.ko_pending = false;
+    check_prize_win(state);
 }
 
 /// Discards every Pokémon of `player` that is knocked out, except the cards of those at `keep`
@@ -372,8 +377,9 @@ pub(crate) fn take_prize(state: &mut State, player: usize) {
 }
 
 /// The one path for `taker` taking up to `n` Prize cards (as many as remain) with one public
-/// Prizes event of value n, for Knock Outs and for effects. True when at least one was taken.
-pub(crate) fn take_prizes(state: &mut State, taker: usize, n: usize) -> bool {
+/// Prizes event of value n, for Knock Outs and for effects. The win waits for the win check
+/// (`settle`).
+pub(crate) fn take_prizes(state: &mut State, taker: usize, n: usize) {
     let n = n.min(state.players[taker].prizes.len());
     for _ in 0..n {
         take_prize(state, taker);
@@ -383,31 +389,37 @@ pub(crate) fn take_prizes(state: &mut State, taker: usize, n: usize) -> bool {
             state,
             public_event(EventKind::Prizes, taker, None, n as i16),
         );
+        state.took_prizes[taker] = true;
     }
-    n > 0
 }
 
-/// The one win check after Prizes were taken (`took[p]`: player p took some now) or a side lost
-/// its last Pokémon: the last Prize card wins, both at once is a tie. Returns true when the game
-/// is over.
-pub(crate) fn check_prize_win(state: &mut State, took: [bool; 2]) -> bool {
-    let wins = |p: usize| {
-        let me = &state.players[p];
-        (took[p] && me.prizes.is_empty()) || !state.players[1 - p].has_pokemon_in_play()
+/// The one win check, once everything has resolved (`settle`). Each player counts their win
+/// conditions: they took their last Prize card (since the last check), and their opponent has no
+/// Pokémon in play. More conditions wins; an equal count (not 0) is a tie. A printed "you win
+/// the game" (`Op::WinGame`) does not wait for it.
+fn check_prize_win(state: &mut State) {
+    let took = mem::take(&mut state.took_prizes);
+    let conditions = |p: usize| {
+        let last = took[p] && state.players[p].prizes.is_empty();
+        let empty = !state.players[1 - p].has_pokemon_in_play();
+        u8::from(last) + u8::from(empty)
     };
-    match (wins(0), wins(1)) {
-        (true, true) => state.result = Some(GameResult::Tie),
-        (true, false) => state.result = Some(GameResult::Win(0)),
-        (false, true) => state.result = Some(GameResult::Win(1)),
-        (false, false) => {}
+    let (a, b) = (conditions(0), conditions(1));
+    if a > b {
+        state.result = Some(GameResult::Win(0));
+    } else if b > a {
+        state.result = Some(GameResult::Win(1));
+    } else if a > 0 {
+        state.result = Some(GameResult::Tie);
     }
-    state.is_over()
 }
 
 /// Any change that can lower HP (Tool removal, evolving, playing a Stadium) must call this.
-/// Removes knocked-out Pokémon, awards prizes, decides the game or asks for promotions.
+/// Starts the Knock Out process: removes the Knocked Out Pokémon and pushes their reactions; the
+/// Prize cards and the win check follow once those are over (`settle`), then the promotions
+/// (`promote`).
 pub(crate) fn resolve_knockouts(state: &mut State) {
-    let mut took = [false; 2];
+    state.ko_pending = true;
     let mut reactions = Vec::new();
     // The cards of the Knocked Out Pokémon that reactions take from, as (owner, slot, cards).
     let mut piles = Vec::new();
@@ -420,7 +432,9 @@ pub(crate) fn resolve_knockouts(state: &mut State) {
     if any_ko {
         reactions = knocked_out_reactions(state);
         mark_coin_prizes(state);
-        // Prizes first, for everyone: no Pokémon leaves play before all values are known.
+        // Prize values first, for everyone: no Pokémon leaves play before all values are known.
+        // ponytail: counted at the Knock Out, before the reactions; no reaction in the pool moves
+        // a Legacy Energy or changes a Prize count. Count them in `settle` if one does.
         let values = [
             prizes_of_knocked_out(state, 0),
             prizes_of_knocked_out(state, 1),
@@ -440,10 +454,7 @@ pub(crate) fn resolve_knockouts(state: &mut State) {
             for (slot, cards) in discard_knocked_out(state, owner, &keep) {
                 piles.push((owner, slot, cards));
             }
-            let taker = 1 - owner;
-            if take_prizes(state, taker, value) {
-                took[taker] = true;
-            }
+            state.ko_prizes[1 - owner] += value as u8;
         }
     }
 
@@ -453,18 +464,16 @@ pub(crate) fn resolve_knockouts(state: &mut State) {
         }
     }
 
-    check_prize_win(state, took);
     if state.is_over() {
         // No reaction runs: the cards kept for them go to the discard pile.
         for (owner, _, cards) in piles {
             discard_cards(state, owner, cards);
         }
-        state.pending.clear();
         return;
     }
 
     // Maractus and Pecharunt answer once the Knocked Out Pokémon are gone. The current player's
-    // frames are pushed last, so they resolve first (the same priority as the promotions below).
+    // frames are pushed last, so they resolve first.
     reactions.sort_by_key(|r| r.0 == state.current);
     // A Knocked Out Pokémon's cards wait in the top frame of its card reactions, the first to
     // resolve; `effect::finish` hands what it leaves to the next one, then to the discard pile.
@@ -486,28 +495,28 @@ pub(crate) fn resolve_knockouts(state: &mut State) {
         }
         below = cards.map(|slot| (owner, slot));
     }
+}
 
-    // The current player is pushed last, so that player promotes first. A promotion already
-    // pending (a second call in the same action) is not asked again. A player whose reaction
-    // takes a Knocked Out Pokémon's cards promotes after it (Heavy Baton may move Energy to the
-    // next Active): `effect::finish` calls this again once no frame is left.
+/// The last step of the Knock Out process (`rules::advance`, after `settle` and the Bench and Tool
+/// limits): each player with no Active Pokémon and a Bench promotes, the current player first
+/// (pushed last). True if one is asked.
+pub(crate) fn promote(state: &mut State) -> bool {
+    let mut asked = false;
+    if state.turn == 0 {
+        // Setup fills the Active Spots itself.
+        return false;
+    }
     for player in [1 - state.current, state.current] {
         let p = &state.players[player];
-        let asked = state
-            .pending
-            .iter()
-            .any(|d| d.player == player && matches!(d.decision, Decision::PromoteActive));
-        let waits = state
-            .effects
-            .iter()
-            .any(|f| f.owner == player && takes_ko_cards(f));
-        if p.active.is_none() && !p.bench.is_empty() && !asked && !waits {
+        if p.active.is_none() && !p.bench.is_empty() {
             state.pending.push(Pending {
                 player,
                 decision: Decision::PromoteActive,
             });
+            asked = true;
         }
     }
+    asked
 }
 
 pub(super) fn promote_actions(state: &State, player: usize) -> Vec<Action> {

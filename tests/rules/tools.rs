@@ -1168,9 +1168,8 @@ fn amulet_of_hope_searches_on_knock_out() {
         s
     };
     let jet = || with_energy(dragapult(), &[Fire]);
-    // Jet Headbutt (70) Knocks it Out: its owner promotes, then searches, privately.
+    // Jet Headbutt (70) Knocks it Out: its owner searches, privately, then promotes.
     let mut game = attack_with(state(jet(), None), 0);
-    game.step(&mine(Slot::Bench(0))).unwrap();
     assert_eq!(game.state.decision_player(), 1);
     assert_eq!(game.observe(0).choices, [0; 64]);
     assert_ne!(game.observe(1).choices, [0; 64]);
@@ -1180,6 +1179,7 @@ fn amulet_of_hope_searches_on_knock_out() {
     for c in [charmander(), fire, grass] {
         game.step(&Action::ChooseCard(c)).unwrap();
     }
+    game.step(&mine(Slot::Bench(0))).unwrap();
     // Three cards: the search is over, the deck is shuffled, then their turn draws the Water.
     assert!(in_main(&game));
     assert_eq!((game.state.turn, game.state.current), (4, 1));
@@ -1201,10 +1201,13 @@ fn amulet_of_hope_searches_on_knock_out() {
     game.step(&mine(Slot::Bench(0))).unwrap();
     assert!(in_main(&game));
     assert_eq!(game.state.players[1].hand, vec![water()]);
-    // The Knock Out takes the last Prize card: the game is over, no search.
+    // The Knock Out takes the last Prize card: the search still comes first, then the game is
+    // over.
     let mut s = state(jet(), None);
     s.players[0].prizes = vec![water()];
-    let game = attack_with(s, 0);
+    let mut game = attack_with(s, 0);
+    assert!(!game.is_over());
+    game.step(&Action::Done).unwrap();
     assert!(game.is_over());
     assert!(game.state.effects.is_empty());
 }
@@ -1516,10 +1519,10 @@ fn heavy_baton_moves_up_to_three_basic_energy_to_the_bench() {
         s.stadium = stadium.map(|c| (c, 1));
         s
     };
-    // Jet Headbutt (70) Knocks it Out. Its Prize card is taken first; then, before promoting,
-    // its owner moves up to 3 Basic Energy (not the Mist Energy) to their Benched Pokémon.
+    // Jet Headbutt (70) Knocks it Out. Its owner moves up to 3 Basic Energy (not the Mist
+    // Energy) to their Benched Pokémon; then the Prize card is taken and the owner promotes.
     let mut game = attack_with(state(snorlax(), Slot::Active, None), 0);
-    assert_eq!(game.state.players[0].prizes.len(), 5);
+    assert_eq!(game.state.players[0].prizes.len(), 6);
     assert_eq!(game.state.decision_player(), 1);
     assert!(game.state.players[1].active.is_none());
     assert_eq!(
@@ -1534,6 +1537,7 @@ fn heavy_baton_moves_up_to_three_basic_energy_to_the_bench() {
         game.step(&mine(Slot::Bench(i))).unwrap();
     }
     // Three moved: the rest goes to the discard pile, then the owner promotes.
+    assert_eq!(game.state.players[0].prizes.len(), 5);
     let bench = [mine(Slot::Bench(0)), mine(Slot::Bench(1))];
     assert_eq!(game.legal_actions(), bench);
     let them = &game.state.players[1];
@@ -2033,11 +2037,15 @@ fn knocked_out_rotom_discards_both_tools() {
     let discard = &game.state.players[1].discard;
     assert!(discard.contains(&balloon()) && discard.contains(&cape()));
     assert_eq!(game.state.players[0].prizes.len(), 4);
-    // They promote, then their Rotom, without Multi Adapter in play, keeps 1 of its Tools.
-    game.step(&mine(Slot::Bench(0))).unwrap();
+    // Their Rotom, without Multi Adapter in play, keeps 1 of its Tools, before they promote.
     assert_eq!(game.state.pending.last().unwrap().player, 1);
     assert_eq!(options(&game), (sorted(vec![helmet(), fan()]), false));
     game.step(&Action::ChooseCard(helmet())).unwrap();
+    assert_eq!(
+        game.state.pending.last().map(|p| p.decision),
+        Some(Decision::PromoteActive)
+    );
+    game.step(&mine(Slot::Bench(0))).unwrap();
     assert_eq!(game.state.players[1].bench[0].tools, vec![fan()]);
     assert!(game.state.players[1].discard.contains(&helmet()));
     assert_eq!(sorted_cards(&game.state, 1), before);

@@ -626,18 +626,21 @@ pub struct State {
     pub reattach: Vec<CardId>,
     /// Triggered effects (owner, source) waiting for the attack to end, oldest first.
     pub queued: Vec<(usize, Source)>,
-    /// By player: a Wonder Kiss coin for a Knocked Out Active Pokémon is still to be flipped
-    /// (`knockout::coin_prizes`); never seen between two decisions. Ruling: `resolve_knockouts`
-    /// pushes the reaction frames and the promotions, and the coin is flipped at the top of the
-    /// advance loop. Without a card reaction (`OnKnockedOutCards`) of the same owner, `run` stops
-    /// on the pending promotion: the coin comes before the promotion and before that owner's
-    /// `OnKnockedOut` frames (Maractus, Pecharunt). A player with a card reaction promotes after
-    /// all their reactions, `OnKnockedOut` ones included; those frames start at once, so their
-    /// own leading coin (Fainting Spell) can come before this coin, and on heads the attacker
-    /// then promotes before that owner. A win discards what the card frames hold.
+    /// By player: a Wonder Kiss coin for a Knocked Out Active Pokémon is still to be flipped. It is
+    /// flipped with the Prize cards of the Knock Out, after its reactions (`knockout::settle`).
     // ponytail: a bool, so two Active Knock Outs before one flip would collapse into one coin;
     // impossible with the current cards, make it a count if one can happen.
     pub coin_prizes: [bool; 2],
+    /// By player: the Prize cards that player takes for Knock Outs whose reactions are still
+    /// running (`resolve_knockouts`); `knockout::settle` takes them. Not observed.
+    pub ko_prizes: [u8; 2],
+    /// By player: took a Prize card since the last win check (`knockout::check_prize_win`). Not
+    /// observed.
+    pub took_prizes: [bool; 2],
+    /// A Knock Out check ran (`knockout::resolve_knockouts`): once no frame is open,
+    /// `knockout::settle` takes the Prize cards, flips the Wonder Kiss coins and checks for a win.
+    /// Not observed.
+    pub ko_pending: bool,
     /// The game ended as a Tie because of the turn or action limit.
     pub truncated: bool,
     /// What neither deck has; only the rules' hooks read it.

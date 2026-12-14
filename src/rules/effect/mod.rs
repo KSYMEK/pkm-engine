@@ -1334,7 +1334,7 @@ fn is_attack(f: &EffectFrame) -> bool {
 }
 
 /// A reaction to a Knocked Out Pokémon's cards (`Trigger::OnKnockedOutCards`): its `held` are
-/// those cards, and its owner promotes only after it (`knockout::resolve_knockouts`).
+/// those cards (`knockout::resolve_knockouts`).
 pub(crate) fn takes_ko_cards(f: &EffectFrame) -> bool {
     let trigger = match f.source {
         Source::Trainer(c) => trainer_trigger(c),

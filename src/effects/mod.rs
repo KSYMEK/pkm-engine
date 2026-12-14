@@ -1477,8 +1477,8 @@ pub enum Op {
     /// says so with its own `RevealHand(Opp)` op before this one (Rotom's Crushing Pulse).
     OppHandDiscardAll(Filter),
     /// The owner takes up to `n` Prize cards, as many as remain, through the Knock Out path
-    /// (`knockout::take_prizes`: one public Prizes event of value n; `check_prize_win`): taking
-    /// the last one wins the game (Gholdengo's Celebration).
+    /// (`knockout::take_prizes`: one public Prizes event of value n): taking the last one wins
+    /// the game once the effect is over (`knockout::settle`; Gholdengo's Celebration).
     TakePrizes(u8),
     /// No choice: the bottom card of the owner's deck is discarded (a public Discard event; none
     /// for an empty deck; Misty's Psyduck).
@@ -1989,9 +1989,8 @@ pub enum Trigger {
     /// (Powerglass; `effect::end_of_turn_tool`).
     EndOfTurnActive,
     /// Ability, or a working Tool: the owner's Pokémon with it, Knocked Out by damage from an attack
-    /// of the opponent's Pokémon, runs the program afterwards (after its owner promotes, unless
-    /// that owner also has an `OnKnockedOutCards` reaction: then before the promotion), with
-    /// `active_only` only from the Active Spot (Maractus, Pecharunt, Amulet of Hope; `knockout::resolve_knockouts`). The frame is
+    /// of the opponent's Pokémon, runs the program afterwards (before the Prize cards and the
+    /// promotions), with `active_only` only from the Active Spot (Maractus, Pecharunt, Amulet of Hope; `knockout::resolve_knockouts`). The frame is
     /// the owner's; `Target::Attacker` is the attacking Pokémon.
     OnKnockedOut {
         active_only: bool,
@@ -2007,9 +2006,9 @@ pub enum Trigger {
     /// Ability, or a working Tool: like `OnKnockedOut`, but the program takes cards from the
     /// Knocked Out Pokémon. Its cards (the Pokémon, Energy and Tool) wait in the frame's `held`
     /// instead of the discard pile, and what the program leaves there goes to the discard pile
-    /// when it ends (`knockout::resolve_knockouts`, `effect::finish`). Its owner promotes only
-    /// after it, so Energy moved to the Bench can reach the next Active (Heavy Baton, Miraidon's
-    /// Photon Cord, Huntail's Diver's Catch).
+    /// when it ends (`knockout::resolve_knockouts`, `effect::finish`). Like every Knock Out
+    /// reaction it comes before the promotions, so Energy moved to the Bench can reach the next
+    /// Active (Heavy Baton, Miraidon's Photon Cord, Huntail's Diver's Catch).
     OnKnockedOutCards(KoCards),
     /// Ability: offered like `OnEvolveFromHand`, and also run like `OnKnockedOut { active_only:
     /// true }`, where the program's leading `MayFor` asks its owner (the offer skips it; Flygon's
@@ -2342,7 +2341,7 @@ pub enum Passive {
     },
     /// Ability: when the opponent's Active is Knocked Out, flip a coin; heads takes 1 more Prize
     /// card, once however many holders (Togekiss; `knockout::resolve_knockouts`,
-    /// `knockout::coin_prizes`).
+    /// `knockout::settle`).
     ExtraPrizeOnKoCoin,
     /// Tool: a holder that isn't a Mega Evolution Pokémon ex takes `n` less attack damage from the
     /// opponent's Mega Evolution Pokémon ex, after Weakness and Resistance (Custom Vest;

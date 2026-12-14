@@ -878,7 +878,7 @@ mod tests {
     use crate::testing::{blank_state, energy, print};
 
     /// A pre-damaged Pokémon benched under Risky Ruins during a running Poffin search is
-    /// Knocked Out, the opponent takes the prize, and the search finishes normally.
+    /// Knocked Out, the search finishes normally, and then the opponent takes the prize.
     #[test]
     fn risky_ruins_ko_during_an_effect_frame() {
         let (poffin, froakie) = (print("TEF", "144"), print("SCR", "39"));
@@ -901,12 +901,13 @@ mod tests {
         hurt.damage = hurt.printed_hp() - 20;
         assert!(!put_on_bench(&mut game.state, 0, hurt));
         assert_eq!(game.state.players[0].bench.len(), 1);
-        assert_eq!(game.state.players[1].prizes.len(), 2);
+        assert_eq!(game.state.players[1].prizes.len(), 3);
 
-        // The frame is still open and finishes normally.
+        // The frame is still open and finishes normally; then the Prize card is taken.
         assert_eq!(game.state.effects.len(), 1);
         game.step(&Action::Done).unwrap();
         assert!(game.state.effects.is_empty() && game.state.pending.is_empty());
+        assert_eq!(game.state.players[1].prizes.len(), 2);
         assert_eq!(game.state.players[0].bench.len(), 1);
         assert_eq!(game.state.cards_of(0).len(), before);
         assert_eq!(game.state.cards_of(1).len(), 1 + 3 + 1); // active, prizes, stadium
