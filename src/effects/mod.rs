@@ -456,7 +456,8 @@ pub enum Cond {
     HasEvolved(Filter),
     /// This frame's attach ops put Energy on the owner's Active Pokémon (`EffectFrame.attached`).
     AttachedToActive,
-    /// `HealChosen` has a Pokémon of the target to pick (damaged, or with `true` also ill).
+    /// A Pokémon of the target is damaged (or with `true` also ill). An effect that stops
+    /// healing (Life-Locked) is not asked: the heal is played and does nothing.
     HasHealTarget(Target, bool),
     /// One of the owner's Basic Pokémon may evolve now: not the owner's first turn, and not put
     /// into play this turn.

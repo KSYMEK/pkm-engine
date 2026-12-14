@@ -151,20 +151,33 @@ fn least_hp_remaining(
     ties.map(|(_, side, slot)| (side, slot)).collect()
 }
 
-/// The Pokémon `HealChosen` may pick: the ones of `target` with damage, or with `recover` also
-/// a Special Condition.
+fn ill(m: &InPlay) -> bool {
+    m.poisoned || m.burned || m.rotation.is_some()
+}
+
+/// The Pokémon of `target` with damage, or with `recover` also a Special Condition: the game
+/// state a heal needs (`Cond::HasHealTarget`). An effect that stops healing (Life-Locked) is not
+/// asked: the card is played or the Ability used, and it heals nothing.
+pub(super) fn hurt_slots(
+    state: &State,
+    owner: usize,
+    target: Target,
+    recover: bool,
+) -> Vec<(Side, Slot)> {
+    target_slots(state, owner, target, |m| {
+        m.damage > 0 || (recover && ill(m))
+    })
+}
+
+/// The Pokémon `HealChosen` may pick: `hurt_slots` that can be healed now (Life-Locked stops
+/// healing damage, not recovering from Special Conditions).
 pub(super) fn heal_slots(
     state: &State,
     owner: usize,
     target: Target,
     recover: bool,
 ) -> Vec<(Side, Slot)> {
-    let ill = |m: &InPlay| m.poisoned || m.burned || m.rotation.is_some();
-    let slots = target_slots(state, owner, target, |m| {
-        m.damage > 0 || (recover && ill(m))
-    });
-    // Life-Locked stops healing damage, not recovering from Special Conditions.
-    slots
+    hurt_slots(state, owner, target, recover)
         .into_iter()
         .filter(|&(side, slot)| {
             let player = side_player(side, owner);

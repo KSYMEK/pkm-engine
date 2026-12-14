@@ -2,10 +2,10 @@
 
 use std::iter::once;
 
-use super::targets::{has_subtype, reachable_counters};
+use super::targets::{has_subtype, hurt_slots, reachable_counters};
 use super::{
-    PRIZE_COUNT, candy_slots, energy, evolve, evolves_onto, fits, has_energy, heal_slots, passive,
-    players, recoverable, removable_cards, target_slots, zone,
+    PRIZE_COUNT, candy_slots, energy, evolve, evolves_onto, fits, has_energy, passive, players,
+    recoverable, removable_cards, target_slots, zone,
 };
 use crate::cards::{CardId, EnergyType, Stage, card, provides};
 use crate::effects::{Cond, Count, Filter, Target};
@@ -158,7 +158,7 @@ pub(super) fn holds(state: &State, owner: usize, source: &Source, cond: Cond) ->
         Cond::DeckNotEmpty => !me.deck.is_empty(),
         Cond::HasTarget(t) => !target_slots(state, owner, t, |_| true).is_empty(),
         Cond::MyBasicMayEvolve => evolve::basic_may_evolve(state, owner),
-        Cond::HasHealTarget(t, recover) => !heal_slots(state, owner, t, recover).is_empty(),
+        Cond::HasHealTarget(t, recover) => !hurt_slots(state, owner, t, recover).is_empty(),
         Cond::MyPokemonHasEnergy(f) => in_play(me).iter().any(|m| has_energy(state, owner, m, f)),
         Cond::ThisIsActive => match source {
             Source::Trainer(_) | Source::Retaliate(..) => false,

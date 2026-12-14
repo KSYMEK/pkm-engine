@@ -1086,7 +1086,8 @@ fn discard_attacker_energy(state: &mut State, owner: usize, e: CardId) {
 }
 
 /// Can (`player`, `slot`) be healed at all? Yveltal's Life-Locked: the Active Pokémon of its
-/// owner's opponent can't be. `heal` and the heal targets (`heal_slots`) both ask this.
+/// owner's opponent can't be. `heal` and the heal targets (`heal_slots`) both ask this; a play
+/// condition (`Cond::HasHealTarget`) does not.
 pub(crate) fn can_heal(state: &State, player: usize, slot: Slot) -> bool {
     slot != Slot::Active || !passive::any_in_play(state, 1 - player, Passive::OppActiveCantHeal)
 }

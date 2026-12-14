@@ -974,8 +974,14 @@ fn life_locked_still_lets_a_pokemon_recover_from_conditions() {
     game.step(&choose_slot(Side::Mine, Slot::Active)).unwrap();
     assert!(!game.state.players[0].active.as_ref().unwrap().poisoned);
 
-    // Damage alone on the locked Active is no target.
+    // Damage alone on the locked Active: the card is played and heals nothing (another effect
+    // stops the heal, not the game state).
     s.players[0].active.as_mut().unwrap().poisoned = false;
     s.players[0].active.as_mut().unwrap().damage = 30;
-    assert!(!can_play(&Game::from_state(s, 1), center_lady()));
+    let mut game = Game::from_state(s, 1);
+    assert!(can_play(&game, center_lady()));
+    play_trainer(&mut game, center_lady());
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].active.as_ref().unwrap().damage, 30);
+    assert!(game.state.players[0].hand.is_empty());
 }

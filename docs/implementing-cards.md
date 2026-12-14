@@ -327,6 +327,8 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   Ability (Eevee ex's Rainbow DNA) is `passive::rainbow_dna`, asked only by the Evolve action, never by
   `evolves_onto`. A healing source that must not work on the
   Active (Yveltal's Life-Locked) is a block inside `effect::heal`; Checkup heals (Snorlax) go through it too.
+  It is another effect, not the game state: `Cond::HasHealTarget` asks only for damage (`targets::hurt_slots`),
+  so a heal card under it is played and heals nothing (Jumbo Ice Cream; section 13).
   `MarkerKind::KnockOutAtEnd` (Slow Crunch) is applied by `marker::knock_out_at_end` at the end of the turn;
   the Checkup heal skips a Pokémon that carries it.
 - **Ending an attack and attacking again.** Every attack ends in `attack::end_attack`; Festival Lead's second

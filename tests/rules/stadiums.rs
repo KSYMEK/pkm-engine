@@ -1180,9 +1180,14 @@ fn celebratory_fanfare_ends_the_turn_only_when_something_heals() {
     s.players[0].active.as_mut().unwrap().damage = 20;
     let use_stadium = |game: &Game| game.legal_actions().contains(&Action::UseStadium);
 
-    // Only the locked Active is damaged: nothing to heal, so it is not offered.
-    let game = Game::from_state(s.clone(), 1);
-    assert!(!use_stadium(&game));
+    // Only the locked Active is damaged: another effect stops the heal, so the Stadium is used,
+    // heals nothing, and the turn goes on.
+    let mut game = Game::from_state(s.clone(), 1);
+    assert!(use_stadium(&game));
+    game.step(&Action::UseStadium).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].active.as_ref().unwrap().damage, 20);
+    assert_eq!((game.state.turn, game.state.current), (3, 0));
 
     // A damaged Benched Pokémon heals, the Active stays damaged, and the turn ends.
     let mut hurt = InPlay::new(froakie(), 0);

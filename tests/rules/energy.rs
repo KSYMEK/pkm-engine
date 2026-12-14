@@ -160,6 +160,23 @@ fn retreat_pays_with_units() {
 }
 
 #[test]
+fn jumbo_ice_cream_is_played_under_life_locked_and_heals_nothing() {
+    // Yveltal 30C 100 (Life-Locked) on their Bench: another effect stops the heal, not the game
+    // state, so the card is played and the damage stays.
+    let mut s = ogerpon_board(&[grass(), grass(), grass()]);
+    s.players[1].bench = vec![InPlay::new(print("30C", "100"), 0)];
+    let jumbo = Action::PlayTrainer(jumbo_ice_cream());
+    let mut game = Game::from_state(s, 1);
+    assert!(game.legal_actions().contains(&jumbo));
+    game.step(&jumbo).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.active.as_ref().unwrap().damage, 30);
+    assert!(me.hand.is_empty());
+    assert_eq!(me.discard, vec![jumbo_ice_cream()]);
+}
+
+#[test]
 fn units_follow_the_board() {
     // Meganium Knocked Out: the same two Grass are two units again.
     let mut s = ogerpon_board(&[grass(), grass()]);
