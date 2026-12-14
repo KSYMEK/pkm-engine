@@ -340,11 +340,12 @@ fn discard_knocked_out(
             state.ko_attack_cards[player].push(top);
         }
         let mut all = mon.cards;
-        // Infinite Shadow: the top card goes to the hand, the rest is discarded as usual.
+        // Infinite Shadow: the Pokémon, its whole stack, goes to the hand; the attached cards are
+        // discarded as usual.
         let saved = if to_hand.contains(&slot) {
-            all.pop()
+            mem::take(&mut all)
         } else {
-            None
+            Vec::new()
         };
         all.extend(mon.energy);
         all.extend(mon.tools);
@@ -359,7 +360,7 @@ fn discard_knocked_out(
         } else {
             discard_cards(state, player, all);
         }
-        if let Some(c) = saved {
+        for c in saved {
             state.players[player].hand.push(c);
             push_event(state, public_event(EventKind::ToHand, player, Some(c), 0));
         }

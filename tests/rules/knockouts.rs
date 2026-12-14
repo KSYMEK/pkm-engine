@@ -1112,25 +1112,19 @@ fn gengar_goes_to_hand_when_an_attack_knocks_it_out() {
     let game = attack(duel(claws(), hurt_gengar()), 0);
     let me = &game.state.players[1];
     assert_eq!(kos(&game), 1);
-    // The Gengar card goes into the hand; the rest of the stack and the attached cards are discarded.
-    assert!(me.hand.contains(&gengar()));
-    assert_eq!(
-        me.discard,
-        vec![
-            print("POR", "48"),
-            print("POR", "49"),
-            energy(Darkness),
-            print("BLK", "79")
-        ]
-    );
+    // The whole Pokémon goes into the hand, Gastly and Haunter below too
+    // (https://compendium.pokegym.net/ruling/2308/); the attached cards are discarded.
+    let stack = [print("POR", "48"), print("POR", "49"), gengar()];
+    assert!(stack.iter().all(|c| me.hand.contains(c)));
+    assert_eq!(me.discard, vec![energy(Darkness), print("BLK", "79")]);
     assert_eq!(
         logged(&game, EventKind::ToHand),
-        vec![(1, Some(gengar()), 0)]
+        stack.iter().map(|&c| (1, Some(c), 0)).collect::<Vec<_>>()
     );
     assert!(
         !logged(&game, EventKind::Discard)
             .iter()
-            .any(|d| d.1 == Some(gengar()))
+            .any(|d| stack.contains(&d.1.unwrap()))
     );
     // The Knock Out itself is unchanged: 1 Prize card, a promotion.
     assert_eq!(prizes_taken(&game, 0), vec![1]);

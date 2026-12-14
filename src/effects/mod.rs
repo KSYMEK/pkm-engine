@@ -2528,9 +2528,8 @@ pub enum Passive {
     /// Ability: at full HP this Pokémon takes `n` less attack damage, after Weakness and
     /// Resistance (Steelix; `passive::damage_taken`).
     TakesLessAtFullHp(u16),
-    /// Ability: this Pokémon Knocked Out by damage from an attack goes to its owner's hand; the
-    /// rest of its stack and its attached cards are discarded (Gengar;
-    /// `knockout::discard_knocked_out`).
+    /// Ability: this Pokémon Knocked Out by damage from an attack goes to its owner's hand, its
+    /// whole stack; its attached cards are discarded (Gengar; `knockout::discard_knocked_out`).
     KoToHand,
     /// Ability: while Active, this Pokémon may attack in its owner's first turn, when it is turn 1
     /// (Meloetta ex; `attack::blocker`).
