@@ -799,16 +799,11 @@ fn has_ex_in_play(state: &State, player: usize) -> bool {
         .any(|m| m.top().has_subtype("ex"))
 }
 
-/// Weakness of `mon` (a Pokémon of `owner`): Psychic for a Dragon under Fairy Zone.
-/// `markers` false: the Weakness markers on `mon` (`NoWeakness`, `WeaknessIs`) are not read. Attack
-/// damage always reads them: changes to Weakness are not "any effects" on the defender.
-pub(crate) fn weakness(
-    state: &State,
-    owner: usize,
-    mon: &InPlay,
-    markers: bool,
-) -> Option<EnergyType> {
-    if markers && now(mon, state.turn).any(|kind| kind == MarkerKind::NoWeakness) {
+/// Weakness of `mon` (a Pokémon of `owner`): Psychic for a Dragon under Fairy Zone. Its Weakness
+/// markers (`NoWeakness`, `WeaknessIs`) always count: changes to Weakness are not "any effects" on
+/// the defender (rulings 876, 1020).
+pub(crate) fn weakness(state: &State, owner: usize, mon: &InPlay) -> Option<EnergyType> {
+    if now(mon, state.turn).any(|kind| kind == MarkerKind::NoWeakness) {
         return None;
     }
     // Pikachu's Overwriting Bolt: the marker names the Weakness (and wins over the printed one).
@@ -816,7 +811,7 @@ pub(crate) fn weakness(
         MarkerKind::WeaknessIs(t) => Some(t),
         _ => None,
     });
-    if markers && named.is_some() {
+    if named.is_some() {
         named
     } else if types(state, mon).contains(&EnergyType::Dragon)
         && any_in_play(state, 1 - owner, Passive::OppDragonWeakToPsychic)

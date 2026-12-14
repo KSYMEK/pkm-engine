@@ -58,6 +58,8 @@ pub(crate) fn deal_attack_damage(
     let attacker = state.players[owner].active.as_ref();
     let target = state.players[opp].slot(slot).expect("target is in play");
     let defender = target.top();
+    // Weak to the attacker's type, whether or not the attack applies Weakness (Adversity Policy).
+    let mut weak = false;
     let mut d = base;
     if slot == Slot::Active
         && let Some(atk) = attacker
@@ -91,11 +93,11 @@ pub(crate) fn deal_attack_damage(
         let types = passive::types(state, atk);
         // Effects that change Weakness still count when the attack ignores the defender's effects:
         // they are not "any effects" (ruling 876).
-        let weak = passive::weakness(state, opp, target, true);
+        weak = passive::weakness(state, opp, target).is_some_and(|w| types.contains(&w));
         if !matches!(
             ignore,
             Some(Ignore::WeaknessResistance | Ignore::All | Ignore::Weakness)
-        ) && weak.is_some_and(|w| types.contains(&w))
+        ) && weak
         {
             d *= passive::weakness_factor(state);
         }
@@ -123,12 +125,6 @@ pub(crate) fn deal_attack_damage(
         d = 0;
     }
     let (d, brace) = passive::survives(state, rng, opp, slot, d);
-    // The damage reactions read the hit as it is now, even once the attacker has moved.
-    let weak = state.players[owner].active.as_ref().is_some_and(|a| {
-        let mon = state.players[opp].slot(slot).expect("target is in play");
-        passive::weakness(state, opp, mon, true)
-            .is_some_and(|w| passive::types(state, a).contains(&w))
-    });
     let target = state.players[opp]
         .slot_mut(slot)
         .expect("target is in play");

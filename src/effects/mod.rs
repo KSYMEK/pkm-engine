@@ -487,8 +487,9 @@ pub enum Cond {
     /// The effect's Pokémon has this Special Condition (`None`: any of the five).
     ThisAffected(Option<Special>),
     /// The owner's Pokémon that the attack damaged in the Active Spot had, then, a Weakness
-    /// (`passive::weakness`, its effects included) to the Attacking Pokémon's type
-    /// (`InPlay::hit_weak`; Adversity Policy). The Attacking Pokémon may have moved since.
+    /// (`passive::weakness`, its effects included) to the Attacking Pokémon's type, whether or
+    /// not the attack applied Weakness (`InPlay::hit_weak`; Adversity Policy). The Attacking
+    /// Pokémon may have moved since.
     HitForWeakness,
     /// The owner's Pokémon that the attack damaged in the Active Spot took at least this much
     /// damage from that one attack (`InPlay::hit_damage`; Tremendous Bomb).

@@ -52,8 +52,9 @@ pub struct InPlay {
     /// the Active Spot" read it, also when an effect moved it to the Bench before the Knock Out
     /// (Push Down). Cleared with `hit_by_attack`. Not observed.
     pub hit_in_active: bool,
-    /// That damage came from a Pokémon of a type it was weak to then (its Weakness effects
-    /// included; Adversity Policy). Cleared with `hit_by_attack`. Not observed.
+    /// That damage was dealt in the Active Spot by a Pokémon of a type it was weak to then
+    /// (`passive::weakness`, its Weakness effects included), whether or not the attack applied
+    /// Weakness (Adversity Policy). Cleared with `hit_by_attack`. Not observed.
     pub hit_weak: bool,
     /// The damage the attack being resolved dealt it (Tremendous Bomb). Cleared with
     /// `hit_by_attack`. Not observed.
