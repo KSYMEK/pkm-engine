@@ -249,7 +249,7 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   Pokémon leaves play.
   `knockout::take_prize` is the only path that takes a Prize card (Okidogi's count reads it).
   `MarkerKind::ExtraPrizes(n)` (Ribombee's Plentiful Pollen) is read there too, for any Knock Out of the marked
-  Pokémon during that turn (an Ability's counters too, Cursed Blast). `Passive::KoToHand` (Gengar) is handled in `knockout::discard_knocked_out`: its whole stack goes to the
+  Pokémon during that turn (an Ability's counters too, Cursed Blast), not at the Pokémon Checkup after it. `Passive::KoToHand` (Gengar) is handled in `knockout::discard_knocked_out`: its whole stack goes to the
   hand, Gastly and Haunter too (https://compendium.pokegym.net/ruling/2308/).
   `Trigger::OnKnockedOut` reactions (Maractus, Pecharunt, and a working Tool such as Amulet of Hope) are frames pushed by `resolve_knockouts`;
   Flygon's `Trigger::OnEvolveOrKnockedOut` is offered like `OnEvolveFromHand` and runs there like

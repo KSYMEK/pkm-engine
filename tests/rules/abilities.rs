@@ -1505,7 +1505,8 @@ fn wonder_kiss_coin_flips_after_maractus_reacts_and_before_the_promotion() {
     // promotion waits.
     assert_eq!(damage_on(&game, 0, Slot::Active), 60);
     let at = |kind: EventKind| game.state.events.iter().position(|e| e.kind == kind);
-    assert!(at(EventKind::Damage) < at(EventKind::Prizes));
+    assert!(at(EventKind::Counters).is_some());
+    assert!(at(EventKind::Counters) < at(EventKind::Prizes));
     assert!(at(EventKind::Prizes) < at(EventKind::CoinFlip));
     assert_eq!(game.state.decision_player(), 1);
     assert_eq!(

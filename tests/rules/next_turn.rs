@@ -1068,6 +1068,16 @@ fn plentiful_pollen_takes_2_more_prizes_if_the_defending_pokemon_is_knocked_out_
     assert_eq!(logged(&game, EventKind::KnockOut).len(), 2);
     assert_eq!(prizes_taken(&game, 0), vec![3]);
     assert_eq!(prizes_taken(&game, 1), vec![1]);
+
+    // Knocked Out by Poison at the Pokémon Checkup after that turn: between turns, the usual 1.
+    let mut game = pollen(mon(froakie()), mon(froakie()));
+    end_turn(&mut game);
+    let marked = game.state.players[1].active.as_mut().unwrap();
+    marked.damage = 50;
+    marked.set_poisoned(true);
+    game.step(&Action::EndTurn).unwrap();
+    assert_eq!(logged(&game, EventKind::KnockOut).len(), 1);
+    assert_eq!(prizes_taken(&game, 0), vec![1]);
 }
 
 #[test]

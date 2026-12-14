@@ -16,7 +16,7 @@ use crate::cards::{CardId, card};
 use crate::effects::{KoCards, MarkerKind, Passive, Trigger, rule_effect};
 use crate::state::{
     Decision, EffectFrame, EventKind, GameResult, InPlay, Pending, RuleStep, Slot, Source, State,
-    public_event, push_event,
+    TurnStep, public_event, push_event,
 };
 
 /// Prize cards the Knocked Out Pokémon `mon` (of `player`, at `slot`) gives. The printed value and
@@ -27,10 +27,11 @@ use crate::state::{
 /// (`TurnFlags::attack_extra_prize`), never below 0; "can't take any" gives 0.
 fn prizes_for(state: &State, player: usize, slot: Slot, mon: &InPlay, legacy: bool) -> usize {
     // Ribombee's Plentiful Pollen: its marker on the Knocked Out Pokémon, for this turn, whatever
-    // Knocked it Out.
-    // ponytail: a Knock Out at the Pokémon Checkup right after that turn counts too (the marker
-    // lives until the next turn starts); a between-turns flag if it matters
+    // Knocked it Out. Not at the Pokémon Checkup (between turns; the marker lives until the next
+    // turn starts): the Checkup's Knock Outs resolve in the Checkup step.
+    let in_turn = mon.hit_by_attack || state.step == TurnStep::Main;
     let marked: u8 = now(mon, state.turn)
+        .filter(|_| in_turn)
         .map(|k| match k {
             MarkerKind::ExtraPrizes(n) => n,
             _ => 0,
