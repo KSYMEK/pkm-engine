@@ -414,7 +414,8 @@ pub(super) fn count(state: &State, owner: usize, source: &Source, c: Count) -> u
         | Count::DamagedNamed(_)
         | Count::InPlayNamed(_)
         | Count::HasEnergy(..)
-        | Count::BasicEnergyTypes(_) => count_more(state, owner, source, c) as usize,
+        | Count::BasicEnergyTypes(_)
+        | Count::DiscardedThisAttack => count_more(state, owner, source, c) as usize,
     };
     n as u16
 }
@@ -529,6 +530,8 @@ fn count_more(state: &State, owner: usize, source: &Source, c: Count) -> u16 {
             .map(|p| state.players[p].prizes.len() as u16)
             .sum(),
         Count::OppPrizesTakenLastTurn => state.prizes_taken_last[1 - owner] as u16,
+        // The running frame is the attack that discarded.
+        Count::DiscardedThisAttack => state.effects.last().and_then(|f| f.times).unwrap_or(0),
         Count::DamageTakenLastTurn => this_pokemon(state, owner, *source)
             .filter(|m| m.attack_damage_turn + 1 == state.turn)
             .map_or(0, |m| m.attack_damage),

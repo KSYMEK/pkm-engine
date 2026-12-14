@@ -591,3 +591,55 @@ fn discard_up_to_energy_from_this_pokemon_counts_for_damage() {
     assert_eq!(hit_of(&game), Some(280));
     assert_eq!(game.state.turn, 4);
 }
+
+#[test]
+fn spill_the_tea_discards_up_to_3_grass_energy_from_my_pokemon_for_70_each() {
+    // Sinistcha TWM 22 Spill the Tea (index 1, [G], 70 for each).
+    let grass = energy(Grass);
+    let mut s = duel(print("TWM", "22"), &[Grass, Grass]);
+    s.players[0].bench = vec![with_energy(charmander(), &[Grass, Grass, Fire])];
+    let mut game = attack(&s, 1);
+    // A Pokémon with Grass Energy, then one of its cards; `Done` between cards.
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine(Slot::Active), mine(Slot::Bench(0)), Action::Done]
+    );
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert_eq!(options(&game), (vec![grass], false));
+    game.step(&Action::ChooseCard(grass)).unwrap();
+    game.step(&mine(Slot::Active)).unwrap();
+    game.step(&Action::ChooseCard(grass)).unwrap();
+    assert_eq!(
+        effect_prompt(&game.state).map(|p| (p.kind, p.count, p.max)),
+        Some((PromptKind::DiscardEnergy, 2, 3))
+    );
+    game.step(&Action::Done).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 140)]);
+    assert_eq!(game.state.players[0].discard, vec![grass, grass]);
+    let left = &game.state.players[0].bench[0].energy;
+    assert_eq!(left, &vec![grass, energy(Fire)]);
+    // The third card ends the question: 210, with no `Done`.
+    let mut game = attack(&s, 1);
+    game.step(&mine(Slot::Active)).unwrap();
+    game.step(&Action::ChooseCard(grass)).unwrap();
+    game.step(&mine(Slot::Active)).unwrap();
+    game.step(&Action::ChooseCard(grass)).unwrap();
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    game.step(&Action::ChooseCard(grass)).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 210)]);
+    assert_eq!(game.state.turn, 4);
+    // `Done` at once: nothing is discarded, no damage.
+    let mut game = attack(&s, 1);
+    game.step(&Action::Done).unwrap();
+    assert!(hits(&game, 1).is_empty());
+    assert!(game.state.players[0].discard.is_empty());
+    // Only one Grass Energy in play: it is asked once, then nothing is left to ask.
+    let mut one = s.clone();
+    one.players[0].active.as_mut().unwrap().energy = vec![grass];
+    one.players[0].bench.clear();
+    let mut game = attack(&one, 1);
+    game.step(&mine(Slot::Active)).unwrap();
+    game.step(&Action::ChooseCard(grass)).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 70)]);
+    assert_eq!(game.state.turn, 4);
+}

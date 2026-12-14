@@ -1098,3 +1098,21 @@ fn smack_down_adds_50_against_fighting_resistance() {
     assert_eq!(against(charmander()), Some(30));
     assert_eq!(against(print("PR-SV", "90")), Some(30));
 }
+
+/// Revavroom ex SFA 15: Accelerator Flash ([M]) does 20, +120 if it moved to the Active Spot this turn.
+#[test]
+fn accelerator_flash_needs_a_move_to_active() {
+    let revavroom = || with_energy(print("SFA", "15"), &[EnergyType::Metal]);
+    // Active since the start of the turn: no bonus.
+    let s = setup(revavroom(), mon(kangaskhan()));
+    assert_eq!(hit(&s, 0), Some(20));
+    // Retreat: +120.
+    let mut s = setup(
+        with_energy(charmander(), &[EnergyType::Water]),
+        mon(kangaskhan()),
+    );
+    s.players[0].bench.push(revavroom());
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Retreat { to: 0 }).unwrap();
+    assert_eq!(gale_thrust_after(&mut game), Some(140));
+}

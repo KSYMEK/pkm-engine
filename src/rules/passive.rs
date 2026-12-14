@@ -995,6 +995,14 @@ pub(crate) fn damage_taken(
             MarkerKind::SafeFromEx if attacker_fits(state, attacker, Filter::PokemonEx) => {
                 return (0, false);
             }
+            MarkerKind::PreventDamageFromBurned
+                if state.players[attacker]
+                    .active
+                    .as_ref()
+                    .is_some_and(|a| a.burned) =>
+            {
+                return (0, false);
+            }
             MarkerKind::PreventDamageFromBasicNonColorless
                 if state.players[attacker].active.as_ref().is_some_and(|a| {
                     plays_as_basic(a) && types(a).iter().any(|&t| t != EnergyType::Colorless)
@@ -1003,6 +1011,18 @@ pub(crate) fn damage_taken(
                 return (0, false);
             }
             _ => {}
+        }
+    }
+    // Miraidon's C.O.D.E.: Protect: its marker on the owner's Active covers every Pokémon passing
+    // the first filter, against attackers passing the second.
+    if let Some(active) = &state.players[player].active {
+        for kind in now(active, state.turn) {
+            if let MarkerKind::TeamPreventFrom(to, from) = kind
+                && fits_mon(to, target)
+                && attacker_fits(state, attacker, from)
+            {
+                return (0, false);
+            }
         }
     }
     let own = passives(target);
@@ -1574,6 +1594,17 @@ pub(crate) fn attack_forbidden(
         return None;
     };
     let pl = &state.players[player];
+    // Electivire's Unleash Lightning, Walrein's Frigid Fangs: Energy is counted in units.
+    let locks = &state.attack_locks[player];
+    if locks.iter().any(|&(turn, _)| turn == state.turn) {
+        let units = energy::count(state, player, active, Filter::Energy);
+        if locks
+            .iter()
+            .any(|&(t, max)| t == state.turn && units <= max as u16)
+        {
+            return Some("an effect stops this Pokémon attacking this turn");
+        }
+    }
     for &p in passives(active) {
         let why = match p {
             Passive::AttackNeedsNamedInPlay(prefix, n) => {

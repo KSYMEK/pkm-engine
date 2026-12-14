@@ -109,6 +109,12 @@ pub(crate) fn column(kind: MarkerKind) -> i16 {
         | MarkerKind::WeaknessIs(_)
         | MarkerKind::NoEnergyFromHand
         | MarkerKind::DiscardAtEnd
-        | MarkerKind::CountersAtEnd(_) => 9,
+        | MarkerKind::CountersAtEnd(_)
+        | MarkerKind::ExtraPrizes(_)
+        | MarkerKind::AttackFlipBoth
+        | MarkerKind::HandAttachEndsTurn
+        | MarkerKind::RetaliateEqual
+        | MarkerKind::TeamPreventFrom(..)
+        | MarkerKind::PreventDamageFromBurned => 9,
     }
 }

@@ -974,3 +974,263 @@ fn permeating_chill_puts_9_damage_counters_on_the_defending_pokemon_at_the_end_o
     end_turn(&mut game);
     assert_eq!(active(&game, 1).damage, 30);
 }
+
+fn prizes_taken(game: &Game, player: u8) -> Vec<i16> {
+    let all = logged(game, EventKind::Prizes);
+    all.iter().filter(|e| e.0 == player).map(|e| e.2).collect()
+}
+
+#[test]
+fn plentiful_pollen_takes_2_more_prizes_if_the_defending_pokemon_is_knocked_out_next_turn() {
+    // Ribombee TEF 76 Plentiful Pollen ([C], 30).
+    let pollen = |defender: InPlay, bench: InPlay| {
+        let mut s = setup(with_energy(print("TEF", "76"), &[Water]), defender);
+        s.players[0].bench = vec![mon(charmander())];
+        s.players[1].bench = vec![bench];
+        attack(s, 0)
+    };
+    // The marker is on the Defending Pokémon (a Marker event, column 9) for my next turn.
+    let mut game = pollen(mon(froakie()), mon(froakie()));
+    assert_eq!(kinds(&game, 1), vec![MarkerKind::ExtraPrizes(2)]);
+    assert_eq!(active(&game, 1).markers[0].turn, 5);
+    assert_eq!(markers(&game), vec![(1, Some(froakie()), 9)]);
+    // Its second hit (30 + 30 = 60 HP) Knocks it Out: 1 + 2 Prize cards.
+    end_turn(&mut game);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(logged(&game, EventKind::KnockOut).len(), 1);
+    assert_eq!(prizes_taken(&game, 0), vec![3]);
+
+    // Not Knocked Out: no Prize card.
+    let mut game = pollen(mon(dragapult()), mon(froakie()));
+    end_turn(&mut game);
+    game.step(&Action::Attack(0)).unwrap();
+    assert!(prizes_taken(&game, 0).is_empty());
+
+    // It retreated: the Pokémon that is Active now is not the Defending Pokémon, the usual 1.
+    let mut hurt = mon(froakie());
+    hurt.damage = 30;
+    let mut game = pollen(with_energy(froakie(), &[Water, Water]), hurt);
+    game.step(&Action::Retreat { to: 0 }).unwrap();
+    end_turn(&mut game);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(prizes_taken(&game, 0), vec![1]);
+
+    // Mist Energy: no marker.
+    let mut shielded = mon(froakie());
+    shielded.energy = vec![mist_energy()];
+    let game = pollen(shielded, mon(froakie()));
+    assert!(markers(&game).is_empty());
+}
+
+#[test]
+fn unleash_lightning_stops_all_my_pokemon_attacking_during_my_next_turn() {
+    // Electivire SCR 47 Unleash Lightning (index 1, [L][L], 220).
+    let mut s = setup(
+        with_energy(print("SCR", "47"), &[Lightning, Lightning]),
+        with_energy(dragapult(), &[Water]),
+    );
+    s.players[0].bench = vec![with_energy(charmander(), &[Fire, Fire])];
+    s.players[0].hand = vec![switch()];
+    let mut game = attack(s, 1);
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 220)]);
+    // Their Pokémon attack as usual.
+    assert!(can_attack(&game));
+    end_turn(&mut game);
+    // Turn 5: none of mine can, also not the one that comes into play now.
+    assert_eq!(game.state.turn, 5);
+    assert!(!can_attack(&game));
+    game.step(&Action::PlayTrainer(switch())).unwrap();
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert_eq!(active(&game, 0).top_card(), charmander());
+    assert!(!can_attack(&game));
+    // Turn 7: free again.
+    end_turn(&mut game);
+    end_turn(&mut game);
+    assert_eq!(game.state.turn, 7);
+    assert!(can_attack(&game));
+}
+
+#[test]
+fn frigid_fangs_stops_their_pokemon_with_2_or_less_energy_attacking_next_turn() {
+    // Walrein SSP 45 Frigid Fangs ([W], 60).
+    let walrein = || with_energy(print("SSP", "45"), &[Water]);
+    let mut s = setup(walrein(), with_energy(dragapult(), &[Fire, Fire]));
+    s.players[1].bench = vec![with_energy(charmander(), &[Fire, Fire, Fire])];
+    let mut game = attack(s.clone(), 0);
+    assert!(!can_attack(&game));
+    // A Pokémon with 3 Energy attacks (a retreat is not stopped).
+    game.step(&Action::Retreat { to: 0 }).unwrap();
+    assert!(can_attack(&game));
+    // 3 Energy on the Active Pokémon: no lock.
+    let three = setup(walrein(), with_energy(dragapult(), &[Fire; 3]));
+    assert!(can_attack(&attack(three, 0)));
+    // The lock ends with turn 4.
+    let mut game = attack(s, 0);
+    end_turn(&mut game);
+    end_turn(&mut game);
+    assert_eq!(game.state.turn, 6);
+    assert!(can_attack(&game));
+}
+
+/// Player 1's attack 0 (turn 4) from `game`, with a seed whose first two coins are `coins`.
+fn two_coins(game: &Game, coins: [bool; 2]) -> Game {
+    let action = Action::Attack(0);
+    (0..512)
+        .find_map(|seed| {
+            let mut tried = Game::from_state(game.state.clone(), seed);
+            tried.step(&action).ok()?;
+            let new = (tried.state.event_count - game.state.event_count) as usize;
+            let events = &tried.state.events;
+            let flips: Vec<bool> = events[events.len().saturating_sub(new)..]
+                .iter()
+                .filter(|e| e.kind == EventKind::CoinFlip)
+                .map(|e| e.value == 1)
+                .collect();
+            (flips.len() == 2 && flips == coins).then_some(tried)
+        })
+        .expect("a seed below 512 flips those coins")
+}
+
+#[test]
+fn jet_of_ink_makes_the_defending_pokemon_flip_2_coins_to_attack_next_turn() {
+    // Octillery CRI 17 Jet of Ink ([W], 30).
+    let octillery = print("CRI", "17");
+    let s = setup(
+        with_energy(octillery, &[Water]),
+        with_energy(dragapult(), &[Water]),
+    );
+    let game = attack(s, 0);
+    assert_eq!(kinds(&game, 1), vec![MarkerKind::AttackFlipBoth]);
+    // Both heads: Jet Headbutt happens (70).
+    let done = two_coins(&game, [true, true]);
+    assert_eq!(hits(&done, 0), vec![(Some(octillery), 70)]);
+    // Any tails: the attack doesn't happen, but both coins were flipped.
+    for coins in [[true, false], [false, true], [false, false]] {
+        let done = two_coins(&game, coins);
+        assert!(hits(&done, 0).is_empty());
+        assert_eq!(logged(&done, EventKind::CoinFlip).len(), 2);
+        assert_eq!(done.state.turn, 5);
+    }
+    // Mist Energy: no marker, no coins.
+    let mut shielded = with_energy(dragapult(), &[Water]);
+    shielded.energy.push(mist_energy());
+    let game = attack(setup(with_energy(octillery, &[Water]), shielded), 0);
+    assert!(markers(&game).is_empty());
+}
+
+#[test]
+fn cursed_roots_stops_energy_attached_from_their_hand_to_the_defending_pokemon() {
+    // Trevenant CRI 39 Cursed Roots ([P], 30).
+    let (water, grass) = (energy(Water), energy(Grass));
+    let trevenant = || with_energy(print("CRI", "39"), &[Psychic]);
+    let attach = |target| Action::AttachEnergy {
+        card: water,
+        target,
+    };
+    let mut s = setup(trevenant(), mon(dragapult()));
+    s.players[1].bench = vec![mon(charmander())];
+    s.players[1].hand = vec![water];
+    let mut game = attack(s, 0);
+    assert_eq!(kinds(&game, 1), vec![MarkerKind::NoEnergyFromHand]);
+    assert_eq!(markers(&game), vec![(1, Some(dragapult()), 9)]);
+    // The Defending Pokémon gets none; the Benched one may.
+    let legal = game.legal_actions();
+    assert!(!legal.contains(&attach(Slot::Active)));
+    assert!(legal.contains(&attach(Slot::Bench(0))));
+    // It ends with their turn.
+    end_turn(&mut game);
+    end_turn(&mut game);
+    assert_eq!(game.state.turn, 6);
+    assert!(game.legal_actions().contains(&attach(Slot::Active)));
+
+    // An effect that attaches from the hand (Hydrapple ex's Ripening Charge) can't pick it either.
+    let hydrapple = print("SCR", "14");
+    let mut s = setup(trevenant(), mon(hydrapple));
+    s.players[1].bench = vec![mon(charmander())];
+    s.players[1].hand = vec![grass];
+    let mut game = attack(s, 0);
+    let ability = Action::UseAbility {
+        slot: Slot::Active,
+        index: 0,
+    };
+    game.step(&ability).unwrap();
+    assert_eq!(game.legal_actions(), vec![mine(Slot::Bench(0))]);
+
+    // Mist Energy: no marker.
+    let mut shielded = mon(dragapult());
+    shielded.energy = vec![mist_energy()];
+    let game = attack(setup(trevenant(), shielded), 0);
+    assert!(markers(&game).is_empty());
+}
+
+#[test]
+fn daydream_ends_their_turn_when_they_attach_energy_from_hand_to_the_defending_pokemon() {
+    // Hypno SFA 17 Daydream ([P][C], 80).
+    let (water, fire) = (energy(Water), energy(Fire));
+    let attach = |card, target| Action::AttachEnergy { card, target };
+    let daydream = || {
+        let hypno = with_energy(print("SFA", "17"), &[Psychic, Water]);
+        let mut s = setup(hypno, with_energy(dragapult(), &[Water]));
+        s.players[1].bench = vec![mon(charmander())];
+        s.players[1].hand = vec![water, fire];
+        attack(s, 0)
+    };
+    assert_eq!(kinds(&daydream(), 1), vec![MarkerKind::HandAttachEndsTurn]);
+    // To a Benched Pokémon: the turn goes on, and they can still attack.
+    let mut game = daydream();
+    game.step(&attach(water, Slot::Bench(0))).unwrap();
+    assert_eq!((game.state.turn, game.state.current), (4, 1));
+    assert!(can_attack(&game));
+    // To the Defending Pokémon: it gets the card and their turn ends.
+    let mut game = daydream();
+    game.step(&attach(water, Slot::Active)).unwrap();
+    assert_eq!(active(&game, 1).energy.len(), 2);
+    assert_eq!((game.state.turn, game.state.current), (5, 0));
+    // The marker lasts for turn 4 only.
+    let mut game = daydream();
+    end_turn(&mut game);
+    end_turn(&mut game);
+    game.step(&attach(fire, Slot::Active)).unwrap();
+    assert_eq!((game.state.turn, game.state.current), (6, 1));
+}
+
+#[test]
+fn strong_bash_puts_counters_equal_to_the_damage_done_on_the_attacking_pokemon() {
+    // Zamazenta DRI 146 Strong Bash ([M][M][C], 70); weak to Fire.
+    let zamazenta = print("DRI", "146");
+    let bash = || with_energy(zamazenta, &[Metal, Metal, Water]);
+    // `maker` is hit by `attacker`'s attack 0 in turn 4.
+    let rammed = |maker: InPlay, attacker: InPlay| {
+        let mut game = attack(setup(maker, attacker), 0);
+        game.step(&Action::Attack(0)).unwrap();
+        game
+    };
+    let counters = |game: &Game| logged(game, EventKind::Counters);
+    let jet = || with_energy(dragapult(), &[Water]);
+    // Jet Headbutt 70: 7 counters on Dragapult ex (70 from Strong Bash, 70 from the counters).
+    let game = rammed(bash(), jet());
+    assert_eq!(hits(&game, 0), vec![(Some(zamazenta), 70)]);
+    assert_eq!(counters(&game), vec![(1, Some(dragapult()), 70)]);
+    assert_eq!(active(&game, 1).damage, 140);
+    // Fire Claws 30, doubled by Weakness: the damage done is 60, so 6 counters.
+    let claws = with_energy(charmander(), &[Fire, Fire]);
+    let game = rammed(bash(), claws);
+    assert_eq!(hits(&game, 0), vec![(Some(zamazenta), 60)]);
+    assert_eq!(counters(&game), vec![(1, Some(charmander()), 60)]);
+    // Knocked Out by the hit: the counters still land.
+    let mut hurt = bash();
+    hurt.damage = 100;
+    let game = rammed(hurt, jet());
+    assert_eq!(logged(&game, EventKind::KnockOut).len(), 1);
+    assert_eq!(counters(&game), vec![(1, Some(dragapult()), 70)]);
+    // No damage done: no counters (Mist Energy on the attacker stops the effect).
+    let mut misty = mon(dragapult());
+    misty.energy = vec![mist_energy()];
+    let game = rammed(bash(), misty);
+    assert!(counters(&game).is_empty());
+    // The marker is gone in turn 6.
+    let mut game = attack(setup(bash(), jet()), 0);
+    end_turn(&mut game);
+    end_turn(&mut game);
+    assert!(kinds(&game, 0).is_empty());
+}

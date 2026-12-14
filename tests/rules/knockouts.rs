@@ -1168,3 +1168,45 @@ fn onyx_takes_a_prize_card_after_discarding_all_energy() {
     let game = attack(last, 1);
     assert_eq!(game.state.result, Some(GameResult::Win(0)));
 }
+
+#[test]
+fn shattering_speed_discards_this_pokemon_and_all_attached_cards() {
+    // Revavroom ex SFA 15 Shattering Speed ([M][M][M], 250).
+    let (rev, tool) = (print("SFA", "15"), print("TEF", "152"));
+    let revavroom = || {
+        let mut m = with_energy(rev, &[Metal, Metal, Metal]);
+        m.tool = Some(tool);
+        m
+    };
+    let mut game = attack(duel(revavroom(), mon(dragapult())), 1);
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 250)]);
+    // It, its Energy and its Tool are discarded: not a Knock Out, no Prize card.
+    let me = &game.state.players[0];
+    assert!(me.active.is_none());
+    assert_eq!(me.discard.len(), 5);
+    for c in [rev, energy(Metal), tool] {
+        assert!(me.discard.contains(&c));
+    }
+    assert_eq!(kos(&game), 0);
+    assert_eq!(game.state.players[1].prizes.len(), 6);
+    // I promote my Bench Pokémon, then it is their turn.
+    assert_eq!(game.decision_player(), 0);
+    assert_eq!(game.legal_actions(), vec![mine(Slot::Bench(0))]);
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert_eq!(game.state.turn, 4);
+
+    // It also Knocks Out their Active: one Prize card for me, both sides promote.
+    let mut game = attack(duel(revavroom(), mon(charmander())), 1);
+    assert_eq!(prizes_taken(&game, 0), vec![1]);
+    assert_eq!(kos(&game), 1);
+    while !game.state.pending.is_empty() {
+        let action = game.legal_actions()[0].clone();
+        game.step(&action).unwrap();
+    }
+    assert!(game.state.players.iter().all(|p| p.active.is_some()));
+    assert_eq!(game.state.turn, 4);
+
+    // Its only Pokémon: I lose the game.
+    let game = attack(setup(revavroom(), mon(dragapult())), 1);
+    assert_eq!(game.state.result, Some(GameResult::Win(1)));
+}

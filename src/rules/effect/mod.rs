@@ -36,8 +36,8 @@ use super::{PRIZE_COUNT, bench, shuffle};
 use crate::actions::{Action, Side};
 use crate::cards::{CardId, EnergyType, Stage, Supertype, basics_of, card, provides};
 use crate::effects::{
-    EffectPrompt, Filter, Op, Passive, PromptKind, Target, Trigger, Who, Zone, ability_effect,
-    attack_effect_at, choice_kind, effect, rule_effect,
+    EffectPrompt, Filter, MarkerKind, Op, Passive, PromptKind, Target, Trigger, Who, Zone,
+    ability_effect, attack_effect_at, choice_kind, effect, rule_effect,
 };
 use crate::state::{
     CoinStart, Decision, EffectFrame, EventKind, GameResult, InPlay, Pending, Slot, Source,
@@ -472,6 +472,7 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         | Op::MayHeldToHand(_) => deck::options(state, f, op),
         Op::AttachFromHand { .. }
         | Op::MayDiscardEnergyFromMine(_)
+        | Op::MayDiscardEnergyMineUpTo { .. }
         | Op::MayDiscardEnergyThis { .. }
         | Op::MayDiscardBenchEnergy { .. }
         | Op::DiscardEnergyThis { .. }
@@ -675,6 +676,7 @@ pub fn effect_prompt(state: &State) -> Option<EffectPrompt> {
         | Op::AttachFromDiscard { .. }
         | Op::AttachToEach { .. }
         | Op::MayDiscardEnergyFromMine(_)
+        | Op::MayDiscardEnergyMineUpTo { .. }
         | Op::MayDiscardEnergyThis { .. }
         | Op::MayDiscardBenchEnergy { .. }
         | Op::DiscardEnergyThis { .. }
@@ -756,6 +758,11 @@ pub(crate) fn attach_from_hand(state: &mut State, player: usize, c: CardId, slot
     let mon = state.players[player].slot_mut(slot).expect("in play");
     mon.energy.push(c);
     push_event(state, public_event(EventKind::Attach, player, Some(c), 0));
+    // Hypno's Daydream: the turn ends; the frames this attach started finish first.
+    let mon = state.players[player].slot(slot).expect("in play");
+    if marker::has(mon, state.turn, MarkerKind::HandAttachEndsTurn) {
+        state.step = TurnStep::Checkup;
+    }
     let (opp, n) = (1 - player, passive::hand_attach_counters(state, player));
     if n > 0 && !counters_blocked_by(state, opp, true, player, slot) {
         put_counters(state, player, slot, n);
@@ -1065,6 +1072,7 @@ fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
         | Op::KnockOutEachHpAtMost(_)
         | Op::SwapThisWithHeld
         | Op::DiscardPokemon(_)
+        | Op::TeamAttackLock { .. }
         | Op::SwitchThisToActive
         | Op::RecoverThis
         | Op::InflictActives { .. }
@@ -1194,6 +1202,7 @@ pub(crate) fn run(state: &mut State, rng: &mut ChaCha8Rng) {
             } else if matches!(
                 op,
                 Op::MayDiscardEnergyFromMine(_)
+                    | Op::MayDiscardEnergyMineUpTo { .. }
                     | Op::MayDiscardEnergyThis { .. }
                     | Op::DiscardUpTo { .. }
             ) {
@@ -1523,6 +1532,7 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             | Op::HeldAttachAny { .. }
             | Op::HeldAttachToOne { .. }
             | Op::MayDiscardEnergyFromMine(_)
+            | Op::MayDiscardEnergyMineUpTo { .. }
             | Op::MayDiscardEnergyThis { .. }
             | Op::MayDiscardBenchEnergy { .. }
             | Op::OppEnergyToHand(_)

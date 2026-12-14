@@ -85,6 +85,22 @@ fn shielded_for(state: &State, f: &EffectFrame) -> bool {
     blocked(state, f, 1 - f.owner, Slot::Active)
 }
 
+/// A Pokémon with a matching Energy, then one of its cards; `Done` only between rounds.
+fn mine_options(state: &State, f: &EffectFrame, filter: Filter) -> Vec<Action> {
+    match f.target {
+        None => {
+            let slots = slots_with_energy(state, f.owner, Target::MyAny, filter);
+            if slots.is_empty() {
+                return Vec::new();
+            }
+            let mut out = slot_actions(slots);
+            out.push(Action::Done);
+            out
+        }
+        Some((p, s)) => choose(energy_of(state, p, s, filter), false),
+    }
+}
+
 /// Takes `c` out of the owner's `z` and attaches it to the Pokémon of `player` at `slot` (public).
 fn attach(state: &mut State, z: Zone, c: CardId, player: usize, slot: Slot) {
     let owner = frame(state).owner;
@@ -165,18 +181,12 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             }
         }
         // A Pokémon with a matching Energy, then one of its cards; `Done` only between rounds.
-        Op::MayDiscardEnergyFromMine(filter) => match f.target {
-            None => {
-                let slots = slots_with_energy(state, f.owner, Target::MyAny, filter);
-                if slots.is_empty() {
-                    return Vec::new();
-                }
-                let mut out = slot_actions(slots);
-                out.push(Action::Done);
-                out
-            }
-            Some((p, s)) => choose(energy_of(state, p, s, filter), false),
-        },
+        Op::MayDiscardEnergyFromMine(filter) => mine_options(state, f, filter),
+        // The same with a cap on the cards; reaching it ends the question without `Done`.
+        Op::MayDiscardEnergyMineUpTo { max, filter } if f.count < max => {
+            mine_options(state, f, filter)
+        }
+        Op::MayDiscardEnergyMineUpTo { .. } => Vec::new(),
         // Like `MayDiscardEnergyFromMine` on the Bench; the cap ends the question without `Done`.
         Op::MayDiscardBenchEnergy { max, filter, .. } if f.count < max => match f.target {
             None => {
@@ -911,7 +921,9 @@ pub(super) fn apply(
             frame(state).count += 1;
         }
         (
-            Op::MayDiscardEnergyFromMine(_) | Op::MayDiscardBenchEnergy { .. },
+            Op::MayDiscardEnergyFromMine(_)
+            | Op::MayDiscardEnergyMineUpTo { .. }
+            | Op::MayDiscardBenchEnergy { .. },
             Action::ChooseSlot { slot, .. },
         ) => {
             frame(state).target = Some((owner, *slot));
@@ -925,7 +937,10 @@ pub(super) fn apply(
             f.bonus += per;
         }
         (Op::MayDiscardBenchEnergy { .. }, Action::Done) => next_op(state),
-        (Op::MayDiscardEnergyFromMine(_), Action::ChooseCard(e)) => {
+        (
+            Op::MayDiscardEnergyFromMine(_) | Op::MayDiscardEnergyMineUpTo { .. },
+            Action::ChooseCard(e),
+        ) => {
             let (_, slot) = frame(state).target.expect("a Pokémon was chosen");
             discard_own_energy(state, owner, slot, *e);
             let f = frame(state);
@@ -946,7 +961,12 @@ pub(super) fn apply(
             discard_attacker_energy(state, owner, *e);
             frame(state).count += 1;
         }
-        (Op::MayDiscardEnergyFromMine(_) | Op::MayDiscardEnergyThis { .. }, Action::Done) => {
+        (
+            Op::MayDiscardEnergyFromMine(_)
+            | Op::MayDiscardEnergyMineUpTo { .. }
+            | Op::MayDiscardEnergyThis { .. },
+            Action::Done,
+        ) => {
             let f = frame(state);
             f.times = Some(f.count as u16);
             next_op(state);
@@ -1001,6 +1021,7 @@ pub(super) fn prompt(f: &EffectFrame, op: Op) -> (u8, u8) {
         Op::AttachToEach { targets, .. } => (f.chosen.len() as u8 + f.count, 2 * targets),
         // Cards discarded so far; one more may follow.
         Op::MayDiscardEnergyFromMine(_) => (f.count, f.count + 1),
+        Op::MayDiscardEnergyMineUpTo { max, .. } => (f.count, max),
         Op::MayDiscardBenchEnergy { max, .. } | Op::MayDiscardEnergyThis { max, .. } => {
             (f.count, max)
         }

@@ -313,6 +313,12 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   printed Weakness in `passive::weakness`; it is a defender effect, so `Ignore::DefenderEffects` skips it. A marker
   with `marker::FOREVER` as its turn (Blaze Blitz's `Op::LockThisAttackUntilLeaves`) applies every turn and ends only
   with `InPlay::end_attack_effects` (the Pokémon left the Active Spot or evolved).
+- **Team attack locks and hand-attach markers.** `Op::TeamAttackLock { opp, max_energy }` pushes onto
+  `State::attack_locks` (turn, most Energy units); `passive::attack_forbidden` (so `legal_actions` and
+  `attack_blockers`) refuses every Pokémon of that player at or under the limit, new ones too (not
+  observed). `MarkerKind::NoEnergyFromHand` is read only by `energy::hand_attach_blocked` (the turn's
+  attachment and effect attaches from the hand); `HandAttachEndsTurn` ends the turn in
+  `effect::attach_from_hand`; `AttackFlipBoth` is two coins in `attack::begin_attack`.
 - **Torment.** `Op::LockOppAttack` asks the attacker (kind 25, answered with `Attack(i)`, public); the marker
   `CantUseAttack` ends when that Pokémon leaves the Active Spot or evolves. A shield (Mist Energy) skips the question.
 - **An attack's own "can't be used".** `Op::CantUseIf(conds)` runs as nothing; `attack::blocker` (and a copy's

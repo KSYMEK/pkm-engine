@@ -45,6 +45,11 @@ fn bench_named(filter: Filter, n: u8) -> Effect {
     ])
 }
 
+/// A marker on `target` for the turn `when` names.
+fn mark(target: Target, kind: MarkerKind, when: When) -> Op {
+    Op::Mark { target, kind, when }
+}
+
 pub(super) fn add_all(m: &mut Table) {
     // Elgyem
     add(
@@ -3514,6 +3519,168 @@ pub(super) fn add_all(m: &mut Table) {
                 per: 140,
             },
             Op::AttackDamage,
+        ]),
+    );
+
+    // Revavroom ex: Accelerator Flash
+    add(
+        m,
+        "accelerator_flash_needs_a_move_to_active",
+        "If this Pokémon moved from your Bench to the Active Spot this turn, this attack does 120 more damage.",
+        attack(vec![
+            Op::BonusDamage(120, Cond::ThisMovedToActiveThisTurn),
+            Op::AttackDamage,
+        ]),
+    );
+    // Revavroom ex: Shattering Speed
+    add(
+        m,
+        "shattering_speed_discards_this_pokemon_and_all_attached_cards",
+        "Discard this Pokémon and all attached cards.",
+        attack(vec![Op::AttackDamage, Op::DiscardPokemon(Target::This)]),
+    );
+    // Wugtrio ex: Tricolor Pump (0 printed, so the times the cards set multiply nothing)
+    add(
+        m,
+        "tricolor_pump_does_60_to_one_pokemon_for_each_energy_discarded_from_my_hand",
+        "Discard up to 3 Energy cards from your hand. This attack does 60 damage to 1 of your opponent's Pokémon for each Energy card you discarded in this way. (Don't apply Weakness and Resistance for Benched Pokémon.)",
+        attack(vec![
+            Op::DiscardUpTo {
+                max: 3,
+                min: 0,
+                filter: Filter::Energy,
+            },
+            Op::AttackDamage,
+            Op::DamageToPer {
+                amount: 60,
+                per: Count::DiscardedThisAttack,
+                target: Target::OppAny,
+            },
+        ]),
+    );
+    // Sinistcha: Spill the Tea
+    add(
+        m,
+        "spill_the_tea_discards_up_to_3_grass_energy_from_my_pokemon_for_70_each",
+        "Discard up to 3 Grass Energy cards from your Pokémon. This attack does 70 damage for each card you discarded in this way.",
+        attack(vec![
+            Op::MayDiscardEnergyMineUpTo {
+                max: 3,
+                filter: Filter::EnergyOfType(Grass),
+            },
+            Op::AttackDamage,
+        ]),
+    );
+    // Ribombee: Plentiful Pollen
+    add(
+        m,
+        "plentiful_pollen_takes_2_more_prizes_if_the_defending_pokemon_is_knocked_out_next_turn",
+        "During your next turn, if the Defending Pokémon is Knocked Out, take 2 more Prize cards.",
+        attack(vec![
+            Op::AttackDamage,
+            mark(Target::OppActive, MarkerKind::ExtraPrizes(2), When::MyNext),
+        ]),
+    );
+    // Electivire: Unleash Lightning
+    add(
+        m,
+        "unleash_lightning_stops_all_my_pokemon_attacking_during_my_next_turn",
+        "During your next turn, your Pokémon can't attack. (This includes new Pokémon that come into play.)",
+        attack(vec![
+            Op::AttackDamage,
+            Op::TeamAttackLock {
+                opp: false,
+                max_energy: u8::MAX,
+            },
+        ]),
+    );
+    // Walrein: Frigid Fangs
+    add(
+        m,
+        "frigid_fangs_stops_their_pokemon_with_2_or_less_energy_attacking_next_turn",
+        "During your opponent's next turn, Pokémon that have 2 or less Energy attached can't attack. (This includes new Pokémon that come into play.)",
+        attack(vec![
+            Op::AttackDamage,
+            Op::TeamAttackLock {
+                opp: true,
+                max_energy: 2,
+            },
+        ]),
+    );
+    // Octillery: Jet of Ink
+    add(
+        m,
+        "jet_of_ink_makes_the_defending_pokemon_flip_2_coins_to_attack_next_turn",
+        "During your opponent's next turn, if the Defending Pokémon tries to use an attack, your opponent flips 2 coins. If either of them is tails, that attack doesn't happen.",
+        attack(vec![
+            Op::AttackDamage,
+            mark(Target::OppActive, MarkerKind::AttackFlipBoth, When::OppNext),
+        ]),
+    );
+    // Trevenant: Cursed Roots
+    add(
+        m,
+        "cursed_roots_stops_energy_attached_from_their_hand_to_the_defending_pokemon",
+        "During your opponent's next turn, Energy can't be attached from your opponent's hand to the Defending Pokémon.",
+        attack(vec![
+            Op::AttackDamage,
+            mark(
+                Target::OppActive,
+                MarkerKind::NoEnergyFromHand,
+                When::OppNext,
+            ),
+        ]),
+    );
+    // Hypno: Daydream
+    add(
+        m,
+        "daydream_ends_their_turn_when_they_attach_energy_from_hand_to_the_defending_pokemon",
+        "During your opponent's next turn, if they attach an Energy card from their hand to the Defending Pokémon, their turn ends.",
+        attack(vec![
+            Op::AttackDamage,
+            mark(
+                Target::OppActive,
+                MarkerKind::HandAttachEndsTurn,
+                When::OppNext,
+            ),
+        ]),
+    );
+    // Zamazenta: Strong Bash
+    add(
+        m,
+        "strong_bash_puts_counters_equal_to_the_damage_done_on_the_attacking_pokemon",
+        "During your opponent's next turn, if this Pokémon is damaged by an attack (even if this Pokémon is Knocked Out), put damage counters on the Attacking Pokémon equal to the damage done to this Pokémon.",
+        attack(vec![
+            Op::AttackDamage,
+            mark(Target::This, MarkerKind::RetaliateEqual, When::OppNext),
+        ]),
+    );
+    // Miraidon: C.O.D.E.: Protect
+    add(
+        m,
+        "code_protect_stops_pokemon_ex_damaging_my_future_pokemon_next_turn",
+        "During your opponent's next turn, prevent all damage done to each of your Future Pokémon by attacks from Pokémon ex. If this Pokémon is no longer your Active Pokémon, this effect ends.",
+        attack(vec![
+            Op::AttackDamage,
+            mark(
+                Target::This,
+                MarkerKind::TeamPreventFrom(Filter::HasSubtype("Future"), Filter::PokemonEx),
+                When::OppNext,
+            ),
+        ]),
+    );
+    // Heatran: Lava Wall
+    add(
+        m,
+        "lava_wall_stops_damage_from_burned_pokemon_next_turn",
+        "During your opponent's next turn, prevent all damage done to this Pokémon by attacks from Burned Pokémon.",
+        attack(vec![
+            Op::AttackDamage,
+            mark(
+                Target::This,
+                MarkerKind::PreventDamageFromBurned,
+                When::OppNext,
+            ),
         ]),
     );
 }

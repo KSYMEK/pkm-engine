@@ -8,11 +8,12 @@ use super::checkup::flip_coin;
 use super::effect::{
     ability_trigger, attacker_slot, close_frames, discard_cards, push_frame, takes_ko_cards,
 };
+use super::marker::now;
 use super::passive::{self, knocked_out};
 use super::turn::after_swap;
 use crate::actions::{Action, Side};
 use crate::cards::CardId;
-use crate::effects::{KoCards, Passive, Trigger, rule_effect};
+use crate::effects::{KoCards, MarkerKind, Passive, Trigger, rule_effect};
 use crate::state::{
     Decision, EventKind, GameResult, InPlay, Pending, Slot, Source, State, public_event, push_event,
 };
@@ -69,15 +70,20 @@ fn prizes_for(state: &State, player: usize, slot: Slot, mon: &InPlay, legacy: bo
     {
         fewer += 1;
     }
-    let mut more = match attacker {
-        Some((p, s, _))
-            if passive::plays_as_basic(mon)
-                && passive::has_passive(state, p, s, Passive::MorePrizesVsBasic) =>
-        {
-            1
-        }
-        _ => 0,
-    };
+    // Ribombee's Plentiful Pollen: its marker on the Knocked Out Pokémon, for this turn.
+    let marked: u8 = now(mon, state.turn)
+        .map(|k| match k {
+            MarkerKind::ExtraPrizes(n) => n,
+            _ => 0,
+        })
+        .sum();
+    let mut more = marked as usize;
+    if let Some((p, s, _)) = attacker
+        && passive::plays_as_basic(mon)
+        && passive::has_passive(state, p, s, Passive::MorePrizesVsBasic)
+    {
+        more += 1;
+    }
     // The turn's flags belong to the player whose turn it is; the Knocked Out Pokémon is the
     // opponent's.
     if state.current != player {

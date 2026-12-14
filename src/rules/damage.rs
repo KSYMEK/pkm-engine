@@ -135,7 +135,7 @@ pub(crate) fn deal_attack_damage(
         push_event(state, event);
         // The Active reacts, even if it is Knocked Out afterwards.
         if slot == Slot::Active {
-            react(state, opp);
+            react(state, opp, d);
         }
     }
     if used || brace {
@@ -147,10 +147,11 @@ pub(crate) fn deal_attack_damage(
 /// Queues the damage reactions of `player`'s Active, hit by an attack: its Tool, then its
 /// Special Energy in the order attached, then its Abilities by number. They run after the attack,
 /// before Knock Outs, each against the Attacking Pokémon (`effect::attacker_slot`). An Ability
-/// reacts only while it works. Its `Retaliate` markers queue last.
+/// reacts only while it works. Its `Retaliate` markers queue last (`damage` is what the hit did,
+/// for `RetaliateEqual`).
 /// ponytail: queued per damage instance, so an attack hitting the Active twice reacts twice; no
 /// current card does that.
-pub(crate) fn react(state: &mut State, player: usize) {
+pub(crate) fn react(state: &mut State, player: usize, damage: u16) {
     let Some(mon) = state.players[player].active.as_ref() else {
         return;
     };
@@ -179,6 +180,8 @@ pub(crate) fn react(state: &mut State, player: usize) {
     let marked: u16 = now(mon, state.turn)
         .map(|k| match k {
             MarkerKind::Retaliate(n) => n as u16,
+            // As many counters as the damage was tens of HP.
+            MarkerKind::RetaliateEqual => damage / 10,
             _ => 0,
         })
         .sum();

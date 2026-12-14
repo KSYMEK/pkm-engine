@@ -8,7 +8,7 @@ use pkm_engine::cards::EnergyType::{
 };
 use pkm_engine::game::Game;
 use pkm_engine::state::{EventKind, InPlay, Slot, State};
-use pkm_engine::testing::{energy, logged, print};
+use pkm_engine::testing::{energy, logged, options, print};
 
 fn mon(card: CardId) -> InPlay {
     InPlay::new(card, 0)
@@ -389,4 +389,45 @@ fn dual_tail_pays_two_energy_then_hits_two_pokemon() {
     assert_eq!(game.legal_actions(), vec![theirs(Slot::Active)]);
     game.step(&theirs(Slot::Active)).unwrap();
     assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 60)]);
+}
+
+#[test]
+fn tricolor_pump_does_60_to_one_pokemon_for_each_energy_discarded_from_my_hand() {
+    // Wugtrio ex TEF 60 Tricolor Pump ([W], 0 printed).
+    let (water, fire, spiky) = (energy(Water), energy(Fire), print("JTG", "159"));
+    let mut s = duel(print("TEF", "60"), &[Water], vec![mon(charmander())]);
+    s.players[0].hand = vec![water, fire, spiky, charmander()];
+    let mut game = go(s.clone(), 0);
+    // Any Energy card of the hand, and `Done`; no damage yet.
+    assert_eq!(options(&game), (sorted(vec![water, fire, spiky]), true));
+    discard(&mut game, water);
+    discard(&mut game, fire);
+    game.step(&Action::Done).unwrap();
+    assert_eq!(game.state.players[0].discard, vec![water, fire]);
+    assert_eq!(
+        game.legal_actions(),
+        vec![theirs(Slot::Active), theirs(Slot::Bench(0))]
+    );
+    // 2 cards: 120 to a chosen Benched Pokémon, no Weakness (Charmander is weak to Water).
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(charmander()), 120)]);
+    assert_eq!(game.state.turn, 4);
+    // 3 cards reach the limit at once; the Active takes 180.
+    let mut game = go(s.clone(), 0);
+    for c in [water, fire, spiky] {
+        discard(&mut game, c);
+    }
+    game.step(&theirs(Slot::Active)).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 180)]);
+    // `Done` at once: nothing is discarded and nobody is asked or hit.
+    let mut game = go(s.clone(), 0);
+    game.step(&Action::Done).unwrap();
+    assert!(hits(&game, 1).is_empty());
+    assert_eq!(game.state.players[0].hand.len(), 4);
+    assert_eq!(game.state.turn, 4);
+    // No Energy card in the hand: nothing is asked.
+    s.players[0].hand = vec![charmander()];
+    let game = go(s, 0);
+    assert!(hits(&game, 1).is_empty());
+    assert_eq!(game.state.turn, 4);
 }

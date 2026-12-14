@@ -532,14 +532,30 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
         // Read by `attack::blocker`.
         Op::AttackFirstTurn | Op::CantUseIf(_) | Op::CantUseUnless(_) => {}
         Op::DevolveOpp => devolve_opp(state, rng, owner),
-        // ponytail: only the opponent's Active; `This` comes with the first card that needs it.
+        // ponytail: only the opponent's Active and this Pokémon; the next card names its target.
         Op::DiscardPokemon(Target::OppActive) => {
             let f = state.effects.last().expect("an effect is running");
             if !blocked(state, f, 1 - owner, Slot::Active) {
                 discard_in_play(state, 1 - owner, Slot::Active);
             }
         }
+        Op::DiscardPokemon(Target::This) => {
+            let slot = this_slot(frame(state));
+            discard_in_play(state, owner, slot);
+        }
         Op::DiscardPokemon(other) => panic!("{other:?} is not discarded from play"),
+        // ponytail: no event, so the observation does not show it (contract v6).
+        Op::TeamAttackLock { opp, max_energy } => {
+            // The opponent's next turn is turn + 1, mine is turn + 2.
+            let (player, turn) = if opp {
+                (1 - owner, state.turn + 1)
+            } else {
+                (owner, state.turn + 2)
+            };
+            let locks = &mut state.attack_locks[player];
+            locks.retain(|&(t, _)| t >= state.turn);
+            locks.push((turn, max_energy));
+        }
         Op::ShuffleThisIntoDeck => shuffle_this_into_deck(state, rng, owner),
         Op::ThisToDeckTop => this_to_deck_top(state, owner),
         Op::ReturnThisToHand => {

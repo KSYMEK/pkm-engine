@@ -191,8 +191,18 @@ pub(super) fn begin_attack(state: &mut State, rng: &mut ChaCha8Rng, text_card: C
     log_attack(state, cur, text_card, index);
     let attacker = state.players[cur].active.as_ref().expect("attacker exists");
     let coin = has(attacker, state.turn, MarkerKind::AttackFlip);
+    let both = has(attacker, state.turn, MarkerKind::AttackFlipBoth);
     let confused = attacker.rotation == Some(Rotation::Confused);
     let counters = u16::from(attacker.confusion_counters);
+    // Octillery's Jet of Ink: both coins are flipped, any tails stops the attack.
+    if both {
+        let first = flip_coin(state, rng, cur);
+        let second = flip_coin(state, rng, cur);
+        if !(first && second) {
+            end_attack(state);
+            return;
+        }
+    }
     // Tails ends the attack before `attacked_turn` is set, so Festival Lead gives no second.
     if coin && !flip_coin(state, rng, cur) {
         // Tails: the attack doesn't happen.

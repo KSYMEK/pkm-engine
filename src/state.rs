@@ -549,6 +549,10 @@ pub struct State {
     pub poison_retreat_lock_turn: [u16; 2],
     /// The player cannot play Supporter cards from their hand on this turn number; 0 = none.
     pub supporter_lock_turn: [u16; 2],
+    /// By player: (turn number, most Energy units) entries; on that turn that player's Pokémon
+    /// with at most that many units of Energy attached can't attack, new ones too
+    /// (`Op::TeamAttackLock`, read by `passive::attack_forbidden`). Not observed.
+    pub attack_locks: [Vec<(u16, u8)>; 2],
     /// By owner: (turn number, filter, amount) entries; that player's Pokémon passing the filter
     /// take `amount` less damage from attacks on that turn (`Op::TeamTakesLessNextTurn`, read by
     /// `passive::damage_taken`). Not observed.

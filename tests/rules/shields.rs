@@ -3,7 +3,7 @@
 
 use crate::common::*;
 use pkm_engine::actions::Action;
-use pkm_engine::cards::EnergyType::{Darkness, Fire, Metal, Psychic, Water};
+use pkm_engine::cards::EnergyType::{Darkness, Fire, Lightning, Metal, Psychic, Water};
 use pkm_engine::cards::{CardId, EnergyType};
 use pkm_engine::effects::{Filter, MarkerKind};
 use pkm_engine::game::Game;
@@ -378,6 +378,21 @@ fn ignore_defender_effects_skips_every_defender_source() {
         .push(marker(MarkerKind::PreventDamageFromBasicNonColorless));
     let game = attack(veluza(), 0, opal, None);
     assert_eq!(hits(&game, 1), vec![(Some(charmander()), 220)]);
+    // Heatran's Lava Wall (Burned attackers) and Miraidon's C.O.D.E.: Protect (Pokémon ex) markers.
+    let mut wall = InPlay::new(charmander(), 0);
+    wall.markers
+        .push(marker(MarkerKind::PreventDamageFromBurned));
+    let mut burned = drill();
+    burned.burned = true;
+    let game = attack(burned, 1, wall, None);
+    assert_eq!(hits(&game, 1), vec![(Some(charmander()), 150)]);
+    let mut code = InPlay::new(charmander(), 0);
+    code.markers.push(marker(MarkerKind::TeamPreventFrom(
+        Filter::Pokemon,
+        Filter::PokemonEx,
+    )));
+    let game = attack(drill(), 1, code, None);
+    assert_eq!(hits(&game, 1), vec![(Some(charmander()), 150)]);
     // Cinccino ex's Smooth Coat: no coin.
     let cinccino = print("CRI", "73");
     let game = attack(drill(), 1, InPlay::new(cinccino, 0), None);
@@ -1510,4 +1525,90 @@ fn steelix_takes_60_less_while_at_full_hp() {
         Some((print("DLR", "94"), 1)),
     );
     assert_eq!(hits(&game, 1), vec![(Some(steelix()), 70)]);
+}
+
+#[test]
+fn lava_wall_stops_damage_from_burned_pokemon_next_turn() {
+    // Heatran PBL 7 Lava Wall (index 1, [R][R][C], 120).
+    let heatran = print("PBL", "7");
+    // Their Dragapult ex Jet Headbutt (70) in turn 4, Burned or not.
+    let hit_by = |burned: bool| {
+        let s = setup(
+            with_energy(heatran, &[Fire; 3]),
+            with_energy(dragapult(), &[Water]),
+        );
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Attack(1)).unwrap();
+        // The Burn check of the Checkup is over: set the condition now.
+        game.state.players[1].active.as_mut().unwrap().burned = burned;
+        game.step(&Action::Attack(0)).unwrap();
+        game
+    };
+    assert_eq!(hits(&hit_by(false), 0), vec![(Some(heatran), 70)]);
+    let game = hit_by(true);
+    assert!(hits(&game, 0).is_empty());
+    assert_eq!(game.state.turn, 5);
+    // Damage from a Burned Pokémon stops only for Heatran: its marker is on it alone.
+    let mut s = setup(
+        with_energy(heatran, &[Fire; 3]),
+        with_energy(dragapult(), &[Water]),
+    );
+    s.players[0].bench = vec![InPlay::new(kangaskhan(), 0)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(
+        game.state.players[0].active.as_ref().unwrap().markers.len(),
+        1
+    );
+    assert!(game.state.players[0].bench[0].markers.is_empty());
+}
+
+/// Miraidon SSP 69 C.O.D.E.: Protect ([L][C], 40); the Future Miraidon TEF 121 is on the Bench.
+#[test]
+fn code_protect_stops_pokemon_ex_damaging_my_future_pokemon_next_turn() {
+    let (miraidon, future) = (print("SSP", "69"), print("TEF", "121"));
+    let setup_protect = || {
+        let mut s = setup(with_energy(miraidon, &[Lightning, Water]), arrow());
+        s.players[0].bench = vec![InPlay::new(future, 0), InPlay::new(kangaskhan(), 0)];
+        s.players[1].hand = vec![print("MEG", "114")];
+        s
+    };
+    // Their Cruel Arrow (an ex, 100) at `target`, after my Protect.
+    let arrow_at_me = |target: Slot| {
+        let mut game = Game::from_state(setup_protect(), 1);
+        game.step(&Action::Attack(0)).unwrap();
+        game.step(&Action::Attack(0)).unwrap();
+        game.step(&theirs(target)).unwrap();
+        game
+    };
+    // The Active and the Benched Future Pokémon take nothing; the other Pokémon ex takes 100.
+    assert!(hits(&arrow_at_me(Slot::Active), 0).is_empty());
+    assert!(hits(&arrow_at_me(Slot::Bench(0)), 0).is_empty());
+    assert_eq!(
+        hits(&arrow_at_me(Slot::Bench(1)), 0),
+        vec![(Some(kangaskhan()), 100)]
+    );
+    // A Pokémon that is not an ex still hurts it: Charmander's Fire Claws (30).
+    let mut s = setup(
+        with_energy(miraidon, &[Lightning, Water]),
+        with_energy(charmander(), &[Fire, Fire]),
+    );
+    s.players[0].bench = vec![InPlay::new(future, 0)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(hits(&game, 0), vec![(Some(miraidon), 30)]);
+    // Gusted to the Bench, Miraidon is no longer Active: the effect ends for all of them.
+    let mut game = Game::from_state(setup_protect(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&Action::PlayTrainer(print("MEG", "114")))
+        .unwrap();
+    game.step(&theirs(Slot::Bench(1))).unwrap();
+    assert_eq!(
+        game.state.players[0].active.as_ref().unwrap().top_card(),
+        kangaskhan()
+    );
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    assert_eq!(hits(&game, 0), vec![(Some(future), 100)]);
 }

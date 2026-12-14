@@ -11,7 +11,7 @@ use crate::cards::{CardId, EnergyType, Stage, card, provides};
 use crate::effects::{Filter, MarkerKind, Passive, Trigger, rule_effect};
 use crate::state::{EventKind, InPlay, Slot, State, public_event, push_event};
 
-/// THE rule "Energy can't be attached from the hand to that Pokémon" (Glimmora's
+/// THE rule "Energy can't be attached from the hand to that Pokémon" (Glimmora's and Trevenant's
 /// `NoEnergyFromHand` marker, for the turn in progress). Every offer of a hand attach reads it
 /// (`open_to_hand_energy`, `can_start`, the action list) and `attach_from_hand` enforces it.
 pub(crate) fn hand_attach_blocked(state: &State, player: usize, slot: Slot) -> bool {

@@ -233,7 +233,7 @@ pub enum MarkerKind {
     /// Its Weakness is this type (`passive::weakness`; a defender effect, Pikachu's Overwriting Bolt).
     WeaknessIs(EnergyType),
     /// Energy cards can't be attached from the hand to it, by the owner's attachment for the turn
-    /// or by an effect (`energy::hand_attach_blocked`).
+    /// or by an effect (`energy::hand_attach_blocked`; Glimmora, Trevenant's Cursed Roots).
     NoEnergyFromHand,
     /// It and every card on it are discarded at the end of the turn the marker applies to, with
     /// no Knock Out and no Prize card (Jynx's Intense Kiss; `marker::knock_out_at_end`).
@@ -241,6 +241,25 @@ pub enum MarkerKind {
     /// It gets this many damage counters at the end of the turn the marker applies to; a Knock Out
     /// is resolved by the Checkup (Glaceon's Permeating Chill; `marker::knock_out_at_end`).
     CountersAtEnd(u8),
+    /// When attack damage Knocks it Out during the turn the marker applies to, its attacker takes
+    /// this many more Prize cards (Ribombee's Plentiful Pollen; `knockout::prizes_for`).
+    ExtraPrizes(u8),
+    /// When it tries to attack, its owner flips 2 coins; any tails and the attack doesn't happen
+    /// (Octillery's Jet of Ink; `attack::begin_attack`).
+    AttackFlipBoth,
+    /// When an Energy card is attached to it from its owner's hand, the turn ends (Hypno's
+    /// Daydream; `effect::attach_from_hand`).
+    HandAttachEndsTurn,
+    /// When an attack damages it, damage counters equal to the damage done go on the Attacking
+    /// Pokémon (Zamazenta's Strong Bash; `damage::react`).
+    RetaliateEqual,
+    /// Damage from attackers passing the second filter to every Pokémon of its owner passing the
+    /// first is prevented while it is Active (Miraidon's C.O.D.E.: Protect;
+    /// `passive::damage_taken`).
+    TeamPreventFrom(Filter, Filter),
+    /// No attack damage reaches it from a Burned attacker (Heatran's Lava Wall;
+    /// `passive::damage_taken`).
+    PreventDamageFromBurned,
 }
 
 /// When a marker applies: "during your opponent's next turn" (turn + 1) or "during your next
@@ -324,6 +343,9 @@ pub enum Count {
     /// Different types of Basic Energy among the Basic Energy cards attached to the Pokémon of
     /// the target (cards, not units: Special Energy do not count, Wild Growth changes nothing).
     BasicEnergyTypes(Target),
+    /// What the frame's last `DiscardUpTo` / `MayDiscardEnergy..` discarded (`EffectFrame.times`;
+    /// Wugtrio ex's Tricolor Pump).
+    DiscardedThisAttack,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1440,6 +1462,22 @@ pub enum Op {
         filter: Filter,
         per: u16,
     },
+    /// Bonus op, a choice (`PromptKind::DiscardEnergy`): the owner discards up to `max` Energy
+    /// cards passing the filter from their Pokémon, a Pokémon and one of its cards at a time;
+    /// `Done` between cards. The printed damage counts once per card discarded (Sinistcha's Spill
+    /// the Tea).
+    MayDiscardEnergyMineUpTo {
+        max: u8,
+        filter: Filter,
+    },
+    /// No choice: until the end of the turn it applies to, the Pokémon of one player with at most
+    /// `max_energy` units of Energy can't attack, new ones too (`State::attack_locks`, read by
+    /// `passive::attack_forbidden`). `opp`: the opponent's next turn, else the owner's next turn
+    /// (Walrein's Frigid Fangs, Electivire's Unleash Lightning).
+    TeamAttackLock {
+        opp: bool,
+        max_energy: u8,
+    },
 }
 
 /// What an effect decision asks for (`decision[2]` = kind + 1, see docs/interface.md). The order
@@ -1531,7 +1569,8 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         | Op::DamageToByCounters(..) => PromptKind::DamageTo,
         Op::MayDiscardEnergyFromMine(_)
         | Op::MayDiscardBenchEnergy { .. }
-        | Op::MayDiscardEnergyThis { .. } => PromptKind::DiscardEnergy,
+        | Op::MayDiscardEnergyThis { .. }
+        | Op::MayDiscardEnergyMineUpTo { .. } => PromptKind::DiscardEnergy,
         Op::MayDiscardEnergyForBonus { .. } | Op::DrawUntil { may: true, .. } => {
             PromptKind::UseAbility
         }
@@ -1764,7 +1803,8 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         | Op::DiscardDeckBottom
         | Op::ThisToDeckTop
         | Op::DiscardPokemon(_)
-        | Op::DiscardTopBothForBonus { .. } => return None,
+        | Op::DiscardTopBothForBonus { .. }
+        | Op::TeamAttackLock { .. } => return None,
     };
     Some(kind)
 }
@@ -2689,6 +2729,7 @@ mod tests {
                 | Op::Times(_)
                 | Op::BonusPer(..)
                 | Op::MayDiscardEnergyFromMine(_)
+                | Op::MayDiscardEnergyMineUpTo { .. }
                 | Op::MayDiscardEnergyThis { .. }
                 | Op::MayDiscardBenchEnergy { .. }
                 | Op::DiscardTopTimes(..)
