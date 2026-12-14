@@ -174,8 +174,9 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   `passive::effects_prevented` for Carracosta, Milotic ex and Mega Clefable ex). Trainer effects:
   `passive::trainer_effects_prevented` (Cetitan ex, Fraxure, Antique Sail Fossil stop the opponent's
   Supporters, some also their Items), so a Trainer op on the opponent's Pokémon goes through
-  `blocked` / `reachable` too. Damage counters put by an effect: `counters_blocked` (shields and
-  Battle Cage). A new shield is an arm in one of these checks; never test a shield inline in an op.
+  `blocked` / `reachable` too. A Supporter whose effect an attack uses (`EffectFrame::by_attack`, section 10)
+  is both: the Trainer check and the attack check apply. Damage counters put by an effect: `counters_blocked`
+  (shields and Battle Cage). A new shield is an arm in one of these checks; never test a shield inline in an op.
   A Trainer's or an Ability's gust that switches nothing in ends its effect (section 13).
 - **Reactions.** Damage reactions (Spiky Energy, Shell Spikes-like Abilities) run from `damage::react`
   after the damage step. "The Attacking Pokémon" is found by `effect::attacker_slot` through
@@ -299,6 +300,15 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   ones and ones a coin then stops, is recorded once by `attack::log_attack` (the Attack event and
   `TurnFlags::attack_names`); `turn::close_turn` moves the names to `State::attack_names_last`
   (`Cond::UsedAttackLastTurn`; not observed).
+- **Using another card's effect.** An attack that uses another attack or a Supporter's effect "as this attack"
+  (Seek Inspiration, Memory Helix, Haughty Order, Supernatural Shapeshifter, Look-Alike Show) calls
+  `effect::use_effect`: the attack's frame moves past the op and the other program runs in a frame of the attacker
+  above it; when that frame ends, the attack goes on where it left off, and only the outermost attack ends the attack
+  (`effect::finish`; Knock Outs wait for it). Whether a Supporter's effect can be used is
+  `effect::can_use_trainer` (its `Require`s as when played from the hand); the card stays where it is and is not the
+  turn's Supporter. Such a frame has `EffectFrame::by_attack` (not observed), which the shields read (section 8).
+  An effect that ends the game closes every frame with `effect::close_frames` (held cards go to their owners'
+  discard piles).
 
 ## 11. Hands, Tools, evolving and modes (one path each)
 
@@ -378,7 +388,8 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
 - A gust from a Trainer or an Ability that switches nothing in (the Active or every Benched target is
   shielded) ends that effect: its "If you do" and "the new Active Pokémon" steps don't run (Lisia's Appeal,
   Prime Catcher, Florges). The card is still played, or the Ability used. An attack's gust goes on, so its
-  damage hits the Active that stays. The rule lives in `effect::run`, for every gust op.
+  damage hits the Active that stays. A Supporter an attack uses is a Trainer here: its effect ends, and the
+  attack that used it goes on. The rule lives in `effect::run`, for every gust op.
 - Psyduck's Damp switches off every Ability whose program Knocks Out its own Pokémon, for both players, as long as
   a Psyduck with a working Damp is in play.
 - Heavy Baton and Photon Cord move Energy before their owner promotes (the Prize cards are already taken), so it
@@ -418,6 +429,11 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
 - Iron Leaves ex's Rapid Vernier swap is not a retreat: no cost, and it does not use the turn's retreat.
 - Fan Call works only on its owner's first turn.
 - Team Rocket's Mimikyu copies an attack of a Tera Active without paying its cost; copying attacks are not offered.
+- An attack that uses a Supporter's effect (Supernatural Shapeshifter, Look-Alike Show) uses it only when the card
+  could be played from its user's hand now, other than the one-Supporter-a-turn rule. The effect is the attack's and
+  still the Supporter's, so an effect shield against attacks (Mist Energy) and a shield against the opponent's
+  Supporters (Fraxure) both stop it. Haughty Order offers only Pokémon with an attack that could be used, and not
+  attacks that copy an attack themselves.
 - Backtrack Badge: the Confusion coin and an `AttackFlip` marker's coin are not "coins for an attack"; flipping again
   starts the op over (a bonus counts from zero); `Done` keeps the Badge for later in the turn; ops that deal damage
   between coins (`DamageFlipEach`, `DamageToFlips`) never ask.

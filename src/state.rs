@@ -305,7 +305,8 @@ pub struct EffectFrame {
     pub times: Option<u16>,
     /// Pokémon already hit by this `DamageTo`; `next_op` clears it.
     pub chosen: Vec<(usize, Slot)>,
-    /// The card `DiscardDeckTop` discarded (`None`: the deck was empty); `next_op` keeps it.
+    /// The card `DiscardDeckTop` discarded (`None`: the deck was empty), or the held Pokémon
+    /// `CopyHeldAttack` chose; `next_op` keeps it.
     pub discarded: Option<CardId>,
     /// Damage the frame's `AttackDamage` dealt to the opponent's Active (`HealDealt` reads it).
     pub dealt: u16,
@@ -322,6 +323,9 @@ pub struct EffectFrame {
     /// Backtrack Badge asks its owner: `Yes` puts the frame back in this state, from before the
     /// attack's coin op, and flips again; `Done` goes on (`effect::offer_reflip`).
     pub reflip: Option<CoinStart>,
+    /// The frame runs another card's program as the effect of an attack (`effect::use_effect`):
+    /// a Trainer's effect is then also stopped like an attack's (`targets::blocked`).
+    pub by_attack: bool,
 }
 
 /// What an attack's coin op may change in its frame, as it was before the op.

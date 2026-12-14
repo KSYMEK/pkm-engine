@@ -872,6 +872,23 @@ fn buzzing_boost_after_moving_to_active() {
         assert!(me.active.as_ref().unwrap().energy.is_empty());
         assert!(logged(&game, EventKind::Ability).is_empty());
     }
+    // Switched in by a Supporter an attack uses (Ninetales MEG 20 discards Kieran TWM 154 from
+    // the top of the deck): its frame sits on the attack's, and nothing is offered between them
+    // or after the attack.
+    for stadium in [None, Some((festival_grounds(), 0))] {
+        let mut s = board(deck.clone());
+        s.players[0].active = Some(in_play(print("MEG", "20"), &[water()]));
+        s.players[0].deck.push(print("TWM", "154"));
+        s.stadium = stadium;
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Attack(0)).unwrap();
+        game.step(&Action::ChooseNumber(0)).unwrap();
+        game.step(&mine(Slot::Bench(0))).unwrap();
+        assert_eq!(game.state.current, 1);
+        let me = &game.state.players[0];
+        assert_eq!(me.active.as_ref().unwrap().top_card(), yanmega_ex());
+        assert!(logged(&game, EventKind::Ability).is_empty());
+    }
 }
 
 fn nincada() -> CardId {

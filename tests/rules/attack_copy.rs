@@ -1,16 +1,17 @@
-//! Attacks that copy another attack: Seek Inspiration, Memory Helix, Night Joker.
+//! Attacks that copy another attack (Seek Inspiration, Memory Helix, Night Joker, Haughty Order)
+//! or use the effect of a Supporter card (Supernatural Shapeshifter, Look-Alike Show).
 
 use pkm_engine::actions::{Action, Side};
 use pkm_engine::cards::{CardId, EnergyType, card};
 use pkm_engine::effects::{MarkerKind, PromptKind};
 use pkm_engine::game::Game;
 use pkm_engine::observe::effect_prompt;
-use pkm_engine::state::{Decision, EventKind, InPlay, Marker, Rotation, Slot, State};
+use pkm_engine::state::{Decision, EventKind, GameResult, InPlay, Marker, Rotation, Slot, State};
 use pkm_engine::testing::{coin_seed, energy, logged, print};
 
 use crate::common::{
     attack_theirs, cant_attack_marker, charmander, choose_slot, damage_on, froakie, kangaskhan,
-    latias, setup, water, with_energy,
+    latias, setup, sorted, trainer_options, water, with_energy,
 };
 
 /// Slowpoke: Dangle Tail (no damage), Tackle (vanilla).
@@ -641,4 +642,411 @@ fn try_to_imitate_copies_on_heads() {
     assert!(logged(&game, EventKind::Damage).is_empty());
     assert_eq!(logged(&game, EventKind::Attack).len(), 1);
     assert_eq!(game.state.turn, 4);
+}
+
+/// Ninetales MEG 20: Supernatural Shapeshifter [C] uses the effect of the discarded top card.
+fn ninetales() -> CardId {
+    print("MEG", "20")
+}
+
+/// Mr. Mime TEF 63: Look-Alike Show [C] uses the effect of a Supporter in the opponent's hand.
+fn mr_mime() -> CardId {
+    print("TEF", "63")
+}
+
+/// Team Rocket's Persian ex DRI 150: Haughty Order [C C] uses an attack of a Pokémon among the
+/// opponent's top 10 cards.
+fn persian() -> CardId {
+    print("DRI", "150")
+}
+
+/// Cheren: draw 3 cards.
+fn cheren() -> CardId {
+    print("WHT", "81")
+}
+
+/// Boss's Orders: needs a Benched Pokémon of the opponent to switch in.
+fn boss() -> CardId {
+    print("MEG", "114")
+}
+
+fn lt_surge() -> CardId {
+    print("MEG", "120")
+}
+
+/// Canari: only if you discard another card from your hand; up to 4 Lightning Pokémon.
+fn canari() -> CardId {
+    print("ASC", "185")
+}
+
+/// Gladion's Final Battle: only when it is the last card in your hand.
+fn gladion() -> CardId {
+    print("PBL", "77")
+}
+
+fn ultra_ball() -> CardId {
+    print("MEG", "131")
+}
+
+fn mist_energy() -> CardId {
+    print("TEF", "161")
+}
+
+/// N's Sigilyph: Psychic Sphere 20, Victory Symbol (wins with exactly 1 Prize card left).
+fn sigilyph() -> CardId {
+    print("JTG", "64")
+}
+
+fn persian_energy(game: &Game) -> usize {
+    game.state.players[0].active.as_ref().unwrap().energy.len()
+}
+
+/// Ninetales attacks with `top` (none: an empty deck) on top of its owner's deck.
+fn shapeshift(top: Option<CardId>) -> State {
+    let attacker = with_energy(ninetales(), &[EnergyType::Fire]);
+    let mut s = setup(attacker, InPlay::new(charmander(), 0));
+    match top {
+        Some(c) => s.players[0].deck.push(c),
+        None => s.players[0].deck.clear(),
+    }
+    s
+}
+
+#[test]
+fn supernatural_shapeshifter_uses_a_discarded_supporter() {
+    // Cheren: its owner draws 3. The card stays in the discard pile and is not played.
+    let mut game = Game::from_state(shapeshift(Some(cheren())), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.state.players[0].discard, vec![cheren()]);
+    assert_eq!(game.state.players[0].hand.len(), 3);
+    assert_eq!(
+        logged(&game, EventKind::Draw),
+        vec![(0, None, 3), (1, None, 1)]
+    );
+    assert!(logged(&game, EventKind::PlayTrainer).is_empty());
+    assert_eq!(
+        logged(&game, EventKind::Attack),
+        vec![(0, Some(ninetales()), 0)]
+    );
+    assert_eq!(game.state.turn, 4);
+
+    // Boss's Orders asks its own question, and it is not the turn's Supporter.
+    let mut s = shapeshift(Some(boss()));
+    s.players[1].bench = vec![InPlay::new(froakie(), 0)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    let prompt = effect_prompt(&game.state).unwrap();
+    assert_eq!((prompt.kind, prompt.source), (PromptKind::Gust, boss()));
+    assert_eq!(game.legal_actions(), vec![attack_theirs(Slot::Bench(0))]);
+    assert_eq!(game.state.flags.supporter, None);
+    game.step(&attack_theirs(Slot::Bench(0))).unwrap();
+    let active = game.state.players[1].active.as_ref().unwrap();
+    assert_eq!(active.top_card(), froakie());
+    assert_eq!(game.state.players[0].discard, vec![boss()]);
+    assert_eq!(game.state.turn, 4);
+
+    // Nothing happens: Boss's Orders with no Benched Pokémon to switch in (its condition), an
+    // Item, a Pokémon, an empty deck.
+    for top in [Some(boss()), Some(ultra_ball()), Some(froakie()), None] {
+        let mut game = Game::from_state(shapeshift(top), 1);
+        game.step(&Action::Attack(0)).unwrap();
+        assert_eq!(game.state.players[0].discard, Vec::from_iter(top));
+        assert!(game.state.players[0].hand.is_empty());
+        assert_eq!(game.state.turn, 4);
+        assert_eq!(game.result(), None);
+    }
+}
+
+/// Mr. Mime attacks; the opponent holds `theirs` and has a Benched Froakie when `bench`.
+fn look_alike(theirs: &[CardId], bench: bool) -> State {
+    let attacker = with_energy(mr_mime(), &[EnergyType::Psychic]);
+    let mut s = setup(attacker, InPlay::new(charmander(), 0));
+    s.players[1].hand = theirs.to_vec();
+    if bench {
+        s.players[1].bench = vec![InPlay::new(froakie(), 0)];
+    }
+    s
+}
+
+fn attacked(s: State) -> Game {
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game
+}
+
+#[test]
+fn look_alike_show_uses_a_supporter_from_the_opponents_hand() {
+    // The hand is revealed; the Supporters whose effect can be used now are offered, and Done.
+    let theirs = [cheren(), boss(), ultra_ball(), water()];
+    let mut game = attacked(look_alike(&theirs, false));
+    assert_eq!(logged(&game, EventKind::Reveal).len(), 4);
+    let prompt = effect_prompt(&game.state).unwrap();
+    assert_eq!(
+        (prompt.kind, prompt.source),
+        (PromptKind::ChooseFromOppHand, mr_mime())
+    );
+    // Not Boss's Orders: they have no Benched Pokémon to switch in.
+    assert_eq!(trainer_options(&game), (vec![cheren()], true));
+    game.step(&Action::ChooseCard(cheren())).unwrap();
+    // Mr. Mime's owner draws 3; Cheren stays in their hand and is not played.
+    assert_eq!(game.state.players[0].hand.len(), 3);
+    assert_eq!(game.state.players[1].hand.len(), 5); // and the card drawn in turn 4
+    assert!(game.state.players[1].hand.contains(&cheren()));
+    assert!(logged(&game, EventKind::PlayTrainer).is_empty());
+    assert_eq!(game.state.turn, 4);
+
+    // With their Bench, Boss's Orders asks its gust as its own question.
+    let mut game = attacked(look_alike(&theirs, true));
+    assert_eq!(
+        trainer_options(&game),
+        (sorted(vec![cheren(), boss()]), true)
+    );
+    game.step(&Action::ChooseCard(boss())).unwrap();
+    let prompt = effect_prompt(&game.state).unwrap();
+    assert_eq!((prompt.kind, prompt.source), (PromptKind::Gust, boss()));
+    assert_eq!(game.state.flags.supporter, None);
+    game.step(&attack_theirs(Slot::Bench(0))).unwrap();
+    let active = game.state.players[1].active.as_ref().unwrap();
+    assert_eq!(active.top_card(), froakie());
+    assert!(game.state.players[1].hand.contains(&boss()));
+    assert_eq!(game.state.turn, 4);
+
+    // Done uses nothing.
+    let mut game = attacked(look_alike(&theirs, true));
+    game.step(&Action::Done).unwrap();
+    assert!(game.state.players[0].hand.is_empty());
+    assert_eq!(game.state.players[1].bench[0].top_card(), froakie());
+    assert_eq!(game.state.turn, 4);
+
+    // No Supporter they could use: no question.
+    let game = attacked(look_alike(&[boss(), ultra_ball()], false));
+    assert_eq!(logged(&game, EventKind::Reveal).len(), 2);
+    assert_eq!(game.state.turn, 4);
+}
+
+/// The used card is not in its user's hand: its conditions are checked as if it were played from
+/// there.
+#[test]
+fn a_used_supporter_checks_its_conditions_as_if_played_from_the_hand() {
+    let theirs = [canari(), gladion()];
+    // An empty hand: Gladion's Final Battle would be the last card in it; Canari has nothing
+    // else to discard.
+    let game = attacked(look_alike(&theirs, false));
+    assert_eq!(trainer_options(&game), (vec![gladion()], true));
+
+    // One card: Canari discards it; Gladion's Final Battle would not be the last card.
+    let zeraora = zeraora();
+    let mut s = look_alike(&theirs, false);
+    s.players[0].hand = vec![water()];
+    s.players[0].deck.push(zeraora);
+    let mut game = attacked(s);
+    assert_eq!(trainer_options(&game), (vec![canari()], true));
+    game.step(&Action::ChooseCard(canari())).unwrap();
+    let prompt = effect_prompt(&game.state).unwrap();
+    assert_eq!(
+        (prompt.kind, prompt.source),
+        (PromptKind::DiscardFromHand, canari())
+    );
+    game.step(&Action::ChooseCard(water())).unwrap();
+    assert_eq!(trainer_options(&game), (vec![zeraora], true));
+    game.step(&Action::ChooseCard(zeraora)).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert_eq!(game.state.players[0].hand, vec![zeraora]);
+    assert_eq!(game.state.players[0].discard, vec![water()]);
+    assert!(game.state.players[1].hand.contains(&canari()));
+    assert_eq!(game.state.turn, 4);
+}
+
+/// The Supporter's effect is the attack's: Mist Energy on their Active stops the gust of Boss's
+/// Orders (which a played Boss's Orders always does).
+#[test]
+fn a_used_supporter_is_an_effect_of_the_attack() {
+    let mut defender = InPlay::new(charmander(), 0);
+    defender.energy = vec![mist_energy()];
+    let attacker = with_energy(mr_mime(), &[EnergyType::Psychic]);
+    let mut s = setup(attacker, defender);
+    s.players[1].hand = vec![boss()];
+    s.players[1].bench = vec![InPlay::new(froakie(), 0)];
+    let mut game = attacked(s);
+    game.step(&Action::ChooseCard(boss())).unwrap();
+    // No gust question: the turn is over, their Active stays.
+    assert_eq!(game.state.turn, 4);
+    let active = game.state.players[1].active.as_ref().unwrap();
+    assert_eq!(active.top_card(), charmander());
+}
+
+/// A used Supporter's effect is also a Trainer's: their Fraxure (Snow Camouflage, against their
+/// opponent's Items and Supporters) is out of reach of a used Boss's Orders, and so is a Pokémon
+/// with Mist Energy (against attacks); the other Benched Pokémon is not.
+#[test]
+fn a_used_supporter_is_stopped_by_trainer_and_attack_shields() {
+    let mut misty = InPlay::new(froakie(), 0);
+    misty.energy = vec![mist_energy()];
+    for shielded in [InPlay::new(print("SFA", "45"), 0), misty] {
+        let mut s = look_alike(&[boss()], false);
+        s.players[1].bench = vec![shielded, InPlay::new(froakie(), 0)];
+        let mut game = attacked(s);
+        game.step(&Action::ChooseCard(boss())).unwrap();
+        assert_eq!(game.legal_actions(), vec![attack_theirs(Slot::Bench(1))]);
+    }
+}
+
+/// A used Supporter whose gust moves nothing (every Benched Pokémon shielded) stops there, like a
+/// played one; the attack that used it goes on and ends the turn.
+#[test]
+fn a_used_supporter_stops_after_a_gust_that_moves_nothing() {
+    let mut misty = InPlay::new(froakie(), 0);
+    misty.energy = vec![mist_energy()];
+    // Look-Alike Show with Boss's Orders: nothing is asked or switched.
+    let mut s = look_alike(&[boss()], false);
+    s.players[1].bench = vec![misty.clone()];
+    let mut game = attacked(s);
+    game.step(&Action::ChooseCard(boss())).unwrap();
+    assert!(logged(&game, EventKind::Switch).is_empty());
+    assert_eq!(logged(&game, EventKind::Attack).len(), 1);
+    assert!(game.state.effects.is_empty());
+    assert_eq!(game.state.turn, 4);
+    let active = game.state.players[1].active.as_ref().unwrap();
+    assert_eq!(active.top_card(), charmander());
+
+    // Supernatural Shapeshifter with Lisia's Appeal: the Active that stays is not Confused.
+    let mut s = shapeshift(Some(print("SSP", "179")));
+    s.players[1].bench = vec![misty];
+    let game = attacked(s);
+    assert!(logged(&game, EventKind::Switch).is_empty());
+    assert_eq!(game.state.turn, 4);
+    let active = game.state.players[1].active.as_ref().unwrap();
+    assert_eq!((active.top_card(), active.rotation), (charmander(), None));
+}
+
+/// Persian ex attacks `defender`; the opponent's deck is 10 Water under `top` (the last card on
+/// top).
+fn haughty(top: &[CardId], defender: InPlay) -> State {
+    let attacker = with_energy(persian(), &[EnergyType::Water; 2]);
+    let mut s = setup(attacker, defender);
+    s.players[1].deck.extend_from_slice(top);
+    s
+}
+
+#[test]
+fn haughty_order_uses_an_attack_from_the_opponents_top_ten() {
+    // The top 10: Slowking, Dragapult ex and 8 Water; 2 Water stay in the deck.
+    let state = haughty(&[slowking(), dragapult()], InPlay::new(kangaskhan(), 0));
+    let mut game = attacked(state.clone());
+    assert_eq!(logged(&game, EventKind::Reveal).len(), 10);
+    assert_eq!(game.state.players[1].deck.len(), 2);
+    assert_eq!(
+        effect_prompt(&game.state).unwrap().kind,
+        PromptKind::LookTop
+    );
+    assert_eq!(
+        trainer_options(&game),
+        (sorted(vec![slowking(), dragapult()]), true)
+    );
+    game.step(&Action::ChooseCard(slowking())).unwrap();
+    // Seek Inspiration copies an attack itself: only Super Psy Bolt, without its cost.
+    assert_eq!(
+        effect_prompt(&game.state).unwrap().kind,
+        PromptKind::ChooseAttack
+    );
+    assert_eq!(game.legal_actions(), vec![Action::Attack(1)]);
+    game.step(&Action::Attack(1)).unwrap();
+    // One hit, the used attack's 120 (Haughty Order does no damage of its own).
+    assert_eq!(
+        logged(&game, EventKind::Damage),
+        vec![(1, Some(kangaskhan()), 120)]
+    );
+    assert_eq!(
+        logged(&game, EventKind::Attack),
+        vec![(0, Some(persian()), 0), (0, Some(slowking()), 1)]
+    );
+    assert_eq!(persian_energy(&game), 2);
+    // Then the revealed cards are shuffled into their deck, and the turn ends once.
+    assert_eq!(logged(&game, EventKind::Shuffle), vec![(1, None, 0)]);
+    let them = &game.state.players[1];
+    assert_eq!(them.deck.len() + them.hand.len(), 12);
+    assert_eq!((game.state.turn, game.state.current), (4, 1));
+    assert_eq!(logged(&game, EventKind::Draw), vec![(1, None, 1)]);
+
+    // Done uses nothing; the cards still go back.
+    let mut game = attacked(state);
+    game.step(&Action::Done).unwrap();
+    assert!(logged(&game, EventKind::Damage).is_empty());
+    assert_eq!(logged(&game, EventKind::Attack).len(), 1);
+    assert_eq!(logged(&game, EventKind::Shuffle), vec![(1, None, 0)]);
+    assert_eq!(game.state.turn, 4);
+
+    // No Pokémon among them: no question.
+    let game = attacked(haughty(&[], InPlay::new(kangaskhan(), 0)));
+    assert_eq!(game.state.turn, 4);
+    assert_eq!(logged(&game, EventKind::Shuffle), vec![(1, None, 0)]);
+    assert_eq!(game.state.players[1].deck.len(), 9);
+}
+
+/// The used attack's own question comes while the revealed cards wait in Haughty Order; Haughty
+/// Order then goes on (the cards go back) before the Knock Outs are resolved.
+#[test]
+fn a_used_attack_hands_back_to_the_attack_that_used_it() {
+    let mut s = haughty(&[kyurem()], InPlay::new(charmander(), 0));
+    s.players[1].bench = vec![InPlay::new(froakie(), 0), InPlay::new(kangaskhan(), 0)];
+    let mut game = attacked(s);
+    game.step(&Action::ChooseCard(kyurem())).unwrap();
+    game.step(&Action::Attack(0)).unwrap(); // Trifrost
+    assert_eq!(persian_energy(&game), 0);
+    assert_eq!(
+        effect_prompt(&game.state).unwrap().kind,
+        PromptKind::DamageTo
+    );
+    game.step(&attack_theirs(Slot::Active)).unwrap();
+    game.step(&attack_theirs(Slot::Bench(0))).unwrap();
+    assert_eq!(game.state.players[1].deck.len(), 1);
+    assert!(logged(&game, EventKind::Shuffle).is_empty());
+    game.step(&attack_theirs(Slot::Bench(1))).unwrap();
+    let kinds: Vec<EventKind> = game.state.events.iter().map(|e| e.kind).collect();
+    let shuffled = kinds.iter().position(|&k| k == EventKind::Shuffle).unwrap();
+    let knocked_out = kinds
+        .iter()
+        .position(|&k| k == EventKind::KnockOut)
+        .unwrap();
+    assert!(shuffled < knocked_out);
+    assert_eq!(game.state.players[1].deck.len(), 11);
+    assert_eq!(logged(&game, EventKind::KnockOut).len(), 2);
+    assert_eq!(game.state.players[0].prizes.len(), 4);
+    assert_eq!(
+        game.state.pending.last().unwrap().decision,
+        Decision::PromoteActive
+    );
+    game.step(&choose_slot(Side::Mine, Slot::Bench(0))).unwrap();
+    assert_eq!(game.state.turn, 4);
+}
+
+#[test]
+fn a_used_effect_may_end_the_game() {
+    // Haughty Order uses N's Sigilyph's Victory Symbol with 1 Prize card left: the game is won,
+    // and the revealed cards are not lost.
+    let mut s = haughty(&[sigilyph()], InPlay::new(charmander(), 0));
+    s.players[0].prizes = vec![water()];
+    let cards = s.cards_of(1).len();
+    let mut game = attacked(s);
+    game.step(&Action::ChooseCard(sigilyph())).unwrap();
+    assert_eq!(
+        game.legal_actions(),
+        vec![Action::Attack(0), Action::Attack(1)]
+    );
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(game.result(), Some(GameResult::Win(0)));
+    assert!(game.state.effects.is_empty() && game.state.pending.is_empty());
+    assert_eq!(game.state.cards_of(1).len(), cards);
+
+    // Supernatural Shapeshifter uses Lt. Surge's Bargain: the opponent answers, and Ninetales's
+    // owner taking their last Prize card wins.
+    let mut s = shapeshift(Some(lt_surge()));
+    s.players[0].prizes = vec![water()];
+    let mut game = attacked(s);
+    assert_eq!(game.decision_player(), 1);
+    assert_eq!(effect_prompt(&game.state).unwrap().source, lt_surge());
+    assert_eq!(game.legal_actions(), vec![Action::Yes, Action::Done]);
+    game.step(&Action::Yes).unwrap();
+    assert_eq!(game.result(), Some(GameResult::Win(0)));
+    assert!(game.state.effects.is_empty() && game.state.pending.is_empty());
 }

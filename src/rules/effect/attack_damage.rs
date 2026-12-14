@@ -1,13 +1,14 @@
-//! Attack damage ops: printed damage and bonuses, coin flips, damage to chosen Pokémon, copying attacks.
+//! Attack damage ops: printed damage and bonuses, coin flips, damage to chosen Pokémon, copying
+//! attacks and using another card's effect as an attack's (`effect::use_effect`).
 
 use rand_chacha::ChaCha8Rng;
 
 use super::count as total;
 use super::{
-    EffectFrame, attacker_slot, cant_use, count, deal_attack_damage, deal_own_damage,
-    discard_attacker_energy, energy, fits, flip_coin, flip_coins, frame, holds, log_attack,
-    next_op, now, program, push_frame, put_counters, shielded, slot_actions, target_slots,
-    this_slot,
+    EffectFrame, attacker_slot, can_use_trainer, cant_use, choose, count, deal_attack_damage,
+    deal_own_damage, discard_attacker_energy, distinct, energy, fits, flip_coin, flip_coins, frame,
+    holds, next_op, now, program, put_counters, shielded, slot_actions, target_slots, this_slot,
+    use_effect,
 };
 use crate::actions::{Action, Side};
 use crate::cards::{CardId, EnergyType, card};
@@ -41,33 +42,36 @@ fn bench_attacks(state: &State, owner: usize, prefix: &str) -> Vec<Action> {
 }
 
 /// Attacks of the opponent's Active Pokémon (when it passes `filter`) `Op::CopyOppActiveAttack`
-/// may use, as `Attack(i)`: implemented, not copying an attack themselves, not locked.
+/// may use (`copyable_attacks`).
 fn opp_attacks(state: &State, owner: usize, filter: Filter) -> Vec<Action> {
-    let Some(active) = state.players[1 - owner].active.as_ref() else {
-        return Vec::new();
-    };
-    if !fits(filter, active.top_card()) {
-        return Vec::new();
-    }
-    let mut out = Vec::new();
-    for i in 0..active.top().attacks.len() {
-        let source = Source::Attack {
-            card: active.top_card(),
-            index: i as u8,
-        };
-        let usable = program(&source).is_some_and(|p| {
-            !p.iter().any(|op| {
-                matches!(
-                    op,
-                    Op::CopyBenchAttack(_) | Op::CopyOppActiveAttack(_) | Op::CopyAttack
-                )
-            })
-        });
-        if usable && !locked_attack(state, owner, active.top_card(), i as u8) {
-            out.push(Action::Attack(i as u8));
+    match state.players[1 - owner].active.as_ref() {
+        Some(active) if fits(filter, active.top_card()) => {
+            copyable_attacks(state, owner, active.top_card())
         }
+        _ => Vec::new(),
     }
-    out
+}
+
+/// `Attack(i)` for each attack of card `c` the owner may use as their attack: implemented, not
+/// copying an attack itself, not locked (`locked_attack`).
+fn copyable_attacks(state: &State, owner: usize, c: CardId) -> Vec<Action> {
+    let copies = |op: &Op| {
+        matches!(
+            op,
+            Op::CopyBenchAttack(_)
+                | Op::CopyOppActiveAttack(_)
+                | Op::CopyAttack
+                | Op::CopyHeldAttack
+        )
+    };
+    (0..card(c).attacks.len() as u8)
+        .filter(|&i| {
+            let source = Source::Attack { card: c, index: i };
+            let usable = program(&source).is_some_and(|p| !p.iter().any(copies));
+            usable && !locked_attack(state, owner, c, i)
+        })
+        .map(Action::Attack)
+        .collect()
 }
 
 /// Can the owner's Active not use attack `i` of `text_card` this turn: a `CantUseAttack` marker
@@ -112,6 +116,21 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         }
         Op::CopyBenchAttack(prefix) => bench_attacks(state, f.owner, prefix),
         Op::CopyOppActiveAttack(filter) => opp_attacks(state, f.owner, filter),
+        // A revealed Pokémon with an attack to use, then that attack (`discarded` remembers the
+        // Pokémon). `Done` first: "you may".
+        Op::CopyHeldAttack => match f.discarded {
+            None => {
+                let usable =
+                    |c| fits(Filter::Pokemon, c) && !copyable_attacks(state, f.owner, c).is_empty();
+                choose(distinct(&f.held, usable), true)
+            }
+            Some(c) => copyable_attacks(state, f.owner, c),
+        },
+        // The hand was revealed (public). `Done`: "you may".
+        Op::UseOppSupporter => {
+            let usable = |c| fits(Filter::Supporter, c) && can_use_trainer(state, f.owner, c);
+            choose(distinct(&state.players[1 - f.owner].hand, usable), true)
+        }
         // Even a single attack is a question (the card is public, so is the choice).
         Op::CopyAttack => match f.discarded {
             Some(c) if fits(Filter::PokemonNoRuleBox, c) => (0..card(c).attacks.len() as u8)
@@ -306,6 +325,14 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
             let heads = flip_coins(state, rng, owner, coins);
             frame(state).times = Some(heads);
         }
+        Op::UseDiscardedSupporter => {
+            if let Some(c) = frame(state).discarded
+                && fits(Filter::Supporter, c)
+                && can_use_trainer(state, owner, c)
+            {
+                use_effect(state, owner, Source::Trainer(c));
+            }
+        }
         Op::Retaliate => {
             // The counters were counted when the Pokémon was hit. A shield against this side's
             // attack effects stops them.
@@ -397,43 +424,47 @@ pub(super) fn apply(
             frame(state).bonus += bonus;
             next_op(state);
         }
+        // A copy runs as a nested attack frame of the same attacker (`use_effect`).
         (Op::CopyAttack, Action::Attack(i)) => {
-            // The copy runs as a nested attack frame of the same attacker; knockouts and the
-            // end of the turn wait for the outer frame (`finish`). No cost, no Confusion flip.
             let copied = frame(state).discarded.expect("a Pokémon was discarded");
-            next_op(state);
-            log_attack(state, owner, copied, *i);
             let source = Source::Attack {
                 card: copied,
                 index: *i,
             };
-            push_frame(state, owner, source);
+            use_effect(state, owner, source);
         }
         (Op::CopyOppActiveAttack(_), Action::Attack(i)) => {
-            // Like `CopyBenchAttack`: a nested frame of the same attacker, no cost, no flip.
             let copied = state.players[1 - owner]
                 .active
                 .as_ref()
                 .expect("the opponent has an Active")
                 .top_card();
-            next_op(state);
-            log_attack(state, owner, copied, *i);
             let source = Source::Attack {
                 card: copied,
                 index: *i,
             };
-            push_frame(state, owner, source);
+            use_effect(state, owner, source);
         }
         (Op::CopyBenchAttack(_), Action::AttackWith { bench, index }) => {
-            // Like `CopyAttack`: a nested frame of the same attacker, no cost, no Confusion flip.
             let copied = state.players[owner].bench[*bench as usize].top_card();
-            next_op(state);
-            log_attack(state, owner, copied, *index);
             let source = Source::Attack {
                 card: copied,
                 index: *index,
             };
-            push_frame(state, owner, source);
+            use_effect(state, owner, source);
+        }
+        (Op::CopyHeldAttack, Action::ChooseCard(c)) => frame(state).discarded = Some(*c),
+        (Op::CopyHeldAttack, Action::Attack(i)) => {
+            let copied = frame(state).discarded.take().expect("a Pokémon was chosen");
+            let source = Source::Attack {
+                card: copied,
+                index: *i,
+            };
+            use_effect(state, owner, source);
+        }
+        // The card stays in their hand.
+        (Op::UseOppSupporter, Action::ChooseCard(c)) => {
+            use_effect(state, owner, Source::Trainer(*c));
         }
         (_, Action::Done) => next_op(state),
         (_, other) => unreachable!("{other:?} is not an option of {op:?}"),

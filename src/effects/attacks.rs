@@ -265,6 +265,40 @@ pub(super) fn add_all(m: &mut Table) {
         "Discard the top card of your deck, and if that card is a Pokémon that doesn't have a Rule Box, choose 1 of its attacks and use it as this attack. (Pokémon ex, Pokémon V, etc. have Rule Boxes.)",
         attack(vec![Op::AttackDamage, Op::DiscardDeckTop, Op::CopyAttack]),
     );
+    // Ninetales MEG 20: Supernatural Shapeshifter
+    add(
+        m,
+        "supernatural_shapeshifter_uses_a_discarded_supporter",
+        "Discard the top card of your deck, and if that card is a Supporter card, use the effect of that card as the effect of this attack.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::DiscardDeckTop,
+            Op::UseDiscardedSupporter,
+        ]),
+    );
+    // Mr. Mime TEF 63: Look-Alike Show
+    add(
+        m,
+        "look_alike_show_uses_a_supporter_from_the_opponents_hand",
+        "Your opponent reveals their hand. You may use the effect of a Supporter card you find there as the effect of this attack.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::RevealHand(Who::Opp),
+            Op::UseOppSupporter,
+        ]),
+    );
+    // Team Rocket's Persian ex: Haughty Order
+    add(
+        m,
+        "haughty_order_uses_an_attack_from_the_opponents_top_ten",
+        "Reveal the top 10 cards of your opponent's deck. You may choose an attack from a Pokémon you find there and use it as this attack. Shuffle the revealed cards into your opponent's deck.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::RevealOppTop(10),
+            Op::CopyHeldAttack,
+            Op::HeldIntoOppDeck,
+        ]),
+    );
     // N's Zoroark ex: Night Joker
     add(
         m,

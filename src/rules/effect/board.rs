@@ -7,10 +7,10 @@ use rand_chacha::ChaCha8Rng;
 
 use super::super::knockout::take_prize;
 use super::{
-    EffectFrame, attack_name, attacker_slot, bench, blocked, choose, discard_tool, distinct,
-    draw_cards, end_conditions_on_stage_change, fits, frame, heal, marker, next_op, passive,
-    public_event, push_event, reachable, removable_cards, shuffle_deck, side_player, slot_actions,
-    stadium_to_discard, swap_active, take, target_slots, this_slot,
+    EffectFrame, attack_name, attacker_slot, bench, blocked, choose, close_frames, discard_tool,
+    distinct, draw_cards, end_conditions_on_stage_change, fits, frame, heal, marker, next_op,
+    passive, public_event, push_event, reachable, removable_cards, shuffle_deck, side_player,
+    slot_actions, stadium_to_discard, swap_active, take, target_slots, this_slot,
 };
 use crate::actions::{Action, Side};
 use crate::cards::{CardId, card};
@@ -623,9 +623,7 @@ pub(super) fn apply(
                 (false, false) => {}
             }
             if state.is_over() {
-                state.effects.clear();
-                state.pending.clear();
-                state.queued.clear();
+                close_frames(state);
             } else {
                 next_op(state);
             }

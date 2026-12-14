@@ -950,3 +950,68 @@ fn gumshoos_swap_shows_the_new_hand_card_to_its_owner_only() {
     assert!(mine.hand.contains(&token(lightning)));
     assert!(!theirs.hand.contains(&token(lightning)));
 }
+
+/// Haughty Order: the 10 revealed cards are public, the Pokémon to choose are the decider's only,
+/// and a new deal keeps the decision (the revealed cards are out of the deck).
+#[test]
+fn haughty_order_reveals_to_both_and_offers_to_the_decider() {
+    let (persian, slowking, dragapult) =
+        (print("DRI", "150"), print("SCR", "58"), print("TWM", "130"));
+    let reveal = EventKind::Reveal as i32 + 1;
+    let mut s = observe_base(3);
+    let mut attacker = InPlay::new(persian, 0);
+    attacker.energy = vec![energy(EnergyType::Water); 2];
+    s.players[0].active = Some(attacker);
+    s.players[1].deck.extend([slowking, dragapult]);
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    let (mine, theirs) = (game.observe(0), game.observe(1));
+    for obs in [&mine, &theirs] {
+        assert_eq!(obs.events.iter().filter(|r| r[0] == reveal).count(), 10);
+        // Prompt kind LookTop (9) + 1.
+        assert_eq!(obs.decision, [8, token(persian), 10]);
+    }
+    assert_eq!(shown(&mine.choices), tokens(&[slowking, dragapult]));
+    assert!(shown(&theirs.choices).is_empty());
+    let mut copy = game.clone();
+    copy.determinize(0, 7).unwrap();
+    assert_eq!(copy.legal_actions(), game.legal_actions());
+
+    game.step(&Action::ChooseCard(slowking)).unwrap();
+    // Prompt kind ChooseAttack (14) + 1 for both; attacks are chosen by action, not by card.
+    for player in [0, 1] {
+        let obs = game.observe(player);
+        assert_eq!(obs.decision, [8, token(persian), 15]);
+        assert!(shown(&obs.choices).is_empty());
+    }
+    let mut copy = game.clone();
+    copy.determinize(0, 7).unwrap();
+    assert_eq!(copy.legal_actions(), game.legal_actions());
+}
+
+/// Look-Alike Show: both see the revealed hand, only the decider sees the Supporters to choose,
+/// and a new deal keeps that hand.
+#[test]
+fn look_alike_show_choices_are_the_deciders() {
+    let (mr_mime, cheren, ball) = (print("TEF", "63"), print("WHT", "81"), print("MEG", "131"));
+    let reveal = EventKind::Reveal as i32 + 1;
+    let mut s = observe_base(3);
+    let mut attacker = InPlay::new(mr_mime, 0);
+    attacker.energy = vec![energy(EnergyType::Psychic)];
+    s.players[0].active = Some(attacker);
+    s.players[1].hand = vec![cheren, ball];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    let (mine, theirs) = (game.observe(0), game.observe(1));
+    for obs in [&mine, &theirs] {
+        assert_eq!(obs.events.iter().filter(|r| r[0] == reveal).count(), 2);
+        // Prompt kind ChooseFromOppHand (22) + 1.
+        assert_eq!(obs.decision, [8, token(mr_mime), 23]);
+    }
+    assert_eq!(shown(&mine.choices), vec![token(cheren)]);
+    assert!(shown(&theirs.choices).is_empty());
+    let mut copy = game.clone();
+    copy.determinize(0, 7).unwrap();
+    assert_eq!(copy.state.players[1].hand, game.state.players[1].hand);
+    assert_eq!(copy.legal_actions(), game.legal_actions());
+}

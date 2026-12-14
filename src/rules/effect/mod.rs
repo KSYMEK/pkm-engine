@@ -10,7 +10,8 @@
 //! - `deck.rs`: searching and looking at the deck, putting cards on it, milling.
 //! - `hand.rs`: drawing, and discarding from either hand.
 //! - `attach.rs`: attaching, moving, discarding and returning Energy.
-//! - `attack_damage.rs`: attack damage, bonuses, coin flips, damage to chosen Pokémon, copying attacks.
+//! - `attack_damage.rs`: attack damage, bonuses, coin flips, damage to chosen Pokémon, copying attacks
+//!   and using another card's effect as an attack's.
 //! - `counters.rs`: putting and moving damage counters, healing.
 //! - `board.rs`: switching, Special Conditions, markers, leaving play, Tools and the Stadium.
 //! - `evolve.rs`: evolving from the deck and Rare Candy.
@@ -453,6 +454,8 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         | Op::CopyBenchAttack(_)
         | Op::CopyOppActiveAttack(_)
         | Op::CopyAttack
+        | Op::CopyHeldAttack
+        | Op::UseOppSupporter
         | Op::DamageToPer { .. }
         | Op::DamageToFlips { .. }
         | Op::DamageToByCounters(..)
@@ -539,7 +542,7 @@ pub fn shown_hidden(state: &State) -> (usize, bool) {
     }
     match current_op(state) {
         Op::LookTopTakeOne(n) => (n as usize, false),
-        Op::FromOppHand { .. } => (0, true),
+        Op::FromOppHand { .. } | Op::UseOppSupporter => (0, true),
         _ => (0, false),
     }
 }
@@ -576,6 +579,10 @@ pub fn effect_prompt(state: &State) -> Option<EffectPrompt> {
     // Zinnia's Trust: the switch first, then the Energy that moves.
     if matches!(op, Op::SwitchMoveEnergy(_)) && f.target.is_some() {
         kind = PromptKind::MoveEnergy;
+    }
+    // Haughty Order: the Pokémon first, then its attack.
+    if matches!(op, Op::CopyHeldAttack) && f.discarded.is_some() {
+        kind = PromptKind::ChooseAttack;
     }
     // Choices this step took so far, and the most it takes.
     let (count, max) = match op {
@@ -910,7 +917,8 @@ fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
         | Op::AddDamage(_)
         | Op::LessPer(..)
         | Op::FlipPerTimes(_)
-        | Op::Retaliate => attack_damage::execute(state, rng, owner, op),
+        | Op::Retaliate
+        | Op::UseDiscardedSupporter => attack_damage::execute(state, rng, owner, op),
         Op::Mark { .. }
         | Op::LockThisAttack
         | Op::Inflict(..)
@@ -938,9 +946,7 @@ fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
         // `WinGame` clears the frames.
         Op::WinGame => {
             state.result = Some(GameResult::Win(owner));
-            state.effects.clear();
-            state.pending.clear();
-            state.queued.clear();
+            close_frames(state);
         }
         Op::DiscardAllEnergyThis
         | Op::DiscardAttached { .. }
@@ -1036,9 +1042,11 @@ pub(crate) fn run(state: &mut State, rng: &mut ChaCha8Rng) {
         }
         if !is_choice(op) {
             let (stadium_owner, events) = (state.stadium.map(|(_, p)| p), state.event_count);
+            let depth = state.effects.len();
             execute(state, rng, owner, op);
-            if state.effects.is_empty() {
-                // `WinGame` cleared the frames.
+            if state.effects.len() != depth {
+                // `WinGame` cleared the frames, or the op started another card's effect above
+                // this frame, which moved on first (`use_effect`).
                 continue;
             }
             next_op(state);
@@ -1155,7 +1163,49 @@ pub(crate) fn push_frame(state: &mut State, owner: usize, source: Source) {
         mode_end: 0,
         may: false,
         reflip: None,
+        by_attack: false,
     });
+}
+
+/// Uses the program of another card, `source`, as the effect of the running attack, from the top
+/// frame's op: that frame moves past the op, and `source` runs in a frame of `owner` above it,
+/// past its leading `Require`s (`can_use_trainer` checked them; attacks have none). When that
+/// frame ends, the attack goes on from there (`finish`: only the outermost attack ends the attack,
+/// and Knock Outs wait for it). A used attack is logged (`log_attack`); no cost is paid and no
+/// Confusion coin is flipped. A used Trainer card stays where it is and is not played.
+pub(crate) fn use_effect(state: &mut State, owner: usize, source: Source) {
+    next_op(state);
+    if let Source::Attack { card: c, index } = source {
+        log_attack(state, owner, c, index);
+    }
+    push_frame(state, owner, source);
+    let f = frame(state);
+    f.pc = requires(&source);
+    f.by_attack = true;
+}
+
+/// Can `owner` use the effect of the Trainer card `c` as the effect of an attack (`use_effect`)?
+/// Its leading `Require`s are checked as when it is played: with the card in the owner's hand
+/// ("another card from your hand", "the last card in your hand").
+pub(crate) fn can_use_trainer(state: &State, owner: usize, c: CardId) -> bool {
+    let Some(e) = rule_effect(c).filter(|e| e.trigger == Trigger::Play) else {
+        return false;
+    };
+    let mut played = state.clone();
+    played.players[owner].hand.push(c);
+    can_start(&played, owner, &Source::Trainer(c), &e.ops)
+}
+
+/// The game ended inside an effect: every frame closes, and the cards they hold go to their
+/// owners' discard piles.
+pub(crate) fn close_frames(state: &mut State) {
+    for f in mem::take(&mut state.effects) {
+        for c in f.held {
+            discard_card(state, f.held_owner, c);
+        }
+    }
+    state.pending.clear();
+    state.queued.clear();
 }
 
 /// The number of leading `Require`s (`can_start` checks them before the effect starts).
@@ -1356,6 +1406,8 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             | Op::CopyAttack
             | Op::CopyBenchAttack(_)
             | Op::CopyOppActiveAttack(_)
+            | Op::CopyHeldAttack
+            | Op::UseOppSupporter
             | Op::DamageToPer { .. }
             | Op::DamageToFlips { .. }
             | Op::DamageToByCounters(..)

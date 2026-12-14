@@ -1195,6 +1195,21 @@ pub enum Op {
     /// filter: Yes puts every held card passing it into the owner's hand, a public ToHand each
     /// (Huntail's Diver's Catch).
     MayHeldToHand(Filter),
+    /// If the card `DiscardDeckTop` discarded is a Supporter whose effect can be used
+    /// (`effect::can_use_trainer`), its program runs as the effect of this attack
+    /// (`effect::use_effect`); the card stays in the discard pile (Ninetales's Supernatural
+    /// Shapeshifter).
+    UseDiscardedSupporter,
+    /// Choice (`PromptKind::ChooseFromOppHand`): a Supporter of the opponent's revealed hand whose
+    /// effect can be used, `Done` = none. Its program runs as the effect of this attack; the card
+    /// stays in their hand (Mr. Mime's Look-Alike Show).
+    UseOppSupporter,
+    /// Choice: a held (revealed) Pokémon with an attack to use (`PromptKind::LookTop`, `Done` =
+    /// none), then one of those attacks (`PromptKind::ChooseAttack`, `Attack(i)`), used as this
+    /// attack without paying its cost (`effect::use_effect`). Attacks that copy an attack
+    /// themselves and attacks locked on the attacker are not offered (Team Rocket's Persian ex's
+    /// Haughty Order).
+    CopyHeldAttack,
 }
 
 /// What an effect decision asks for (`decision[2]` = kind + 1, see docs/interface.md). The order
@@ -1317,7 +1332,9 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         Op::MayDiscardStadium | Op::MayHeldToHand(_) => PromptKind::UseAbility,
         Op::OppDiscards(_) | Op::OppDiscardsDownTo(_) => PromptKind::OppDiscardsFromHand,
         Op::DiscardDownTo(_) => PromptKind::DiscardFromHand,
-        Op::FromOppHand { .. } => PromptKind::ChooseFromOppHand,
+        Op::FromOppHand { .. } | Op::UseOppSupporter => PromptKind::ChooseFromOppHand,
+        // The Pokémon first; then its attack (`effect_prompt`: `ChooseAttack`).
+        Op::CopyHeldAttack => PromptKind::LookTop,
         Op::EvolveFromDeck(_)
         | Op::EvolveFromDeckWith(_)
         | Op::EvolveEachFromDeck
@@ -1476,7 +1493,8 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         | Op::NamedExtraPrize(..)
         | Op::RandomToDeckTimes
         | Op::HealAllDiscardEnergy { .. }
-        | Op::LockPoisonedRetreatNextTurn => return None,
+        | Op::LockPoisonedRetreatNextTurn
+        | Op::UseDiscardedSupporter => return None,
     };
     Some(kind)
 }
@@ -2328,14 +2346,15 @@ mod tests {
     }
 
     /// A choice from the opponent's hand shows only what was revealed: every program with
-    /// `FromOppHand` has a `RevealHand(Opp)` before it, or the decider's choices would leak the hand.
+    /// `FromOppHand` or `UseOppSupporter` has a `RevealHand(Opp)` before it, or the decider's
+    /// choices would leak the hand.
     #[test]
     fn opponents_hand_is_revealed_before_it_is_picked_from() {
         for ((text, _), e) in EFFECTS.iter() {
             if let Some(at) = e
                 .ops
                 .iter()
-                .position(|op| matches!(op, Op::FromOppHand { .. }))
+                .position(|op| matches!(op, Op::FromOppHand { .. } | Op::UseOppSupporter))
             {
                 let revealed = e.ops[..at].contains(&Op::RevealHand(Who::Opp));
                 assert!(revealed, "{text}");
