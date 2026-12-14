@@ -1612,13 +1612,9 @@ pub(crate) fn opp_deals_less(state: &State, attacker: usize) -> u16 {
         .is_some_and(|m| m.tool.is_some());
     let pl = &state.players[opp];
     let mut less = 0;
-    for (i, holder) in pl.active.iter().chain(&pl.bench).enumerate() {
+    for at in slots_of(state, opp) {
+        let holder = pl.slot(at).expect("in play");
         let own = passives(holder);
-        let at = if i == 0 {
-            Slot::Active
-        } else {
-            Slot::Bench(i as u8 - 1)
-        };
         if own.is_empty() || !abilities_on(state, opp, at) {
             continue;
         }

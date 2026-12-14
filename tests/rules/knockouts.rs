@@ -97,7 +97,7 @@ fn knock_out_effects() {
 fn knock_out_effect_ignores_a_raised_max_hp() {
     // Damage becomes the max HP, not the printed HP: a Tool raising HP is counted. Haxorus
     // KOs a Charmander (80 HP, 180 with it) holding Hero's Cape (+100 HP).
-    let charm = print("BLK", "79");
+    let charm = print("TEF", "152");
     let mut target = mon(charmander());
     target.tool = Some(charm);
     let game = attack(duel(haxorus(), target), 1);
