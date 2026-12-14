@@ -214,7 +214,8 @@ the kind. The order of `PromptKind` is part of the format.
 
 ## Hidden information
 
-Always hidden: the opponent's hand (only its size), both players' Prize cards (only how many), the
+Always hidden: the opponent's hand (only its size), both players' face-down Prize cards (only how
+many; a Prize card turned face up is a public `Reveal`: Team Rocket's Bother-Bot, Crescent Purge), the
 order of every deck and the contents of the opponent's deck (only its size). A player always knows
 their own 60-card list (`decklist`) and sees what is left in their deck only while they search it
 (`deck_cards`); together this lets an agent work out its Prize cards, as a human player can. In
