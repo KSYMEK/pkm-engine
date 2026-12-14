@@ -317,11 +317,12 @@ pub(crate) fn can_start(state: &State, owner: usize, source: &Source, ops: &[Op]
     true
 }
 
-/// True when an attack's text forbids it now: every condition of one of its `CantUseIf` holds
-/// (`attack::blocker`).
+/// True when an attack's text forbids it now: every condition of one of its `CantUseIf` holds, or
+/// not every condition of one of its `CantUseUnless` does (`attack::blocker`).
 pub(crate) fn cant_use(state: &State, owner: usize, source: &Source, ops: &[Op]) -> bool {
     ops.iter().any(|op| match op {
         Op::CantUseIf(conds) => conds.iter().all(|&c| holds(state, owner, source, c)),
+        Op::CantUseUnless(conds) => !conds.iter().all(|&c| holds(state, owner, source, c)),
         _ => false,
     })
 }
@@ -396,6 +397,7 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         | Op::DiscardToolSpecialOrStadium
         | Op::DiscardTools { .. }
         | Op::MayDiscardStadium
+        | Op::MayDiscardStadiumBonus(_)
         | Op::MayShuffleThisIntoDeck
         | Op::DiscardBenchToLimit
         | Op::MarkChosen { .. }
@@ -420,6 +422,7 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         | Op::DiscardDownTo(_)
         | Op::FromOppHand { .. }
         | Op::RevealFromHand { .. }
+        | Op::MayDiscardHandForBonus(_)
         | Op::DrawUntil { .. } => hand::options(state, f, op),
         Op::HeldSearch { .. }
         | Op::Search { .. }
@@ -442,6 +445,7 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         | Op::MayShuffleEnergyThis(_)
         | Op::MoveEnergy { .. }
         | Op::MoveEnergyAnyToThis(_)
+        | Op::MoveEnergyAny(_)
         | Op::MoveEnergyToActive(_)
         | Op::MoveEnergyToOne { .. }
         | Op::MoveEnergyThisToNew
@@ -637,6 +641,7 @@ pub fn effect_prompt(state: &State) -> Option<EffectPrompt> {
         | Op::MayShuffleEnergyThis(_)
         | Op::MoveEnergy { .. }
         | Op::MoveEnergyAnyToThis(_)
+        | Op::MoveEnergyAny(_)
         | Op::MoveEnergyToActive(_)
         | Op::MoveEnergyToOne { .. }
         | Op::HeldAttachToOne { .. }
@@ -951,6 +956,7 @@ fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
         | Op::DamageEachPer { .. }
         | Op::DamageFlipEach(_)
         | Op::Times(_)
+        | Op::TimesToBonus(_)
         | Op::BonusPer(..)
         | Op::AddDamage(_)
         | Op::LessPer(..)
@@ -968,10 +974,12 @@ fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
         | Op::TrainerCoinNextTurn
         | Op::LockEvolveNextTurn
         | Op::LockPoisonedRetreatNextTurn
+        | Op::LockSupportersNextTurn
         | Op::TeamTakesLessNextTurn(..)
         | Op::NoCostWhenAffected
         | Op::AttackFirstTurn
         | Op::CantUseIf(_)
+        | Op::CantUseUnless(_)
         | Op::CostIfDamaged(_)
         | Op::DevolveOpp
         | Op::ShuffleThisIntoDeck
@@ -1370,6 +1378,7 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             | Op::SwitchHandWithTop
             | Op::HandToDeckBottomOne
             | Op::RevealFromHand { .. }
+            | Op::MayDiscardHandForBonus(_)
             | Op::DrawUntil { .. },
             _,
         ) => hand::apply(state, owner, op, action),
@@ -1401,6 +1410,7 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             | Op::DiscardTools { .. }
             | Op::MayShuffleThisIntoDeck
             | Op::MayDiscardStadium
+            | Op::MayDiscardStadiumBonus(_)
             | Op::DiscardToolSpecialOrStadium
             | Op::MarkChosen { .. }
             | Op::ShuffleOppBenchedIntoDeck
@@ -1429,6 +1439,7 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             | Op::MayShuffleEnergyThis(_)
             | Op::MoveEnergy { .. }
             | Op::MoveEnergyAnyToThis(_)
+            | Op::MoveEnergyAny(_)
             | Op::MoveEnergyToActive(_)
             | Op::MoveEnergyToOne { .. }
             | Op::MoveEnergyThisToNew

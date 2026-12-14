@@ -1,9 +1,9 @@
 //! Choosing the Pokémon an effect aims at: the slots a target allows and the ones shields block.
 
-use super::{EffectFrame, attacker_slot, passive, shielded, side_player, this_slot};
+use super::{EffectFrame, attacker_slot, energy, passive, shielded, side_player, this_slot};
 use crate::actions::{Action, Side};
 use crate::cards::{CardId, Stage, card};
-use crate::effects::Target;
+use crate::effects::{Filter, Target};
 use crate::state::{InPlay, Slot, Source, State};
 
 /// Pokémon `target` allows, as (side, slot) relative to the owner, that also pass `keep`.
@@ -18,9 +18,10 @@ pub(super) fn target_slots(
             panic!("{target:?} is never a choice")
         }
         Target::OppActive | Target::OppActiveBasic => (Side::Theirs, 1 - owner, true, false),
-        Target::OppAny | Target::OppCounters(_) | Target::OppAnyEx => {
-            (Side::Theirs, 1 - owner, true, true)
-        }
+        Target::OppAny
+        | Target::OppCounters(_)
+        | Target::OppAnyEx
+        | Target::OppWithSpecialEnergy => (Side::Theirs, 1 - owner, true, true),
         Target::OppBench
         | Target::OppBenchEx
         | Target::OppBenchBasic
@@ -68,6 +69,11 @@ pub(super) fn target_slots(
                 Target::OppAnyDamaged | Target::OppBenchDamaged | Target::MyBenchDamaged
             ) || mon.damage > 0)
             && (target != Target::OppAnyEx || mon.top().has_subtype("ex"))
+            && (target != Target::OppWithSpecialEnergy
+                || mon
+                    .energy
+                    .iter()
+                    .any(|&e| energy::attached_fits(state, player, mon, Filter::SpecialEnergy, e)))
             && (target != Target::MyBasic || passive::plays_as_basic(mon))
             && (target != Target::MyEvolution
                 || matches!(mon.top().stage(), Some(Stage::Stage1 | Stage::Stage2)))

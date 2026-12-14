@@ -10,7 +10,7 @@ use pkm_engine::cards::{CardId, EnergyType};
 use pkm_engine::effects::MarkerKind;
 use pkm_engine::game::Game;
 use pkm_engine::state::{EventKind, InPlay, Marker, Slot, State};
-use pkm_engine::testing::{coin_seed, energy, in_main, logged, print};
+use pkm_engine::testing::{blank_state, coin_seed, energy, in_main, logged, print};
 
 fn mon(card: CardId) -> InPlay {
     InPlay::new(card, 0)
@@ -716,4 +716,46 @@ fn a_knock_out_by_critical_slash_or_shadowy_side_kick_shields_this_pokemon() {
     let marshadow = || with_energy(print("MEG", "80"), &[Fighting; 2]);
     assert_eq!(markers_after(marshadow(), hurt(charmander(), 30)), shield);
     assert!(markers_after(marshadow(), mon(charmander())).is_empty());
+}
+
+#[test]
+fn scream_stops_supporters_from_the_hand_during_their_next_turn() {
+    // Scream Tail ex TWM 94 Scream [C]: only when I go second, in my first turn (turn 2); the
+    // opponent can't play Supporters from their hand during their next turn (turn 3). Items
+    // still work; the lock is over in turn 5.
+    let scream_tail = print("TWM", "94");
+    let (boss, lillie) = (print("MEG", "114"), print("MEG", "119"));
+    let mut s = blank_state(2, 1);
+    s.players[1].active = Some(with_energy(scream_tail, &[Water]));
+    s.players[0].active = Some(mon(kangaskhan()));
+    s.players[0].bench = vec![mon(charmander())];
+    s.players[1].bench = vec![mon(charmander())];
+    s.players[0].hand = vec![boss, lillie, switch()];
+    for pl in &mut s.players {
+        pl.deck = vec![water(); 10];
+        pl.prizes = vec![water(); 6];
+    }
+    let mut game = Game::from_state(s.clone(), 1);
+    // Before the attack the Supporter would be playable for player 0 (checked by turn 5 below).
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!((game.state.turn, game.state.current), (3, 0));
+    assert!(game.state.pending.is_empty());
+    assert!(!can_play(&game, boss));
+    assert!(!can_play(&game, lillie));
+    assert!(can_play(&game, switch()));
+    game.step(&Action::EndTurn).unwrap();
+    end_turn(&mut game);
+    assert_eq!(game.state.turn, 5);
+    assert!(can_play(&game, boss));
+    assert!(can_play(&game, lillie));
+
+    // Not offered later than my first turn as the second player, nor as the first player.
+    let mut late = s.clone();
+    late.turn = 4;
+    assert!(!can_attack(&Game::from_state(late, 1)));
+    let mut first = blank_state(3, 0);
+    first.players[0].active = Some(with_energy(scream_tail, &[Water]));
+    first.players[1].active = Some(mon(kangaskhan()));
+    first.players[0].deck = vec![water(); 10];
+    assert!(!can_attack(&Game::from_state(first, 1)));
 }

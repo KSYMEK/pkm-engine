@@ -43,6 +43,14 @@ fn random_from_hand(state: &mut State, rng: &mut ChaCha8Rng, player: usize) -> O
     Some(hand.remove(rng.random_range(0..hand.len())))
 }
 
+/// The owner's whole hand goes to their discard pile, a public Discard each.
+fn discard_hand(state: &mut State, owner: usize) {
+    for c in mem::take(&mut state.players[owner].hand) {
+        state.players[owner].discard.push(c);
+        push_event(state, public_event(EventKind::Discard, owner, Some(c), 0));
+    }
+}
+
 /// Options of a hand choice op right now.
 pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
     let me = &state.players[f.owner];
@@ -65,6 +73,8 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         Op::DiscardFromHand { count, filter } if f.count < count => {
             choose(distinct(&me.hand, |c| fits(filter, c)), false)
         }
+        // Nothing to discard: nothing is asked.
+        Op::MayDiscardHandForBonus(_) if !me.hand.is_empty() => vec![Action::Yes, Action::Done],
         Op::HandToDeckTop | Op::HandToDeckBottomOne | Op::SwitchHandWithTop if f.count == 0 => {
             choose(distinct(&me.hand, |_| true), false)
         }
@@ -237,12 +247,7 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
                 draw_cards(state, owner, n);
             }
         }
-        Op::DiscardHand => {
-            for c in mem::take(&mut state.players[owner].hand) {
-                state.players[owner].discard.push(c);
-                push_event(state, public_event(EventKind::Discard, owner, Some(c), 0));
-            }
-        }
+        Op::DiscardHand => discard_hand(state, owner),
         Op::HandToDeckBottom(who) => {
             for p in players(who, owner) {
                 let mut hand = mem::take(&mut state.players[p].hand);
@@ -370,6 +375,11 @@ pub(super) fn apply(state: &mut State, owner: usize, op: Op, action: &Action) {
             state.players[owner].deck.insert(0, *c);
             push_event(state, private_event(owner, *c));
             frame(state).count += 1;
+        }
+        (Op::MayDiscardHandForBonus(more), Action::Yes) => {
+            discard_hand(state, owner);
+            frame(state).bonus += more;
+            next_op(state);
         }
         (Op::DrawUntil { hand, .. }, Action::Yes) => {
             let n = missing_cards(state, owner, hand);

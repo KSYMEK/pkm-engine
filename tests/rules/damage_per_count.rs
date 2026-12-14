@@ -782,3 +782,27 @@ fn united_wings_counts_pokemon_with_that_attack_in_my_discard_pile() {
     s.players[0].discard = vec![dartrix; 4];
     assert_eq!(hit(&s, 0), Some(80));
 }
+
+#[test]
+fn explode_together_now_counts_koffing_and_weezing_of_both_players() {
+    // Team Rocket's Weezing DRI 126: 40 for each Pokémon in play with "Koffing" or "Weezing"
+    // in its name, the Active and the Bench of both players (itself included).
+    let weezing = print("DRI", "126");
+    let (koffing, galar_weezing, rocket_koffing) =
+        (print("JTG", "91"), print("JTG", "92"), print("DRI", "125"));
+    let mut s = vs(weezing, &[Darkness, Darkness], dragapult_ex());
+    assert_eq!(hit(&s, 0), Some(40));
+    s.players[0].bench = vec![mon(koffing), mon(charmander())];
+    s.players[1].bench = vec![mon(rocket_koffing), mon(galar_weezing), mon(froakie())];
+    assert_eq!(hit(&s, 0), Some(160));
+    // The defender counts too; Pokémon in the discard pile or hand do not.
+    s.players[1].active = Some(mon(koffing));
+    s.players[0].discard = vec![koffing, weezing];
+    s.players[0].hand = vec![koffing];
+    assert_eq!(hit(&s, 0), Some(200));
+    // Names without either word count nothing: the attacker alone.
+    s.players[0].bench = vec![mon(charmander())];
+    s.players[1].active = Some(mon(dragapult()));
+    s.players[1].bench = vec![mon(froakie())];
+    assert_eq!(hit(&s, 0), Some(40));
+}

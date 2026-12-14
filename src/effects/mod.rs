@@ -173,6 +173,8 @@ pub enum Target {
     OppCounters(u8),
     /// The opponent's Pokémon ex (Active or Bench).
     OppAnyEx,
+    /// The opponent's Pokémon (Active or Bench) with a Special Energy attached (Mandibuzz).
+    OppWithSpecialEnergy,
 }
 
 /// What a turn marker on a Pokémon does during the turn it applies (`state::Marker`).
@@ -1347,6 +1349,25 @@ pub enum Op {
     /// This Pokémon can't use the frame's attack (by name) until it leaves the Active Spot: a
     /// `CantUseAttack` marker for every turn (`marker::FOREVER`) (Gouging Fire ex's Blaze Blitz).
     LockThisAttackUntilLeaves,
+    /// Runs as nothing: this attack can't be used unless every condition holds
+    /// (`attack::blocker`; Miltank's Moomoo Rolling, Illumise's Slowing Perfume).
+    CantUseUnless(&'static [Cond]),
+    /// The opponent can't play Supporter cards from their hand during their next turn
+    /// (`State::supporter_lock_turn`; Scream Tail ex's Scream).
+    LockSupportersNextTurn,
+    /// Bonus op, choice (`PromptKind::UseAbility`, Yes / Done): `Yes` discards the Stadium in play
+    /// and adds this much damage. No Stadium: nothing is asked (Cetitan ex's Crushing Press).
+    MayDiscardStadiumBonus(u16),
+    /// Bonus op: this much more damage for each card the frame's `times` counts (a `DiscardUpTo`
+    /// before it); `times` is used up, so the printed damage is not multiplied (Mega Clefable ex).
+    TimesToBonus(u16),
+    /// Bonus op, choice (`PromptKind::UseAbility`, Yes / Done): `Yes` discards the owner's whole
+    /// hand and adds this much damage. An empty hand: nothing is asked (Veluza ex).
+    MayDiscardHandForBonus(u16),
+    /// Choice (`PromptKind::MoveEnergy`): one of the owner's Pokémon with an Energy passing the
+    /// filter, one of those cards, then another Pokémon of the owner it moves to; repeat, `Done`
+    /// any time. It ends by itself after as many moves as there are such cards (Delcatty).
+    MoveEnergyAny(Filter),
 }
 
 /// What an effect decision asks for (`decision[2]` = kind + 1, see docs/interface.md). The order
@@ -1454,7 +1475,9 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         Op::HealChosen { .. } => PromptKind::Heal,
         Op::SwitchHealEx(_) => PromptKind::SwitchMine,
         Op::DiscardEnergyThis { .. } | Op::EnergyToHand(_) => PromptKind::DiscardEnergy,
-        Op::MoveEnergy { .. } | Op::MoveEnergyAnyToThis(_) => PromptKind::MoveEnergy,
+        Op::MoveEnergy { .. } | Op::MoveEnergyAnyToThis(_) | Op::MoveEnergyAny(_) => {
+            PromptKind::MoveEnergy
+        }
         Op::MultiplyCounters { .. } | Op::CountersOnChosen { .. } => PromptKind::PlaceCounters,
         Op::DamageRepeat { .. } => PromptKind::DamageTo,
         Op::MarkChosen { .. } => PromptKind::Heal,
@@ -1466,7 +1489,10 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         Op::SearchNamedLikeOpp => PromptKind::Search,
         Op::EnergyToHandFrom(..) => PromptKind::DiscardEnergy,
         Op::DiscardToolSpecialOrStadium | Op::DiscardTools { .. } => PromptKind::DiscardEnergy,
-        Op::MayDiscardStadium | Op::MayHeldToHand(_) => PromptKind::UseAbility,
+        Op::MayDiscardStadium
+        | Op::MayHeldToHand(_)
+        | Op::MayDiscardStadiumBonus(_)
+        | Op::MayDiscardHandForBonus(_) => PromptKind::UseAbility,
         Op::OppDiscards(_) | Op::OppDiscardsDownTo(_) => PromptKind::OppDiscardsFromHand,
         Op::DiscardDownTo(_) => PromptKind::DiscardFromHand,
         Op::FromOppHand { .. } | Op::UseOppSupporter => PromptKind::ChooseFromOppHand,
@@ -1633,6 +1659,9 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         | Op::HeldToDiscard
         | Op::DrawUntilCount(_)
         | Op::CantUseIf(_)
+        | Op::CantUseUnless(_)
+        | Op::LockSupportersNextTurn
+        | Op::TimesToBonus(_)
         | Op::CountersOnAbilities(_)
         | Op::FlipAllOrStop(_)
         | Op::TeamTakesLessNextTurn(..)
@@ -2477,6 +2506,9 @@ mod tests {
                 | Op::PlaceOwnCountersForDamage(_)
                 | Op::MayDiscardEnergyForBonus { .. }
                 | Op::AddDamage(_)
+                | Op::TimesToBonus(_)
+                | Op::MayDiscardStadiumBonus(_)
+                | Op::MayDiscardHandForBonus(_)
                 | Op::FlipCoins { .. }
                 | Op::FlipCoinsTimes(_)
                 | Op::FlipUntilTailsTimes
@@ -2505,6 +2537,7 @@ mod tests {
                     | Op::StopUnless(_)
                     | Op::AttackFirstTurn
                     | Op::CantUseIf(_)
+                    | Op::CantUseUnless(_)
                     // Gorebyss: "before doing damage, you may attach ...".
                     | Op::AttachAny { .. }
             )

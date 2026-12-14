@@ -332,3 +332,28 @@ fn sonic_peridot_hits_each_pokemon_ex_and_ignores_weakness() {
     assert!(hits(&game, 1).is_empty());
     assert_eq!(game.state.turn, 4);
 }
+
+#[test]
+fn severe_squall_hits_each_pokemon_ex_and_ignores_weakness() {
+    // Vaporeon ex PRE 23 attack 1 [W, C]: 60 to each of their Pokémon ex. Gouging Fire ex
+    // (PR-SV 144) is weak to Water, but the damage ignores Weakness. Charmander is no ex.
+    let vaporeon = print("PRE", "23");
+    let gouging_fire = print("PR-SV", "144");
+    let mut s = setup(with_energy(vaporeon, &[Water, Water]), mon(gouging_fire));
+    s.players[1].bench = vec![mon(fezandipiti()), mon(charmander()), mon(latias())];
+    let game = go(s.clone(), 0);
+    assert_eq!(
+        hits(&game, 1),
+        vec![
+            (Some(gouging_fire), 60),
+            (Some(fezandipiti()), 60),
+            (Some(latias()), 60)
+        ]
+    );
+    // No Pokémon ex at all: nothing happens.
+    s.players[1].active = Some(mon(charmander()));
+    s.players[1].bench = vec![mon(froakie())];
+    let game = go(s, 0);
+    assert!(hits(&game, 1).is_empty());
+    assert_eq!(game.state.turn, 4);
+}

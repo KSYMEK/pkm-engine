@@ -757,3 +757,143 @@ fn super_sandstorm_hits_every_damaged_benched_pokemon_of_both_players() {
     assert_eq!(damage_on(&game, 0, Slot::Bench(0)), 0);
     assert_eq!(logged(&game, EventKind::Damage).len(), 1);
 }
+
+fn hurt(card: CardId, damage: u16) -> InPlay {
+    InPlay {
+        damage,
+        ..InPlay::new(card, 0)
+    }
+}
+
+#[test]
+fn collateral_bolts_hits_every_damaged_pokemon_but_the_attacker() {
+    // Raichu TEF 52 Collateral Bolts [L, C]: 50 to each Pokémon with damage counters, theirs
+    // and mine, except Raichu itself. Dragapult ex has no Weakness.
+    let raichu = print("TEF", "52");
+    let mut s = setup(
+        InPlay {
+            damage: 30,
+            ..with_energy(raichu, &[EnergyType::Lightning, Water])
+        },
+        hurt(dragapult(), 10),
+    );
+    s.players[1].bench = vec![hurt(charmander(), 20), InPlay::new(froakie(), 0)];
+    s.players[0].bench = vec![InPlay::new(charmander(), 0), hurt(charmander(), 10)];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(damage_on(&game, 1, Slot::Active), 60);
+    assert_eq!(damage_on(&game, 1, Slot::Bench(0)), 70);
+    assert_eq!(damage_on(&game, 1, Slot::Bench(1)), 0);
+    assert_eq!(damage_on(&game, 0, Slot::Bench(0)), 0);
+    assert_eq!(damage_on(&game, 0, Slot::Bench(1)), 60);
+    assert_eq!(damage_on(&game, 0, Slot::Active), 30);
+    assert_eq!(game.state.turn, 4);
+
+    // The Active takes Weakness (Flamigo ex SSP 160 is weak to Lightning), the Bench does not.
+    let flamigo = print("SSP", "160");
+    s.players[1].active = Some(hurt(flamigo, 10));
+    s.players[1].bench = vec![hurt(flamigo, 10)];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(damage_on(&game, 1, Slot::Active), 110);
+    assert_eq!(damage_on(&game, 1, Slot::Bench(0)), 60);
+
+    // Nothing damaged but Raichu: no damage event at all.
+    s.players[1].active = Some(InPlay::new(dragapult(), 0));
+    s.players[1].bench = vec![InPlay::new(froakie(), 0)];
+    s.players[0].bench = vec![InPlay::new(froakie(), 0)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert!(logged(&game, EventKind::Damage).is_empty());
+    assert_eq!(game.state.turn, 4);
+}
+
+#[test]
+fn bone_sniper_chooses_a_pokemon_with_special_energy() {
+    // Mandibuzz PBL 50 Bone Sniper [D]: 70 to 1 of their Pokémon with any Special Energy
+    // (Jet Energy SSP 252); the Active takes Weakness, a Benched one does not.
+    let mandibuzz = print("PBL", "50");
+    let jet = print("SSP", "252");
+    let with_jet = |card: CardId| {
+        let mut m = InPlay::new(card, 0);
+        m.energy = vec![jet];
+        m
+    };
+    let mut s = setup(
+        with_energy(mandibuzz, &[EnergyType::Darkness]),
+        InPlay::new(dragapult(), 0),
+    );
+    s.players[1].bench = vec![
+        InPlay::new(froakie(), 0),
+        with_jet(charmander()),
+        with_jet(charmander()),
+    ];
+    // Special Energy on my own Pokémon is no target.
+    s.players[0].bench = vec![with_jet(charmander())];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(
+        game.legal_actions(),
+        vec![
+            choose_slot(Side::Theirs, Slot::Bench(1)),
+            choose_slot(Side::Theirs, Slot::Bench(2)),
+        ]
+    );
+    assert_eq!(
+        effect_prompt(&game.state).unwrap().kind,
+        PromptKind::DamageTo
+    );
+    game.step(&attack_theirs(Slot::Bench(2))).unwrap();
+    assert_eq!(damage_on(&game, 1, Slot::Bench(2)), 70);
+    assert_eq!(damage_on(&game, 1, Slot::Active), 0);
+    assert_eq!(game.state.turn, 4);
+
+    // The Active qualifies too (Dragapult ex has no Weakness).
+    s.players[1].active = Some(with_jet(dragapult()));
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.legal_actions().len(), 3);
+    game.step(&attack_theirs(Slot::Active)).unwrap();
+    assert_eq!(damage_on(&game, 1, Slot::Active), 70);
+
+    // No Special Energy among their Pokémon: nothing happens.
+    s.players[1].active = Some(with_energy(dragapult(), &[Water]));
+    s.players[1].bench = vec![InPlay::new(froakie(), 0)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.state.turn, 4);
+    assert!(logged(&game, EventKind::Damage).is_empty());
+}
+
+#[test]
+fn photon_bullets_hits_each_pokemon_ex_of_theirs() {
+    // Mewtwo ex 30C 64 Photon Bullets [P, P]: 50 to each of their Pokémon ex, Benched ones
+    // too; Charmander is no ex.
+    let mewtwo = print("30C", "64");
+    let mut s = setup(
+        with_energy(mewtwo, &[Psychic, Psychic]),
+        InPlay::new(kangaskhan(), 0),
+    );
+    s.players[1].bench = vec![
+        InPlay::new(fezandipiti(), 0),
+        InPlay::new(charmander(), 0),
+        InPlay::new(latias(), 0),
+    ];
+    s.players[0].bench = vec![InPlay::new(latias(), 0)];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(damage_on(&game, 1, Slot::Active), 50);
+    assert_eq!(damage_on(&game, 1, Slot::Bench(0)), 50);
+    assert_eq!(damage_on(&game, 1, Slot::Bench(1)), 0);
+    assert_eq!(damage_on(&game, 1, Slot::Bench(2)), 50);
+    assert_eq!(damage_on(&game, 0, Slot::Bench(0)), 0);
+    assert_eq!(game.state.turn, 4);
+
+    // An Active that is no ex takes nothing; no ex at all: nothing happens.
+    s.players[1].active = Some(InPlay::new(charmander(), 0));
+    s.players[1].bench = vec![InPlay::new(froakie(), 0)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert!(logged(&game, EventKind::Damage).is_empty());
+    assert_eq!(game.state.turn, 4);
+}

@@ -745,3 +745,35 @@ fn overwriting_bolt_makes_the_defender_weak_to_lightning_until_the_end_of_my_nex
     assert_eq!(benched.top_card(), kangaskhan());
     assert!(benched.markers.is_empty());
 }
+
+#[test]
+fn now_youre_in_my_power_makes_the_defenders_weakness_colorless() {
+    // Oranguru SSP 156 (Colorless) [C]: the Defending Pokémon's Weakness is Colorless during
+    // turn 4 and my turn 5. Mega Kangaskhan ex is weak to Fighting only; Smack (index 1) does 80.
+    let oranguru = || with_energy(print("SSP", "156"), &[Water, Water, Water]);
+    let mut game = after(oranguru(), 0, with_energy(kangaskhan(), &[]));
+    assert!(hits(&game, 1).is_empty());
+    // One marker for each of the two turns, in the "other markers" column (value 9).
+    assert_eq!(
+        logged(&game, EventKind::Marker),
+        vec![(1, Some(kangaskhan()), 9); 2]
+    );
+    end_turns(&mut game, 1);
+    assert_eq!(game.state.turn, 5);
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 160)]);
+
+    // On turn 7 the markers are gone: no Weakness to Colorless any more.
+    let mut game = after(oranguru(), 0, with_energy(kangaskhan(), &[]));
+    end_turns(&mut game, 3);
+    assert_eq!(game.state.turn, 7);
+    assert!(active(&game, 1).markers.is_empty());
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 80)]);
+
+    // A Pokémon with no printed Weakness takes x2 as well (Dragapult ex).
+    let mut game = after(oranguru(), 0, with_energy(dragapult(), &[]));
+    end_turns(&mut game, 1);
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 160)]);
+}

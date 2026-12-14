@@ -1,14 +1,14 @@
 //! Single-attack effects: Knock Out flags, extra Energy, shuffling the attacker into the deck.
 
 use pkm_engine::actions::{Action, Side};
-use pkm_engine::cards::EnergyType::{Lightning, Psychic, Water};
+use pkm_engine::cards::EnergyType::{Fire, Lightning, Metal, Psychic, Water};
 use pkm_engine::cards::{CardId, EnergyType};
 use pkm_engine::effects::{PromptKind, attack_effect};
 use pkm_engine::game::Game;
 use pkm_engine::observe::effect_prompt;
 use pkm_engine::replay::player_view;
 use pkm_engine::state::{Decision, EventKind, GameResult, InPlay, Rotation, Slot, State};
-use pkm_engine::testing::{energy, logged, options, print};
+use pkm_engine::testing::{blank_state, energy, logged, options, print};
 
 use crate::common::{
     cant_attack_marker, charmander, choose_slot, damage_on, dragapult, evolved, froakie,
@@ -1585,4 +1585,226 @@ fn blaze_blitz_locks_itself_until_the_pokemon_leaves_the_active_spot() {
     game.step(&Action::PlayTrainer(switch)).unwrap();
     game.step(&mine(Slot::Bench(0))).unwrap();
     assert!(game.legal_actions().contains(&attack_two));
+}
+
+fn miltank() -> CardId {
+    print("PRE", "81")
+}
+
+fn legal_attacks(game: &Game) -> Vec<Action> {
+    game.legal_actions()
+        .into_iter()
+        .filter(|a| matches!(a, Action::Attack(_)))
+        .collect()
+}
+
+#[test]
+fn moomoo_rolling_needs_rollout_during_my_last_turn() {
+    // Miltank PRE 81: Rollout (20, index 0) and Moomoo Rolling (100, index 1) [C, C].
+    let s = setup(
+        with_energy(miltank(), &[Water, Water]),
+        InPlay::new(dragapult(), 0),
+    );
+    let both = vec![Action::Attack(0), Action::Attack(1)];
+    // Turn 3 without a Rollout in the turn before: Moomoo Rolling is not offered.
+    let game = Game::from_state(s.clone(), 1);
+    assert_eq!(legal_attacks(&game), vec![Action::Attack(0)]);
+    // Rollout in turn 3: Moomoo Rolling in turn 5, 100 damage.
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(damage_on(&game, 1, Slot::Active), 20);
+    game.step(&Action::EndTurn).unwrap();
+    assert_eq!(game.state.turn, 5);
+    assert_eq!(legal_attacks(&game), both);
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(damage_on(&game, 1, Slot::Active), 120);
+    // Moomoo Rolling itself is no Rollout: not offered again in turn 7.
+    game.step(&Action::EndTurn).unwrap();
+    assert_eq!(game.state.turn, 7);
+    assert_eq!(legal_attacks(&game), vec![Action::Attack(0)]);
+    // No attack at all in turn 5: Rollout in turn 3 is two turns back in turn 7.
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&Action::EndTurn).unwrap();
+    game.step(&Action::EndTurn).unwrap();
+    game.step(&Action::EndTurn).unwrap();
+    assert_eq!(game.state.turn, 7);
+    assert_eq!(legal_attacks(&game), vec![Action::Attack(0)]);
+}
+
+/// Player 1 goes second and attacks in turn `turn` with Illumise / Scream Tail ex ...
+fn second_player_turn(turn: u16, attacker: InPlay) -> State {
+    let mut s = blank_state(turn, 1);
+    s.players[1].active = Some(attacker);
+    s.players[0].active = Some(InPlay::new(dragapult(), 0));
+    for pl in &mut s.players {
+        pl.deck = vec![water(); 10];
+        pl.prizes = vec![water(); 6];
+    }
+    s
+}
+
+#[test]
+fn slowing_perfume_works_only_on_the_second_players_first_turn() {
+    // Illumise TWM 10 [C]: only when I go second, in my first turn (turn 2): shuffle 1 of their
+    // Benched Pokémon and all attached cards into their deck.
+    let illumise = || with_energy(print("TWM", "10"), &[Water]);
+    let mut s = second_player_turn(2, illumise());
+    s.players[0].bench = vec![
+        InPlay::new(froakie(), 0),
+        with_energy(charmander(), &[Water, Water]),
+    ];
+    let mut game = Game::from_state(s.clone(), 1);
+    assert_eq!(legal_attacks(&game), vec![Action::Attack(0)]);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(effect_prompt(&game.state).unwrap().kind, PromptKind::Heal);
+    assert_eq!(
+        game.legal_actions(),
+        vec![
+            choose_slot(Side::Theirs, Slot::Bench(0)),
+            choose_slot(Side::Theirs, Slot::Bench(1)),
+        ]
+    );
+    game.step(&choose_slot(Side::Theirs, Slot::Bench(1)))
+        .unwrap();
+    assert_eq!(game.state.players[0].bench.len(), 1);
+    // The Pokémon and its two Energy come back; player 0 drew for the turn.
+    assert_eq!(game.state.players[0].deck.len(), 10 + 3 - 1);
+    assert_eq!(logged(&game, EventKind::Shuffle), vec![(0, None, 0)]);
+    assert_eq!(game.state.turn, 3);
+
+    // Not their first turn (turn 4), and not the first player's first turn (turn 3): not offered.
+    let late = second_player_turn(4, illumise());
+    assert!(legal_attacks(&Game::from_state(late, 1)).is_empty());
+    let mut first = blank_state(3, 0);
+    first.players[0].active = Some(illumise());
+    first.players[1].active = Some(InPlay::new(dragapult(), 0));
+    first.players[0].deck = vec![water(); 10];
+    assert!(legal_attacks(&Game::from_state(first, 1)).is_empty());
+
+    // Their Bench is empty: the attack is used and nothing happens.
+    let mut empty = s;
+    empty.players[0].bench.clear();
+    let mut game = Game::from_state(empty, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.state.turn, 3);
+    assert_eq!(game.state.players[0].deck.len(), 10 - 1);
+}
+
+/// Active Pokémon of player 0 with `energy` attached, a Bench of Pokémon with the given Energy.
+fn mover(card: CardId, active: &[EnergyType], bench: &[&[EnergyType]]) -> State {
+    let mut s = setup(with_energy(card, active), InPlay::new(dragapult(), 0));
+    s.players[0].bench = bench
+        .iter()
+        .map(|&types| with_energy(charmander(), types))
+        .collect();
+    s
+}
+
+fn energy_of_slot(game: &Game, slot: Slot) -> Vec<CardId> {
+    game.state.players[0].slot(slot).unwrap().energy.clone()
+}
+
+#[test]
+fn energy_blender_moves_any_amount_of_energy_between_my_pokemon() {
+    // Delcatty TEF 131 attack 2 (110) [C, C, C]: then any Energy from my Pokémon to my other
+    // Pokémon, one at a time, until Done.
+    let delcatty = print("TEF", "131");
+    let s = mover(delcatty, &[Water, Fire, Lightning], &[&[], &[Water]]);
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(damage_on(&game, 1, Slot::Active), 110);
+    // A Pokémon with Energy first (the Bench one without Energy is no source), `Done` any time.
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine(Slot::Active), mine(Slot::Bench(1)), Action::Done]
+    );
+    assert_eq!(
+        effect_prompt(&game.state).unwrap().kind,
+        PromptKind::MoveEnergy
+    );
+    game.step(&mine(Slot::Active)).unwrap();
+    // Then which Energy (all kinds are offered), then to a different Pokémon.
+    assert_eq!(game.legal_actions().len(), 4);
+    game.step(&Action::ChooseCard(energy(Fire))).unwrap();
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine(Slot::Bench(0)), mine(Slot::Bench(1))]
+    );
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert_eq!(energy_of_slot(&game, Slot::Bench(0)), vec![energy(Fire)]);
+    assert_eq!(energy_of_slot(&game, Slot::Active).len(), 2);
+    // Again: from a Benched Pokémon to the Active.
+    game.step(&mine(Slot::Bench(1))).unwrap();
+    game.step(&Action::ChooseCard(energy(Water))).unwrap();
+    assert!(!game.legal_actions().contains(&mine(Slot::Bench(1))));
+    game.step(&mine(Slot::Active)).unwrap();
+    assert!(energy_of_slot(&game, Slot::Bench(1)).is_empty());
+    assert_eq!(energy_of_slot(&game, Slot::Active).len(), 3);
+    game.step(&Action::Done).unwrap();
+    assert_eq!(game.state.turn, 4);
+    assert_eq!(logged(&game, EventKind::Attach).len(), 2);
+
+    // The decision ends by itself once as many moves were made as there are Energy cards.
+    let s = mover(delcatty, &[Water, Water, Water], &[&[]]);
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(1)).unwrap();
+    for _ in 0..3 {
+        assert_eq!(game.state.turn, 3);
+        game.step(&mine(Slot::Active)).unwrap();
+        game.step(&Action::ChooseCard(water())).unwrap();
+        game.step(&mine(Slot::Bench(0))).unwrap();
+    }
+    assert_eq!(game.state.turn, 4);
+
+    // No other Pokémon of mine: nothing to move, no decision.
+    let s = mover(delcatty, &[Water, Water, Water], &[]);
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(game.state.turn, 4);
+    assert_eq!(energy_of_slot(&game, Slot::Active).len(), 3);
+}
+
+#[test]
+fn iron_shake_up_moves_only_metal_energy() {
+    // Forretress DRI 140 attack 1 (20) [C]: any amount of Metal Energy to my other Pokémon.
+    // Prism Energy (BLK 86) on a Basic Pokémon counts as Metal.
+    let forretress = print("DRI", "140");
+    let prism = print("BLK", "86");
+    let mut s = mover(forretress, &[Metal, Water], &[&[Water], &[]]);
+    s.players[0].bench[1].energy = vec![prism];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(damage_on(&game, 1, Slot::Active), 20);
+    // Sources: the Active (a Metal Energy) and the Bench with the Prism; the Water-only Bench
+    // Pokémon is none.
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine(Slot::Active), mine(Slot::Bench(1)), Action::Done]
+    );
+    game.step(&mine(Slot::Active)).unwrap();
+    // Only the Metal Energy, not the Water.
+    assert_eq!(
+        game.legal_actions(),
+        vec![Action::ChooseCard(energy(Metal)), Action::Done]
+    );
+    game.step(&Action::ChooseCard(energy(Metal))).unwrap();
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert_eq!(
+        energy_of_slot(&game, Slot::Bench(0)),
+        vec![water(), energy(Metal)]
+    );
+    assert_eq!(energy_of_slot(&game, Slot::Active), vec![water()]);
+    game.step(&mine(Slot::Bench(1))).unwrap();
+    game.step(&Action::ChooseCard(prism)).unwrap();
+    game.step(&mine(Slot::Active)).unwrap();
+    assert_eq!(energy_of_slot(&game, Slot::Active), vec![water(), prism]);
+    // Both Metal cards moved: the choice ends by itself.
+    assert_eq!(game.state.turn, 4);
+
+    // No Metal Energy anywhere: nothing to move, no decision.
+    let s = mover(forretress, &[Water], &[&[Water]]);
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.state.turn, 4);
 }

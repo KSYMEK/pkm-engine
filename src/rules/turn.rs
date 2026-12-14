@@ -248,6 +248,7 @@ fn can_play_trainer(state: &State, c: CardId) -> bool {
     } else if d.has_subtype("Supporter") {
         e.trigger == Trigger::Play
             && state.flags.supporter.is_none()
+            && state.supporter_lock_turn[me] != state.turn
             && (state.turn != 1 || e.ops.first() == Some(&Op::FirstTurnSupporter))
     } else if d.has_subtype("Stadium") {
         // A Legendary Stadium is played from its left half, together with a right half in hand.

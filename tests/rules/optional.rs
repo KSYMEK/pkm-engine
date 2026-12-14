@@ -420,3 +420,73 @@ fn jumping_uppercut_shuffles_this_pokemon_for_more_damage() {
     assert_eq!(game.state.players[0].deck.len(), 10);
     assert!(logged(&game, EventKind::Shuffle).is_empty());
 }
+
+#[test]
+fn shooting_moons_adds_40_for_each_energy_card_discarded_from_the_hand() {
+    // Mega Clefable ex POR 31 Shooting Moons (120) [P, P]: up to 4 Energy cards from my hand.
+    let clefable = print("POR", "31");
+    let make = |hand: Vec<CardId>| {
+        let mut s = duel(clefable, &[Psychic, Psychic]);
+        s.players[0].hand = hand;
+        s
+    };
+    let fire = energy(Fire);
+    let mut game = go(make(vec![water(), fire, charmander(), water()]), 0);
+    // Only Energy cards (one of each kind), `Done` any time.
+    assert_eq!(trainer_options(&game), (sorted(vec![water(), fire]), true));
+    assert_eq!(
+        effect_prompt(&game.state).unwrap().kind,
+        PromptKind::DiscardFromHand
+    );
+    assert_eq!(effect_prompt(&game.state).unwrap().max, 4);
+    game.step(&Action::ChooseCard(water())).unwrap();
+    game.step(&Action::ChooseCard(fire)).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 200)]);
+    assert_eq!(game.state.players[0].hand, vec![charmander(), water()]);
+    assert_eq!(game.state.turn, 4);
+    // Done at once: the printed damage only.
+    let mut game = go(make(vec![water(), fire]), 0);
+    game.step(&Action::Done).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 120)]);
+    assert_eq!(game.state.players[0].hand.len(), 2);
+    // Five Energy cards: the fourth discard ends the choice (4 x 40 more).
+    let mut game = go(make(vec![water(); 5]), 0);
+    for _ in 0..4 {
+        game.step(&Action::ChooseCard(water())).unwrap();
+    }
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 280)]);
+    assert_eq!(game.state.players[0].hand, vec![water()]);
+    // No Energy card in my hand: no question.
+    let game = go(make(vec![charmander()]), 0);
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 120)]);
+    assert_eq!(game.state.turn, 4);
+}
+
+#[test]
+fn purging_strike_may_discard_the_hand_for_120_more_damage() {
+    // Veluza ex JTG 43 Purging Strike (120, index 1) [W, W, C]: discard my hand, 120 more.
+    let veluza = print("JTG", "43");
+    let make = |hand: Vec<CardId>| {
+        let mut s = duel(veluza, &[Water, Water, Water]);
+        s.players[0].hand = hand;
+        s
+    };
+    let mut game = go(make(vec![water(), charmander(), water()]), 1);
+    yes_or_done(&game);
+    game.step(&Action::Yes).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 240)]);
+    assert!(game.state.players[0].hand.is_empty());
+    assert_eq!(game.state.players[0].discard.len(), 3);
+    assert_eq!(logged(&game, EventKind::Discard).len(), 3);
+    assert_eq!(game.state.turn, 4);
+    // Done: nothing is discarded, no bonus.
+    let mut game = go(make(vec![water(), charmander()]), 1);
+    game.step(&Action::Done).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 120)]);
+    assert_eq!(game.state.players[0].hand.len(), 2);
+    // An empty hand: no question, no bonus.
+    let game = go(make(Vec::new()), 1);
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 120)]);
+    assert_eq!(game.state.turn, 4);
+}

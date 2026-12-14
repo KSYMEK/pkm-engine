@@ -546,6 +546,8 @@ pub struct State {
     /// The player's Poisoned Pokémon can't retreat on this turn number; 0 = none (Roxie's
     /// Performance). Not observed.
     pub poison_retreat_lock_turn: [u16; 2],
+    /// The player cannot play Supporter cards from their hand on this turn number; 0 = none.
+    pub supporter_lock_turn: [u16; 2],
     /// By owner: (turn number, filter, amount) entries; that player's Pokémon passing the filter
     /// take `amount` less damage from attacks on that turn (`Op::TeamTakesLessNextTurn`, read by
     /// `passive::damage_taken`). Not observed.

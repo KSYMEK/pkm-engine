@@ -3,8 +3,10 @@
 use pkm_engine::actions::Action;
 use pkm_engine::cards::{CardId, EnergyType};
 use pkm_engine::deck::Deck;
+use pkm_engine::effects::PromptKind;
 use pkm_engine::game::Game;
 use pkm_engine::max_hp;
+use pkm_engine::observe::effect_prompt;
 use pkm_engine::state::{EventKind, InPlay, Rotation, Slot, State};
 use pkm_engine::testing::{blank_state, energy, finish_setup, in_main, logged, print};
 use std::fs;
@@ -1002,4 +1004,44 @@ fn ange_floette_replaces_a_prism_tower_and_gives_mega_floette_ex_150_hp() {
     play_trainer(&mut game, ange_floette());
     assert_eq!(game.state.stadium, Some((ange_floette(), 0)));
     assert!(game.state.players[0].discard.contains(&prism_tower()));
+}
+
+#[test]
+fn crushing_press_may_discard_a_stadium_for_140_more_damage() {
+    // Cetitan ex DRI 65 Crushing Press (140) [W, W, W, C] against Dragapult ex (320 HP).
+    let cetitan = print("DRI", "65");
+    let resort = print("PR-SV", "45");
+    let make = |stadium: Option<(CardId, usize)>| {
+        let mut s = setup(
+            with_energy(cetitan, &[EnergyType::Water; 4]),
+            InPlay::new(dragapult(), 0),
+        );
+        s.stadium = stadium;
+        s
+    };
+    // A Stadium in play (either player's): Yes / Done.
+    let mut game = Game::from_state(make(Some((resort, 1))), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.legal_actions(), vec![Action::Yes, Action::Done]);
+    assert_eq!(
+        effect_prompt(&game.state).unwrap().kind,
+        PromptKind::UseAbility
+    );
+    assert!(hits(&game, 1).is_empty());
+    game.step(&Action::Yes).unwrap();
+    assert_eq!(game.state.stadium, None);
+    assert_eq!(game.state.players[1].discard, vec![resort]);
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 280)]);
+    assert_eq!(game.state.turn, 4);
+    // Done: the Stadium stays and the damage is the printed one.
+    let mut game = Game::from_state(make(Some((resort, 0))), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert_eq!(game.state.stadium, Some((resort, 0)));
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 140)]);
+    // No Stadium in play: no question, no bonus.
+    let mut game = Game::from_state(make(None), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.state.turn, 4);
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 140)]);
 }

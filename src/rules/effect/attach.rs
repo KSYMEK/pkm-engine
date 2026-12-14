@@ -13,7 +13,7 @@ use super::{
 use crate::actions::{Action, Side};
 use crate::cards::CardId;
 use crate::effects::{Filter, Op, Target, Zone};
-use crate::state::{EventKind, Slot, State};
+use crate::state::{EventKind, InPlay, Slot, State};
 
 /// The Energy attached to player `p`'s Pokémon at `slot` passing `filter`
 /// (`energy::attached_fits`), one of each kind, ascending.
@@ -49,6 +49,17 @@ fn slots_with_energy(
         has_energy(state, p, mon, filter)
     });
     slots
+}
+
+/// How many Energy cards passing `filter` the owner's Pokémon have in all (`MoveEnergyAny` makes
+/// at most that many moves).
+fn matching_energy(state: &State, owner: usize, filter: Filter) -> usize {
+    let me = &state.players[owner];
+    let count = |m: &InPlay| {
+        let passes = |&&e: &&CardId| energy::attached_fits(state, owner, m, filter, e);
+        m.energy.iter().filter(passes).count()
+    };
+    me.active.iter().chain(me.bench.iter()).map(count).sum()
 }
 
 /// An attack effect discarding Energy `e` from the owner's Pokémon at `slot`. The attacker's
@@ -280,6 +291,35 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             }
         }
         Op::MoveEnergyToOne { .. } => Vec::new(),
+        // A Pokémon with a matching Energy, which card, then another Pokémon it moves to; `Done`
+        // while the Pokémon or the card is asked. Nothing to move, or enough moves: no decision.
+        Op::MoveEnergyAny(filter) => {
+            let dests = target_slots(state, f.owner, Target::MyAny, |_| true);
+            if f.count as usize >= matching_energy(state, f.owner, filter) {
+                return Vec::new();
+            }
+            match (f.target, f.discarded) {
+                (None, _) => {
+                    let slots = slots_with_energy(state, f.owner, Target::MyAny, filter);
+                    if slots.is_empty() || dests.len() < 2 {
+                        return Vec::new();
+                    }
+                    let mut out = slot_actions(slots);
+                    out.push(Action::Done);
+                    out
+                }
+                (Some((p, s)), None) => {
+                    let mut out = choose(energy_of(state, p, s, filter), false);
+                    out.push(Action::Done);
+                    out
+                }
+                (Some((_, from)), Some(_)) => {
+                    let mut dests = dests;
+                    dests.retain(|&(_, d)| d != from);
+                    slot_actions(dests)
+                }
+            }
+        }
         // The Pokémon the last `HealChosen` healed: one of its Energy cards.
         Op::DiscardEnergyFromHealed if f.count == 0 => match f.attached {
             Some((p, s)) => choose(energy_of(state, p, s, Filter::Energy), false),
@@ -734,6 +774,24 @@ pub(super) fn apply(
             f.target = None;
             f.count += 1;
         }
+        (Op::MoveEnergyAny(_), Action::ChooseCard(e)) => frame(state).discarded = Some(*e),
+        (Op::MoveEnergyAny(_), Action::ChooseSlot { slot, .. }) => {
+            let f = frame(state);
+            let Some((_, from)) = f.target else {
+                // The Pokémon the Energy leaves.
+                f.target = Some((owner, *slot));
+                return;
+            };
+            let e = f.discarded.take().expect("an Energy was chosen");
+            f.target = None;
+            f.count += 1;
+            let mon = state.players[owner].slot_mut(from).expect("in play");
+            let pos = mon.energy.iter().position(|&x| x == e);
+            mon.energy.remove(pos.expect("energy is attached"));
+            let to = state.players[owner].slot_mut(*slot).expect("in play");
+            to.energy.push(e);
+            push_event(state, public_event(EventKind::Attach, owner, Some(e), 0));
+        }
         (Op::MoveEnergyToOne { .. }, Action::ChooseSlot { slot, .. }) => {
             frame(state).target = Some((owner, *slot));
         }
@@ -915,6 +973,8 @@ pub(super) fn prompt(f: &EffectFrame, op: Op) -> (u8, u8) {
         } => (f.count, max),
         Op::AttachAny { max, .. } => (2 * f.count + f.discarded.is_some() as u8, 2 * max),
         Op::MoveEnergyAnyToThis(_) | Op::MoveEnergyToActive(_) => (chosen(f.target), 2),
+        // The Pokémon, the card, the Pokémon it goes to.
+        Op::MoveEnergyAny(_) => (chosen(f.target) + f.discarded.is_some() as u8, 3),
         Op::OppEnergyToHand(n) => (f.count, n),
         // A Pokémon, then up to `n` cards.
         Op::MoveEnergyToOne { n, .. } | Op::HeldAttachToOne { max: n, .. } => {

@@ -283,8 +283,9 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   after those extras; "has an Ability" is `passive::has_working_ability`, one definition, shared with Law of the Underworld; Battle Cage stops the opponent's holders' counters on a Benched Pokémon.
 - **End of the turn.** A Tool with `Trigger::EndOfTurnActive` (Powerglass) runs from `effect::end_of_turn_tool`
   once per turn when the turn ends (after an attack or `EndTurn`), before Pokémon Checkup, while its holder is Active.
-- **Locks and costs from attacks.** `Op::LockStadiumsNextTurn` / `Op::LockEvolveNextTurn` set
-  `State::stadium_lock_turn` / `evolve_lock_turn` (checked in `turn::can_play_trainer`, the Evolve
+- **Locks and costs from attacks.** `Op::LockStadiumsNextTurn` / `Op::LockEvolveNextTurn` /
+  `Op::LockSupportersNextTurn` set `State::stadium_lock_turn` / `evolve_lock_turn` / `supporter_lock_turn`
+  (checked in `turn::can_play_trainer`, the Evolve
   actions and `Cond::RareCandyTarget`; not observed). `MarkerKind::AttackAndRetreatCostMore` is read by
   `passive::attack_cost` and `passive::retreat_cost` (a card that prints it clears
   `Absent::retreat_sources`); `Op::NoCostWhenAffected` empties an attack's cost in `passive::attack_cost`; `Op::CostIfDamaged(t)` makes it `[t]` while the attacker has damage counters.
@@ -306,7 +307,8 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
 - **Torment.** `Op::LockOppAttack` asks the attacker (kind 25, answered with `Attack(i)`, public); the marker
   `CantUseAttack` ends when that Pokémon leaves the Active Spot or evolves. A shield (Mist Energy) skips the question.
 - **An attack's own "can't be used".** `Op::CantUseIf(conds)` runs as nothing; `attack::blocker` (and a copy's
-  choice, `attack_damage::locked_attack`) refuses the attack while every condition holds. Every attack, copied
+  choice, `attack_damage::locked_attack`) refuses the attack while every condition holds;
+  `Op::CantUseUnless(conds)` refuses it unless every condition holds (Moomoo Rolling, Slowing Perfume). Every attack, copied
   ones and ones a coin then stops, is recorded once by `attack::log_attack` (the Attack event and
   `TurnFlags::attack_names`); `turn::close_turn` moves the names to `State::attack_names_last`
   (`Cond::UsedAttackLastTurn`; not observed).
@@ -343,6 +345,10 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   end only through `InPlay::set_poisoned` / `set_rotation` (`recover_all` calls them), which drop the
   damage counters `Op::ConditionCounters` set (`InPlay::poison_counters` / `confusion_counters`, not
   observed).
+- **Moving any amount of Energy.** `Op::MoveEnergyAny(filter)` (Delcatty, Forretress; kind 17, Pokémon, card,
+  Pokémon, `Done` any time) ends by itself after as many moves as the owner has matching Energy cards, so an
+  agent can't shuffle the same card back and forth until the action limit. `Op::TimesToBonus(n)` turns the
+  count of a `DiscardUpTo` into `n` more damage each without multiplying the printed damage.
 - **Moving damage counters.** `Op::MoveCounters` does nothing, and a card whose only effect it is cannot be
   played, while an Ability with `Passive::CountersCantMove` (Patrat) is in play; the check is
   `passive::counters_cant_move`, called from the counters executor and from playability.

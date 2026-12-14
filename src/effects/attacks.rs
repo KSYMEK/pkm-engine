@@ -5,7 +5,9 @@ use super::{
     attack, search,
 };
 use crate::cards::EnergyType;
-use crate::cards::EnergyType::{Darkness, Fighting, Fire, Grass, Lightning, Psychic, Water};
+use crate::cards::EnergyType::{
+    Colorless, Darkness, Fighting, Fire, Grass, Lightning, Metal, Psychic, Water,
+};
 use crate::state::Special;
 
 /// "Has Team Rocket in its name": every current card uses the "Team Rocket's " prefix.
@@ -2934,6 +2936,177 @@ pub(super) fn add_all(m: &mut Table) {
                 Filter::HasAttack("United Wings"),
             )),
             Op::AttackDamage,
+        ]),
+    );
+    // Team Rocket's Weezing: Explode Together Now
+    add(
+        m,
+        "explode_together_now_counts_koffing_and_weezing_of_both_players",
+        "This attack does 40 damage for each Pokémon in play that has \"Koffing\" or \"Weezing\" in its name (both yours and your opponent's).",
+        attack(vec![
+            Op::Times(Count::Pokemon(
+                Target::Any,
+                Filter::AnyOf(&[
+                    Filter::NameContains("Koffing"),
+                    Filter::NameContains("Weezing"),
+                ]),
+            )),
+            Op::AttackDamage,
+        ]),
+    );
+    // Raichu: Collateral Bolts (this Pokémon is Active, so my damaged Bench is the rest)
+    add(
+        m,
+        "collateral_bolts_hits_every_damaged_pokemon_but_the_attacker",
+        "This attack does 50 damage to each Pokémon that has any damage counters on it (both yours and your opponent's), except for this Pokémon. (Don't apply Weakness and Resistance for Benched Pokémon.)",
+        attack(vec![
+            Op::AttackDamage,
+            Op::DamageEach {
+                amount: 50,
+                target: Target::OppAnyDamaged,
+            },
+            Op::DamageEach {
+                amount: 50,
+                target: Target::MyBenchDamaged,
+            },
+        ]),
+    );
+    // Mewtwo ex: Photon Bullets
+    add(
+        m,
+        "photon_bullets_hits_each_pokemon_ex_of_theirs",
+        "This attack does 50 damage to each of your opponent's Pokémon ex. (Don't apply Weakness and Resistance for Benched Pokémon.)",
+        attack(vec![
+            Op::AttackDamage,
+            Op::DamageEach {
+                amount: 50,
+                target: Target::OppAnyEx,
+            },
+        ]),
+    );
+    // Vaporeon ex: Severe Squall
+    add(
+        m,
+        "severe_squall_hits_each_pokemon_ex_and_ignores_weakness",
+        "This attack does 60 damage to each of your opponent's Pokémon ex. This attack's damage isn't affected by Weakness or Resistance.",
+        attack(vec![
+            Op::Ignore(Ignore::WeaknessResistance),
+            Op::AttackDamage,
+            Op::DamageEach {
+                amount: 60,
+                target: Target::OppAnyEx,
+            },
+        ]),
+    );
+    // Mandibuzz: Bone Sniper
+    add(
+        m,
+        "bone_sniper_chooses_a_pokemon_with_special_energy",
+        "This attack does 70 damage to 1 of your opponent's Pokémon that has any Special Energy attached. (Don't apply Weakness and Resistance for Benched Pokémon.)",
+        attack(vec![
+            Op::AttackDamage,
+            Op::DamageTo {
+                amount: 70,
+                targets: 1,
+                target: Target::OppWithSpecialEnergy,
+            },
+        ]),
+    );
+    // Oranguru: Now You're in My Power (one marker for each of the two turns)
+    add(
+        m,
+        "now_youre_in_my_power_makes_the_defenders_weakness_colorless",
+        "Until the end of your next turn, the Defending Pokémon's Weakness is now Colorless. (The amount of Weakness doesn't change.)",
+        attack(vec![
+            Op::AttackDamage,
+            Op::Mark {
+                target: Target::OppActive,
+                kind: MarkerKind::WeaknessIs(Colorless),
+                when: When::OppNext,
+            },
+            Op::Mark {
+                target: Target::OppActive,
+                kind: MarkerKind::WeaknessIs(Colorless),
+                when: When::MyNext,
+            },
+        ]),
+    );
+    // Miltank: Moomoo Rolling (the hook is `attack::blocker`)
+    add(
+        m,
+        "moomoo_rolling_needs_rollout_during_my_last_turn",
+        "You can use this attack only if this Pokémon used Rollout during your last turn.",
+        attack(vec![
+            Op::CantUseUnless(&[Cond::UsedAttackLastTurn("Rollout")]),
+            Op::AttackDamage,
+        ]),
+    );
+    // Illumise: Slowing Perfume
+    add(
+        m,
+        "slowing_perfume_works_only_on_the_second_players_first_turn",
+        "You can use this attack only if you go second, and only during your first turn. Shuffle 1 of your opponent's Benched Pokémon and all attached cards into their deck.",
+        attack(vec![
+            Op::CantUseUnless(&[Cond::WentSecond, Cond::MyFirstTurn]),
+            Op::AttackDamage,
+            Op::ShuffleOppBenchedIntoDeck,
+        ]),
+    );
+    // Scream Tail ex: Scream
+    add(
+        m,
+        "scream_stops_supporters_from_the_hand_during_their_next_turn",
+        "You can use this attack only if you go second, and only during your first turn. Your opponent can't play any Supporter cards from their hand during their next turn.",
+        attack(vec![
+            Op::CantUseUnless(&[Cond::WentSecond, Cond::MyFirstTurn]),
+            Op::AttackDamage,
+            Op::LockSupportersNextTurn,
+        ]),
+    );
+    // Cetitan ex: Crushing Press
+    add(
+        m,
+        "crushing_press_may_discard_a_stadium_for_140_more_damage",
+        "You may discard a Stadium in play. If you do, this attack does 140 more damage.",
+        attack(vec![Op::MayDiscardStadiumBonus(140), Op::AttackDamage]),
+    );
+    // Mega Clefable ex: Shooting Moons
+    add(
+        m,
+        "shooting_moons_adds_40_for_each_energy_card_discarded_from_the_hand",
+        "You may discard up to 4 Energy cards from your hand, and this attack does 40 more damage for each card you discarded in this way.",
+        attack(vec![
+            Op::DiscardUpTo {
+                max: 4,
+                min: 0,
+                filter: Filter::Energy,
+            },
+            Op::TimesToBonus(40),
+            Op::AttackDamage,
+        ]),
+    );
+    // Veluza ex: Purging Strike
+    add(
+        m,
+        "purging_strike_may_discard_the_hand_for_120_more_damage",
+        "You may discard your hand. If you discarded any cards in this way, this attack does 120 more damage.",
+        attack(vec![Op::MayDiscardHandForBonus(120), Op::AttackDamage]),
+    );
+    // Delcatty: Energy Blender
+    add(
+        m,
+        "energy_blender_moves_any_amount_of_energy_between_my_pokemon",
+        "You may move any amount of Energy from your Pokémon to your other Pokémon in any way you like.",
+        attack(vec![Op::AttackDamage, Op::MoveEnergyAny(Filter::Energy)]),
+    );
+    // Forretress: Iron Shake-Up (Prism counts as Metal on a Basic Pokémon, docs section 13)
+    add(
+        m,
+        "iron_shake_up_moves_only_metal_energy",
+        "You may move any amount of Metal Energy from your Pokémon to your other Pokémon in any way you like.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::MoveEnergyAny(Filter::EnergyOfType(Metal)),
         ]),
     );
 }

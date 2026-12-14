@@ -159,7 +159,9 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
                 None => Vec::new(),
             },
         },
-        Op::MayDiscardStadium if state.stadium.is_some() => vec![Action::Yes, Action::Done],
+        Op::MayDiscardStadium | Op::MayDiscardStadiumBonus(_) if state.stadium.is_some() => {
+            vec![Action::Yes, Action::Done]
+        }
         Op::MayShuffleThisIntoDeck if f.count == 0 => vec![Action::Yes, Action::Done],
         Op::ScoopUpChosen | Op::ScoopUpBench if f.count == 0 => {
             let target = if op == Op::ScoopUpBench {
@@ -427,6 +429,7 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
         }
         // ponytail: no event, so the observation does not show it (contract v6).
         Op::TrainerCoinNextTurn => state.trainer_coin_turn[1 - owner] = state.turn + 1,
+        Op::LockSupportersNextTurn => state.supporter_lock_turn[1 - owner] = state.turn + 1,
         // ponytail: no event, so the observation does not show it (contract v6).
         Op::TeamTakesLessNextTurn(filter, n) => {
             let turn = state.turn;
@@ -437,7 +440,7 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
         // Read by `passive::attack_cost`.
         Op::NoCostWhenAffected | Op::CostIfDamaged(_) => {}
         // Read by `attack::blocker`.
-        Op::AttackFirstTurn | Op::CantUseIf(_) => {}
+        Op::AttackFirstTurn | Op::CantUseIf(_) | Op::CantUseUnless(_) => {}
         Op::DevolveOpp => devolve_opp(state, rng, owner),
         Op::ShuffleThisIntoDeck => shuffle_this_into_deck(state, rng, owner),
         Op::ReturnThisToHand => {
@@ -735,7 +738,10 @@ pub(super) fn apply(
             shuffle_this_into_deck(state, rng, owner);
             next_op(state);
         }
-        (Op::MayDiscardStadium, Action::Yes) => {
+        (Op::MayDiscardStadium | Op::MayDiscardStadiumBonus(_), Action::Yes) => {
+            if let Op::MayDiscardStadiumBonus(more) = op {
+                frame(state).bonus += more;
+            }
             // The Stadium's owner may have to fit their Bench to the new limit (after this op).
             let stadium_owner = take_stadium(state);
             next_op(state);

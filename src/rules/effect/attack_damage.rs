@@ -212,8 +212,8 @@ pub(super) fn frame_coins(op: Op) -> bool {
 
 /// `amount` damage to each Pokémon of `target`: `This`, `MyBench`, `MyBenchDamaged` and `MyNamed`
 /// hurt the owner's own side (no Weakness, Resistance or modifiers); `OppBench`, `OppBenchDamaged`,
-/// `OppAny` and `OppAnyEx` hit the opponent's (the Active takes Weakness and Resistance, a Benched
-/// Pokémon neither).
+/// `OppAny`, `OppAnyDamaged` and `OppAnyEx` hit the opponent's (the Active takes Weakness and
+/// Resistance, a Benched Pokémon neither).
 fn damage_each(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, amount: u16, target: Target) {
     let ignore = frame(state).ignore;
     let (mine, theirs) = (&state.players[owner], &state.players[1 - owner]);
@@ -221,7 +221,7 @@ fn damage_each(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, amount: u1
     let their_active = theirs.active.is_some();
     // The damaged ones only, or the ex only, among their Pokémon of the target.
     let hurt = |m: &InPlay| match target {
-        Target::OppBenchDamaged => m.damage > 0,
+        Target::OppBenchDamaged | Target::OppAnyDamaged => m.damage > 0,
         Target::OppAnyEx => m.top().has_subtype("ex"),
         _ => true,
     };
@@ -243,8 +243,15 @@ fn damage_each(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, amount: u1
                 deal_own_damage(state, owner, Slot::Bench(i), amount);
             }
         }
-        Target::OppBench | Target::OppBenchDamaged | Target::OppAny | Target::OppAnyEx => {
-            let with_active = matches!(target, Target::OppAny | Target::OppAnyEx);
+        Target::OppBench
+        | Target::OppBenchDamaged
+        | Target::OppAny
+        | Target::OppAnyDamaged
+        | Target::OppAnyEx => {
+            let with_active = matches!(
+                target,
+                Target::OppAny | Target::OppAnyDamaged | Target::OppAnyEx
+            );
             if with_active && their_active && theirs.active.as_ref().is_some_and(hurt) {
                 deal_attack_damage(state, rng, owner, Slot::Active, amount, ignore);
             }
@@ -370,6 +377,11 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
             let source = frame(state).source;
             let n = count(state, owner, &source, c);
             frame(state).times = Some(n);
+        }
+        // The count is used up: the printed damage stays as it is.
+        Op::TimesToBonus(n) => {
+            let f = frame(state);
+            f.bonus += n * f.times.take().unwrap_or(0);
         }
         Op::BonusPer(n, c) => {
             let source = frame(state).source;
