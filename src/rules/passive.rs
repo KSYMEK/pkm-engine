@@ -654,7 +654,14 @@ pub(crate) fn weakness(
     if markers && now(mon, state.turn).any(|kind| kind == MarkerKind::NoWeakness) {
         return None;
     }
-    if types(mon).contains(&EnergyType::Dragon)
+    // Pikachu's Overwriting Bolt: the marker names the Weakness (and wins over the printed one).
+    let named = now(mon, state.turn).find_map(|kind| match kind {
+        MarkerKind::WeaknessIs(t) => Some(t),
+        _ => None,
+    });
+    if markers && named.is_some() {
+        named
+    } else if types(mon).contains(&EnergyType::Dragon)
         && any_in_play(state, 1 - owner, Passive::OppDragonWeakToPsychic)
     {
         Some(EnergyType::Psychic)

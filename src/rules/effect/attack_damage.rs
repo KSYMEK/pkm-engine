@@ -210,6 +210,74 @@ pub(super) fn frame_coins(op: Op) -> bool {
     )
 }
 
+/// `amount` damage to each Pokémon of `target`: `This`, `MyBench`, `MyBenchDamaged` and `MyNamed`
+/// hurt the owner's own side (no Weakness, Resistance or modifiers); `OppBench`, `OppBenchDamaged`,
+/// `OppAny` and `OppAnyEx` hit the opponent's (the Active takes Weakness and Resistance, a Benched
+/// Pokémon neither).
+fn damage_each(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, amount: u16, target: Target) {
+    let ignore = frame(state).ignore;
+    let (mine, theirs) = (&state.players[owner], &state.players[1 - owner]);
+    let (my_bench, their_bench) = (mine.bench.len() as u8, theirs.bench.len() as u8);
+    let their_active = theirs.active.is_some();
+    // The damaged ones only, or the ex only, among their Pokémon of the target.
+    let hurt = |m: &InPlay| match target {
+        Target::OppBenchDamaged => m.damage > 0,
+        Target::OppAnyEx => m.top().has_subtype("ex"),
+        _ => true,
+    };
+    match target {
+        Target::This => {
+            let slot = this_slot(frame(state));
+            deal_own_damage(state, owner, slot, amount);
+        }
+        Target::MyBench => {
+            for i in 0..my_bench {
+                deal_own_damage(state, owner, Slot::Bench(i), amount);
+            }
+        }
+        Target::MyBenchDamaged => {
+            let damaged: Vec<u8> = (0..my_bench)
+                .filter(|&i| mine.bench[i as usize].damage > 0)
+                .collect();
+            for i in damaged {
+                deal_own_damage(state, owner, Slot::Bench(i), amount);
+            }
+        }
+        Target::OppBench | Target::OppBenchDamaged | Target::OppAny | Target::OppAnyEx => {
+            let with_active = matches!(target, Target::OppAny | Target::OppAnyEx);
+            if with_active && their_active && theirs.active.as_ref().is_some_and(hurt) {
+                deal_attack_damage(state, rng, owner, Slot::Active, amount, ignore);
+            }
+            for i in 0..their_bench {
+                let theirs = &state.players[1 - owner];
+                if hurt(&theirs.bench[i as usize]) {
+                    deal_attack_damage(state, rng, owner, Slot::Bench(i), amount, ignore);
+                }
+            }
+        }
+        // Every own Pokémon (Active or Bench) whose name starts with the prefix.
+        Target::MyNamed(prefix) => {
+            let mut slots = Vec::new();
+            if mine
+                .active
+                .as_ref()
+                .is_some_and(|m| m.top().name.starts_with(prefix))
+            {
+                slots.push(Slot::Active);
+            }
+            for (i, m) in mine.bench.iter().enumerate() {
+                if m.top().name.starts_with(prefix) {
+                    slots.push(Slot::Bench(i as u8));
+                }
+            }
+            for slot in slots {
+                deal_own_damage(state, owner, slot, amount);
+            }
+        }
+        other => panic!("{other:?} is not hurt by DamageEach"),
+    }
+}
+
 /// An attack damage op that needs no choice.
 pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
     match op {
@@ -271,49 +339,17 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
             }
             frame(state).times = Some(heads);
         }
-        Op::DamageEach { amount, target } => {
-            let ignore = frame(state).ignore;
-            let (mine, theirs) = (&state.players[owner], &state.players[1 - owner]);
-            let (my_bench, their_bench) = (mine.bench.len() as u8, theirs.bench.len() as u8);
-            let their_active = theirs.active.is_some();
-            match target {
-                Target::This => {
-                    let slot = this_slot(frame(state));
-                    deal_own_damage(state, owner, slot, amount);
-                }
-                Target::MyBench => {
-                    for i in 0..my_bench {
-                        deal_own_damage(state, owner, Slot::Bench(i), amount);
-                    }
-                }
-                Target::OppBench | Target::OppAny => {
-                    if target == Target::OppAny && their_active {
-                        deal_attack_damage(state, rng, owner, Slot::Active, amount, ignore);
-                    }
-                    for i in 0..their_bench {
-                        deal_attack_damage(state, rng, owner, Slot::Bench(i), amount, ignore);
-                    }
-                }
-                // Every own Pokémon (Active or Bench) whose name starts with the prefix.
-                Target::MyNamed(prefix) => {
-                    let mut slots = Vec::new();
-                    if mine
-                        .active
-                        .as_ref()
-                        .is_some_and(|m| m.top().name.starts_with(prefix))
-                    {
-                        slots.push(Slot::Active);
-                    }
-                    for (i, m) in mine.bench.iter().enumerate() {
-                        if m.top().name.starts_with(prefix) {
-                            slots.push(Slot::Bench(i as u8));
-                        }
-                    }
-                    for slot in slots {
-                        deal_own_damage(state, owner, slot, amount);
-                    }
-                }
-                other => panic!("{other:?} is not hurt by DamageEach"),
+        Op::DamageEach { amount, target } => damage_each(state, rng, owner, amount, target),
+        // The same damage `n` times: `amount` for each thing `per` counts.
+        Op::DamageEachPer {
+            amount,
+            target,
+            per,
+        } => {
+            let source = frame(state).source;
+            let n = count(state, owner, &source, per);
+            if n > 0 {
+                damage_each(state, rng, owner, amount * n, target);
             }
         }
         Op::DamageFlipEach(amount) => {

@@ -713,3 +713,47 @@ fn damage_to_one_of_my_benched_pokemon_is_chosen_without_weakness() {
         assert_eq!(game.state.turn, 4);
     }
 }
+
+#[test]
+fn super_sandstorm_hits_every_damaged_benched_pokemon_of_both_players() {
+    // Hippowdon DRI 106 attack 2 (150): also 40 to each Benched Pokémon with damage counters,
+    // theirs and mine, no Weakness (Charmander is weak to Water, Froakie is not).
+    let hippowdon = print("DRI", "106");
+    let mut s = setup(
+        with_energy(
+            hippowdon,
+            &[EnergyType::Fighting, EnergyType::Fighting, Water],
+        ),
+        InPlay::new(dragapult(), 0),
+    );
+    let hurt = |card: CardId, damage: u16| InPlay {
+        damage,
+        ..InPlay::new(card, 0)
+    };
+    s.players[1].bench = vec![hurt(charmander(), 20), InPlay::new(froakie(), 0)];
+    s.players[0].bench = vec![InPlay::new(charmander(), 0), hurt(charmander(), 30)];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(damage_on(&game, 1, Slot::Active), 150);
+    assert_eq!(damage_on(&game, 1, Slot::Bench(0)), 60);
+    assert_eq!(damage_on(&game, 1, Slot::Bench(1)), 0);
+    assert_eq!(damage_on(&game, 0, Slot::Bench(0)), 0);
+    assert_eq!(damage_on(&game, 0, Slot::Bench(1)), 70);
+    assert_eq!(game.state.turn, 4);
+
+    // My own damaged Benched Pokémon may be Knocked Out: they take a Prize card.
+    s.players[0].bench = vec![hurt(froakie(), 30)];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(1)).unwrap();
+    assert!(game.state.players[0].bench.is_empty());
+    assert_eq!(game.state.players[1].prizes.len(), 5);
+
+    // No damaged Benched Pokémon: only the attack's own damage.
+    s.players[0].bench = vec![InPlay::new(froakie(), 0)];
+    s.players[1].bench = vec![InPlay::new(froakie(), 0)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(damage_on(&game, 1, Slot::Bench(0)), 0);
+    assert_eq!(damage_on(&game, 0, Slot::Bench(0)), 0);
+    assert_eq!(logged(&game, EventKind::Damage).len(), 1);
+}

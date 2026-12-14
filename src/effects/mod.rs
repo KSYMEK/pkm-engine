@@ -95,6 +95,11 @@ pub enum Filter {
     WithSpecialEnergy,
     /// A Pokémon card whose printed Resistance is this type (Boldore's Smack Down).
     ResistanceTo(EnergyType),
+    /// A Pokémon card that prints an attack with this name (Dartrix's United Wings).
+    HasAttack(&'static str),
+    /// A Pokémon card of a type that a Basic Energy attached to this Pokémon provides. `fits`
+    /// can't see the board, so a search reads the types itself (`deck::options`; Alcremie).
+    OfThisEnergyTypes,
 }
 
 /// Which Pokémon in play an operation may pick, relative to the effect's owner.
@@ -166,6 +171,8 @@ pub enum Target {
     OppActiveBasic,
     /// The opponent's Pokémon (Active or Bench) with exactly this many damage counters.
     OppCounters(u8),
+    /// The opponent's Pokémon ex (Active or Bench).
+    OppAnyEx,
 }
 
 /// What a turn marker on a Pokémon does during the turn it applies (`state::Marker`).
@@ -217,6 +224,8 @@ pub enum MarkerKind {
     /// other than Colorless, so a fossil, Colorless in play, is never stopped (Terapagos ex's
     /// Crown Opal; `passive::damage_taken`).
     PreventDamageFromBasicNonColorless,
+    /// Its Weakness is this type (`passive::weakness`; a defender effect, Pikachu's Overwriting Bolt).
+    WeaknessIs(EnergyType),
 }
 
 /// When a marker applies: "during your opponent's next turn" (turn + 1) or "during your next
@@ -1314,6 +1323,30 @@ pub enum Op {
         filter: Filter,
         distinct_types: bool,
     },
+    /// Bonus op: the top `n` cards of the owner's deck are revealed (a public Reveal each); the
+    /// frame's `times` is how many pass the filter, those go to the discard pile and the rest are
+    /// shuffled back into the deck (Iron Thorns's Destructo-Press).
+    RevealTopTimes {
+        n: u8,
+        filter: Filter,
+    },
+    /// Choice (`PromptKind::MoveEnergy`): an Energy card of this Pokémon moves to the Pokémon the
+    /// last `Search` put onto the Bench (`EffectFrame.attached`); nothing when it put none
+    /// (Jynx's Inviting Kiss).
+    MoveEnergyThisToNew,
+    /// Choice (`PromptKind::Heal`): 1 of the owner's Benched Pokémon and every card on it go into
+    /// the owner's deck, which is shuffled (Chimecho's Homeward Chime).
+    ShuffleMyBenchedIntoDeck,
+    /// Like `DamageEach` for `amount` times what `per` counts (Palafin's Vanguard Punch, Kyurem ex's
+    /// Blizzard Burst); nothing when it counts 0.
+    DamageEachPer {
+        amount: u16,
+        target: Target,
+        per: Count,
+    },
+    /// This Pokémon can't use the frame's attack (by name) until it leaves the Active Spot: a
+    /// `CantUseAttack` marker for every turn (`marker::FOREVER`) (Gouging Fire ex's Blaze Blitz).
+    LockThisAttackUntilLeaves,
 }
 
 /// What an effect decision asks for (`decision[2]` = kind + 1, see docs/interface.md). The order
@@ -1477,7 +1510,8 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         Op::AttachAnyTimes {
             zone: Zone::Hand, ..
         } => PromptKind::AttachFromHand,
-        Op::ShuffleOppBenchedIntoDeck => PromptKind::Heal,
+        Op::ShuffleOppBenchedIntoDeck | Op::ShuffleMyBenchedIntoDeck => PromptKind::Heal,
+        Op::MoveEnergyThisToNew => PromptKind::MoveEnergy,
         Op::DiscardEnergyFromHealed => PromptKind::DiscardEnergy,
         Op::ScoopUpChosen => PromptKind::Heal,
         Op::RecoverOne => PromptKind::ChooseMode,
@@ -1518,6 +1552,9 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         | Op::LockItemsNextTurn
         | Op::Mark { .. }
         | Op::LockThisAttack
+        | Op::LockThisAttackUntilLeaves
+        | Op::RevealTopTimes { .. }
+        | Op::DamageEachPer { .. }
         | Op::Ignore(_)
         | Op::ExAttackBonus(_)
         | Op::TurnAttackBonus(..)
@@ -2436,6 +2473,7 @@ mod tests {
                 | Op::DiscardTopTimes(..)
                 | Op::DiscardUpTo { .. }
                 | Op::RevealFromHand { .. }
+                | Op::RevealTopTimes { .. }
                 | Op::PlaceOwnCountersForDamage(_)
                 | Op::MayDiscardEnergyForBonus { .. }
                 | Op::AddDamage(_)

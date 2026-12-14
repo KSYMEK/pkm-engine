@@ -1505,3 +1505,84 @@ fn breezy_gift_shuffles_eldegoss_into_the_deck_and_takes_three_cards() {
     assert_eq!(game.state.players[0].hand, vec![water()]);
     assert_eq!(game.state.players[0].deck.len(), 3);
 }
+
+#[test]
+fn homeward_chime_shuffles_a_benched_pokemon_and_all_its_cards_into_the_deck() {
+    // Chimecho TWM 85 attack 2 (no damage): a Benched Pokémon, its stack and its Energy go into
+    // my deck, then it is shuffled.
+    let charmeleon = print("PFL", "12");
+    let mut s = setup(
+        with_energy(print("TWM", "85"), &[Water, Water]),
+        InPlay::new(dragapult(), 0),
+    );
+    s.players[0].bench = vec![
+        evolved(&[charmander(), charmeleon], &[water()]),
+        InPlay::new(froakie(), 0),
+    ];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine(Slot::Bench(0)), mine(Slot::Bench(1))]
+    );
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    let me = &game.state.players[0];
+    assert_eq!(me.bench.len(), 1);
+    assert_eq!(me.bench[0].top_card(), froakie());
+    assert_eq!(me.deck.len(), 13);
+    for c in [charmander(), charmeleon] {
+        assert!(me.deck.contains(&c));
+    }
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    assert_eq!(damage_on(&game, 1, Slot::Active), 0);
+    assert_eq!(game.state.turn, 4);
+
+    // No Benched Pokémon: nothing happens and the deck is not shuffled.
+    s.players[0].bench.clear();
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(game.state.players[0].deck.len(), 10);
+    assert!(logged(&game, EventKind::Shuffle).is_empty());
+    assert_eq!(game.state.turn, 4);
+}
+
+#[test]
+fn blaze_blitz_locks_itself_until_the_pokemon_leaves_the_active_spot() {
+    // Gouging Fire ex TEF 38 attack 2: 260 damage, then it can't use Blaze Blitz again until it
+    // leaves the Active Spot (not just for one turn). Its other attack stays usable.
+    let switch = print("MEG", "130");
+    let attack_two = Action::Attack(1);
+    let mut s = setup(
+        with_energy(
+            print("TEF", "38"),
+            &[EnergyType::Fire, EnergyType::Fire, Water],
+        ),
+        InPlay::new(dragapult(), 0),
+    );
+    s.players[0].bench = vec![InPlay::new(charmander(), 0)];
+    s.players[0].hand = vec![switch, switch];
+    let mut game = Game::from_state(s, 1);
+    game.step(&attack_two).unwrap();
+    assert_eq!(damage_on(&game, 1, Slot::Active), 260);
+    // Turn 4 is the opponent's, turn 5 mine, turn 7 mine again: still locked.
+    let usable = |game: &Game| -> Vec<Action> {
+        let all = game.legal_actions();
+        all.into_iter()
+            .filter(|a| matches!(a, Action::Attack(_)))
+            .collect()
+    };
+    game.step(&Action::EndTurn).unwrap();
+    assert_eq!(game.state.turn, 5);
+    assert_eq!(usable(&game), vec![Action::Attack(0)]);
+    game.step(&Action::EndTurn).unwrap();
+    game.step(&Action::EndTurn).unwrap();
+    assert_eq!(game.state.turn, 7);
+    assert_eq!(usable(&game), vec![Action::Attack(0)]);
+    // Switch it out (the marker ends) and back: Blaze Blitz is usable again.
+    game.step(&Action::PlayTrainer(switch)).unwrap();
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert!(game.state.players[0].bench[0].markers.is_empty());
+    game.step(&Action::PlayTrainer(switch)).unwrap();
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert!(game.legal_actions().contains(&attack_two));
+}

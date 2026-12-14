@@ -715,3 +715,70 @@ fn circuit_cannon_counts_benched_charjabug() {
     ];
     assert_eq!(hit(&s, 1), Some(280));
 }
+
+#[test]
+fn vanguard_punch_hurts_this_pokemon_for_each_of_its_damage_counters() {
+    // Palafin TEF 49 (150 HP): 130 damage, then 10 damage to itself for each damage counter on it.
+    let hurt = |damage: u16| {
+        let mut s = duel(print("TEF", "49"), &[Water]);
+        s.players[0].active.as_mut().unwrap().damage = damage;
+        s
+    };
+    let game = attack(&hurt(40), 0);
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 130)]);
+    assert_eq!(hits(&game, 0), vec![(Some(print("TEF", "49")), 40)]);
+    assert_eq!(damage_on(&game, 0, Slot::Active), 80);
+    // No damage counters: no damage to itself, no event.
+    let game = attack(&hurt(0), 0);
+    assert!(hits(&game, 0).is_empty());
+    assert_eq!(damage_on(&game, 0, Slot::Active), 0);
+    // 140 damage doubles to 280: Palafin Knocks itself Out, they take a Prize card.
+    let mut s = hurt(140);
+    s.players[0].bench = vec![mon(charmander())];
+    let game = attack(&s, 0);
+    assert!(game.state.players[0].discard.contains(&print("TEF", "49")));
+    assert_eq!(game.state.players[1].prizes.len(), 5);
+}
+
+#[test]
+fn blizzard_burst_hits_each_benched_pokemon_for_each_prize_card_they_took() {
+    // Kyurem ex BLK 28 attack 2 (130): 10 to each of their Benched Pokémon per Prize card
+    // they have taken, no Weakness (Charmander is weak to Water).
+    let make = |taken: usize| {
+        let mut s = duel(print("BLK", "28"), &[Water, Water, Water]);
+        s.players[1].bench = vec![mon(charmander()), mon(froakie())];
+        s.players[1].prizes = vec![water(); 6 - taken];
+        s
+    };
+    let game = attack(&make(2), 1);
+    assert_eq!(
+        hits(&game, 1),
+        vec![
+            (Some(kangaskhan()), 130),
+            (Some(charmander()), 20),
+            (Some(froakie()), 20)
+        ]
+    );
+    let game = attack(&make(5), 1);
+    assert_eq!(hits(&game, 1)[1], (Some(charmander()), 50));
+    // None taken: only the attack's own damage. Their Prize cards count, not mine.
+    let mut s = make(0);
+    s.players[0].prizes = vec![water(); 2];
+    let game = attack(&s, 1);
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 130)]);
+}
+
+#[test]
+fn united_wings_counts_pokemon_with_that_attack_in_my_discard_pile() {
+    // Dartrix SFA 4: 20 for each Pokémon in my discard pile that has the United Wings attack.
+    let dartrix = print("SFA", "4");
+    let mut s = vs(dartrix, &[Grass], dragapult_ex());
+    s.players[0].discard = vec![dartrix, charmander(), dartrix, energy(Grass), froakie()];
+    assert_eq!(hit(&s, 0), Some(40));
+    // Only the other Dartrix cards count: the ones in play and in their discard pile don't.
+    s.players[0].discard = vec![charmander(), energy(Grass)];
+    s.players[1].discard = vec![dartrix];
+    assert_eq!(hit(&s, 0), None);
+    s.players[0].discard = vec![dartrix; 4];
+    assert_eq!(hit(&s, 0), Some(80));
+}

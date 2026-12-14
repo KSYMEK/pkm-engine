@@ -8,6 +8,10 @@ use super::passive;
 use crate::effects::MarkerKind;
 use crate::state::{EventKind, InPlay, Marker, Slot, State, public_event, push_event};
 
+/// The `turn` of a marker that lasts until its Pokémon leaves the Active Spot (`now` always
+/// applies it, `expire` never drops it).
+pub(crate) const FOREVER: u16 = u16::MAX;
+
 /// The one path for a marker: on the Pokémon at (`player`, `slot`), applying during `turn`. Logs
 /// a Marker event (who = the Pokémon's owner, value = `column`).
 pub(crate) fn place(state: &mut State, player: usize, slot: Slot, kind: MarkerKind, turn: u16) {
@@ -28,7 +32,7 @@ pub(crate) fn place(state: &mut State, player: usize, slot: Slot, kind: MarkerKi
 pub(crate) fn now(mon: &InPlay, turn: u16) -> impl Iterator<Item = MarkerKind> {
     mon.markers
         .iter()
-        .filter(move |m| m.turn == turn)
+        .filter(move |m| m.turn == turn || m.turn == FOREVER)
         .map(|m| m.kind)
 }
 
@@ -86,6 +90,7 @@ pub(crate) fn column(kind: MarkerKind) -> i16 {
         | MarkerKind::AttackAndRetreatCostMore(_)
         | MarkerKind::NoWeakness
         | MarkerKind::KnockOutAtEnd
-        | MarkerKind::PreventDamageFromBasicNonColorless => 9,
+        | MarkerKind::PreventDamageFromBasicNonColorless
+        | MarkerKind::WeaknessIs(_) => 9,
     }
 }

@@ -618,3 +618,90 @@ fn crescendo_wave_attaches_water_from_the_hand_before_counting() {
     assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 30)]);
     assert_eq!(game.state.players[0].hand, vec![fire]);
 }
+
+#[test]
+fn peak_acceleration_attaches_basic_energy_to_future_pokemon() {
+    let (fire, water) = (energy(Fire), energy(Water));
+    // Miraidon TEF 121 (Future, 40 damage) with a Charmander and an Iron Leaves ex TEF 25
+    // (Future) on the Bench: any 2 Basic Energy, but only to the Future Pokémon.
+    let mut s = duel(print("TEF", "121"), &[Lightning]);
+    s.players[0].bench = vec![
+        InPlay::new(charmander(), 0),
+        InPlay::new(print("TEF", "25"), 0),
+    ];
+    s.players[0].deck = vec![fire, ultra_ball(), water, fire];
+    let mut game = go(s.clone(), 0);
+    assert_eq!(hits(&game, 1)[0].1, 40);
+    assert_eq!(options(&game), (sorted(vec![fire, water]), true));
+    pick(&mut game, fire);
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine(Slot::Active), mine(Slot::Bench(1))]
+    );
+    game.step(&mine(Slot::Bench(1))).unwrap();
+    pick(&mut game, water);
+    game.step(&mine(Slot::Active)).unwrap();
+    assert_eq!(on_bench(&game, 1), vec![fire]);
+    assert!(on_bench(&game, 0).is_empty());
+    assert_eq!(on_active(&game), vec![energy(Lightning), water]);
+    assert_eq!(shuffles(&game), 1);
+    assert_eq!(game.state.players[0].deck.len(), 2);
+    assert!(in_main(&game));
+
+    // Done after the first card; an empty deck asks nothing.
+    let mut game = go(s.clone(), 0);
+    pick(&mut game, water);
+    game.step(&mine(Slot::Active)).unwrap();
+    done(&mut game);
+    assert_eq!(on_active(&game), vec![energy(Lightning), water]);
+    assert_eq!(attaches(&game), vec![water]);
+    s.players[0].deck = Vec::new();
+    assert!(in_main(&go(s, 0)));
+}
+
+#[test]
+fn prism_charge_attaches_different_basic_energy_to_tera_pokemon() {
+    let (fire, water, grass) = (energy(Fire), energy(Water), energy(Grass));
+    // Terapagos SSP 161 is not a Tera Pokémon itself; Dragapult ex (Tera) and Charmander are on
+    // the Bench: only Dragapult ex may get them. 3 Basic Energy cards of different types.
+    let mut s = duel(print("SSP", "161"), &[Water]);
+    s.players[0].bench = vec![InPlay::new(charmander(), 0), InPlay::new(dragapult(), 0)];
+    s.players[0].deck = vec![fire, grass, fire, water, ultra_ball(), grass];
+    let mut game = go(s.clone(), 0);
+    assert_eq!(options(&game), (sorted(vec![fire, grass, water]), true));
+    pick(&mut game, fire);
+    // A different type each time.
+    assert_eq!(options(&game), (sorted(vec![grass, water]), true));
+    pick(&mut game, grass);
+    pick(&mut game, water);
+    // The cards are held; each goes to a Tera Pokémon.
+    for _ in 0..3 {
+        let cards = options(&game).0;
+        pick(&mut game, cards[0]);
+        assert_eq!(game.legal_actions(), vec![mine(Slot::Bench(1))]);
+        game.step(&mine(Slot::Bench(1))).unwrap();
+    }
+    assert_eq!(on_bench(&game, 1).len(), 3);
+    assert!(on_bench(&game, 0).is_empty());
+    assert_eq!(on_active(&game), vec![energy(Water)]);
+    assert_eq!(shuffles(&game), 1);
+    assert_eq!(game.state.players[0].deck.len(), 3);
+    assert!(in_main(&game));
+
+    // Done after one card: only that card is attached; the deck is still shuffled.
+    let mut game = go(s.clone(), 0);
+    pick(&mut game, fire);
+    done(&mut game);
+    pick(&mut game, fire);
+    game.step(&mine(Slot::Bench(1))).unwrap();
+    assert_eq!(on_bench(&game, 1), vec![fire]);
+    assert_eq!(shuffles(&game), 1);
+    assert_eq!(game.state.players[0].deck.len(), 5);
+
+    // No Tera Pokémon in play: nothing is searched and the deck is not shuffled.
+    s.players[0].bench = vec![InPlay::new(charmander(), 0)];
+    let game = go(s, 0);
+    assert!(in_main(&game));
+    assert_eq!(shuffles(&game), 0);
+    assert_eq!(game.state.players[0].deck.len(), 6);
+}

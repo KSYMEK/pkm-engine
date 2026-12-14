@@ -359,6 +359,13 @@ fn ignore_defender_effects_skips_every_defender_source() {
     weak.markers.push(marker(MarkerKind::NoWeakness));
     let game = attack(veluza(), 0, weak, None);
     assert_eq!(hits(&game, 1), vec![(Some(charmander()), 220)]);
+    // Pikachu's Overwriting Bolt marker (Weakness is now Lightning) is a defender effect too.
+    let mut lightning_weak = InPlay::new(charmander(), 0);
+    lightning_weak
+        .markers
+        .push(marker(MarkerKind::WeaknessIs(EnergyType::Lightning)));
+    let game = attack(veluza(), 0, lightning_weak, None);
+    assert_eq!(hits(&game, 1), vec![(Some(charmander()), 220)]);
     let mut blocked = InPlay::new(charmander(), 0);
     blocked
         .markers

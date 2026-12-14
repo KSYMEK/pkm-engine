@@ -301,3 +301,34 @@ fn tar_cannon_needs_ten_basic_fighting_energy_in_the_discard_pile() {
     assert!(hits(&game, 1).is_empty());
     assert_eq!(game.state.turn, 4);
 }
+
+#[test]
+fn sonic_peridot_hits_each_pokemon_ex_and_ignores_weakness() {
+    // Flygon ex SSP 106 attack 2 (Fighting): 100 to each of their Pokémon ex, even a Benched
+    // one, and Mega Kangaskhan ex's Fighting Weakness doesn't count. Charmander is no ex.
+    let flygon = print("SSP", "106");
+    let attacker = || with_energy(flygon, &[Water, Fighting, Metal]);
+    let mut s = setup(attacker(), mon(kangaskhan()));
+    s.players[1].bench = vec![mon(fezandipiti()), mon(charmander()), mon(latias())];
+    let game = go(s.clone(), 1);
+    assert_eq!(
+        hits(&game, 1),
+        vec![
+            (Some(kangaskhan()), 100),
+            (Some(fezandipiti()), 100),
+            (Some(latias()), 100)
+        ]
+    );
+    // An Active that is no ex takes nothing; the Benched ex still does.
+    s.players[1].active = Some(mon(charmander()));
+    let game = go(s.clone(), 1);
+    assert_eq!(
+        hits(&game, 1),
+        vec![(Some(fezandipiti()), 100), (Some(latias()), 100)]
+    );
+    // No Pokémon ex at all: nothing happens.
+    s.players[1].bench = vec![mon(froakie())];
+    let game = go(s, 1);
+    assert!(hits(&game, 1).is_empty());
+    assert_eq!(game.state.turn, 4);
+}

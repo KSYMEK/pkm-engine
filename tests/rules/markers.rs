@@ -707,3 +707,41 @@ fn crown_opal_blocks_basic_non_colorless() {
     assert_eq!(hit(with_energy(print("ASC", "21"), &[Fire, Fire]), 0), 50);
     assert_eq!(hit(with_energy(charmander(), &[Fire, Fire]), 0), 0);
 }
+
+#[test]
+fn overwriting_bolt_makes_the_defender_weak_to_lightning_until_the_end_of_my_next_turn() {
+    // Pikachu 30C 40: 10 damage; the Defending Pokémon (Mega Kangaskhan ex, weak to Fighting)
+    // is weak to Lightning during turn 4 and my turn 5 (x2), but not on turn 7.
+    let pikachu = || with_energy(print("30C", "40"), &[Lightning]);
+    let mut game = after(pikachu(), 0, with_energy(kangaskhan(), &[]));
+    // Its own damage is dealt before the Weakness changes.
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 10)]);
+    // One marker for the opponent's next turn and one for mine, both in the "other markers"
+    // column (value 9).
+    let marked = logged(&game, EventKind::Marker);
+    assert_eq!(marked, vec![(1, Some(kangaskhan()), 9); 2]);
+    end_turns(&mut game, 1);
+    assert_eq!(game.state.turn, 5);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(hits(&game, 1).last(), Some(&(Some(kangaskhan()), 20)));
+
+    // On turn 7 the markers of turns 4 and 5 are gone.
+    let mut game = after(pikachu(), 0, with_energy(kangaskhan(), &[]));
+    end_turns(&mut game, 3);
+    assert_eq!(game.state.turn, 7);
+    assert!(active(&game, 1).markers.is_empty());
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(hits(&game, 1).last(), Some(&(Some(kangaskhan()), 10)));
+
+    // It ends when the Pokémon leaves the Active Spot (Switch).
+    let mut s = setup(pikachu(), with_energy(kangaskhan(), &[]));
+    s.players[1].bench.push(InPlay::new(froakie(), 0));
+    s.players[1].hand = vec![switch()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&Action::PlayTrainer(switch())).unwrap();
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    let benched = &game.state.players[1].bench[0];
+    assert_eq!(benched.top_card(), kangaskhan());
+    assert!(benched.markers.is_empty());
+}

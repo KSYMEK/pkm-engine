@@ -51,6 +51,10 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             let slots = target_slots(state, f.owner, Target::OppBench, |_| true);
             slot_actions(reachable(state, f, slots))
         }
+        // One of my Benched Pokémon.
+        Op::ShuffleMyBenchedIntoDeck if f.count == 0 => {
+            slot_actions(target_slots(state, f.owner, Target::MyBench, |_| true))
+        }
         // Any Pokémon of the target the attack's effects reach.
         Op::ShuffleOppIntoDeck(t) | Op::KnockOutChosen(t) if f.count == 0 => {
             let slots = target_slots(state, f.owner, t, |_| true);
@@ -357,13 +361,17 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
                 mon.recover_all();
             }
         }
-        Op::LockThisAttack => {
+        Op::LockThisAttack | Op::LockThisAttackUntilLeaves => {
             let f = frame(state);
             let Source::Attack { card: c, index } = f.source else {
                 panic!("only an attack locks itself")
             };
             let name = card(c).attacks[index as usize].name.as_str();
-            let (slot, turn) = (this_slot(f), marker_turn(state, When::MyNext));
+            let slot = this_slot(f);
+            let turn = match op {
+                Op::LockThisAttackUntilLeaves => marker::FOREVER,
+                _ => marker_turn(state, When::MyNext),
+            };
             marker::place(state, owner, slot, MarkerKind::CantUseAttack(name), turn);
         }
         Op::Inflict(special, target) => {
@@ -630,21 +638,26 @@ pub(super) fn apply(
             next_op(state);
         }
         (
-            Op::ShuffleOppBenchedIntoDeck | Op::ShuffleOppIntoDeck(_),
+            Op::ShuffleOppBenchedIntoDeck
+            | Op::ShuffleOppIntoDeck(_)
+            | Op::ShuffleMyBenchedIntoDeck,
             Action::ChooseSlot { slot, .. },
         ) => {
             // The Pokémon and every card on it, like `shuffle_this_into_deck`.
-            let opp = 1 - owner;
+            let player = match op {
+                Op::ShuffleMyBenchedIntoDeck => owner,
+                _ => 1 - owner,
+            };
             let mon = match slot {
-                Slot::Active => state.players[opp].active.take(),
-                Slot::Bench(i) => Some(state.players[opp].bench.remove(*i as usize)),
+                Slot::Active => state.players[player].active.take(),
+                Slot::Bench(i) => Some(state.players[player].bench.remove(*i as usize)),
             };
             let mon = mon.expect("the chosen Pokémon is in play");
-            let deck = &mut state.players[opp].deck;
+            let deck = &mut state.players[player].deck;
             deck.extend(mon.cards);
             deck.extend(mon.energy);
             deck.extend(mon.tool);
-            shuffle_deck(state, rng, opp);
+            shuffle_deck(state, rng, player);
             next_op(state);
         }
         (Op::ScoopUpChosen | Op::ScoopUpBench, Action::ChooseSlot { slot, .. }) => {

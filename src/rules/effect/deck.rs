@@ -12,7 +12,7 @@ use super::{
 use crate::actions::Action;
 use crate::cards::{CardId, card};
 use crate::effects::{Dest, Filter, Op, Who, Zone};
-use crate::state::{EventKind, InPlay, Source, State, private_event};
+use crate::state::{EventKind, InPlay, Slot, Source, State, private_event};
 
 /// `SearchTimes` as the `Search` it stands for: up to the frame's `times` cards from the deck
 /// (none when unset). Any other op stays as it is.
@@ -28,6 +28,19 @@ fn plain(f: &EffectFrame, op: Op) -> Op {
         },
         other => other,
     }
+}
+
+/// Like `fits`, with the filters that read this Pokémon's Basic Energy (Alcremie's Colorful
+/// Confection): a Pokémon card with a type of any Basic Energy card attached to it.
+fn fits_here(state: &State, f: &EffectFrame, filter: Filter, c: CardId) -> bool {
+    if filter != Filter::OfThisEnergyTypes {
+        return fits(filter, c);
+    }
+    let this = state.players[f.owner].slot(this_slot(f));
+    let basic = this.into_iter().flat_map(|m| m.energy.iter());
+    let basic = basic.filter(|&&e| fits(Filter::BasicEnergy, e));
+    let attached: Vec<_> = basic.flat_map(|&e| provides(e).iter().copied()).collect();
+    fits(Filter::Pokemon, c) && card(c).types.iter().any(|t| attached.contains(t))
 }
 
 /// Options of a deck choice op right now.
@@ -58,7 +71,9 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             }
             let new_type = |c: CardId| !f.held.iter().any(|&h| provides(h) == provides(c));
             let found = distinct(zone(state, f.owner, z), |c| {
-                fits(filter, c) && recoverable(z, c) && (!distinct_types || new_type(c))
+                fits_here(state, f, filter, c)
+                    && recoverable(z, c)
+                    && (!distinct_types || new_type(c))
             });
             // A deck search may fail (hidden zone); a card in the public discard must be taken,
             // but "up to" with more than one lets the player stop after the first.
@@ -213,6 +228,24 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
             f.held.extend(looked);
             f.held_owner = opp;
         }
+        Op::RevealTopTimes { n, filter } => {
+            let looked = state.players[owner].take_top_n(n as usize);
+            for &c in &looked {
+                push_event(state, public_event(EventKind::Reveal, owner, Some(c), 0));
+            }
+            // The cards passing the filter are discarded; the others go back and are shuffled.
+            let mut times = 0;
+            for c in looked {
+                if fits(filter, c) {
+                    times += 1;
+                    discard_card(state, owner, c);
+                } else {
+                    state.players[owner].deck.push(c);
+                }
+            }
+            frame(state).times = Some(times);
+            shuffle_deck(state, rng, owner);
+        }
         Op::LookOppTop(n) => {
             let opp = 1 - owner;
             let looked = state.players[opp].take_top_n(n as usize);
@@ -323,8 +356,12 @@ pub(super) fn apply(state: &mut State, owner: usize, source: Source, op: Op, act
                     }
                 }
                 Dest::Bench => {
-                    // Only a card played from the hand can trigger an Ability; ignore the result.
-                    put_on_bench(state, owner, InPlay::new(*c, state.turn));
+                    // Only a card played from the hand can trigger an Ability. A Pokémon that
+                    // survived its Risky Ruins counters is the "new Benched Pokémon".
+                    if put_on_bench(state, owner, InPlay::new(*c, state.turn)) {
+                        let last = state.players[owner].bench.len() - 1;
+                        frame(state).attached = Some((owner, Slot::Bench(last as u8)));
+                    }
                 }
                 Dest::Held => frame(state).held.push(*c),
                 Dest::AttachThis => unreachable!("only HeldSearch attaches to this Pokémon"),

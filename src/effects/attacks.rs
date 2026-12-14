@@ -2737,4 +2737,203 @@ pub(super) fn add_all(m: &mut Table) {
             },
         ]),
     );
+
+    // Iron Thorns: Destructo-Press
+    add(
+        m,
+        "destructo_press_reveals_the_top_five_and_discards_the_future_cards",
+        "Reveal the top 5 cards of your deck. This attack does 70 damage for each Future card you find there. Then, discard those Future cards and shuffle the other cards back into your deck.",
+        attack(vec![
+            Op::RevealTopTimes {
+                n: 5,
+                filter: Filter::HasSubtype("Future"),
+            },
+            Op::AttackDamage,
+        ]),
+    );
+    // Jynx: Inviting Kiss
+    add(
+        m,
+        "inviting_kiss_benches_a_basic_and_moves_an_energy_to_it",
+        "Search your deck for a Basic Pokémon and put it onto your Bench. Then, shuffle your deck. If you put any Pokémon onto your Bench in this way, move an Energy from this Pokémon to the new Benched Pokémon.",
+        attack(vec![
+            Op::AttackDamage,
+            search(Zone::Deck, Filter::BasicPokemon, 1, Dest::Bench),
+            Op::ShuffleDeck,
+            Op::MoveEnergyThisToNew,
+        ]),
+    );
+    // Miraidon: Peak Acceleration
+    add(
+        m,
+        "peak_acceleration_attaches_basic_energy_to_future_pokemon",
+        "Search your deck for up to 2 Basic Energy cards and attach them to your Future Pokémon in any way you like. Then, shuffle your deck.",
+        attack(vec![
+            Op::AttackDamage,
+            // No Future Pokémon (a copied attack): no search, no shuffle.
+            Op::StopUnless(Cond::HasTarget(Target::MySubtype("Future"))),
+            Op::AttachAny {
+                zone: Zone::Deck,
+                max: 2,
+                min: 0,
+                filter: Filter::BasicEnergy,
+                target: Target::MySubtype("Future"),
+            },
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Fletchling: Chirp
+    add(
+        m,
+        "chirp_takes_up_to_two_pokemon_with_fighting_resistance",
+        "Search your deck for up to 2 Pokémon with Fighting Resistance, reveal them, and put them into your hand. Then, shuffle your deck.",
+        attack(vec![
+            Op::AttackDamage,
+            search(Zone::Deck, Filter::ResistanceTo(Fighting), 2, Dest::Hand),
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Terapagos: Prism Charge
+    add(
+        m,
+        "prism_charge_attaches_different_basic_energy_to_tera_pokemon",
+        "Search your deck for up to 3 Basic Energy cards of different types and attach them to your Tera Pokémon in any way you like. Then, shuffle your deck.",
+        attack(vec![
+            Op::AttackDamage,
+            // Without a Tera Pokémon: no search, no shuffle.
+            Op::StopUnless(Cond::HasTarget(Target::MySubtype("Tera"))),
+            Op::Search {
+                zone: Zone::Deck,
+                filter: Filter::BasicEnergy,
+                max: 3,
+                dest: Dest::Held,
+                distinct_types: true,
+                up_to: true,
+            },
+            Op::HeldAttachAny {
+                filter: Filter::BasicEnergy,
+                target: Target::MySubtype("Tera"),
+                max: 3,
+            },
+            Op::HeldIntoDeck,
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Alcremie: Colorful Confection
+    add(
+        m,
+        "colorful_confection_takes_pokemon_of_the_types_of_attached_basic_energy",
+        "Search your deck for up to 5 Pokémon that are the same type as any Basic Energy attached to this Pokémon, reveal them, and put them into your hand. Then, shuffle your deck.",
+        attack(vec![
+            Op::AttackDamage,
+            search(Zone::Deck, Filter::OfThisEnergyTypes, 5, Dest::Hand),
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Chimecho: Homeward Chime
+    add(
+        m,
+        "homeward_chime_shuffles_a_benched_pokemon_and_all_its_cards_into_the_deck",
+        "Shuffle 1 of your Benched Pokémon and all attached cards into your deck.",
+        attack(vec![Op::AttackDamage, Op::ShuffleMyBenchedIntoDeck]),
+    );
+    // Pikachu: Overwriting Bolt (one marker for each of the two turns)
+    add(
+        m,
+        "overwriting_bolt_makes_the_defender_weak_to_lightning_until_the_end_of_my_next_turn",
+        "The Defending Pokémon's Weakness is now Lightning until the end of your next turn. (Apply Weakness as x2.)",
+        attack(vec![
+            Op::AttackDamage,
+            Op::Mark {
+                target: Target::OppActive,
+                kind: MarkerKind::WeaknessIs(Lightning),
+                when: When::OppNext,
+            },
+            Op::Mark {
+                target: Target::OppActive,
+                kind: MarkerKind::WeaknessIs(Lightning),
+                when: When::MyNext,
+            },
+        ]),
+    );
+    // Palafin: Vanguard Punch
+    add(
+        m,
+        "vanguard_punch_hurts_this_pokemon_for_each_of_its_damage_counters",
+        "This Pokémon also does 10 damage to itself for each damage counter on it.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::DamageEachPer {
+                amount: 10,
+                target: Target::This,
+                per: Count::DamageCounters(Target::This),
+            },
+        ]),
+    );
+    // Gouging Fire ex: Blaze Blitz
+    add(
+        m,
+        "blaze_blitz_locks_itself_until_the_pokemon_leaves_the_active_spot",
+        "This Pokémon can't use Blaze Blitz again until it leaves the Active Spot.",
+        attack(vec![Op::AttackDamage, Op::LockThisAttackUntilLeaves]),
+    );
+    // Kyurem ex: Blizzard Burst
+    add(
+        m,
+        "blizzard_burst_hits_each_benched_pokemon_for_each_prize_card_they_took",
+        "This attack also does 10 damage to each of your opponent's Benched Pokémon for each Prize card your opponent has taken. (Don't apply Weakness and Resistance for Benched Pokémon.)",
+        attack(vec![
+            Op::AttackDamage,
+            Op::DamageEachPer {
+                amount: 10,
+                target: Target::OppBench,
+                per: Count::PrizesTaken(Who::Opp),
+            },
+        ]),
+    );
+    // Hippowdon: Super Sandstorm
+    add(
+        m,
+        "super_sandstorm_hits_every_damaged_benched_pokemon_of_both_players",
+        "This attack also does 40 damage to each Benched Pokémon that has any damage counters on it (both yours and your opponent's). (Don't apply Weakness and Resistance for Benched Pokémon.)",
+        attack(vec![
+            Op::AttackDamage,
+            Op::DamageEach {
+                amount: 40,
+                target: Target::OppBenchDamaged,
+            },
+            Op::DamageEach {
+                amount: 40,
+                target: Target::MyBenchDamaged,
+            },
+        ]),
+    );
+    // Flygon ex: Sonic Peridot (Pokémon V no longer exists in Standard)
+    add(
+        m,
+        "sonic_peridot_hits_each_pokemon_ex_and_ignores_weakness",
+        "This attack does 100 damage to each of your opponent's Pokémon ex and Pokémon V. This attack's damage isn't affected by Weakness or Resistance.",
+        attack(vec![
+            Op::Ignore(Ignore::WeaknessResistance),
+            Op::AttackDamage,
+            Op::DamageEach {
+                amount: 100,
+                target: Target::OppAnyEx,
+            },
+        ]),
+    );
+    // Dartrix: United Wings
+    add(
+        m,
+        "united_wings_counts_pokemon_with_that_attack_in_my_discard_pile",
+        "This attack does 20 damage for each Pokémon in your discard pile that has the United Wings attack.",
+        attack(vec![
+            Op::Times(Count::InZone(
+                Who::Me,
+                Zone::Discard,
+                Filter::HasAttack("United Wings"),
+            )),
+            Op::AttackDamage,
+        ]),
+    );
 }

@@ -1676,3 +1676,150 @@ fn dream_calling_takes_any_number_of_fennel_and_reveals_them() {
     assert!(game.state.players[0].hand.is_empty());
     assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
 }
+
+#[test]
+fn inviting_kiss_benches_a_basic_and_moves_an_energy_to_it() {
+    // Jynx TWM 46: a Basic Pokémon from the deck onto my Bench, shuffle; then an Energy of Jynx
+    // moves to the new Benched Pokémon.
+    let (jynx, lightning) = (print("TWM", "46"), energy(EnergyType::Lightning));
+    let attacker = with_energy(jynx, &[EnergyType::Water, EnergyType::Lightning]);
+    let mut s = setup(attacker, InPlay::new(dragapult(), 0));
+    s.players[0].deck = vec![water(), froakie(), charmander()];
+    let mut game = go(s.clone(), 0);
+    assert_eq!(
+        options(&game),
+        (sorted(vec![froakie(), charmander()]), true)
+    );
+    pick(&mut game, froakie());
+    // Any Energy attached to Jynx may move.
+    assert_eq!(options(&game), (sorted(vec![water(), lightning]), false));
+    pick(&mut game, lightning);
+    let me = &game.state.players[0];
+    assert_eq!(me.bench.len(), 1);
+    assert_eq!(me.bench[0].top_card(), froakie());
+    assert_eq!(me.bench[0].energy, vec![lightning]);
+    assert_eq!(me.active.as_ref().unwrap().energy, vec![water()]);
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    let attached: Vec<_> = logged(&game, EventKind::Attach);
+    assert_eq!(attached, vec![(0, Some(lightning), 0)]);
+    assert!(in_main(&game));
+
+    // Done: no Pokémon is benched, so no Energy moves (the deck is still shuffled).
+    let mut game = go(s.clone(), 0);
+    done(&mut game);
+    assert!(game.state.players[0].bench.is_empty());
+    assert_eq!(
+        game.state.players[0].active.as_ref().unwrap().energy.len(),
+        2
+    );
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    assert!(logged(&game, EventKind::Attach).is_empty());
+
+    // A full Bench: nothing is put there and nothing moves.
+    s.players[0].bench = vec![InPlay::new(charmander(), 0); 5];
+    let game = go(s, 0);
+    assert!(in_main(&game));
+    assert_eq!(
+        game.state.players[0].active.as_ref().unwrap().energy.len(),
+        2
+    );
+    assert!(
+        game.state.players[0]
+            .bench
+            .iter()
+            .all(|b| b.energy.is_empty())
+    );
+}
+
+#[test]
+fn chirp_takes_up_to_two_pokemon_with_fighting_resistance() {
+    // Fletchling POR 66, Chimecho TWM 85 and Jynx MEG 57 resist Fighting; Charmander and
+    // Dragapult ex do not.
+    let (fletchling, chimecho, jynx) = (print("POR", "66"), print("TWM", "85"), print("MEG", "57"));
+    let mut s = setup(
+        with_energy(fletchling, &[EnergyType::Water]),
+        InPlay::new(dragapult(), 0),
+    );
+    s.players[0].deck = vec![
+        water(),
+        charmander(),
+        chimecho,
+        dragapult(),
+        jynx,
+        fletchling,
+    ];
+    let mut game = go(s.clone(), 0);
+    assert_eq!(
+        options(&game),
+        (sorted(vec![chimecho, jynx, fletchling]), true)
+    );
+    pick(&mut game, chimecho);
+    pick(&mut game, fletchling);
+    // Two are the most.
+    assert_eq!(
+        sorted(game.state.players[0].hand.clone()),
+        sorted(vec![chimecho, fletchling])
+    );
+    assert_eq!(
+        sorted(public_reveals(&game)),
+        sorted(vec![chimecho, fletchling])
+    );
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    assert_eq!(game.state.players[0].deck.len(), 4);
+
+    // Done after the first; none in the deck: nothing found, still shuffled.
+    let mut game = go(s.clone(), 0);
+    pick(&mut game, jynx);
+    done(&mut game);
+    assert_eq!(game.state.players[0].hand, vec![jynx]);
+    s.players[0].deck = vec![water(), charmander(), dragapult()];
+    let mut game = go(s, 0);
+    assert_eq!(options(&game), (vec![], true));
+    done(&mut game);
+    assert!(game.state.players[0].hand.is_empty());
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+}
+
+#[test]
+fn colorful_confection_takes_pokemon_of_the_types_of_attached_basic_energy() {
+    // Alcremie SCR 65 (Psychic) with a Basic Water and a Basic Fire Energy and a Prism Energy
+    // (not a Basic Energy: its types don't count). Water and Fire Pokémon are found, any stage.
+    let (alcremie, prism, chimecho) = (print("SCR", "65"), print("BLK", "86"), print("TWM", "85"));
+    let mut attacker = with_energy(alcremie, &[EnergyType::Water, EnergyType::Fire]);
+    attacker.energy.push(prism);
+    let mut s = setup(attacker, InPlay::new(dragapult(), 0));
+    s.players[0].deck = vec![
+        water(),
+        chimecho,
+        froakie(),
+        charmander(),
+        dragapult(),
+        froakie(),
+    ];
+    let mut game = go(s.clone(), 0);
+    assert_eq!(
+        options(&game),
+        (sorted(vec![froakie(), charmander()]), true)
+    );
+    pick(&mut game, charmander());
+    pick(&mut game, froakie());
+    pick(&mut game, froakie());
+    done(&mut game);
+    assert_eq!(
+        sorted(game.state.players[0].hand.clone()),
+        sorted(vec![charmander(), froakie(), froakie()])
+    );
+    assert_eq!(public_reveals(&game).len(), 3);
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+
+    // Only a Prism Energy attached: no Basic Energy, no type, nothing to find.
+    s.players[0].active = Some(InPlay {
+        energy: vec![prism],
+        ..InPlay::new(alcremie, 0)
+    });
+    let mut game = go(s, 0);
+    assert_eq!(options(&game), (vec![], true));
+    done(&mut game);
+    assert!(game.state.players[0].hand.is_empty());
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+}

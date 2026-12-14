@@ -299,6 +299,10 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   (read by `knockout::prizes_for` beside `tera_extra_prize`). `Passive::StadiumReplaces` (Ange Floette) changes
   the Stadium play rule in `turn::can_play_trainer` and adds HP in `passive::max_hp`; `Passive::ConfusionStaysOnEvolve`
   (Dizzying Valley) is read by `passive::keeps_confusion` in `turn::end_conditions_on_stage_change`.
+- **Weakness and lasting markers.** `MarkerKind::WeaknessIs(t)` (Pikachu's Overwriting Bolt, one marker per turn) replaces the
+  printed Weakness in `passive::weakness`; it is a defender effect, so `Ignore::DefenderEffects` skips it. A marker
+  with `marker::FOREVER` as its turn (Blaze Blitz's `Op::LockThisAttackUntilLeaves`) applies every turn and ends only
+  with `InPlay::end_attack_effects` (the Pokémon left the Active Spot or evolved).
 - **Torment.** `Op::LockOppAttack` asks the attacker (kind 25, answered with `Attack(i)`, public); the marker
   `CantUseAttack` ends when that Pokémon leaves the Active Spot or evolves. A shield (Mist Energy) skips the question.
 - **An attack's own "can't be used".** `Op::CantUseIf(conds)` runs as nothing; `attack::blocker` (and a copy's

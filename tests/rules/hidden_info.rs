@@ -10,12 +10,12 @@ use pkm_engine::game::Game;
 use pkm_engine::observe::{EVENT_ROWS, observe, token};
 use pkm_engine::replay::player_view;
 use pkm_engine::state::{Decision, EventKind, InPlay, Pending, Slot, State};
-use pkm_engine::testing::{blank_state, energy, print};
+use pkm_engine::testing::{blank_state, energy, in_play, print};
 use rand::{RngExt, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 use std::fs;
 
-use crate::common::{charmander, froakie, observe_base};
+use crate::common::{charmander, dragapult, froakie, hits, observe_base};
 
 fn charmeleon() -> CardId {
     print("PFL", "12")
@@ -1375,4 +1375,93 @@ fn mischievous_tentacles_looks_at_the_top_card_and_may_shuffle_their_deck() {
     let mut game = Game::from_state(s, 1);
     game.step(&Action::Attack(0)).unwrap();
     assert_eq!(game.state.turn, 4);
+}
+
+/// Iron Thorns's Destructo-Press reveals the top 5 cards to both players, does 70 damage for each
+/// Future card there and discards those; the other cards are shuffled back into the deck.
+#[test]
+fn destructo_press_reveals_the_top_five_and_discards_the_future_cards() {
+    let (thorns, miraidon) = (print("TEF", "62"), print("TEF", "121"));
+    let (water, lightning) = (energy(EnergyType::Water), energy(EnergyType::Lightning));
+    let mut s = observe_base(3);
+    s.players[0].active = Some(in_play(thorns, &[lightning, water]));
+    s.players[1].active = Some(InPlay::new(dragapult(), 0));
+    // The top 5 (the last ones): Miraidon, Iron Thorns, Charmander, Water, Miraidon.
+    s.players[0].deck = vec![
+        water,
+        water,
+        miraidon,
+        water,
+        charmander(),
+        thorns,
+        miraidon,
+    ];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+
+    // 3 Future cards: 210 damage; they are discarded, the 2 others and the 2 below are the deck.
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 210)]);
+    let me = &game.state.players[0];
+    let mut discard = me.discard.clone();
+    discard.sort();
+    let mut future = vec![miraidon, miraidon, thorns];
+    future.sort();
+    assert_eq!(discard, future);
+    let mut deck = me.deck.clone();
+    deck.sort();
+    let mut rest = vec![water, water, water, charmander()];
+    rest.sort();
+    assert_eq!(deck, rest);
+    assert_eq!(
+        game.state
+            .events
+            .iter()
+            .filter(|e| e.kind == EventKind::Shuffle)
+            .count(),
+        1
+    );
+
+    // All 5 cards were revealed to both players, in the same way.
+    let reveal = EventKind::Reveal as i32 + 1;
+    let revealed = |who: usize| -> Vec<i32> {
+        let mut v: Vec<i32> = (game.observe(who).events.iter())
+            .filter(|r| r[0] == reveal)
+            .map(|r| r[2])
+            .collect();
+        v.sort();
+        v
+    };
+    let mut want: Vec<i32> = [miraidon, thorns, charmander(), water, miraidon]
+        .iter()
+        .map(|&c| token(c))
+        .collect();
+    want.sort();
+    assert_eq!(revealed(0), want);
+    assert_eq!(revealed(1), want);
+
+    // No Future card (and fewer than 5 cards): no damage, nothing discarded, still shuffled.
+    let mut s = observe_base(3);
+    s.players[0].active = Some(in_play(thorns, &[lightning, water]));
+    s.players[1].active = Some(InPlay::new(dragapult(), 0));
+    s.players[0].deck = vec![water, charmander()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert!(hits(&game, 1).is_empty());
+    assert!(game.state.players[0].discard.is_empty());
+    assert_eq!(game.state.players[0].deck.len(), 2);
+    let events = &game.state.events;
+    assert_eq!(
+        events
+            .iter()
+            .filter(|e| e.kind == EventKind::Reveal)
+            .count(),
+        2
+    );
+    assert_eq!(
+        events
+            .iter()
+            .filter(|e| e.kind == EventKind::Shuffle)
+            .count(),
+        1
+    );
 }

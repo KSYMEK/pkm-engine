@@ -18,7 +18,9 @@ pub(super) fn target_slots(
             panic!("{target:?} is never a choice")
         }
         Target::OppActive | Target::OppActiveBasic => (Side::Theirs, 1 - owner, true, false),
-        Target::OppAny | Target::OppCounters(_) => (Side::Theirs, 1 - owner, true, true),
+        Target::OppAny | Target::OppCounters(_) | Target::OppAnyEx => {
+            (Side::Theirs, 1 - owner, true, true)
+        }
         Target::OppBench
         | Target::OppBenchEx
         | Target::OppBenchBasic
@@ -65,6 +67,7 @@ pub(super) fn target_slots(
                 target,
                 Target::OppAnyDamaged | Target::OppBenchDamaged | Target::MyBenchDamaged
             ) || mon.damage > 0)
+            && (target != Target::OppAnyEx || mon.top().has_subtype("ex"))
             && (target != Target::MyBasic || passive::plays_as_basic(mon))
             && (target != Target::MyEvolution
                 || matches!(mon.top().stage(), Some(Stage::Stage1 | Stage::Stage2)))

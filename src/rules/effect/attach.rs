@@ -217,6 +217,15 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
                 _ => Vec::new(),
             }
         }
+        // An Energy card of this Pokémon, for the Pokémon a `Search` put onto the Bench; nothing
+        // when it put none.
+        Op::MoveEnergyThisToNew => match f.attached {
+            Some((_, to)) if to != this_slot(f) => choose(
+                energy_of(state, f.owner, this_slot(f), Filter::Energy),
+                false,
+            ),
+            _ => Vec::new(),
+        },
         // The first Energy still attached to this Pokémon goes to a Benched Pokémon; the op ends
         // when none is left.
         Op::MoveEnergySpreadToBench => {
@@ -755,6 +764,20 @@ pub(super) fn apply(
             let mon = state.players[player].slot_mut(slot).expect("in play");
             mon.energy.push(*c);
             push_event(state, public_event(EventKind::Attach, player, Some(*c), 0));
+        }
+        (Op::MoveEnergyThisToNew, Action::ChooseCard(e)) => {
+            let f = frame(state);
+            let (from, (_, to)) = (this_slot(f), f.attached.expect("a Pokémon was benched"));
+            let mon = state.players[owner].slot_mut(from).expect("in play");
+            let pos = mon.energy.iter().position(|x| x == e);
+            mon.energy.remove(pos.expect("energy is attached"));
+            state.players[owner]
+                .slot_mut(to)
+                .expect("in play")
+                .energy
+                .push(*e);
+            push_event(state, public_event(EventKind::Attach, owner, Some(*e), 0));
+            next_op(state);
         }
         (Op::MoveEnergySpreadToBench, Action::ChooseSlot { slot, .. }) => {
             let from = this_slot(frame(state));

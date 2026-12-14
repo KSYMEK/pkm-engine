@@ -202,6 +202,9 @@ pub(super) fn fits(filter: Filter, c: CardId) -> bool {
         Filter::ResistanceTo(t) => {
             pokemon && d.resistance.as_ref().is_some_and(|r| r.energy_type == t)
         }
+        Filter::HasAttack(name) => pokemon && d.attacks.iter().any(|a| a.name == name),
+        // Needs the board: `deck::options` answers it.
+        Filter::OfThisEnergyTypes => false,
     }
 }
 
@@ -397,6 +400,7 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         | Op::DiscardBenchToLimit
         | Op::MarkChosen { .. }
         | Op::ShuffleOppBenchedIntoDeck
+        | Op::ShuffleMyBenchedIntoDeck
         | Op::ShuffleOppIntoDeck(_)
         | Op::KnockOutChosen(_)
         | Op::SwitchHealEx(_)
@@ -440,6 +444,7 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         | Op::MoveEnergyAnyToThis(_)
         | Op::MoveEnergyToActive(_)
         | Op::MoveEnergyToOne { .. }
+        | Op::MoveEnergyThisToNew
         | Op::MoveEnergySpreadToBench
         | Op::HeldAttachTo(_)
         | Op::DiscardEnergyFrom(..)
@@ -891,6 +896,7 @@ fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
         | Op::RevealOppTop(_)
         | Op::LookOppTop(_)
         | Op::HeldIntoOppDeck
+        | Op::RevealTopTimes { .. }
         | Op::DiscardIntoDeck(_) => deck::execute(state, rng, owner, op),
         Op::ShuffleHandIntoDeck(_)
         | Op::Draw(..)
@@ -942,6 +948,7 @@ fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
         | Op::FlipUntilTailsTimes
         | Op::FlipUntilTailsHeads
         | Op::DamageEach { .. }
+        | Op::DamageEachPer { .. }
         | Op::DamageFlipEach(_)
         | Op::Times(_)
         | Op::BonusPer(..)
@@ -952,6 +959,7 @@ fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
         | Op::UseDiscardedSupporter => attack_damage::execute(state, rng, owner, op),
         Op::Mark { .. }
         | Op::LockThisAttack
+        | Op::LockThisAttackUntilLeaves
         | Op::Inflict(..)
         | Op::InflictTwo(..)
         | Op::ConditionCounters(..)
@@ -1396,6 +1404,7 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             | Op::DiscardToolSpecialOrStadium
             | Op::MarkChosen { .. }
             | Op::ShuffleOppBenchedIntoDeck
+            | Op::ShuffleMyBenchedIntoDeck
             | Op::ShuffleOppIntoDeck(_)
             | Op::KnockOutChosen(_)
             | Op::SwitchHealEx(_)
@@ -1422,6 +1431,7 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             | Op::MoveEnergyAnyToThis(_)
             | Op::MoveEnergyToActive(_)
             | Op::MoveEnergyToOne { .. }
+            | Op::MoveEnergyThisToNew
             | Op::MoveEnergySpreadToBench
             | Op::HeldAttachAny { .. }
             | Op::HeldAttachToOne { .. }
