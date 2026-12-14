@@ -168,6 +168,15 @@ pub(super) fn holds(state: &State, owner: usize, source: &Source, cond: Cond) ->
             Source::Attack { .. } => true,
             Source::Ability { slot, .. } => *slot == Slot::Active,
         },
+        Cond::ThisOnBench => {
+            matches!(
+                source,
+                Source::Ability {
+                    slot: Slot::Bench(_),
+                    ..
+                }
+            )
+        }
         // "Your first turn": turn 1 for the first player, turn 2 for the second.
         Cond::RareCandyTarget => {
             state.turn > 2

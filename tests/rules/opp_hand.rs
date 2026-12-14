@@ -9,7 +9,7 @@ use pkm_engine::cards::{CardId, card};
 use pkm_engine::effects::PromptKind;
 use pkm_engine::game::Game;
 use pkm_engine::observe::effect_prompt;
-use pkm_engine::state::{EventKind, InPlay};
+use pkm_engine::state::{EventKind, InPlay, Slot};
 use pkm_engine::testing::{energy, logged, options, print};
 
 fn ultra_ball() -> CardId {
@@ -613,4 +613,27 @@ fn crushing_pulse_reveals_the_hand_and_discards_every_item_and_tool() {
     let game = attacked(print("SSP", "61"), 0, &[]);
     assert!(logged(&game, EventKind::Reveal).is_empty());
     assert!(discards(&game, 1).is_empty());
+}
+
+#[test]
+fn gothitelle_reshuffles_the_opponents_hand_and_draws_three() {
+    let gothitelle = print("WHT", "43");
+    let mut s = ability_base();
+    s.players[0].active = Some(InPlay::new(gothitelle, 0));
+    s.players[0].bench = vec![InPlay::new(gothitelle, 0)];
+    s.players[0].hand = vec![fire()];
+    s.players[1].hand = vec![fire(), energy(Water), fire(), energy(Water), fire()];
+    let mut game = Game::from_state(s.clone(), 1);
+    assert!(!can_use(&game, Slot::Bench(0)));
+    game.step(&use_ability(Slot::Active)).unwrap();
+    // Their 5 cards went into the deck (10 + 5), then 3 were drawn.
+    assert_eq!(game.state.players[1].hand.len(), 3);
+    assert_eq!(game.state.players[1].deck.len(), 12);
+    assert_eq!(game.state.players[0].hand, vec![fire()]);
+    assert!(!can_use(&game, Slot::Active));
+    // An empty hand still draws 3.
+    s.players[1].hand.clear();
+    let mut game = Game::from_state(s, 1);
+    game.step(&use_ability(Slot::Active)).unwrap();
+    assert_eq!(game.state.players[1].hand.len(), 3);
 }

@@ -3193,3 +3193,68 @@ fn divers_catch_asks_for_each_knocked_out_water_pokemon() {
     );
     assert_eq!(game.legal_actions(), vec![mine_slot(Slot::Bench(0))]);
 }
+
+#[test]
+fn frosmoth_draws_for_both_players_from_the_active_spot() {
+    let frosmoth = print("ASC", "53");
+    let mut s = ability_base();
+    s.players[0].active = Some(InPlay::new(frosmoth, 0));
+    s.players[0].bench.push(InPlay::new(frosmoth, 0));
+    let mut game = Game::from_state(s, 1);
+    // On the Bench it is not offered.
+    assert!(!can_use(&game, Slot::Bench(0)));
+    game.step(&use_ability(Slot::Active)).unwrap();
+    assert_eq!(game.state.players[0].hand.len(), 1);
+    assert_eq!(game.state.players[1].hand.len(), 1);
+    assert!(!can_use(&game, Slot::Active));
+}
+
+#[test]
+fn rampardos_discards_an_opponents_energy_on_heads() {
+    let rampardos = print("PBL", "45");
+    let mut s = ability_base();
+    s.players[0].active = Some(InPlay::new(rampardos, 0));
+    s.players[0].bench.push(InPlay::new(rampardos, 0));
+    s.players[1].active.as_mut().unwrap().energy = vec![water(), dark()];
+    let action = use_ability(Slot::Active);
+    assert!(!can_use(&Game::from_state(s.clone(), 1), Slot::Bench(0)));
+    let heads = coin_seed(&s, &action, true);
+    let mut game = Game::from_state(s.clone(), heads);
+    game.step(&action).unwrap();
+    assert_eq!(game.legal_actions().len(), 2);
+    game.step(&Action::ChooseCard(dark())).unwrap();
+    assert!(in_main(&game));
+    let theirs = &game.state.players[1];
+    assert_eq!(theirs.active.as_ref().unwrap().energy, vec![water()]);
+    assert_eq!(theirs.discard, vec![dark()]);
+    assert!(!can_use(&game, Slot::Active));
+    // Tails: nothing is discarded, and it was still used.
+    let tails = coin_seed(&s, &action, false);
+    let mut game = Game::from_state(s, tails);
+    game.step(&action).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(
+        game.state.players[1].active.as_ref().unwrap().energy.len(),
+        2
+    );
+    assert!(!can_use(&game, Slot::Active));
+}
+
+#[test]
+fn meowscarada_switches_itself_in_from_the_bench() {
+    let meowscarada = print("JTG", "18");
+    let mut s = ability_base();
+    s.players[0].bench = vec![InPlay::new(froakie(), 0), InPlay::new(meowscarada, 0)];
+    let mut game = Game::from_state(s.clone(), 1);
+    assert!(!can_use(&game, Slot::Bench(0)));
+    assert!(can_use(&game, Slot::Bench(1)));
+    game.step(&use_ability(Slot::Bench(1))).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.active.as_ref().unwrap().top_card(), meowscarada);
+    assert_eq!(me.bench[1].top_card(), charmander());
+    assert!(!can_use(&game, Slot::Active));
+    // In the Active Spot already: not offered.
+    s.players[0].active = Some(InPlay::new(meowscarada, 0));
+    assert!(!can_use(&Game::from_state(s, 1), Slot::Active));
+}

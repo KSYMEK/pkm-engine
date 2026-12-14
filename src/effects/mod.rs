@@ -475,6 +475,8 @@ pub enum Cond {
     /// The opponent's Active Pokémon has damage at least its max HP (`passive::knocked_out`):
     /// after `AttackDamage`, before the Knock Out is resolved.
     OppActiveKnockedOut,
+    /// The Ability's Pokémon is on the Bench.
+    ThisOnBench,
 }
 
 /// Where found cards go. `Held` keeps them in the effect frame for a later operation.

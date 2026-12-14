@@ -825,3 +825,24 @@ fn supportive_singing_heals_a_benched_ancient_pokemon() {
     assert_eq!(game.state.turn, 4);
     assert!(logged(&game, EventKind::Heal).is_empty());
 }
+
+#[test]
+fn wishiwashi_heals_itself_from_the_active_spot() {
+    let wishiwashi = print("DLR", "29");
+    let mut s = ability_base();
+    let mut hurt = InPlay::new(wishiwashi, 0);
+    hurt.damage = 80;
+    s.players[0].active = Some(hurt.clone());
+    s.players[0].bench = vec![hurt];
+    let mut game = Game::from_state(s, 1);
+    assert!(!can_use(&game, Slot::Bench(0)));
+    game.step(&use_ability(Slot::Active)).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(damage_on(&game, 0, Slot::Active), 30);
+    assert_eq!(damage_on(&game, 0, Slot::Bench(0)), 80);
+    assert_eq!(
+        logged(&game, EventKind::Heal),
+        vec![(0, Some(wishiwashi), 50)]
+    );
+    assert!(!can_use(&game, Slot::Active));
+}

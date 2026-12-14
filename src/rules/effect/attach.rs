@@ -217,7 +217,11 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         }
         // Which Pokémon, which Energy (it then waits in `held`), which other Pokémon.
         Op::MoveEnergy { from, to, filter } => {
-            let dests = target_slots(state, f.owner, to, |_| true);
+            // `This` as the destination is the only Pokémon the Energy can go to.
+            let dests = match to {
+                Target::This => vec![(Side::Mine, this_slot(f))],
+                _ => target_slots(state, f.owner, to, |_| true),
+            };
             let has_dest = |s: Slot| dests.iter().any(|(_, d)| *d != s);
             match (move_source(state, f, from), f.held.is_empty()) {
                 (None, _) if matches!(from, Target::Attacker | Target::OppActive) => Vec::new(),

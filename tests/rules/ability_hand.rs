@@ -1276,3 +1276,35 @@ fn fall_back_to_reload_attaches_water_after_moving_to_the_bench() {
     assert_eq!(game.state.players[0].bench[0].top_card(), clawitzer());
     assert!(logged(&game, EventKind::Ability).is_empty());
 }
+
+#[test]
+fn klinklang_benches_itself_against_a_stage_two() {
+    let klinklang = print("SCR", "101");
+    let mut s = ability_base();
+    s.players[0].hand = vec![klinklang];
+    // The opponent has no Stage 2 in play: not offered.
+    assert!(
+        !Game::from_state(s.clone(), 1)
+            .legal_actions()
+            .contains(&Action::PlayBasic(klinklang))
+    );
+    // Dragapult ex (Stage 2) on their Bench.
+    s.players[1].bench = vec![InPlay::new(print("TWM", "130"), 0)];
+    let mut game = Game::from_state(s.clone(), 1);
+    assert!(game.legal_actions().contains(&Action::PlayBasic(klinklang)));
+    game.step(&Action::PlayBasic(klinklang)).unwrap();
+    assert_eq!(
+        logged(&game, EventKind::Ability),
+        vec![(0, Some(klinklang), 0)]
+    );
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].bench[0].top_card(), klinklang);
+    assert!(game.state.players[0].hand.is_empty());
+    // A full Bench: not offered.
+    s.players[0].bench = vec![InPlay::new(froakie(), 0); 5];
+    assert!(
+        !Game::from_state(s, 1)
+            .legal_actions()
+            .contains(&Action::PlayBasic(klinklang))
+    );
+}

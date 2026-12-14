@@ -1358,3 +1358,85 @@ fn impromptu_carrier_attaches_a_tool_from_the_deck_to_itself() {
     game.step(&play).unwrap();
     assert!(in_main(&game));
 }
+
+#[test]
+fn dragonair_finds_an_evolution_while_it_has_energy() {
+    let dragonair = print("ASC", "151");
+    let mut s = ability_base();
+    s.players[0].active = Some(in_play(dragonair, &[water()]));
+    s.players[0].bench = vec![InPlay::new(froakie(), 0)];
+    s.players[0].deck = vec![water(), drakloak(), charmander(), dragonair, water()];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&use_ability(Slot::Active)).unwrap();
+    assert_eq!(options(&game), (sorted(vec![drakloak(), dragonair]), true));
+    game.step(&Action::ChooseCard(drakloak())).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].hand, vec![drakloak()]);
+    assert_eq!(game.state.players[0].deck.len(), 4);
+    assert_eq!(logged(&game, EventKind::Shuffle), vec![(0, None, 0)]);
+    assert!(!can_use(&game, Slot::Active));
+    // No Energy attached, or an empty deck: not offered.
+    let mut bare = s.clone();
+    bare.players[0].active = Some(InPlay::new(dragonair, 0));
+    assert!(!can_use(&Game::from_state(bare, 1), Slot::Active));
+    s.players[0].deck.clear();
+    assert!(!can_use(&Game::from_state(s, 1), Slot::Active));
+}
+
+#[test]
+fn alomomola_benches_a_small_basic_from_the_discard_pile() {
+    let alomomola = print("BLK", "24");
+    let mut s = ability_base();
+    s.players[0].active = Some(InPlay::new(alomomola, 0));
+    // Froakie (60 HP) qualifies; Charmander (80 HP) and Drakloak (a Stage 1) do not.
+    s.players[0].discard = vec![charmander(), froakie(), drakloak()];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&use_ability(Slot::Active)).unwrap();
+    assert_eq!(options(&game), (vec![froakie()], false));
+    game.step(&Action::ChooseCard(froakie())).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.bench.len(), 1);
+    assert_eq!(me.bench[0].top_card(), froakie());
+    assert_eq!(me.discard, vec![charmander(), drakloak()]);
+    assert!(!can_use(&game, Slot::Active));
+    // A full Bench, no small Basic in the discard pile, or the Bench: not offered.
+    let mut full = s.clone();
+    full.players[0].bench = vec![InPlay::new(froakie(), 0); 5];
+    assert!(!can_use(&Game::from_state(full, 1), Slot::Active));
+    let mut none = s.clone();
+    none.players[0].discard = vec![charmander(), drakloak()];
+    assert!(!can_use(&Game::from_state(none, 1), Slot::Active));
+    let mut benched = s;
+    benched.players[0].active = Some(InPlay::new(charmander(), 0));
+    benched.players[0].bench = vec![InPlay::new(alomomola, 0)];
+    assert!(!can_use(&Game::from_state(benched, 1), Slot::Bench(0)));
+}
+
+#[test]
+fn crobat_puts_a_searched_card_on_top_of_the_deck() {
+    let crobat = print("CRI", "51");
+    let mut s = ability_base();
+    s.players[0].active = Some(InPlay::new(crobat, 0));
+    s.players[0].bench = vec![InPlay::new(crobat, 0)];
+    s.players[0].deck = vec![fire(), water(), froakie(), charmander()];
+    assert!(!can_use(&Game::from_state(s.clone(), 1), Slot::Bench(0)));
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&use_ability(Slot::Active)).unwrap();
+    let (cards, _) = options(&game);
+    assert_eq!(
+        cards,
+        sorted(vec![fire(), water(), froakie(), charmander()])
+    );
+    game.step(&Action::ChooseCard(froakie())).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.deck.len(), 4);
+    assert_eq!(me.deck.last(), Some(&froakie()));
+    assert!(me.hand.is_empty());
+    assert_eq!(logged(&game, EventKind::Shuffle), vec![(0, None, 0)]);
+    assert!(!can_use(&game, Slot::Active));
+    // An empty deck: not offered.
+    s.players[0].deck.clear();
+    assert!(!can_use(&Game::from_state(s, 1), Slot::Active));
+}

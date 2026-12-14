@@ -1465,3 +1465,63 @@ fn destructo_press_reveals_the_top_five_and_discards_the_future_cards() {
         1
     );
 }
+
+/// Delibird looks at the top 6 cards for its owner only; the Energy it takes is revealed.
+#[test]
+fn delibird_finds_an_energy_in_the_top_six() {
+    let delibird = print("DLR", "79");
+    let (fire, water) = (energy(EnergyType::Fire), energy(EnergyType::Water));
+    let reveal = EventKind::Reveal as i32 + 1;
+    let reveals = |rows: &[[i32; 4]; 32]| -> Vec<i32> {
+        rows.iter()
+            .filter(|r| r[0] == reveal)
+            .map(|r| r[2])
+            .collect()
+    };
+    let mut s = observe_base(3);
+    s.players[0].active = Some(InPlay::new(delibird, 0));
+    // Bottom..top: the Fire lies below the six cards looked at.
+    s.players[0].deck = vec![
+        fire,
+        froakie(),
+        charmander(),
+        water,
+        charmeleon(),
+        froakie(),
+        charmander(),
+    ];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::UseAbility {
+        slot: Slot::Active,
+        index: 0,
+    })
+    .unwrap();
+    let (mine, theirs) = (game.observe(0), game.observe(1));
+    // The six cards are looked at privately.
+    assert_eq!(reveals(&mine.events).len(), 6);
+    assert_eq!(reveals(&theirs.events), Vec::<i32>::new());
+    assert_eq!(theirs.choices, [0; 64]);
+    // Only the Energy among them can be taken: the Water.
+    assert_eq!(mine.choices[..2], [token(water), 0]);
+    game.step(&Action::ChooseCard(water)).unwrap();
+    let me = &game.state.players[0];
+    assert_eq!(me.hand, vec![water]);
+    // The 5 others go under the deck, below the Fire.
+    assert_eq!(me.deck.len(), 6);
+    assert!(me.deck[..5].iter().all(|&c| c != water));
+    assert_eq!(me.deck[5], fire);
+    for player in [0, 1] {
+        let obs = game.observe(player);
+        assert_eq!(obs.decision, [0, 0, 0]);
+    }
+    assert_eq!(reveals(&game.observe(1).events), vec![token(water)]);
+
+    // An empty deck: not offered.
+    let mut empty = s;
+    empty.players[0].deck.clear();
+    let game = Game::from_state(empty, 1);
+    assert!(!game.legal_actions().contains(&Action::UseAbility {
+        slot: Slot::Active,
+        index: 0
+    }));
+}

@@ -1,7 +1,7 @@
 //! Ability templates: damage reactions and "when you play this Pokémon to evolve" offers.
 
-use super::small;
-use crate::effects::{ACT, Cond, Dest, Filter, Op, Target, Trigger, Who, Zone, search};
+use super::{energy_type, small};
+use crate::effects::{ACT, Cond, Count, Dest, Filter, Op, Target, Trigger, Who, Zone, search};
 use crate::state::Special::{Burned, Confused, Poisoned};
 
 /// The test of the "takes N less" Ability template (`tests/rules/shields.rs`).
@@ -10,6 +10,9 @@ pub(super) const TAKES_LESS: &str = "takes_less_abilities_reduce_after_weakness"
 /// The start of every damage-reaction Ability text (the Ability is on the Active Spot; it works
 /// even when it is Knocked Out).
 pub(super) const REACTION: &str = "If this Pokémon is in the Active Spot and is damaged by an attack from your opponent's Pokémon (even if this Pokémon is Knocked Out), ";
+
+/// The start of a damage-reaction text with no "in the Active Spot" (only the Active reacts anyway).
+pub(super) const REACTION_ANY: &str = "If this Pokémon is damaged by an attack from your opponent's Pokémon (even if this Pokémon is Knocked Out), ";
 
 /// The rest of a reaction text: what happens to the Attacking Pokémon.
 pub(super) fn reaction_template(rest: &str, p: &[u16]) -> Option<(&'static str, Trigger, Vec<Op>)> {
@@ -33,10 +36,31 @@ pub(super) fn reaction_template(rest: &str, p: &[u16]) -> Option<(&'static str, 
         ("discard an Energy from the Attacking Pokémon.", []) => {
             vec![Op::DiscardEnergyFrom(Target::Attacker, Filter::Energy)]
         }
+        (
+            "put # damage counters on the Attacking Pokémon for each % Energy attached to this Pokémon.",
+            [n, t],
+        )
+        | (
+            "place # damage counters on the Attacking Pokémon for each % Energy attached to this Pokémon.",
+            [n, t],
+        ) => {
+            let per = Count::Energy(Target::This, Filter::EnergyOfType(energy_type(t)?));
+            return Some((
+                PER_ENERGY_TEST,
+                Trigger::OnDamagedActive,
+                vec![Op::CountersOn {
+                    n: small(n)?,
+                    per: Some(per),
+                    target: Target::Attacker,
+                }],
+            ));
+        }
         _ => return None,
     };
     Some((REACTION_TEST, Trigger::OnDamagedActive, ops))
 }
+
+const PER_ENERGY_TEST: &str = "damage_reaction_abilities_scale_with_energy";
 
 const REACTION_TEST: &str = "damage_reaction_abilities_hit_the_attacker";
 

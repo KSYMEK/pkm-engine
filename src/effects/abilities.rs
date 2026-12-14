@@ -2485,4 +2485,353 @@ pub(super) fn add_all(m: &mut Table) {
         "Whenever your opponent's Active Pokémon moves to the Bench during their turn, their new Active Pokémon is now Burned.",
         ability(Trigger::Passive(Passive::OppNewActiveBurned), vec![]),
     );
+    // Emboar: Inferno Fandango
+    add(
+        m,
+        "emboar_attaches_fire_energy_from_hand_as_often_as_you_like",
+        "As often as you like during your turn, you may attach a Basic Fire Energy card from your hand to 1 of your Pokémon.",
+        ability(
+            Trigger::Activated {
+                once_per_turn: false,
+                name_limit: None,
+            },
+            vec![
+                Op::Require(Cond::InZone(Zone::Hand, Filter::BasicEnergyOfType(Fire))),
+                Op::AttachFromHand {
+                    max: 1,
+                    min: 1,
+                    filter: Filter::BasicEnergyOfType(Fire),
+                    target: Target::MyAny,
+                },
+            ],
+        ),
+    );
+    // Team Rocket's Orbeetle: Rocket Brain
+    add(
+        m,
+        "orbeetle_moves_a_counter_between_rockets_as_often_as_you_like",
+        "As often as you like during your turn, you may move 1 damage counter from 1 of your Team Rocket's Pokémon to another of your Pokémon.",
+        ability(
+            Trigger::Activated {
+                once_per_turn: false,
+                name_limit: None,
+            },
+            vec![
+                Op::Require(Cond::MyHasBench),
+                Op::Require(Cond::CountAtLeast(Count::DamagedNamed(TR), 1)),
+                Op::MoveCounters {
+                    max: 1,
+                    from: Target::MyNamed(TR),
+                    to: Target::MyAny,
+                    repeat: false,
+                },
+            ],
+        ),
+    );
+    // Dewgong: Wash Out
+    add(
+        m,
+        "dewgong_moves_water_energy_from_bench_to_active",
+        "As often as you like during your turn, you may use this Ability. Move a Water Energy from 1 of your Benched Pokémon to your Active Pokémon.",
+        ability(
+            Trigger::Activated {
+                once_per_turn: false,
+                name_limit: None,
+            },
+            vec![
+                Op::Require(Cond::CountAtLeast(
+                    Count::HasEnergy(Target::MyBench, Filter::EnergyOfType(Water)),
+                    1,
+                )),
+                Op::MoveEnergy {
+                    from: Target::MyBench,
+                    to: Target::MyActive,
+                    filter: Filter::EnergyOfType(Water),
+                },
+            ],
+        ),
+    );
+    // Azumarill ex: Bubble Gathering
+    add(
+        m,
+        "azumarill_moves_energy_to_itself_as_often_as_you_like",
+        "As often as you like during your turn, you may use this Ability. Move an Energy from 1 of your other Pokémon to this Pokémon.",
+        ability(
+            Trigger::Activated {
+                once_per_turn: false,
+                name_limit: None,
+            },
+            vec![
+                Op::Require(Cond::MyHasBench),
+                Op::Require(Cond::MyPokemonHasEnergy(Filter::Energy)),
+                Op::MoveEnergy {
+                    from: Target::MyAny,
+                    to: Target::This,
+                    filter: Filter::Energy,
+                },
+            ],
+        ),
+    );
+    // Dragonair: Evolutionary Guidance
+    add(
+        m,
+        "dragonair_finds_an_evolution_while_it_has_energy",
+        "Once during your turn, if this Pokémon has any Energy attached, you may use this Ability. Search your deck for an Evolution Pokémon, reveal it, and put it into your hand. Then, shuffle your deck.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::ThisHasEnergyCard(Filter::Energy)),
+                Op::Require(Cond::DeckNotEmpty),
+                search(Zone::Deck, Filter::Evolution, 1, Dest::Hand),
+                Op::ShuffleDeck,
+            ],
+        ),
+    );
+    // Gothitelle: Distorted Future
+    add(
+        m,
+        "gothitelle_reshuffles_the_opponents_hand_and_draws_three",
+        "Once during your turn, if this Pokémon is in the Active Spot, you may have your opponent shuffle their hand into their deck and draw 3 cards.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::ThisIsActive),
+                Op::ShuffleHandIntoDeck(Who::Opp),
+                Op::Draw(Who::Opp, 3),
+            ],
+        ),
+    );
+    // Alomomola: Gentle Fin
+    add(
+        m,
+        "alomomola_benches_a_small_basic_from_the_discard_pile",
+        "Once during your turn, if this Pokémon is in the Active Spot, you may put a Basic Pokémon with 70 HP or less from your discard pile onto your Bench.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::ThisIsActive),
+                Op::Require(Cond::MyBenchSpace),
+                Op::Require(Cond::InZone(Zone::Discard, Filter::BasicPokemonMaxHp(70))),
+                Op::Search {
+                    zone: Zone::Discard,
+                    filter: Filter::BasicPokemonMaxHp(70),
+                    max: 1,
+                    dest: Dest::Bench,
+                    distinct_types: false,
+                    up_to: false,
+                },
+            ],
+        ),
+    );
+    // Frosmoth: Alluring Wings
+    add(
+        m,
+        "frosmoth_draws_for_both_players_from_the_active_spot",
+        "Once during your turn, if this Pokémon is in the Active Spot, you may use this Ability. Each player draws a card.",
+        ability(
+            ACT,
+            vec![Op::Require(Cond::ThisIsActive), Op::Draw(Who::Both, 1)],
+        ),
+    );
+    // Rampardos ex: Destructive Headbutting
+    add(
+        m,
+        "rampardos_discards_an_opponents_energy_on_heads",
+        "Once during your turn, if this Pokémon is in the Active Spot, you may use this Ability. Flip a coin. If heads, discard an Energy from your opponent's Active Pokémon.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::ThisIsActive),
+                Op::FlipOrStop,
+                Op::DiscardEnergyFrom(Target::OppActive, Filter::Energy),
+            ],
+        ),
+    );
+    // Wishiwashi ex: Oceanic Gain
+    add(
+        m,
+        "wishiwashi_heals_itself_from_the_active_spot",
+        "Once during your turn, if this Pokémon is in the Active Spot, you may use this Ability. Heal 50 damage from this Pokémon.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::ThisIsActive),
+                Op::Heal {
+                    amount: 50,
+                    target: Target::This,
+                },
+            ],
+        ),
+    );
+    // Delibird: Energizing Present
+    add(
+        m,
+        "delibird_finds_an_energy_in_the_top_six",
+        "Once during your turn, if this Pokémon is in the Active Spot, you may use this Ability. Look at the top 6 cards of your deck, reveal an Energy card you find there, and put it into your hand. Shuffle the other cards and put them on the bottom of your deck.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::ThisIsActive),
+                Op::Require(Cond::DeckNotEmpty),
+                Op::LookTop(6),
+                Op::HeldSearch {
+                    filter: Filter::Energy,
+                    max: 1,
+                    dest: Dest::Hand,
+                },
+                Op::HeldToDeckBottom,
+            ],
+        ),
+    );
+    // Crobat: Nighttime Maneuvers
+    add(
+        m,
+        "crobat_puts_a_searched_card_on_top_of_the_deck",
+        "Once during your turn, if this Pokémon is in the Active Spot, you may use this Ability. Search your deck for a card. Shuffle your deck, then put that card on top of it.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::ThisIsActive),
+                Op::Require(Cond::DeckNotEmpty),
+                search(Zone::Deck, Filter::Any, 1, Dest::Held),
+                Op::ShuffleDeck,
+                Op::HeldToDeckTop,
+            ],
+        ),
+    );
+    // Klinklang: Emergency Rotation
+    add(
+        m,
+        "klinklang_benches_itself_against_a_stage_two",
+        "Once during your turn, if this Pokémon is in your hand and your opponent has any Stage 2 Pokémon in play, you may put this Pokémon onto your Bench.",
+        ability(
+            Trigger::FromHand { name_limit: None },
+            vec![Op::Require(Cond::CountAtLeast(
+                Count::Pokemon(Target::OppAny, Filter::Stage2),
+                1,
+            ))],
+        ),
+    );
+    // Meowscarada: Showtime
+    add(
+        m,
+        "meowscarada_switches_itself_in_from_the_bench",
+        "Once during your turn, if this Pokémon is on your Bench, you may switch it with your Active Pokémon.",
+        ability(
+            ACT,
+            vec![Op::Require(Cond::ThisOnBench), Op::SwitchThisToActive],
+        ),
+    );
+    // Larry's Komala: Lethargic Charge
+    add(
+        m,
+        "komala_attaches_energy_to_active_larrys_pokemon",
+        "Once during your turn, if this Pokémon is on your Bench, you may use this Ability. Attach an Energy card from your hand to your Active Larry's Pokémon.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::ThisOnBench),
+                Op::Require(Cond::ActiveIs(Filter::NamePrefix("Larry's "))),
+                Op::Require(Cond::InZone(Zone::Hand, Filter::Energy)),
+                Op::AttachFromHand {
+                    max: 1,
+                    min: 1,
+                    filter: Filter::Energy,
+                    target: Target::MyActive,
+                },
+            ],
+        ),
+    );
+    // Solgaleo: Sunrise
+    add(
+        m,
+        "solgaleo_attaches_two_metal_energy_from_the_deck_while_benched",
+        "Once during your turn, if this Pokémon is on your Bench, you may use this Ability. Search your deck for up to 2 Basic Metal Energy cards and attach them to this Pokémon. Then, shuffle your deck.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::ThisOnBench),
+                Op::Require(Cond::DeckNotEmpty),
+                Op::AttachAny {
+                    zone: Zone::Deck,
+                    max: 2,
+                    min: 0,
+                    filter: Filter::BasicEnergyOfType(Metal),
+                    target: Target::This,
+                },
+                Op::ShuffleDeck,
+            ],
+        ),
+    );
+    // Zapdos: Flash-Pop Flapping
+    add(
+        m,
+        "zapdos_needs_moltres_and_articuno_to_attach_lightning",
+        "Once during your turn, if you have Moltres and Articuno in play, you may use this Ability. Attach a Basic Lightning Energy card from your hand to this Pokémon.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::InPlay(Filter::NamePrefix("Moltres"))),
+                Op::Require(Cond::InPlay(Filter::NamePrefix("Articuno"))),
+                Op::Require(Cond::InZone(
+                    Zone::Hand,
+                    Filter::BasicEnergyOfType(Lightning),
+                )),
+                Op::AttachFromHand {
+                    max: 1,
+                    min: 1,
+                    filter: Filter::BasicEnergyOfType(Lightning),
+                    target: Target::This,
+                },
+            ],
+        ),
+    );
+    // Articuno: Frosty Flapping
+    add(
+        m,
+        "articuno_needs_moltres_and_zapdos_to_attach_water",
+        "Once during your turn, if you have Moltres and Zapdos in play, you may use this Ability. Attach a Basic Water Energy card from your hand to this Pokémon.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::InPlay(Filter::NamePrefix("Moltres"))),
+                Op::Require(Cond::InPlay(Filter::NamePrefix("Zapdos"))),
+                Op::Require(Cond::InZone(Zone::Hand, Filter::BasicEnergyOfType(Water))),
+                Op::AttachFromHand {
+                    max: 1,
+                    min: 1,
+                    filter: Filter::BasicEnergyOfType(Water),
+                    target: Target::This,
+                },
+            ],
+        ),
+    );
+    // Garganacl: Powerful a-Salt (the hook is `passive::attack_bonus`)
+    add(
+        m,
+        "garganacl_adds_thirty_for_fighting_pokemon",
+        "Attacks used by your Fighting Pokémon do 30 more damage to your opponent's Active Pokémon (before applying Weakness and Resistance).",
+        ability(
+            Trigger::Passive(Passive::TeamDealsMore {
+                filter: Filter::PokemonOfType(Fighting),
+                n: 30,
+                stacks: true,
+            }),
+            vec![],
+        ),
+    );
+    // Serperior ex: Regal Cheer (the hook is `passive::attack_bonus`)
+    add(
+        m,
+        "serperior_adds_twenty_for_every_pokemon",
+        "Attacks used by your Pokémon do 20 more damage to your opponent's Active Pokémon (before applying Weakness and Resistance).",
+        ability(
+            Trigger::Passive(Passive::TeamDealsMore {
+                filter: Filter::Pokemon,
+                n: 20,
+                stacks: true,
+            }),
+            vec![],
+        ),
+    );
 }

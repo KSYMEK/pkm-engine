@@ -9,7 +9,7 @@
 use crate::cards::EnergyType;
 use crate::effects::{Cond, Count, Filter, MarkerKind, Op, Passive, Target, Trigger, When};
 
-use abilities::{ACT_MAY, EVOLVE_ONCE, EVOLVE_WHEN, REACTION, TAKES_LESS};
+use abilities::{ACT_MAY, EVOLVE_ONCE, EVOLVE_WHEN, REACTION, REACTION_ANY, TAKES_LESS};
 
 mod abilities;
 mod board;
@@ -204,6 +204,9 @@ pub(crate) fn ability_template(key: &str, p: &[u16]) -> Option<(&'static str, Tr
         // The reaction texts share this prefix; the key keeps it whole.
         (k, p) if k.starts_with(REACTION) => {
             return abilities::reaction_template(&k[REACTION.len()..], p);
+        }
+        (k, p) if k.starts_with(REACTION_ANY) => {
+            return abilities::reaction_template(&k[REACTION_ANY.len()..], p);
         }
         (k, [1, rest @ ..]) if k.starts_with(EVOLVE_ONCE) => {
             return abilities::evolve_template(&k[EVOLVE_ONCE.len()..], rest);

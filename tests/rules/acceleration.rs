@@ -705,3 +705,207 @@ fn prism_charge_attaches_different_basic_energy_to_tera_pokemon() {
     assert_eq!(shuffles(&game), 0);
     assert_eq!(game.state.players[0].deck.len(), 6);
 }
+
+// ---- Abilities that attach or move Energy ----
+
+fn en(t: EnergyType) -> CardId {
+    energy(t)
+}
+
+#[test]
+fn emboar_attaches_fire_energy_from_hand_as_often_as_you_like() {
+    let emboar = print("WHT", "13");
+    let mut s = ability_base();
+    s.players[0].active = Some(InPlay::new(emboar, 0));
+    s.players[0].bench = vec![InPlay::new(froakie(), 0)];
+    s.players[0].hand = vec![en(Fire), en(Fire), en(Water)];
+    let mut game = Game::from_state(s.clone(), 1);
+    for n in 1..=2 {
+        assert!(can_use(&game, Slot::Active));
+        game.step(&use_ability(Slot::Active)).unwrap();
+        // Any of my Pokémon, then only the Basic Fire Energy.
+        assert_eq!(
+            game.legal_actions(),
+            vec![mine(Slot::Active), mine(Slot::Bench(0))]
+        );
+        game.step(&mine(Slot::Bench(0))).unwrap();
+        assert_eq!(game.legal_actions(), vec![Action::ChooseCard(en(Fire))]);
+        game.step(&Action::ChooseCard(en(Fire))).unwrap();
+        assert!(in_main(&game));
+        assert_eq!(on_bench(&game, 0), vec![en(Fire); n]);
+    }
+    // Not the turn's attachment; no Basic Fire Energy left in the hand: not offered.
+    assert!(!game.state.flags.energy_attached);
+    assert_eq!(game.state.players[0].hand, vec![en(Water)]);
+    assert!(!can_use(&game, Slot::Active));
+    // Basic Water only: not offered.
+    s.players[0].hand = vec![en(Water)];
+    assert!(!can_use(&Game::from_state(s, 1), Slot::Active));
+}
+
+#[test]
+fn dewgong_moves_water_energy_from_bench_to_active() {
+    let dewgong = print("POR", "19");
+    let mut s = ability_base();
+    s.players[0].active = Some(InPlay::new(charmander(), 0));
+    let mut holder = InPlay::new(froakie(), 0);
+    holder.energy = vec![en(Water), en(Fire), en(Water)];
+    s.players[0].bench = vec![InPlay::new(dewgong, 0), holder];
+    let mut game = Game::from_state(s.clone(), 1);
+    for n in 1..=2 {
+        assert!(can_use(&game, Slot::Bench(0)));
+        game.step(&use_ability(Slot::Bench(0))).unwrap();
+        // Only a Benched Pokémon with a Water Energy.
+        assert_eq!(game.legal_actions(), vec![mine(Slot::Bench(1))]);
+        game.step(&mine(Slot::Bench(1))).unwrap();
+        assert_eq!(game.legal_actions(), vec![Action::ChooseCard(en(Water))]);
+        game.step(&Action::ChooseCard(en(Water))).unwrap();
+        game.step(&mine(Slot::Active)).unwrap();
+        assert!(in_main(&game));
+        assert_eq!(on_active(&game), vec![en(Water); n]);
+    }
+    // Only the Fire is left on the Bench: not offered.
+    assert_eq!(on_bench(&game, 1), vec![en(Fire)]);
+    assert!(!can_use(&game, Slot::Bench(0)));
+    // No Energy on the Bench at all.
+    s.players[0].bench[1].energy.clear();
+    assert!(!can_use(&Game::from_state(s, 1), Slot::Bench(0)));
+}
+
+#[test]
+fn azumarill_moves_energy_to_itself_as_often_as_you_like() {
+    let azumarill = print("ASC", "84");
+    let mut s = ability_base();
+    s.players[0].active = Some(InPlay::new(azumarill, 0));
+    let mut other = InPlay::new(froakie(), 0);
+    other.energy = vec![en(Water), en(Fire)];
+    s.players[0].bench = vec![other];
+    let mut game = Game::from_state(s, 1);
+    for n in 1..=2 {
+        assert!(can_use(&game, Slot::Active));
+        game.step(&use_ability(Slot::Active)).unwrap();
+        game.step(&mine(Slot::Bench(0))).unwrap();
+        assert_eq!(game.legal_actions().len(), 3 - n);
+        let card = match game.legal_actions()[0] {
+            Action::ChooseCard(c) => c,
+            ref other => panic!("unexpected {other:?}"),
+        };
+        game.step(&Action::ChooseCard(card)).unwrap();
+        game.step(&mine(Slot::Active)).unwrap();
+        assert!(in_main(&game));
+        assert_eq!(on_active(&game).len(), n);
+        assert_eq!(on_bench(&game, 0).len(), 2 - n);
+    }
+    // Nothing left on the other Pokémon: the Ability is still offered (its own Energy counts for
+    // the condition), but using it moves nothing.
+    assert_eq!(attaches(&game).len(), 2);
+    let before = game.state.events.len();
+    assert!(can_use(&game, Slot::Active));
+    game.step(&use_ability(Slot::Active)).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.events.len(), before + 1);
+    assert_eq!(on_active(&game).len(), 2);
+}
+
+#[test]
+fn komala_attaches_energy_to_active_larrys_pokemon() {
+    let komala = print("ASC", "175");
+    let mut s = ability_base();
+    s.players[0].active = Some(InPlay::new(komala, 0));
+    s.players[0].bench = vec![InPlay::new(komala, 0)];
+    s.players[0].hand = vec![en(Fire), en(Water)];
+    let mut game = Game::from_state(s.clone(), 1);
+    // The Active one is not on the Bench.
+    assert!(!can_use(&game, Slot::Active));
+    assert!(can_use(&game, Slot::Bench(0)));
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    assert_eq!(game.legal_actions(), vec![mine(Slot::Active)]);
+    game.step(&mine(Slot::Active)).unwrap();
+    assert_eq!(options(&game), (sorted(vec![en(Fire), en(Water)]), false));
+    game.step(&Action::ChooseCard(en(Fire))).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(on_active(&game), vec![en(Fire)]);
+    assert_eq!(game.state.players[0].hand, vec![en(Water)]);
+    assert!(!game.state.flags.energy_attached);
+    assert!(!can_use(&game, Slot::Bench(0)));
+    // The Active Pokémon is not a Larry's Pokémon, or the hand has no Energy: not offered.
+    s.players[0].active = Some(InPlay::new(charmander(), 0));
+    assert!(!can_use(&Game::from_state(s.clone(), 1), Slot::Bench(0)));
+    s.players[0].active = Some(InPlay::new(komala, 0));
+    s.players[0].hand = vec![ultra_ball()];
+    assert!(!can_use(&Game::from_state(s, 1), Slot::Bench(0)));
+}
+
+#[test]
+fn solgaleo_attaches_two_metal_energy_from_the_deck_while_benched() {
+    let solgaleo = print("30C", "105");
+    let mut s = ability_base();
+    s.players[0].bench = vec![InPlay::new(solgaleo, 0)];
+    s.players[0].deck = vec![en(Fire), en(Metal), en(Metal), en(Metal), en(Water)];
+    let mut game = Game::from_state(s.clone(), 1);
+    assert!(can_use(&game, Slot::Bench(0)));
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    assert_eq!(options(&game), (vec![en(Metal)], true));
+    pick(&mut game, en(Metal));
+    pick(&mut game, en(Metal));
+    assert!(in_main(&game));
+    assert_eq!(on_bench(&game, 0), vec![en(Metal); 2]);
+    assert_eq!(game.state.players[0].deck.len(), 3);
+    assert_eq!(shuffles(&game), 1);
+    assert!(!can_use(&game, Slot::Bench(0)));
+    // In the Active Spot, or with an empty deck: not offered.
+    let mut on_top = s.clone();
+    on_top.players[0].active = Some(InPlay::new(solgaleo, 0));
+    on_top.players[0].bench.clear();
+    assert!(!can_use(&Game::from_state(on_top, 1), Slot::Active));
+    s.players[0].deck.clear();
+    assert!(!can_use(&Game::from_state(s, 1), Slot::Bench(0)));
+}
+
+#[test]
+fn zapdos_needs_moltres_and_articuno_to_attach_lightning() {
+    // Moltres 30C 11, Articuno 30C 18, Zapdos 30C 55.
+    let (moltres, articuno, zapdos) = (print("30C", "11"), print("30C", "18"), print("30C", "55"));
+    let mut s = ability_base();
+    s.players[0].active = Some(InPlay::new(zapdos, 0));
+    s.players[0].hand = vec![en(Lightning), en(Water)];
+    s.players[0].bench = vec![InPlay::new(moltres, 0)];
+    assert!(!can_use(&Game::from_state(s.clone(), 1), Slot::Active));
+    s.players[0].bench.push(InPlay::new(articuno, 0));
+    let mut game = Game::from_state(s.clone(), 1);
+    assert!(can_use(&game, Slot::Active));
+    game.step(&use_ability(Slot::Active)).unwrap();
+    assert_eq!(
+        game.legal_actions(),
+        vec![Action::ChooseCard(en(Lightning))]
+    );
+    game.step(&Action::ChooseCard(en(Lightning))).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(on_active(&game), vec![en(Lightning)]);
+    assert!(!game.state.flags.energy_attached);
+    assert!(!can_use(&game, Slot::Active));
+    // No Basic Lightning Energy in the hand: not offered.
+    s.players[0].hand = vec![en(Water)];
+    assert!(!can_use(&Game::from_state(s, 1), Slot::Active));
+}
+
+#[test]
+fn articuno_needs_moltres_and_zapdos_to_attach_water() {
+    let (moltres, articuno, zapdos) = (print("30C", "11"), print("30C", "18"), print("30C", "55"));
+    let mut s = ability_base();
+    s.players[0].active = Some(InPlay::new(articuno, 0));
+    s.players[0].hand = vec![en(Lightning), en(Water)];
+    s.players[0].bench = vec![InPlay::new(zapdos, 0)];
+    assert!(!can_use(&Game::from_state(s.clone(), 1), Slot::Active));
+    s.players[0].bench.push(InPlay::new(moltres, 0));
+    let mut game = Game::from_state(s.clone(), 1);
+    assert!(can_use(&game, Slot::Active));
+    game.step(&use_ability(Slot::Active)).unwrap();
+    assert_eq!(game.legal_actions(), vec![Action::ChooseCard(en(Water))]);
+    game.step(&Action::ChooseCard(en(Water))).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(on_active(&game), vec![en(Water)]);
+    assert!(!can_use(&game, Slot::Active));
+    s.players[0].hand = vec![en(Lightning)];
+    assert!(!can_use(&Game::from_state(s, 1), Slot::Active));
+}

@@ -4,7 +4,7 @@
 use crate::common::*;
 use pkm_engine::actions::Action;
 use pkm_engine::cards::CardId;
-use pkm_engine::cards::EnergyType::{Darkness, Fire, Lightning, Psychic, Water};
+use pkm_engine::cards::EnergyType::{Darkness, Fire, Grass, Lightning, Metal, Psychic, Water};
 use pkm_engine::effects::PromptKind;
 use pkm_engine::game::Game;
 use pkm_engine::observe::effect_prompt;
@@ -658,4 +658,29 @@ fn team_rockets_hypnotizer_puts_the_attacker_to_sleep() {
     let mut game = Game::from_state(s, 1);
     game.step(&Action::Attack(0)).unwrap();
     assert!(asleep(&game).is_empty());
+}
+
+#[test]
+fn damage_reaction_abilities_scale_with_energy() {
+    // Orthworm ex SCR 110: 2 per Metal Energy; Chesnaught CRI 7: 3 per Grass Energy (Active only).
+    let orthworm = print("SCR", "110");
+    let chesnaught = print("CRI", "7");
+    // 3 Metal Energy and a Water: 6 counters; the Water does not count.
+    let defender = with_energy(orthworm, &[Metal, Metal, Metal, Water]);
+    let game = attack(claws(), 0, defender);
+    assert_eq!(counters(&game), vec![(0, Some(charmander()), 60)]);
+    // Chesnaught: 3 counters for each of 2 Grass Energy.
+    let defender = with_energy(chesnaught, &[Grass, Grass, Fire]);
+    let game = attack(claws(), 0, defender);
+    assert_eq!(counters(&game), vec![(0, Some(charmander()), 60)]);
+    // No matching Energy: nothing is put.
+    let game = attack(claws(), 0, with_energy(chesnaught, &[Fire]));
+    assert!(counters(&game).is_empty());
+    let game = attack(claws(), 0, with_energy(orthworm, &[Water]));
+    assert!(counters(&game).is_empty());
+    // One Energy: 2 and 3 counters.
+    let game = attack(claws(), 0, with_energy(orthworm, &[Metal]));
+    assert_eq!(counters(&game), vec![(0, Some(charmander()), 20)]);
+    let game = attack(claws(), 0, with_energy(chesnaught, &[Grass]));
+    assert_eq!(counters(&game), vec![(0, Some(charmander()), 30)]);
 }

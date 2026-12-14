@@ -796,3 +796,36 @@ fn undulating_slice_places_chosen_counters_and_hits_for_each() {
     assert_eq!(game.state.players[1].prizes.len(), 5);
     assert!(game.state.players[0].discard.contains(&wake));
 }
+
+#[test]
+fn orbeetle_moves_a_counter_between_rockets_as_often_as_you_like() {
+    let orbeetle = print("DRI", "89");
+    let mut s = ability_base();
+    let mut hurt = InPlay::new(orbeetle, 0);
+    hurt.damage = 20;
+    s.players[0].active = Some(hurt);
+    s.players[0].bench = vec![InPlay::new(froakie(), 0)];
+    let mut game = Game::from_state(s.clone(), 1);
+    for n in 1..=2u16 {
+        assert!(can_use(&game, Slot::Active));
+        game.step(&use_ability(Slot::Active)).unwrap();
+        // The source is one of my damaged Team Rocket's Pokémon.
+        assert_eq!(game.legal_actions(), vec![mine_slot(Slot::Active)]);
+        game.step(&mine_slot(Slot::Active)).unwrap();
+        game.step(&mine_slot(Slot::Bench(0))).unwrap();
+        assert_eq!(game.legal_actions(), vec![Action::ChooseNumber(1)]);
+        game.step(&Action::ChooseNumber(1)).unwrap();
+        assert!(in_main(&game));
+        assert_eq!(damage_on(&game, 0, Slot::Bench(0)), 10 * n);
+        assert_eq!(damage_on(&game, 0, Slot::Active), 20 - 10 * n);
+    }
+    // No damaged Team Rocket's Pokémon left: not offered.
+    assert!(!can_use(&game, Slot::Active));
+    // Damage on a Pokémon that is not a Team Rocket's one does not count; no Bench either.
+    let mut other = s.clone();
+    other.players[0].active.as_mut().unwrap().damage = 0;
+    other.players[0].bench[0].damage = 30;
+    assert!(!can_use(&Game::from_state(other, 1), Slot::Active));
+    s.players[0].bench.clear();
+    assert!(!can_use(&Game::from_state(s, 1), Slot::Active));
+}

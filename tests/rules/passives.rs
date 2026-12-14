@@ -560,3 +560,59 @@ fn gutsy_swing_ignores_the_cost_while_affected() {
     game.step(&Action::Attack(1)).unwrap();
     assert_eq!(damage_on(&game, 1, Slot::Active), 250);
 }
+
+/// Damage of attack 0 of `attacker` (with `types` attached) against a Froakie, with `bench` on
+/// the attacker's Bench.
+fn dealt_with_bench(card: CardId, types: &[EnergyType], bench: Vec<InPlay>) -> i16 {
+    let froakie = InPlay::new(print("SCR", "39"), 0);
+    let mut s = setup(with_energy(card, types), froakie);
+    s.players[0].bench = bench;
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    hits(&game, 1)[0].1
+}
+
+#[test]
+fn garganacl_adds_thirty_for_fighting_pokemon() {
+    let garganacl = || InPlay::new(print("MEG", "84"), 0);
+    // Mudbray TEF 91 (Fighting): Smash Kick 10.
+    let mudbray = print("TEF", "91");
+    let fighting = [EnergyType::Fighting];
+    assert_eq!(dealt_with_bench(mudbray, &fighting, vec![]), 10);
+    assert_eq!(dealt_with_bench(mudbray, &fighting, vec![garganacl()]), 40);
+    // Stacks with a second Garganacl.
+    assert_eq!(
+        dealt_with_bench(mudbray, &fighting, vec![garganacl(), garganacl()]),
+        70
+    );
+    // A Grass Pokémon (Scyther TEF 1, Cut Up 10) gets nothing.
+    let scyther = print("TEF", "1");
+    assert_eq!(
+        dealt_with_bench(scyther, &[EnergyType::Grass], vec![garganacl()]),
+        10
+    );
+}
+
+#[test]
+fn serperior_adds_twenty_for_every_pokemon() {
+    let serperior = || InPlay::new(print("BLK", "3"), 0);
+    let mudbray = print("TEF", "91");
+    let scyther = print("TEF", "1");
+    assert_eq!(
+        dealt_with_bench(mudbray, &[EnergyType::Fighting], vec![serperior()]),
+        30
+    );
+    assert_eq!(
+        dealt_with_bench(scyther, &[EnergyType::Grass], vec![serperior()]),
+        30
+    );
+    assert_eq!(
+        dealt_with_bench(
+            scyther,
+            &[EnergyType::Grass],
+            vec![serperior(), serperior()]
+        ),
+        50
+    );
+    assert_eq!(dealt_with_bench(scyther, &[EnergyType::Grass], vec![]), 10);
+}
