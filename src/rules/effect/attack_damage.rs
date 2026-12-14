@@ -339,11 +339,8 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
             let heads = flip_coins(state, rng, owner, coins);
             frame(state).bonus += bonus[(heads as usize).min(3)];
         }
-        Op::FlipAfter(coins) => {
-            let heads = flip_coins(state, rng, owner, coins);
-            frame(state).times = Some(heads);
-        }
-        Op::FlipCoinsTimes(coins) => {
+        // `FlipAfter` counts the same heads, but stands after the damage.
+        Op::FlipCoinsTimes(coins) | Op::FlipAfter(coins) => {
             let heads = flip_coins(state, rng, owner, coins);
             frame(state).times = Some(heads);
         }

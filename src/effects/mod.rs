@@ -1491,8 +1491,9 @@ pub enum Op {
         coins: u8,
         bonus: [u16; 4],
     },
-    /// Flip `n` coins (all of them) AFTER the damage: the heads go to `times`, which a later op
-    /// reads (`Cond::HeadsBetween`, `AttachAnyTimes`). Not a bonus op: it never changes the damage.
+    /// No choice: flip `n` coins (all of them); the heads go to `times`, which a later op reads
+    /// (`Cond::HeadsBetween`, `AttachAnyTimes`). Unlike `FlipCoinsTimes` it stands after
+    /// `AttackDamage` and never multiplies the damage (like `FlipUntilTailsHeads`).
     FlipAfter(u8),
 }
 
