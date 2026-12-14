@@ -3,7 +3,9 @@
 
 use crate::common::*;
 use pkm_engine::actions::Action;
-use pkm_engine::cards::EnergyType::{Fighting, Fire, Grass, Lightning, Metal, Psychic, Water};
+use pkm_engine::cards::EnergyType::{
+    Darkness, Fighting, Fire, Grass, Lightning, Metal, Psychic, Water,
+};
 use pkm_engine::cards::{CardId, EnergyType};
 use pkm_engine::effects::{MarkerKind, PromptKind};
 use pkm_engine::game::Game;
@@ -1126,4 +1128,95 @@ fn delta_gift_costs_more_under_drum_beating() {
     };
     assert!(!can_gift(1));
     assert!(can_gift(2));
+}
+
+fn amulet() -> CardId {
+    print("SSP", "162")
+}
+
+#[test]
+fn amulet_of_hope_searches_on_knock_out() {
+    let (fire, grass) = (energy(Fire), energy(Grass));
+    // Their Froakie (60 HP) holds the Amulet, a Froakie waits on their Bench; their deck is
+    // Charmander, Fire, Grass and Water (the top card).
+    let state = |attacker: InPlay, stadium: Option<CardId>| {
+        let mut s = board(attacker, froakie_with(amulet()));
+        s.players[1].deck = vec![charmander(), fire, grass, water()];
+        s.stadium = stadium.map(|c| (c, 1));
+        s
+    };
+    let jet = || with_energy(dragapult(), &[Fire]);
+    // Jet Headbutt (70) Knocks it Out: its owner promotes, then searches, privately.
+    let mut game = attack_with(state(jet(), None), 0);
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert_eq!(game.state.decision_player(), 1);
+    assert_eq!(game.observe(0).choices, [0; 64]);
+    assert_ne!(game.observe(1).choices, [0; 64]);
+    let all = sorted(vec![charmander(), fire, grass, water()]);
+    assert_eq!(trainer_options(&game), (all, true));
+    for c in [charmander(), fire, grass] {
+        game.step(&Action::ChooseCard(c)).unwrap();
+    }
+    // Three cards: the search is over, the deck is shuffled, then their turn draws the Water.
+    assert!(in_main(&game));
+    assert_eq!((game.state.turn, game.state.current), (4, 1));
+    let them = &game.state.players[1];
+    assert_eq!(them.hand, vec![charmander(), fire, grass, water()]);
+    assert!(them.deck.is_empty());
+    assert!(them.discard.contains(&amulet()));
+    assert_eq!(logged(&game, EventKind::Shuffle), vec![(1, None, 0)]);
+
+    // Knocked Out by damage counters (Gengar ex's Chaotic Pain): nothing.
+    let gengar = with_energy(print("30C", "90"), &[Darkness, Darkness]);
+    let mut game = attack_with(state(gengar, None), 0);
+    game.step(&attack_theirs(Slot::Active)).unwrap();
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[1].hand, vec![water()]);
+    // Under Jamming Tower: nothing.
+    let mut game = attack_with(state(jet(), Some(tower())), 0);
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[1].hand, vec![water()]);
+    // The Knock Out takes the last Prize card: the game is over, no search.
+    let mut s = state(jet(), None);
+    s.players[0].prizes = vec![water()];
+    let game = attack_with(s, 0);
+    assert!(game.is_over());
+    assert!(game.state.effects.is_empty());
+}
+
+#[test]
+fn core_memory_gives_geobuster_to_mega_zygarde() {
+    let (zygarde, core_memory) = (print("POR", "47"), print("POR", "70"));
+    let game_with = |holder: CardId, stadium: Option<CardId>| {
+        let mon = holding(with_energy(holder, &[Fighting; 4]), core_memory);
+        let mut s = board(mon, InPlay::new(charmander(), 0));
+        s.stadium = stadium.map(|c| (c, 1));
+        Game::from_state(s, 1)
+    };
+    let names = |game: &Game| {
+        let all = game.attack_blockers(0);
+        all.into_iter().map(|a| a.0).collect::<Vec<_>>()
+    };
+    // Mega Zygarde ex: its own 2 attacks, then Geobuster; 4 Fighting pay Gaia Wave and Geobuster.
+    let mut game = game_with(zygarde, None);
+    assert_eq!(names(&game), ["Gaia Wave", "Nullifying Zero", "Geobuster"]);
+    let attacks: Vec<Action> = game
+        .legal_actions()
+        .into_iter()
+        .filter(|a| matches!(a, Action::Attack(_)))
+        .collect();
+    assert_eq!(attacks, vec![Action::Attack(0), Action::Attack(2)]);
+    game.step(&Action::Attack(2)).unwrap();
+    // 350 to their Charmander, then every Energy of Mega Zygarde ex goes to the discard pile.
+    assert_eq!(hits(&game, 1), vec![(Some(charmander()), 350)]);
+    let me = &game.state.players[0];
+    assert!(me.active.as_ref().unwrap().energy.is_empty());
+    assert_eq!(me.discard, vec![energy(Fighting); 4]);
+    // Another holder has no Geobuster.
+    assert_eq!(names(&game_with(charmander(), None)), ["Fire Claws"]);
+    // Under Jamming Tower, Mega Zygarde ex has its own attacks only.
+    let game = game_with(zygarde, Some(tower()));
+    assert_eq!(names(&game), ["Gaia Wave", "Nullifying Zero"]);
 }

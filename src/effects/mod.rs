@@ -1396,10 +1396,10 @@ pub enum Trigger {
     /// Tool: at the end of its owner's turn, before Pokémon Checkup, while the holder is Active
     /// (Powerglass; `effect::end_of_turn_tool`).
     EndOfTurnActive,
-    /// Ability: the owner's Pokémon with it, Knocked Out by damage from an attack of the opponent's
-    /// Pokémon, runs the program afterwards, with `active_only` only from the Active Spot (Maractus,
-    /// Pecharunt; `knockout::resolve_knockouts`). The frame is the owner's; `Target::Attacker` is
-    /// the attacking Pokémon.
+    /// Ability, or a working Tool: the owner's Pokémon with it, Knocked Out by damage from an attack
+    /// of the opponent's Pokémon, runs the program afterwards, with `active_only` only from the
+    /// Active Spot (Maractus, Pecharunt, Amulet of Hope; `knockout::resolve_knockouts`). The frame is
+    /// the owner's; `Target::Attacker` is the attacking Pokémon.
     OnKnockedOut {
         active_only: bool,
     },
@@ -1755,6 +1755,12 @@ pub enum Passive {
     /// attach Pokémon Tool cards from their hand (Jellicent ex's Oceanic Curse;
     /// `passive::hand_locked`).
     OppNoItemsOrTools,
+    /// Tool: its holder, if named exactly this, can use the attacks printed on the Tool (Core
+    /// Memory; `attack::attack_list`).
+    ToolAttackFor(&'static str),
+    /// Tool: once during its owner's turn, right after an attack of its Colorless holder flipped
+    /// coins, its owner may flip those coins again (Backtrack Badge; `effect::offer_reflip`).
+    ReflipAttackCoins,
 }
 
 #[derive(Debug)]
@@ -2071,7 +2077,10 @@ mod tests {
     #[test]
     fn attack_and_damage_reaction_programs_have_no_require() {
         for ((text, _), e) in EFFECTS.iter() {
-            if matches!(e.trigger, Trigger::Attack | Trigger::OnDamagedActive) {
+            if matches!(
+                e.trigger,
+                Trigger::Attack | Trigger::OnDamagedActive | Trigger::OnKnockedOut { .. }
+            ) {
                 let any = e.ops.iter().any(|op| matches!(op, Op::Require(_)));
                 assert!(!any, "Require in an attack or reaction program: {text}");
             }

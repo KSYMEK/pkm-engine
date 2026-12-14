@@ -186,7 +186,7 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   `Op::ExtraPrizeThisAttack` after `AttackDamage`)). Prizes of all simultaneous KOs are counted before any
   Pokémon leaves play.
   `knockout::take_prize` is the only path that takes a Prize card (Okidogi's count reads it).
-  `Trigger::OnKnockedOut` reactions (Maractus, Pecharunt) are frames pushed by `resolve_knockouts`; the Wonder
+  `Trigger::OnKnockedOut` reactions (Maractus, Pecharunt, and a working Tool such as Amulet of Hope) are frames pushed by `resolve_knockouts`; the Wonder
   Kiss coin (Togekiss) is flipped at the top of `advance_steps`, before the promotion and before those frames.
 - **Coin-flip survival.** A "flip a coin to stay at 10 HP" Ability (Annihilape's Durable Body) lives in
   `survives` (step 6), after Sturdy and Survival Brace; the coin is a public event from the game RNG, so
@@ -224,7 +224,8 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
 ## 10. Attacks, Retreat and Pokémon Checkup (one path each)
 
 - **Which attack.** In the Main phase `Attack(n)` indexes `attack::attack_list` (the Active's own attacks, then
-  the attack printed on a working Tool such as Mega Rayquaza Cap (`Passive::ToolAttack`), then borrowed ones such
+  the attack printed on a working Tool such as Mega Rayquaza Cap (`Passive::ToolAttack`; Core Memory only for its named
+  holder, `Passive::ToolAttackFor`), then borrowed ones such
   as Relicanth's), not just the top card's list. An attack printed on a Tool needs its program like any other.
   Evolving is allowed only through `passive::evolve_window`. A healing source that must not work on the
   Active (Yveltal's Life-Locked) is a block inside `effect::heal`; Checkup heals (Snorlax) go through it too.
@@ -279,6 +280,9 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
 - **Tools.** Whether a Tool works: `passive::tool_passive(state, mon)` (off under Jamming Tower; an
   ACE Nullifier still blocks because the Tool is attached). A Tool leaving play: `effect::discard_tool`.
   A Tool-hook test must also check it is off under Jamming Tower.
+- **Flipping an attack's coins again.** Backtrack Badge asks in `effect::offer_reflip`, right after a coin op of an
+  attack frame (`attack_damage::frame_coins`, `FlipBranch`); `Yes` puts back the frame's `CoinStart` (pc, stopped,
+  bonus, times, mode_end) and flips again, once per turn (`TurnFlags::coins_reflipped`, not observed).
 - **Evolving.** Every evolution (Evolve action, Rare Candy, from the deck) goes through
   `turn::evolve`; it clears conditions and attack-effect markers (`InPlay::end_attack_effects`) and offers
   `OnEvolveFromHand` Abilities.
@@ -366,5 +370,8 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
 - Iron Leaves ex's Rapid Vernier swap is not a retreat: no cost, and it does not use the turn's retreat.
 - Fan Call works only on its owner's first turn.
 - Team Rocket's Mimikyu copies an attack of a Tera Active without paying its cost; copying attacks are not offered.
+- Backtrack Badge: the Confusion coin and an `AttackFlip` marker's coin are not "coins for an attack"; flipping again
+  starts the op over (a bonus counts from zero); `Done` keeps the Badge for later in the turn; ops that deal damage
+  between coins (`DamageFlipEach`, `DamageToFlips`) never ask.
 - For a rules doubt, check the rules compendium at https://compendium.pokegym.net/ first, then ask the
   maintainers; never guess.

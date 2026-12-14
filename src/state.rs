@@ -289,6 +289,19 @@ pub struct EffectFrame {
     pub mode_end: u8,
     /// The player answered Yes to a `MayFor` of this frame (`Cond::MayYes`); `next_op` keeps it.
     pub may: bool,
+    /// Backtrack Badge asks its owner: `Yes` puts the frame back in this state, from before the
+    /// attack's coin op, and flips again; `Done` goes on (`effect::offer_reflip`).
+    pub reflip: Option<CoinStart>,
+}
+
+/// What an attack's coin op may change in its frame, as it was before the op.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct CoinStart {
+    pub pc: u8,
+    pub stopped: bool,
+    pub bonus: u16,
+    pub times: Option<u16>,
+    pub mode_end: u8,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -418,6 +431,8 @@ pub struct TurnFlags {
     pub end_of_turn_done: bool,
     /// The names of the attacks used this turn, copied ones too (`attack::log_attack`).
     pub attack_names: Vec<&'static str>,
+    /// Backtrack Badge flipped an attack's coins again this turn (once per turn; not observed).
+    pub coins_reflipped: bool,
 }
 
 /// Card kinds that neither decklist has (`Game::new`, `rules::absent`). No card enters a game

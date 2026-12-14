@@ -159,6 +159,25 @@ fn energy_providing(state: &State, owner: usize, t: EnergyType) -> Vec<CardId> {
     }
 }
 
+/// The coin ops whose coins change only their frame (`CoinStart`), so Backtrack Badge may undo and
+/// flip them again (`offer_reflip`; `FlipBranch` is the run loop's own).
+// ponytail: `DamageFlipEach` and `DamageToFlips` deal damage between or right after their coins,
+// so the Badge never asks there (Tauros's Target Together); flipping those again needs a board
+// snapshot from before the coins.
+pub(super) fn frame_coins(op: Op) -> bool {
+    matches!(
+        op,
+        Op::FlipOrStop
+            | Op::FlipOrStopOnHeads
+            | Op::FlipAllOrStop(_)
+            | Op::FlipCoins { .. }
+            | Op::FlipCoinsTimes(_)
+            | Op::FlipUntilTailsBonus(_)
+            | Op::FlipUntilTailsTimes
+            | Op::FlipPerTimes(_)
+    )
+}
+
 /// An attack damage op that needs no choice.
 pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
     match op {

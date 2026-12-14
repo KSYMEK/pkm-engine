@@ -294,7 +294,10 @@ fn is_energy_rule(t: Trigger) -> bool {
 fn is_tool_rule(t: Trigger) -> bool {
     matches!(
         t,
-        Trigger::OnDamagedActive | Trigger::Passive(_) | Trigger::EndOfTurnActive
+        Trigger::OnDamagedActive
+            | Trigger::Passive(_)
+            | Trigger::EndOfTurnActive
+            | Trigger::OnKnockedOut { .. }
     )
 }
 

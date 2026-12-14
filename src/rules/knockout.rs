@@ -128,8 +128,9 @@ fn prizes_of_knocked_out(state: &State, player: usize) -> usize {
     value
 }
 
-/// The `OnKnockedOut` Abilities of the Pokémon Knocked Out by damage from an attack, while they
-/// work (Maractus, Pecharunt), as (owner, source), found before any Pokémon leaves play.
+/// The `OnKnockedOut` Tools and Abilities of the Pokémon Knocked Out by damage from an attack,
+/// while they work (Amulet of Hope; Maractus, Pecharunt), as (owner, source), found before any
+/// Pokémon leaves play.
 fn knocked_out_reactions(state: &State) -> Vec<(usize, Source)> {
     let mut found = Vec::new();
     for owner in 0..2 {
@@ -137,10 +138,19 @@ fn knocked_out_reactions(state: &State) -> Vec<(usize, Source)> {
         let bench = p.bench.iter().enumerate();
         let bench = bench.map(|(i, m)| (Slot::Bench(i as u8), m));
         for (slot, mon) in p.active.iter().map(|m| (Slot::Active, m)).chain(bench) {
-            if !mon.hit_by_attack
-                || !knocked_out(state, mon)
-                || !passive::abilities_on(state, owner, slot)
+            if !mon.hit_by_attack || !knocked_out(state, mon) {
+                continue;
+            }
+            // Jamming Tower: a Tool does not react.
+            let tool = mon.tool.filter(|_| passive::tools_work(state));
+            if let Some(t) = tool
+                && let Some(Trigger::OnKnockedOut { active_only }) =
+                    rule_effect(t).map(|e| e.trigger)
+                && (!active_only || slot == Slot::Active)
             {
+                found.push((owner, Source::Trainer(t)));
+            }
+            if !passive::abilities_on(state, owner, slot) {
                 continue;
             }
             let card = mon.top_card();

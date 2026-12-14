@@ -30,14 +30,14 @@ use super::setup::{draw, remove_from_hand};
 use super::turn::{evolve, evolves_onto, put_on_bench, stadium_to_discard, swap_active};
 use super::{PRIZE_COUNT, bench, shuffle};
 use crate::actions::{Action, Side};
-use crate::cards::{CardId, Stage, Supertype, basics_of, card, provides};
+use crate::cards::{CardId, EnergyType, Stage, Supertype, basics_of, card, provides};
 use crate::effects::{
     EffectPrompt, Filter, Op, Passive, PromptKind, Target, Trigger, Who, Zone, ability_effect,
     attack_effect_at, choice_kind, effect, rule_effect,
 };
 use crate::state::{
-    Decision, EffectFrame, EventKind, GameResult, InPlay, Pending, Slot, Source, State, TurnStep,
-    private_event, public_event, push_event,
+    CoinStart, Decision, EffectFrame, EventKind, GameResult, InPlay, Pending, Slot, Source, State,
+    TurnStep, private_event, public_event, push_event,
 };
 
 mod attach;
@@ -467,7 +467,7 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
 /// Options of the open `Decision::Effect`.
 pub(crate) fn legal_actions(state: &State, _player: usize) -> Vec<Action> {
     let f = state.effects.last().expect("an effect is running");
-    if f.offer {
+    if f.offer || f.reflip.is_some() {
         return vec![Action::Yes, Action::Done];
     }
     options(state, f, current_op(state))
@@ -502,13 +502,16 @@ pub fn deck_search_owner(state: &State) -> Option<usize> {
 }
 
 /// The frame whose op the open decision answers; `None` for a decision that is not an effect's
-/// choice, or an Ability offer.
+/// choice, an Ability offer or Backtrack Badge's question.
 fn open_frame(state: &State) -> Option<&EffectFrame> {
     let p = state.pending.last()?;
     if p.decision != Decision::Effect || state.is_over() {
         return None;
     }
-    state.effects.last().filter(|f| !f.offer)
+    state
+        .effects
+        .last()
+        .filter(|f| !f.offer && f.reflip.is_none())
 }
 
 /// Hidden cards the open decision shows its decider, besides a deck search (`deck_search_owner`):
@@ -533,13 +536,16 @@ pub fn effect_prompt(state: &State) -> Option<EffectPrompt> {
     }
     let f = state.effects.last().expect("an effect is running");
     let source = f.source.card();
-    if f.offer {
+    if f.offer || f.reflip.is_some() {
+        // Backtrack Badge asks as itself, the Tool of the attacking Active.
+        let tool = state.players[f.owner].active.as_ref().and_then(|a| a.tool);
+        let badge = f.reflip.and(tool);
         let kind = PromptKind::UseAbility;
         return Some(EffectPrompt {
             kind,
             count: 0,
             max: 1,
-            source,
+            source: badge.unwrap_or(source),
         });
     }
     let op = current_op(state);
@@ -934,16 +940,18 @@ pub(crate) fn run(state: &mut State, rng: &mut ChaCha8Rng) {
             continue;
         }
         let op = prog[pc];
+        let before = coin_start(f);
         if let Op::FlipBranch { heads, tails } = op {
             // Heads runs the first block, tails the second; both end at `mode_end`.
             let flipped = flip_coin(state, rng, owner);
             let f = frame(state);
             f.mode_end = f.pc + 1 + heads + tails;
             f.pc += 1 + if flipped { 0 } else { heads };
+            offer_reflip(state, before);
             continue;
         }
         if !is_choice(op) {
-            let stadium_owner = state.stadium.map(|(_, p)| p);
+            let (stadium_owner, events) = (state.stadium.map(|(_, p)| p), state.event_count);
             execute(state, rng, owner, op);
             if state.effects.is_empty() {
                 // `WinGame` cleared the frames.
@@ -954,6 +962,10 @@ pub(crate) fn run(state: &mut State, rng: &mut ChaCha8Rng) {
             // frames go on top, so the frame that discarded the Stadium has moved on first.
             if let (Op::DiscardStadium, Some(p)) = (op, stadium_owner) {
                 bench::enforce_bench_limits(state, p);
+            }
+            // A coin op logs only its coins: a new event means it flipped at least one.
+            if attack_damage::frame_coins(op) && state.event_count > events {
+                offer_reflip(state, before);
             }
         } else if options(state, f, op).is_empty() {
             if let Op::DiscardFromHand { count, .. } = op
@@ -993,6 +1005,38 @@ pub(crate) fn run(state: &mut State, rng: &mut ChaCha8Rng) {
     }
 }
 
+fn coin_start(f: &EffectFrame) -> CoinStart {
+    CoinStart {
+        pc: f.pc,
+        stopped: f.stopped,
+        bonus: f.bonus,
+        times: f.times,
+        mode_end: f.mode_end,
+    }
+}
+
+/// Backtrack Badge: right after a coin op of the top frame flipped coins, `before` being the frame
+/// from before that op. If the frame is an attack, its Pokémon (the owner's Active) is Colorless
+/// with a working Badge, and no Badge flipped again this turn, the owner answers `Yes` (flip those
+/// coins again, `apply`) or `Done`. The Confusion coin and an `AttackFlip` marker's coin come
+/// before the frame, so they are never asked about.
+fn offer_reflip(state: &mut State, before: CoinStart) {
+    let f = state.effects.last().expect("an effect is running");
+    let owner = f.owner;
+    let badge = state.players[owner].active.as_ref().is_some_and(|a| {
+        passive::tool_passive(state, a) == Some(Passive::ReflipAttackCoins)
+            && passive::types(a).contains(&EnergyType::Colorless)
+    });
+    if !is_attack(f) || !badge || state.flags.coins_reflipped {
+        return;
+    }
+    frame(state).reflip = Some(before);
+    state.pending.push(Pending {
+        player: owner,
+        decision: Decision::Effect,
+    });
+}
+
 /// Pushes a new frame for `source` at its first op, without running it.
 pub(crate) fn push_frame(state: &mut State, owner: usize, source: Source) {
     state.effects.push(EffectFrame {
@@ -1015,6 +1059,7 @@ pub(crate) fn push_frame(state: &mut State, owner: usize, source: Source) {
         ignore: None,
         mode_end: 0,
         may: false,
+        reflip: None,
     });
 }
 
@@ -1090,6 +1135,22 @@ pub(crate) fn offer(state: &mut State, owner: usize, source: Source) {
 pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
     let f = state.effects.last().expect("an effect is running");
     let (owner, source) = (f.owner, f.source);
+    if let Some(before) = f.reflip {
+        // Backtrack Badge: `Yes` puts the frame back before the coin op, which then flips again
+        // (no new question: the Badge is used for the turn); `Done` goes on.
+        let f = frame(state);
+        f.reflip = None;
+        if *action == Action::Yes {
+            f.pc = before.pc;
+            f.stopped = before.stopped;
+            f.bonus = before.bonus;
+            f.times = before.times;
+            f.mode_end = before.mode_end;
+            state.flags.coins_reflipped = true;
+        }
+        run(state, rng);
+        return;
+    }
     if f.offer {
         // `Done` declines; `Yes` uses the Ability (marks it used, then runs it).
         if *action == Action::Yes {
@@ -1235,7 +1296,7 @@ mod tests {
     use super::*;
     use crate::cards::EnergyType;
     use crate::effects::Cond;
-    use crate::state::Slot;
+    use crate::state::{Rotation, Slot};
     use crate::testing::{blank_state, energy, print};
     use rand::SeedableRng;
 
@@ -1340,6 +1401,32 @@ mod tests {
         deck::execute(&mut s, &mut rng, 0, Op::DiscardIntoDeck(Filter::Item));
         assert_eq!(s.players[0].discard, vec![vital]);
         assert_eq!(s.players[0].deck, vec![ball]);
+    }
+
+    /// No Colorless Pokémon prints a `FlipBranch` attack, so a Badge-holding Mega Kangaskhan ex runs
+    /// Lilligant's Bemusing Aroma here as a copied attack would: `Yes` puts back `pc` and
+    /// `mode_end`, and only the new coin's branch runs.
+    #[test]
+    fn backtrack_badge_reflips_a_flip_branch() {
+        let mut s = base();
+        let mut kangaskhan = mon("MEG", "104");
+        kangaskhan.tool = Some(print("PBL", "74"));
+        s.players[0].active = Some(kangaskhan);
+        s.forced_coins = [true, false].into();
+        let mut rng = ChaCha8Rng::seed_from_u64(0);
+        let aroma = Source::Attack {
+            card: print("BLK", "7"),
+            index: 0,
+        };
+        start(&mut s, &mut rng, 0, aroma);
+        assert_eq!(legal_actions(&s, 0), vec![Action::Yes, Action::Done]);
+        s.pending.pop();
+        apply(&mut s, &mut rng, &Action::Yes);
+        assert!(s.effects.is_empty() && s.flags.coins_reflipped);
+        // Tails: Confused, not the heads branch's Paralyzed and Poisoned.
+        let theirs = s.players[1].active.as_ref().unwrap();
+        assert_eq!(theirs.rotation, Some(Rotation::Confused));
+        assert!(!theirs.poisoned);
     }
 
     #[test]

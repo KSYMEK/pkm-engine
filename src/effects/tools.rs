@@ -1,7 +1,8 @@
 //! Pokémon Tool rules of the effect table. Keys are copied verbatim from data/cards.json.
 
 use super::{
-    Cond, Filter, Op, Passive, Table, Target, Trigger, Who, Zone, ability, add, passive_rule,
+    Cond, Dest, Filter, Op, Passive, Table, Target, Trigger, Who, Zone, ability, add, passive_rule,
+    search,
 };
 use crate::cards::EnergyType;
 use crate::state::Special;
@@ -267,5 +268,32 @@ pub(super) fn add_all(m: &mut Table) {
         "mega_rayquaza_cap_keeps_holder_prizes",
         "Mega Evolution ex Rule: When your Mega Evolution Pokémon ex is Knocked Out, your opponent takes 3 Prize cards.",
         passive_rule(Passive::NoEffect, vec![]),
+    );
+    // Amulet of Hope (the hook is `knockout::resolve_knockouts`)
+    add(
+        m,
+        "amulet_of_hope_searches_on_knock_out",
+        "If the Pokémon this card is attached to is Knocked Out by damage from an attack from your opponent's Pokémon, search your deck for up to 3 cards and put them into your hand. Then, shuffle your deck.",
+        ability(
+            Trigger::OnKnockedOut { active_only: false },
+            vec![
+                search(Zone::Deck, Filter::Any, 3, Dest::Hand),
+                Op::ShuffleDeck,
+            ],
+        ),
+    );
+    // Core Memory (the hook is `attack::attack_list`; Geobuster is a template)
+    add(
+        m,
+        "core_memory_gives_geobuster_to_mega_zygarde",
+        "The Mega Zygarde ex this card is attached to can use the attack on this card. (You still need the necessary Energy to use this attack.)",
+        passive_rule(Passive::ToolAttackFor("Mega Zygarde ex"), vec![]),
+    );
+    // Backtrack Badge (the hook is `effect::offer_reflip`)
+    add(
+        m,
+        "backtrack_badge_reflips_attack_coins",
+        "Once during your turn, after you flip any coins for an attack of the Colorless Pokémon this card is attached to, you may ignore all results of those coin flips and begin flipping those coins again.",
+        passive_rule(Passive::ReflipAttackCoins, vec![]),
     );
 }

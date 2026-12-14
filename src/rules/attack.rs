@@ -46,8 +46,9 @@ pub(super) fn legal_actions(state: &State, out: &mut Vec<Action>) {
 }
 
 /// The attacks `player`'s Active can use, as (card they are printed on, index there): those of its
-/// top card, then those of a working Tool that gives its attack (Mega Rayquaza Cap), then, with a
-/// working Relicanth, those of its previous Evolutions from the top down.
+/// top card, then those of a working Tool that gives its attack (Mega Rayquaza Cap, or Core Memory
+/// to its named holder), then, with a working Relicanth, those of its previous Evolutions from the
+/// top down.
 /// `Attack(n)` is entry `n`; at most `MAX_ATTACKS` (4, the action space) are offered. A card prints
 /// at most 2 attacks, so the Tool's always fits.
 // ponytail: a stack with more than 4 attacks loses the last ones; widen the action space then.
@@ -55,8 +56,13 @@ pub(crate) fn attack_list(state: &State, player: usize, active: &InPlay) -> Vec<
     let mut list: Vec<(CardId, u8)> = (0..active.top().attacks.len() as u8)
         .map(|i| (active.top_card(), i))
         .collect();
+    let gives = match passive::tool_passive(state, active) {
+        Some(Passive::ToolAttack) => true,
+        Some(Passive::ToolAttackFor(name)) => active.top().name == name,
+        _ => false,
+    };
     if let Some(tool) = active.tool
-        && passive::tool_passive(state, active) == Some(Passive::ToolAttack)
+        && gives
     {
         list.extend((0..card(tool).attacks.len() as u8).map(|i| (tool, i)));
     }

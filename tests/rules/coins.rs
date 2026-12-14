@@ -4,7 +4,9 @@ use crate::common::*;
 use pkm_engine::actions::Action;
 use pkm_engine::cards::EnergyType::{Darkness, Fighting, Fire, Grass, Psychic, Water};
 use pkm_engine::cards::{CardId, EnergyType};
+use pkm_engine::effects::PromptKind;
 use pkm_engine::game::Game;
+use pkm_engine::observe::effect_prompt;
 use pkm_engine::state::{Decision, EventKind, InPlay, Rotation, Slot, State};
 use pkm_engine::testing::{coin_seed, logged, print};
 
@@ -299,4 +301,110 @@ fn cinccino_ex_prevents_damage_on_heads() {
     assert!(logged(&game, EventKind::CoinFlip).is_empty());
     assert!(hits(&game, 1).is_empty());
     assert_eq!(damage_on(&game, 1, Slot::Active), 130);
+}
+
+fn badge() -> CardId {
+    print("PBL", "74")
+}
+
+/// `card` holding Backtrack Badge, with `n` Water attached, against Mega Kangaskhan ex.
+fn badged(card: CardId, n: usize) -> State {
+    let mut s = duel(card, &vec![Water; n]);
+    s.players[0].active.as_mut().unwrap().tool = Some(badge());
+    s
+}
+
+/// Plays attack `attack` with the coins forced to `coins` (true = heads).
+fn forced(s: &State, attack: u8, coins: &[bool]) -> Game {
+    let mut game = Game::from_state(s.clone(), 0);
+    game.force_coins(coins);
+    game.step(&Action::Attack(attack)).unwrap();
+    game
+}
+
+/// The open decision is Backtrack Badge's: flip those coins again (`Yes`) or not (`Done`).
+fn badge_asks(game: &Game) -> bool {
+    let prompt = effect_prompt(&game.state);
+    game.legal_actions() == [Action::Yes, Action::Done]
+        && prompt.is_some_and(|p| p.kind == PromptKind::UseAbility && p.source == badge())
+}
+
+fn flips(game: &Game) -> Vec<i16> {
+    let all = logged(game, EventKind::CoinFlip);
+    all.into_iter().map(|f| f.2).collect()
+}
+
+#[test]
+fn backtrack_badge_reflips_attack_coins() {
+    let combo = badged(kangaskhan(), 3);
+    // Rapid-Fire Combo (200 + 50 per heads until tails): heads, heads, tails asks before any
+    // damage; flipping again (heads, tails) counts from zero: 250, not 350.
+    let mut game = forced(&combo, 0, &[true, true, false, true, false]);
+    assert!(badge_asks(&game));
+    assert_eq!(game.state.decision_player(), 0);
+    assert!(hits(&game, 1).is_empty());
+    game.step(&Action::Yes).unwrap();
+    assert_eq!(flips(&game), [1, 1, 0, 1, 0]);
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 250)]);
+    // Once per turn: the new coins ask nothing, the turn is over.
+    assert_eq!((game.state.turn, game.state.current), (4, 1));
+    // A reflip with the same result, and `Done`: 250 either way.
+    let mut game = forced(&combo, 0, &[true, false, true, false]);
+    game.step(&Action::Yes).unwrap();
+    assert_eq!(flips(&game), [1, 0, 1, 0]);
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 250)]);
+    let mut game = forced(&combo, 0, &[true, false]);
+    game.step(&Action::Done).unwrap();
+    assert_eq!(flips(&game), [1, 0]);
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 250)]);
+
+    // The next turn of the holder asks again: their Mega Kangaskhan ex ends turn 4.
+    let mut game = forced(&combo, 0, &[true, false, false]);
+    game.step(&Action::Yes).unwrap();
+    game.step(&Action::EndTurn).unwrap();
+    game.force_coins(&[false]);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.state.turn, 5);
+    assert!(badge_asks(&game));
+
+    // A Confused holder: the Confusion coin (heads) is not the attack's; only the attack's coins
+    // flip again.
+    let mut s = combo.clone();
+    s.players[0].active.as_mut().unwrap().rotation = Some(Rotation::Confused);
+    let mut game = forced(&s, 0, &[true, true, false, false]);
+    assert!(badge_asks(&game));
+    game.step(&Action::Yes).unwrap();
+    assert_eq!(flips(&game), [1, 1, 0, 0]);
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 200)]);
+
+    // Zigzagoon's Surprise Attack: tails stops the attack; flipping again, heads does 30.
+    let mut game = forced(&badged(print("PFL", "81"), 1), 0, &[false, true]);
+    assert!(badge_asks(&game));
+    game.step(&Action::Yes).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 30)]);
+
+    // Mega Audino ex's Kaleidowaltz: 3 heads, then 1 heads: up to 2 Basic Energy (the new count).
+    let mut game = forced(&badged(print("ASC", "172"), 1), 0, &[true; 3]);
+    assert!(badge_asks(&game));
+    game.force_coins(&[false, true, false]);
+    game.step(&Action::Yes).unwrap();
+    for _ in 0..2 {
+        game.step(&Action::ChooseCard(water())).unwrap();
+        game.step(&mine(Slot::Active)).unwrap();
+    }
+    assert_eq!((game.state.turn, game.state.current), (4, 1));
+    assert_eq!(
+        game.state.players[0].active.as_ref().unwrap().energy.len(),
+        3
+    );
+
+    // Not asked: a holder that isn't Colorless (Azumarill's Play Rough), or under Jamming Tower.
+    let game = forced(&badged(print("TEF", "65"), 1), 0, &[true]);
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 60)]);
+    assert_eq!(game.state.turn, 4);
+    let mut s = combo.clone();
+    s.stadium = Some((print("TWM", "153"), 1));
+    let game = forced(&s, 0, &[true, false]);
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 250)]);
+    assert_eq!(game.state.turn, 4);
 }
