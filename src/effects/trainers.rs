@@ -330,7 +330,7 @@ pub(super) fn add_all(m: &mut Table) {
                 up_to: false,
             },
             Op::ShuffleDeck,
-            Op::HeldToDeckTopChosen,
+            Op::HeldBackInOrder(Who::Me),
         ]),
     );
     // Wondrous Patch
@@ -1744,7 +1744,7 @@ pub(super) fn add_all(m: &mut Table) {
             Op::Require(Cond::DeckNotEmpty),
             Op::LookTop(3),
             Op::ChooseMode(2),
-            Op::HeldToDeckTopChosen,
+            Op::HeldBackInOrder(Who::Me),
             Op::HeldToDeckBottom,
         ]),
     );
@@ -1998,7 +1998,7 @@ pub(super) fn add_all(m: &mut Table) {
                 max: 5,
                 dest: Dest::Discard,
             },
-            Op::HeldToDeckTopChosen,
+            Op::HeldBackInOrder(Who::Me),
         ]),
     );
     // Chill Teaser Toy

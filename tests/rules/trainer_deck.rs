@@ -137,8 +137,8 @@ fn ciphermaniac_puts_two_chosen_cards_on_top() {
     game.step(&Action::ChooseCard(ultra_ball())).unwrap();
     assert_eq!(game.state.cards_of(0).len(), before); // the held card is counted
     game.step(&Action::ChooseCard(slowpoke())).unwrap();
-    // Ordering: Ultra Ball first, so Slowpoke ends on top.
-    game.step(&Action::ChooseCard(ultra_ball())).unwrap();
+    // Ordering: Slowpoke first, so it ends on top.
+    game.step(&Action::ChooseCard(slowpoke())).unwrap();
     let deck = &game.state.players[0].deck;
     assert_eq!(
         (deck.len(), deck[4], deck[3]),
@@ -789,13 +789,13 @@ fn deduction_kit_orders_the_top_three_or_puts_them_under() {
         vec![Action::ChooseNumber(0), Action::ChooseNumber(1)]
     );
     game.step(&Action::ChooseNumber(0)).unwrap();
-    // The look order from the top is Water, Froakie, Charmander; I put them back as
-    // Charmander, Water, then Froakie (the last card, placed without asking) on top.
+    // The look order from the top is Water, Froakie, Charmander; I put them back as Froakie
+    // (the first chosen, on top), Water, then Charmander (the last card, placed without asking).
     assert_eq!(
         trainer_options(&game),
         (sorted(vec![water(), froakie(), charmander()]), false)
     );
-    game.step(&Action::ChooseCard(charmander())).unwrap();
+    game.step(&Action::ChooseCard(froakie())).unwrap();
     game.step(&Action::ChooseCard(water())).unwrap();
     assert!(in_main(&game));
     let deck = &game.state.players[0].deck;
@@ -880,9 +880,10 @@ fn raifort_discards_some_of_the_top_five_and_reorders_the_rest() {
     game.step(&Action::ChooseCard(fire)).unwrap();
     game.step(&Action::ChooseCard(froakie())).unwrap();
     game.step(&Action::Done).unwrap();
-    // The other three go back on top in my order: Ultra Ball, then Charmander, Slowpoke last (the top).
+    // The other three go back on top in my order: Slowpoke first (the top), then Charmander,
+    // Ultra Ball last.
     assert_eq!(trainer_options(&game).0.len(), 3);
-    game.step(&Action::ChooseCard(ultra_ball())).unwrap();
+    game.step(&Action::ChooseCard(slowpoke())).unwrap();
     game.step(&Action::ChooseCard(charmander())).unwrap();
     assert!(in_main(&game));
     let me = &game.state.players[0];
@@ -900,8 +901,8 @@ fn raifort_discards_some_of_the_top_five_and_reorders_the_rest() {
     let mut game = Game::from_state(s.clone(), 1);
     play_trainer(&mut game, raifort());
     game.step(&Action::Done).unwrap();
-    // Choosing from the bottom up restores the old order (Fire, the last card, goes on top).
-    for c in [charmander(), froakie(), slowpoke(), ultra_ball()] {
+    // Choosing from the top down restores the old order (Charmander, the last card, goes under).
+    for c in [fire, ultra_ball(), slowpoke(), froakie()] {
         game.step(&Action::ChooseCard(c)).unwrap();
     }
     assert!(in_main(&game));

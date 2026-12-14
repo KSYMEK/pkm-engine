@@ -544,7 +544,7 @@ fn geonavigation_takes_up_to_two_stadiums() {
 
 #[test]
 fn time_manipulation_puts_two_chosen_cards_on_top_known_to_the_owner() {
-    // Dialga SSP 135: 2 cards, shuffle, back on top in pick order (the last picked is the top).
+    // Dialga SSP 135: 2 cards, shuffle, back on top in an order of my choice.
     let dialga = print("SSP", "135");
     let cards = vec![water(), froakie(), charmander(), ultra_ball(), water()];
     let s = with_deck(dialga, cards);
@@ -562,8 +562,8 @@ fn time_manipulation_puts_two_chosen_cards_on_top_known_to_the_owner() {
     // The held card is still counted.
     assert_eq!(game.state.cards_of(0).len(), before);
     pick(&mut game, froakie());
-    // Put back in an order of my choice: the first chosen goes down, the last card on top.
-    pick(&mut game, ultra_ball());
+    // Put back in an order of my choice: the first chosen goes on top, the last card under it.
+    pick(&mut game, froakie());
     let deck = &game.state.players[0].deck;
     assert_eq!(deck.len(), 5);
     assert_eq!((deck[4], deck[3]), (froakie(), ultra_ball()));

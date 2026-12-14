@@ -1180,7 +1180,7 @@ pub(super) fn add_all(m: &mut Table) {
             Op::AttackDamage,
             search(Zone::Deck, Filter::Any, 2, Dest::Held),
             Op::ShuffleDeck,
-            Op::HeldToDeckTopChosen,
+            Op::HeldBackInOrder(Who::Me),
         ]),
     );
     // Dialga: Reversed Clock

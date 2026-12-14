@@ -215,10 +215,10 @@ fn ciphermaniac_top_cards_are_private_to_their_owner() {
     assert_eq!(game.observe(1).choices, [0; 64]);
     game.step(&Action::ChooseCard(ultra_ball)).unwrap();
     game.step(&Action::ChooseCard(froakie())).unwrap();
-    // Ordering: Ultra Ball first, so Froakie ends on top (known only to its owner).
-    game.step(&Action::ChooseCard(ultra_ball)).unwrap();
+    // Ordering: Froakie first, so it ends on top (known only to its owner).
+    game.step(&Action::ChooseCard(froakie())).unwrap();
 
-    // Oldest to newest: the first pick, then the second (the top card).
+    // Oldest to newest: the first card put back (the top card), then the one under it.
     let reveal = EventKind::Reveal as i32 + 1;
     let rows = |player: usize| -> Vec<[i32; 4]> {
         let obs = game.observe(player);
@@ -231,8 +231,8 @@ fn ciphermaniac_top_cards_are_private_to_their_owner() {
     assert_eq!(
         rows(0),
         vec![
-            [reveal, 0, token(ultra_ball), 0],
-            [reveal, 0, token(froakie()), 0]
+            [reveal, 0, token(froakie()), 0],
+            [reveal, 0, token(ultra_ball), 0]
         ]
     );
     assert!(rows(1).is_empty());
@@ -257,7 +257,7 @@ fn deduction_kit_ordering_is_private_to_its_owner() {
     assert_eq!(game.observe(1).choices, [0; 64]);
     game.step(&Action::ChooseCard(froakie())).unwrap();
 
-    // Water (top) and Charmander are left: Froakie went down first, the last card is placed.
+    // Froakie went on top first (the first card chosen is the top); Water and Charmander are left.
     let reveal = EventKind::Reveal as i32 + 1;
     let rows = |player: usize| -> Vec<[i32; 4]> {
         let obs = game.observe(player);

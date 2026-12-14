@@ -380,8 +380,8 @@ fn codebreaking(x: CardId, y: CardId) -> Game {
     game.step(&Action::PlayTrainer(ciphermaniac())).unwrap();
     game.step(&Action::ChooseCard(x)).unwrap();
     game.step(&Action::ChooseCard(y)).unwrap();
-    // Ordering: x first, so y ends on top.
-    game.step(&Action::ChooseCard(x)).unwrap();
+    // Ordering: y first, so it ends on top.
+    game.step(&Action::ChooseCard(y)).unwrap();
     game
 }
 
