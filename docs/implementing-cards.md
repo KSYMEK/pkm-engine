@@ -168,9 +168,15 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   there, so an attack that "isn't affected by any effects on your opponent's Active" skips every one.
   A new defender-side source is an arm in `damage_taken`, plus one case in
   `ignore_defender_effects_skips_every_defender_source`.
-- **Shields.** Does an attack effect or an Ability reach a Pokémon: `damage::shielded` (it asks
-  `effect::blocked`, e.g. Mist Energy). Damage counters put on the Bench by an effect:
-  `effect::counters_blocked` (Battle Cage). Never test these conditions inline in an op.
+- **Shields.** An op asks `blocked` / `reachable` (`src/rules/effect/targets.rs`) whether its effect
+  reaches a Pokémon; `blocked` picks the check from the frame's source. Attack and Ability effects:
+  `damage::shielded` (Mist Energy, Bench shields, `PreventEffectsAndAbilities`, and
+  `passive::effects_prevented` for Carracosta, Milotic ex and Mega Clefable ex). Trainer effects:
+  `passive::trainer_effects_prevented` (Cetitan ex, Fraxure, Antique Sail Fossil stop the opponent's
+  Supporters, some also their Items), so a Trainer op on the opponent's Pokémon goes through
+  `blocked` / `reachable` too. Damage counters put by an effect: `counters_blocked` (shields and
+  Battle Cage). A new shield is an arm in one of these checks; never test a shield inline in an op.
+  A Trainer's or an Ability's gust that switches nothing in ends its effect (section 13).
 - **Reactions.** Damage reactions (Spiky Energy, Shell Spikes-like Abilities) run from `damage::react`
   after the damage step. "The Attacking Pokémon" is found by `effect::attacker_slot` through
   `InPlay.attacked_turn`, so it still resolves after the attacker switched to the Bench. Use
@@ -179,7 +185,8 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   (step 4, first, only when d > 0, skipped by `Ignore::DefenderEffects`), `PreventDamageUpTo` (Harden:
   the threshold is compared to the damage after attacker effects + Weakness + Resistance, AFTER every
   other defender-side increase and reduction: TakesMore/TakesLess markers, Abilities, Stadium, Tool
-  incl. Berries; it is the LAST check in `damage_taken`, and a prevented hit uses up no Berry).
+  incl. Berries; a prevented hit uses up no Berry). Drednaw's `PreventDamageAtLeast` ("N or more")
+  compares the same final damage and is the one check after Harden, the last in `damage_taken`.
   Retaliate counters resolve after the attack (`damage::react` queues `Source::Retaliate`, like Rocky
   Helmet), so a later heal of the attacker comes first. Columns 24 / 28 and `Marker` values 5 / 9
   carry them.
@@ -280,7 +287,7 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   (checked where `Retreat` is listed; not observed). `Op::NamedExtraPrize` sets `TurnFlags::named_extra_prize`
   (read by `knockout::prizes_for` beside `tera_extra_prize`). `Passive::StadiumReplaces` (Ange Floette) changes
   the Stadium play rule in `turn::can_play_trainer` and adds HP in `passive::max_hp`; `Passive::ConfusionStaysOnEvolve`
-  (Dizzying Valley) is read by `passive::keeps_confusion` where evolving and devolving end the conditions.
+  (Dizzying Valley) is read by `passive::keeps_confusion` in `turn::end_conditions_on_stage_change`.
 - **Torment.** `Op::LockOppAttack` asks the attacker (kind 25, answered with `Attack(i)`, public); the marker
   `CantUseAttack` ends when that Pokémon leaves the Active Spot or evolves. A shield (Mist Energy) skips the question.
 - **An attack's own "can't be used".** `Op::CantUseIf(conds)` runs as nothing; `attack::blocker` (and a copy's
@@ -303,8 +310,12 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   attack frame (`attack_damage::frame_coins`, `FlipBranch`); `Yes` puts back the frame's `CoinStart` (pc, stopped,
   bonus, times, mode_end) and flips again, once per turn (`TurnFlags::coins_reflipped`, not observed).
 - **Evolving.** Every evolution (Evolve action, Rare Candy, from the deck) goes through
-  `turn::evolve`; it clears conditions and attack-effect markers (`InPlay::end_attack_effects`) and offers
-  `OnEvolveFromHand` Abilities.
+  `turn::evolve`; it clears conditions and attack-effect markers and offers `OnEvolveFromHand` Abilities.
+- **What ends on an evolve or devolve.** Every evolve and devolve path (`turn::evolve`, `Op::Devolve`,
+  `Op::DevolveOpp`, and any new devolve op) calls `turn::end_conditions_on_stage_change` once its top
+  card changed, never `InPlay::clear_conditions` or `end_attack_effects` itself: Special Conditions end,
+  evolving keeps a Trainer's protection (`SafeFromEx`), devolving ends every marker, and a Confused
+  Pokémon stays Confused under Dizzying Valley.
 - **Moving damage counters.** `Op::MoveCounters` does nothing, and a card whose only effect it is cannot be
   played, while an Ability with `Passive::CountersCantMove` (Patrat) is in play; the check is
   `passive::counters_cant_move`, called from the counters executor and from playability.
@@ -353,13 +364,17 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
 - Pokémon Checkup is between turns. Magma Surge puts +3 counters together with the Burn counters, before the flip;
   two Magmortars stack. Good Sleep heals before the Checkup KO check.
 - Gwynn needs at least 1 discard.
-- Harden is checked last, on the final damage. Retaliate counters land after the attack. Recoil ("also does N
+- Harden is checked on the final damage, then Drednaw's "N or more", last. Retaliate counters land after the attack. Recoil ("also does N
   damage to itself") comes AFTER the damage to the opponent; KOs resolve together.
 - "Search your deck for … and attach them to your Benched Pokémon in any way you like. Then, shuffle your deck."
   with an empty Bench does nothing and does not shuffle (`StopUnless(HasTarget(MyBench))` first, like "to 1 of
   your Benched Pokémon").
 - King's Order (Kingdra ex) puts any Water Pokémon, Evolutions too, onto the Bench (the text does not say Basic).
 - A gust from an attack is stopped by an effect shield on the Active; damage-only protection does not stop it.
+- A gust from a Trainer or an Ability that switches nothing in (the Active or every Benched target is
+  shielded) ends that effect: its "If you do" and "the new Active Pokémon" steps don't run (Lisia's Appeal,
+  Prime Catcher, Florges). The card is still played, or the Ability used. An attack's gust goes on, so its
+  damage hits the Active that stays. The rule lives in `effect::run`, for every gust op.
 - Psyduck's Damp switches off every Ability whose program Knocks Out its own Pokémon, for both players, as long as
   a Psyduck with a working Damp is in play.
 - Cursed Blast is a Knock Out by an effect, not by attack damage: normal Prize cards, no Briar, Unown or "was hit

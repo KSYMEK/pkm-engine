@@ -2133,6 +2133,18 @@ fn florges_gusts_and_confuses_the_new_active_on_heads() {
     assert_eq!(opp.active.as_ref().unwrap().top_card(), shuppet());
     assert_eq!(opp.active.as_ref().unwrap().rotation, None);
     assert!(opp.bench.iter().all(|m| m.rotation.is_none()));
+
+    // Their only Benched Pokémon is out of reach of Abilities (Mega Clefable ex): nothing is
+    // switched in, so the Active that stays is not Confused.
+    let s = board(vec![InPlay::new(print("POR", "31"), 0)]);
+    let heads = coin_seed(&s, &use_ability(Slot::Bench(0)), true);
+    let mut game = Game::from_state(s, heads);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    assert!(in_main(&game));
+    assert!(logged(&game, EventKind::Switch).is_empty());
+    let active = game.state.players[1].active.as_ref().unwrap();
+    assert_eq!(active.top_card(), charmander());
+    assert_eq!(active.rotation, None);
 }
 
 #[test]

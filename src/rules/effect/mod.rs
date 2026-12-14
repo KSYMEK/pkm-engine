@@ -27,7 +27,10 @@ use super::knockout::resolve_knockouts;
 use super::marker::{self, now};
 use super::passive;
 use super::setup::{draw, remove_from_hand};
-use super::turn::{evolve, evolves_onto, put_on_bench, stadium_to_discard, swap_active};
+use super::turn::{
+    end_conditions_on_stage_change, evolve, evolves_onto, put_on_bench, stadium_to_discard,
+    swap_active,
+};
 use super::{PRIZE_COUNT, bench, shuffle};
 use crate::actions::{Action, Side};
 use crate::cards::{CardId, EnergyType, Stage, Supertype, basics_of, card, provides};
@@ -1036,6 +1039,14 @@ pub(crate) fn run(state: &mut State, rng: &mut ChaCha8Rng) {
                 deck::put_last_held_on_top(state, owner);
             } else if matches!(op, Op::MayShuffleEnergyThis(_)) {
                 // Too few Energy to pay: the rest of the attack does not happen.
+                frame(state).stopped = true;
+            } else if matches!(op, Op::Gust | Op::GustBasic | Op::GustHpAtMost(_))
+                && f.count == 0
+                && !is_attack(f)
+            {
+                // A gust of a Trainer or an Ability that switched nothing in (every target
+                // shielded) ends the effect: "If you do" and "the new Active" steps don't run. An
+                // attack goes on: its damage still hits the Active.
                 frame(state).stopped = true;
             }
             next_op(state);

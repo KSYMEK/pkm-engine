@@ -683,6 +683,16 @@ fn gust_is_stopped_by_a_protected_active_and_skips_a_protected_bench_target() {
     game.step(&Action::Attack(0)).unwrap();
     assert!(logged(&game, EventKind::Switch).is_empty());
     assert_eq!(game.state.turn, 4);
+    // An attack goes on when its gust moves nothing: Mawile's Invite and Strike, with only a
+    // Benched Poltchageist, hits the Active that stays.
+    let mawile = with_energy(print("TEF", "112"), &[Metal, Metal]);
+    let mut s = setup(mawile, InPlay::new(froakie(), 0));
+    s.players[1].bench = vec![InPlay::new(poltchageist(), 0)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert!(logged(&game, EventKind::Switch).is_empty());
+    assert_eq!(hits(&game, 1), vec![(Some(froakie()), 30)]);
+    assert_eq!(game.state.turn, 4);
 }
 
 #[test]

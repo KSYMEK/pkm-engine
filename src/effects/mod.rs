@@ -148,8 +148,8 @@ pub enum Target {
     MyAnyOfEither(EnergyType, EnergyType),
     /// The owner's Pokémon (Active or Bench) with this subtype ("Future", "Tera").
     MySubtype(&'static str),
-    /// The owner's Pokémon (Active or Bench) whose name starts with one of the two names
-    /// (Magmortar's Buddy Boost).
+    /// The owner's Pokémon (Active or Bench) whose name is exactly one of the two names, so
+    /// "Electivire ex" is not "Electivire" (Magmortar's Buddy Boost).
     MyNamedEither(&'static str, &'static str),
     /// The owner's Evolution Pokémon (Stage 1 or Stage 2; Active or Bench; Dachsbun ex).
     MyEvolution,

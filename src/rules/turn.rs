@@ -153,25 +153,19 @@ pub(crate) fn evolves_onto(c: CardId, mon: &InPlay) -> bool {
 /// The one path for evolving (the Evolve action, Rare Candy, effects that evolve from the deck):
 /// `c` goes on top of the Pokémon at (`player`, `slot`), which keeps its damage, Energy and Tool,
 /// counts as put into play this turn, has fresh Abilities and loses its Special Conditions and
-/// attack effects (`InPlay::end_attack_effects`); an Evolve event. `from_hand` offers the `OnEvolveFromHand` Abilities of `c` (unless
+/// attack effects (`end_conditions_on_stage_change`); an Evolve event. `from_hand` offers the `OnEvolveFromHand` Abilities of `c` (unless
 /// the lower HP knocks it out). Knockouts are the caller's: the Evolve action resolves them at
 /// once, an effect at the end of its frame.
 pub(crate) fn evolve(state: &mut State, player: usize, slot: Slot, c: CardId, from_hand: bool) {
     let turn = state.turn;
-    // Dizzying Valley: a Confused Pokémon stays Confused.
-    let keeps = passive::keeps_confusion(state);
     let mon = state.players[player]
         .slot_mut(slot)
         .expect("evolves a Pokémon in play");
-    let confused = keeps && mon.rotation == Some(Rotation::Confused);
     mon.cards.push(c);
     mon.turn_played = turn;
     // A new card: its Abilities have not been used yet this turn.
     mon.ability_used_turn = [0; 2];
-    mon.end_attack_effects();
-    if confused {
-        mon.rotation = Some(Rotation::Confused);
-    }
+    end_conditions_on_stage_change(state, player, slot, false);
     push_event(state, public_event(EventKind::Evolve, player, Some(c), 0));
     if from_hand {
         counters_on_evolve(state, player, slot);
@@ -179,6 +173,31 @@ pub(crate) fn evolve(state: &mut State, player: usize, slot: Slot, c: CardId, fr
     let mon = state.players[player].slot(slot).expect("just evolved");
     if from_hand && !passive::knocked_out(state, mon) {
         offer_abilities(state, player, slot, c, true);
+    }
+}
+
+/// The one path for what ends when the Pokémon at (`player`, `slot`) evolves or devolves (its top
+/// card already changed): its Special Conditions, and its markers. Evolving keeps a Trainer's
+/// protection (`InPlay::end_attack_effects`); devolving (`devolve`) ends every marker
+/// (`InPlay::clear_conditions`). Under Dizzying Valley (`passive::keeps_confusion`) a Confused
+/// Pokémon stays Confused. Every evolve and devolve path calls this instead of clearing the
+/// conditions itself.
+pub(crate) fn end_conditions_on_stage_change(
+    state: &mut State,
+    player: usize,
+    slot: Slot,
+    devolve: bool,
+) {
+    let keeps = passive::keeps_confusion(state);
+    let mon = state.players[player].slot_mut(slot).expect("in play");
+    let confused = keeps && mon.rotation == Some(Rotation::Confused);
+    if devolve {
+        mon.clear_conditions();
+    } else {
+        mon.end_attack_effects();
+    }
+    if confused {
+        mon.rotation = Some(Rotation::Confused);
     }
 }
 

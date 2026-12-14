@@ -184,10 +184,13 @@ pub(crate) fn attack_name(state: &State) -> Option<&'static str> {
 }
 
 /// Is the Pokémon at (`player`, `slot`) shielded from the effects of player `by`'s attack
-/// (`ability == false`) or Ability (`ability == true`)? Damage is not an effect, and Trainers are
-/// never stopped. An attack's effects are stopped by a `PreventEffects` marker, Ability or attached
-/// Special Energy, by a `SafeFromEx` marker (against a Pokémon ex's attack), and on the Bench by Bench shields; an Ability's only by
-/// `PreventEffectsAndAbilities`.
+/// (`ability == false`) or Ability (`ability == true`)? Damage is not an effect. Both kinds are
+/// stopped by `PreventEffectsAndAbilities` and by the Abilities `passive::effects_prevented`
+/// checks (Carracosta and Milotic ex against attacks, Mega Clefable ex against Abilities). An
+/// attack's effects are also stopped by a `PreventEffects` marker, Ability or attached Special
+/// Energy, by a `SafeFromEx` marker (against a Pokémon ex's attack), and on the Bench by Bench
+/// shields. A Trainer's effects are not checked here: `blocked` (`effect/targets.rs`) asks
+/// `passive::trainer_effects_prevented` for them.
 pub(crate) fn shielded(state: &State, by: usize, player: usize, slot: Slot, ability: bool) -> bool {
     let Some(mon) = state.players[player].slot(slot) else {
         return false;

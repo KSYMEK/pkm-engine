@@ -277,7 +277,8 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             }
             Some(_) => Vec::new(),
         },
-        // A Pokémon with a matching Energy card, then one of them (a Trainer: nothing shields it).
+        // A Pokémon with a matching Energy card that the effect reaches (a Trainer shield such as
+        // Fraxure's keeps it out), then one of those cards.
         Op::EnergyToHandFrom(t, filter) => match energy_owner(state, f, t) {
             None => slot_actions(reachable(
                 state,

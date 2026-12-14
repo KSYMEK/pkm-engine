@@ -8,9 +8,9 @@ use rand_chacha::ChaCha8Rng;
 use super::super::knockout::take_prize;
 use super::{
     EffectFrame, attack_name, attacker_slot, bench, blocked, choose, discard_tool, distinct,
-    draw_cards, fits, frame, heal, marker, next_op, passive, public_event, push_event, reachable,
-    removable_cards, shuffle_deck, side_player, slot_actions, stadium_to_discard, swap_active,
-    take, target_slots, this_slot,
+    draw_cards, end_conditions_on_stage_change, fits, frame, heal, marker, next_op, passive,
+    public_event, push_event, reachable, removable_cards, shuffle_deck, side_player, slot_actions,
+    stadium_to_discard, swap_active, take, target_slots, this_slot,
 };
 use crate::actions::{Action, Side};
 use crate::cards::{CardId, card};
@@ -220,19 +220,13 @@ fn devolve_opp(state: &mut State, rng: &mut ChaCha8Rng, owner: usize) {
             evolved && !blocked(state, f, opp, slot)
         })
         .collect();
-    let keeps = passive::keeps_confusion(state);
     for &slot in &slots {
         let mon = state.players[opp].slot_mut(slot).expect("in play");
         let top = mon.cards.pop().expect("an evolved Pokémon");
         // A different top card: its Abilities have not been used yet this turn.
         mon.ability_used_turn = [0; 2];
-        // Dizzying Valley: Confusion stays.
-        let confused = keeps && mon.rotation == Some(Rotation::Confused);
-        mon.clear_conditions();
-        if confused {
-            mon.rotation = Some(Rotation::Confused);
-        }
         state.players[opp].deck.push(top);
+        end_conditions_on_stage_change(state, opp, slot, true);
     }
     if !slots.is_empty() {
         shuffle_deck(state, rng, opp);
