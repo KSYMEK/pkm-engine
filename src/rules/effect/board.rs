@@ -59,9 +59,13 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             slot_actions(target_slots(state, f.owner, Target::MyBench, |_| true))
         }
         // Any Pokémon of the target the attack's effects reach.
-        Op::ShuffleOppIntoDeck(t) | Op::KnockOutChosen(t) if f.count == 0 => {
+        Op::ShuffleOppIntoDeck(t) if f.count == 0 => {
             let slots = target_slots(state, f.owner, t, |_| true);
             slot_actions(reachable(state, f, slots))
+        }
+        // A forced choice: every Pokémon of the target, a shielded one too (it then stays).
+        Op::KnockOutChosen(t) if f.count == 0 => {
+            slot_actions(target_slots(state, f.owner, t, |_| true))
         }
         // The Benched Pokémon not chosen yet. A Bench of `n` or fewer: nothing to choose.
         Op::KeepOppBench(n) if f.chosen.len() < n as usize => {
@@ -770,12 +774,16 @@ pub(super) fn apply(
         }
         (Op::KnockOutChosen(_), Action::ChooseSlot { side, slot }) => {
             // Like `Op::KnockOut`: damage equal to its max HP; the Knock Out resolves after the frame.
+            // A shielded Pokémon stays.
             let p = side_player(*side, owner);
             let mon = state.players[p]
                 .slot(*slot)
                 .expect("the chosen Pokémon is in play");
             let hp = passive::max_hp(state, mon);
-            state.players[p].slot_mut(*slot).expect("in play").damage = hp;
+            let f = state.effects.last().expect("an effect is running");
+            if !blocked(state, f, p, *slot) {
+                state.players[p].slot_mut(*slot).expect("in play").damage = hp;
+            }
             next_op(state);
         }
         (Op::KeepOppBench(n), Action::ChooseSlot { slot, .. }) => {

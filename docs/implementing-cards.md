@@ -620,8 +620,9 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   working Ability. They are an Ability's counters: Battle Cage stops them on the Bench.
 - Bring Down compares the HP left (max HP minus damage) of every Pokémon in play but the attacker, both players';
   on a tie the attacker's owner chooses. A Pokémon with 0 HP left still counts. The least HP left is found
-  before the shields: a shielded one among them can't be chosen, and when all of them are shielded nothing is
-  Knocked Out. It is a Knock Out by an effect: a normal Prize card, no "damage from an attack" effects.
+  before the shields, and the choice is forced: a shielded one among them can be chosen, and then nothing is
+  Knocked Out (ruling 2222). Every `KnockOutChosen` (Swinging Sphene, Euclase, Tri Kinesis) offers shielded
+  Pokémon the same way. It is a Knock Out by an effect: a normal Prize card, no "damage from an attack" effects.
 - Spiteful Swirl puts its counters after the attack, once per Spiritomb with a working Ability, only when the
   owner's Active is Darkness. Spiritual End needs 13 or more "Hide 'n' Sneak" Pokémon in the owner's discard pile
   and is an effect, not damage (an effect shield blocks it).

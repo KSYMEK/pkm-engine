@@ -782,15 +782,23 @@ fn euclase_knocks_out_a_chosen_pokemon_with_exactly_6_damage_counters() {
     assert!(game.state.players[1].active.is_none());
     assert_eq!(game.state.players[1].bench.len(), 3);
 
-    // An effect shield (Mist Energy) leaves a Pokémon out of the options.
+    // An effect shield (Mist Energy) leaves a Pokémon a choice (a forced one), but choosing it
+    // Knocks Out nothing.
     let mut shielded = s.clone();
     shielded.players[1].bench[1].energy = vec![mist()];
     let mut game = Game::from_state(shielded, 1);
     game.step(&Action::Attack(1)).unwrap();
     assert_eq!(
         game.legal_actions(),
-        vec![choose_slot(Side::Theirs, Slot::Active)]
+        vec![
+            choose_slot(Side::Theirs, Slot::Active),
+            choose_slot(Side::Theirs, Slot::Bench(1))
+        ]
     );
+    game.step(&choose_slot(Side::Theirs, Slot::Bench(1)))
+        .unwrap();
+    assert_eq!(kos(&game), 0);
+    assert_eq!(game.state.players[1].bench.len(), 3);
 
     // No Pokémon with exactly 6 counters: nothing is asked and nothing happens.
     let mut none = s;
@@ -1084,11 +1092,59 @@ fn bring_down_knocks_out_the_pokemon_with_the_least_hp_remaining() {
     let game = attack(board(20, 30), 0);
     assert_eq!(game.legal_actions(), vec![theirs(Slot::Bench(0))]);
 
-    // The Pokémon with the least HP is out of reach of the effect (Mist Energy): no Knock Out.
+    // The Pokémon with the least HP is out of reach of the effect (Mist Energy): it is still the
+    // one to choose, and nothing is Knocked Out.
     let mut s = board(20, 30);
     s.players[1].bench[0].energy = vec![print("TEF", "161")];
-    let game = attack(s, 0);
+    let mut game = attack(s, 0);
+    assert_eq!(game.legal_actions(), vec![theirs(Slot::Bench(0))]);
+    game.step(&theirs(Slot::Bench(0))).unwrap();
     assert_eq!(kos(&game), 0);
+    assert_eq!(game.state.turn, 4);
+}
+
+/// "Knock Out 1 of ..." is a forced choice: a shielded Pokémon stays a choice, and choosing it
+/// Knocks Out nothing (ruling 2222: the Mist Energy one "would still be chosen").
+#[test]
+fn a_forced_knock_out_choice_keeps_shielded_pokemon() {
+    let misty = |damage: u16| {
+        let mut m = mon(froakie());
+        m.damage = damage;
+        m.energy = vec![mist()];
+        m
+    };
+    // Bring Down: my Benched Froakie and their Benched Froakie with Mist Energy tie for the least
+    // HP left. The attacker may choose theirs, and nothing is Knocked Out.
+    let mut inteleon = with_energy(print("MEG", "41"), &[Water]);
+    inteleon.damage = 140;
+    let mut s = setup(inteleon, mon(dragapult()));
+    let mut mine_hurt = mon(froakie());
+    mine_hurt.damage = 30;
+    s.players[0].bench = vec![mine_hurt];
+    s.players[1].bench = vec![misty(30)];
+    let mut game = attack(s, 0);
+    let both = game.legal_actions();
+    assert!(both.contains(&mine(Slot::Bench(0))) && both.contains(&theirs(Slot::Bench(0))));
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    assert_eq!(kos(&game), 0);
+    assert_eq!(game.state.players[0].bench.len(), 1);
+    assert_eq!(game.state.players[1].bench.len(), 1);
+    assert_eq!(game.state.turn, 4);
+
+    // Swinging Sphene's tails: every Benched Basic Pokémon, the Mist Energy one too.
+    let sphene = with_energy(print("SSP", "133"), &[Grass, Water, Fighting]);
+    let mut s = setup(sphene, mon(charmander()));
+    s.players[1].bench = vec![misty(0), mon(froakie())];
+    let tails = coin_seed(&s, &Action::Attack(1), false);
+    let mut game = Game::from_state(s, tails);
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(
+        game.legal_actions(),
+        vec![theirs(Slot::Bench(0)), theirs(Slot::Bench(1))]
+    );
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    assert_eq!(kos(&game), 0);
+    assert_eq!(game.state.players[1].bench.len(), 2);
     assert_eq!(game.state.turn, 4);
 }
 
@@ -1258,10 +1314,17 @@ fn tri_kinesis_knocks_out_one_of_their_pokemon_on_three_heads() {
     assert_eq!(kos(&game), 0);
     assert_eq!(game.state.turn, 4);
 
-    // A Pokémon the attack's effects don't reach (Mist Energy) is not offered.
+    // A Pokémon the attack's effects don't reach (Mist Energy) is still offered, but choosing it
+    // Knocks Out nothing.
     let mut shielded = s.clone();
     shielded.players[1].bench[0].energy = vec![mist()];
     let mut game = Game::from_state(shielded, seed_all);
     game.step(&Action::Attack(0)).unwrap();
-    assert_eq!(game.legal_actions(), vec![theirs(Slot::Active)]);
+    assert_eq!(
+        game.legal_actions(),
+        vec![theirs(Slot::Active), theirs(Slot::Bench(0))]
+    );
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    assert_eq!(kos(&game), 0);
+    assert_eq!(game.state.turn, 4);
 }
