@@ -4,6 +4,7 @@
 use pkm_engine::actions::Action;
 use pkm_engine::cards::{CardId, EnergyType};
 use pkm_engine::game::Game;
+use pkm_engine::observe::token;
 use pkm_engine::state::{EventKind, InPlay, Slot};
 use pkm_engine::testing::{energy, in_main, logged, print};
 
@@ -136,6 +137,8 @@ fn ciphermaniac_puts_two_chosen_cards_on_top() {
     game.step(&Action::ChooseCard(ultra_ball())).unwrap();
     assert_eq!(game.state.cards_of(0).len(), before); // the held card is counted
     game.step(&Action::ChooseCard(slowpoke())).unwrap();
+    // Ordering: Ultra Ball first, so Slowpoke ends on top.
+    game.step(&Action::ChooseCard(ultra_ball())).unwrap();
     let deck = &game.state.players[0].deck;
     assert_eq!(
         (deck.len(), deck[4], deck[3]),
@@ -786,14 +789,24 @@ fn deduction_kit_orders_the_top_three_or_puts_them_under() {
         vec![Action::ChooseNumber(0), Action::ChooseNumber(1)]
     );
     game.step(&Action::ChooseNumber(0)).unwrap();
-    // The looked-at cards go back on top in their order.
+    // The look order from the top is Water, Froakie, Charmander; I put them back as
+    // Charmander, Water, then Froakie (the last card, placed without asking) on top.
+    assert_eq!(
+        trainer_options(&game),
+        (sorted(vec![water(), froakie(), charmander()]), false)
+    );
+    game.step(&Action::ChooseCard(charmander())).unwrap();
+    game.step(&Action::ChooseCard(water())).unwrap();
     assert!(in_main(&game));
     let deck = &game.state.players[0].deck;
     assert_eq!(deck.len(), 5);
     assert_eq!(
         (deck[4], deck[3], deck[2]),
-        (water(), froakie(), charmander())
+        (froakie(), water(), charmander())
     );
+    // The owner knows the new top; the opponent learns nothing.
+    assert_eq!(game.observe(0).deck_top, token(froakie()));
+    assert_eq!(game.observe(1).deck_top, 0);
 
     // Mode 1: shuffled under the deck.
     let mut game = Game::from_state(s.clone(), 1);
@@ -867,12 +880,15 @@ fn raifort_discards_some_of_the_top_five_and_reorders_the_rest() {
     game.step(&Action::ChooseCard(fire)).unwrap();
     game.step(&Action::ChooseCard(froakie())).unwrap();
     game.step(&Action::Done).unwrap();
-    // The other three go back on top, in the order they were in (as Deduction Kit does).
+    // The other three go back on top in my order: Ultra Ball, then Charmander, Slowpoke last (the top).
+    assert_eq!(trainer_options(&game).0.len(), 3);
+    game.step(&Action::ChooseCard(ultra_ball())).unwrap();
+    game.step(&Action::ChooseCard(charmander())).unwrap();
     assert!(in_main(&game));
     let me = &game.state.players[0];
     assert_eq!(
         me.deck,
-        vec![water(), charmander(), slowpoke(), ultra_ball()]
+        vec![water(), ultra_ball(), charmander(), slowpoke()]
     );
     assert_eq!(
         sorted(me.discard.clone()),
@@ -884,6 +900,10 @@ fn raifort_discards_some_of_the_top_five_and_reorders_the_rest() {
     let mut game = Game::from_state(s.clone(), 1);
     play_trainer(&mut game, raifort());
     game.step(&Action::Done).unwrap();
+    // Choosing from the bottom up restores the old order (Fire, the last card, goes on top).
+    for c in [charmander(), froakie(), slowpoke(), ultra_ball()] {
+        game.step(&Action::ChooseCard(c)).unwrap();
+    }
     assert!(in_main(&game));
     assert_eq!(game.state.players[0].deck, s.players[0].deck);
     assert_eq!(game.state.players[0].discard, vec![raifort()]);

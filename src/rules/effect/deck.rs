@@ -74,6 +74,7 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         Op::LookTopTakeOne(n) => choose(distinct(top_cards(&me.deck, n), |_| true), false),
         Op::HeldOneToHand if f.count == 0 => choose(distinct(&f.held, |_| true), false),
         // The held cards are the opponent's, revealed (public): any Basic that fits their Bench.
+        Op::HeldToDeckTopChosen if f.held.len() >= 2 => choose(distinct(&f.held, |_| true), false),
         Op::HeldBasicsToOppBench => {
             let opp = 1 - f.owner;
             if state.players[opp].bench.len() >= passive::bench_limit(state, opp) {
@@ -218,6 +219,14 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
     }
 }
 
+/// `HeldToDeckTopChosen` with at most one held card left: it goes on top without a choice.
+pub(super) fn put_last_held_on_top(state: &mut State, owner: usize) {
+    for c in mem::take(&mut frame(state).held) {
+        state.players[owner].put_known_on_top(c);
+        push_event(state, private_event(owner, c));
+    }
+}
+
 /// An answer to a deck choice op.
 pub(super) fn apply(state: &mut State, owner: usize, source: Source, op: Op, action: &Action) {
     match (op, action) {
@@ -297,6 +306,13 @@ pub(super) fn apply(state: &mut State, owner: usize, source: Source, op: Op, act
             f.held.remove(pos);
             let opp = 1 - owner;
             put_on_bench(state, opp, InPlay::new(*c, state.turn));
+        }
+        (Op::HeldToDeckTopChosen, Action::ChooseCard(c)) => {
+            let f = frame(state);
+            let pos = f.held.iter().position(|&x| x == *c).expect("card is held");
+            f.held.remove(pos);
+            state.players[owner].put_known_on_top(*c);
+            push_event(state, private_event(owner, *c));
         }
         (Op::HeldOneToHand, Action::ChooseCard(c)) => {
             let f = frame(state);

@@ -1136,6 +1136,11 @@ pub enum Op {
     /// During the opponent's next turn their Poisoned Pokémon can't retreat, also the ones Poisoned
     /// later (`State::poison_retreat_lock_turn`; Roxie's Performance).
     LockPoisonedRetreatNextTurn,
+    /// Choice (`PromptKind::LookTop`): the owner puts the held cards back on top of the deck in
+    /// an order they choose, one held card at a time; each chosen card goes on top, so the LAST
+    /// one chosen ends on top. The last held card is placed without asking. The owner keeps
+    /// knowing them (`known_top`); the opponent learns nothing.
+    HeldToDeckTopChosen,
 }
 
 /// What an effect decision asks for (`decision[2]` = kind + 1, see docs/interface.md). The order
@@ -1300,6 +1305,7 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         Op::RecoverOne => PromptKind::ChooseMode,
         Op::AskOppPrizes => PromptKind::UseAbility,
         Op::HeldBasicsToOppBench => PromptKind::LookTop,
+        Op::HeldToDeckTopChosen => PromptKind::LookTop,
         Op::HandToDeckBottomOne => PromptKind::HandToDeckTop,
         Op::DiscardToolAndSpecialChosen => PromptKind::DiscardEnergy,
         Op::SwitchMoveEnergy(_) => PromptKind::SwitchMine,

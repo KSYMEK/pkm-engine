@@ -408,6 +408,7 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         | Op::LookTopTakeOne(_)
         | Op::SearchNamedLikeOpp
         | Op::HeldBasicsToOppBench
+        | Op::HeldToDeckTopChosen
         | Op::HeldOneToHand => deck::options(state, f, op),
         Op::AttachFromHand { .. }
         | Op::MayDiscardEnergyFromMine(_)
@@ -996,6 +997,9 @@ pub(crate) fn run(state: &mut State, rng: &mut ChaCha8Rng) {
             } else if let Op::ChooseMode(n) = op {
                 // No mode can do anything: none runs.
                 frame(state).pc += n;
+            } else if op == Op::HeldToDeckTopChosen {
+                // One card left: it goes on top without asking.
+                deck::put_last_held_on_top(state, owner);
             } else if matches!(op, Op::MayShuffleEnergyThis(_)) {
                 // Too few Energy to pay: the rest of the attack does not happen.
                 frame(state).stopped = true;
@@ -1198,6 +1202,7 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             | Op::SearchEach(_)
             | Op::HeldSearch { .. }
             | Op::HeldOneToHand
+            | Op::HeldToDeckTopChosen
             | Op::HeldBasicsToOppBench
             | Op::SearchNamedLikeOpp
             | Op::LookTopTakeOne(_),

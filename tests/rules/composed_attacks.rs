@@ -558,6 +558,8 @@ fn time_manipulation_puts_two_chosen_cards_on_top_known_to_the_owner() {
     // The held card is still counted.
     assert_eq!(game.state.cards_of(0).len(), before);
     pick(&mut game, froakie());
+    // Put back in an order of my choice: the first chosen goes down, the last card on top.
+    pick(&mut game, ultra_ball());
     let deck = &game.state.players[0].deck;
     assert_eq!(deck.len(), 5);
     assert_eq!((deck[4], deck[3]), (froakie(), ultra_ball()));
