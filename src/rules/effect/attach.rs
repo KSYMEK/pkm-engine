@@ -149,9 +149,9 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             Some((p, s)) => choose(energy_of(state, p, s, filter), false),
         },
         // Like `MayDiscardEnergyFromMine` on the Bench; the cap ends the question without `Done`.
-        Op::MayDiscardBenchEnergy { max, .. } if f.count < max => match f.target {
+        Op::MayDiscardBenchEnergy { max, filter, .. } if f.count < max => match f.target {
             None => {
-                let slots = slots_with_energy(state, f.owner, Target::MyBench, Filter::Energy);
+                let slots = slots_with_energy(state, f.owner, Target::MyBench, filter);
                 if slots.is_empty() {
                     return Vec::new();
                 }
@@ -159,9 +159,14 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
                 out.push(Action::Done);
                 out
             }
-            Some((p, s)) => choose(energy_of(state, p, s, Filter::Energy), false),
+            Some((p, s)) => choose(energy_of(state, p, s, filter), false),
         },
         Op::MayDiscardBenchEnergy { .. } => Vec::new(),
+        // This Pokémon's cards; `Done` any time, the cap ends the question.
+        Op::MayDiscardEnergyThis { max, filter } if f.count < max => {
+            choose(energy_of(state, f.owner, Slot::Active, filter), true)
+        }
+        Op::MayDiscardEnergyThis { .. } => Vec::new(),
         Op::DiscardEnergyThis { count, filter } if f.count < count => {
             choose(energy_of(state, f.owner, Slot::Active, filter), false)
         }
@@ -680,7 +685,11 @@ pub(super) fn apply(
             push_event(state, event);
             frame(state).count += 1;
         }
-        (Op::MayDiscardEnergyFromMine(_), Action::Done) => {
+        (Op::MayDiscardEnergyThis { .. }, Action::ChooseCard(e)) => {
+            discard_attacker_energy(state, owner, *e);
+            frame(state).count += 1;
+        }
+        (Op::MayDiscardEnergyFromMine(_) | Op::MayDiscardEnergyThis { .. }, Action::Done) => {
             let f = frame(state);
             f.times = Some(f.count as u16);
             next_op(state);
@@ -733,7 +742,9 @@ pub(super) fn prompt(f: &EffectFrame, op: Op) -> (u8, u8) {
         Op::AttachToEach { targets, .. } => (f.chosen.len() as u8 + f.count, 2 * targets),
         // Cards discarded so far; one more may follow.
         Op::MayDiscardEnergyFromMine(_) => (f.count, f.count + 1),
-        Op::MayDiscardBenchEnergy { max, .. } => (f.count, max),
+        Op::MayDiscardBenchEnergy { max, .. } | Op::MayDiscardEnergyThis { max, .. } => {
+            (f.count, max)
+        }
         Op::DiscardEnergyThis { count, .. } => (f.count, count),
         Op::MayShuffleEnergyThis(n) if f.count > 0 => (f.held.len() as u8, n),
         // (From,) which Energy, to; `This` has no first step.

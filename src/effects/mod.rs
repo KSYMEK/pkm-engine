@@ -268,6 +268,9 @@ pub enum Count {
     DamagedNamed(&'static str),
     /// The owner's Pokémon in play with this text in their name ("Tauros").
     InPlayNamed(&'static str),
+    /// Different types of Basic Energy among the Basic Energy cards attached to the Pokémon of
+    /// the target (cards, not units: Special Energy do not count, Wild Growth changes nothing).
+    BasicEnergyTypes(Target),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -399,6 +402,10 @@ pub enum Cond {
     UsedAttackLastTurn(&'static str),
     /// Not the owner's first turn (Grimsley's Move; the opposite of `MyFirstTurn`).
     NotMyFirstTurn,
+    /// The Stadium in play (either player's) has this text in its name ("Legendary").
+    StadiumNamed(&'static str),
+    /// The effect's Pokémon has this Special Condition (`None`: any of the five).
+    ThisAffected(Option<Special>),
 }
 
 /// Where found cards go. `Held` keeps them in the effect frame for a later operation.
@@ -816,6 +823,7 @@ pub enum Op {
     MayDiscardBenchEnergy {
         max: u8,
         per: u16,
+        filter: Filter,
     },
     /// Every Energy card attached to this Pokémon goes to the owner's `Deck` (then a shuffle) or
     /// `Hand`. No choice. `Discard` is never built (the discard ops do that).
@@ -1055,6 +1063,17 @@ pub enum Op {
         targets: u8,
         target: Target,
     },
+    /// Bonus op, no choice: the top `n` cards of the owner's deck go to the discard pile (public;
+    /// fewer when the deck is shorter, no loss); the printed damage counts once per discarded card
+    /// passing the filter (Mega Abomasnow ex's Hammer-lanche).
+    DiscardTopTimes(u8, Filter),
+    /// Bonus op, a choice (`PromptKind::DiscardEnergy`): the owner discards up to `max` Energy
+    /// cards passing the filter from this Pokémon, one at a time, `Done` any time; the printed
+    /// damage counts once per card discarded, also none (Mega Diancie ex's Garland Ray).
+    MayDiscardEnergyThis {
+        max: u8,
+        filter: Filter,
+    },
 }
 
 /// What an effect decision asks for (`decision[2]` = kind + 1, see docs/interface.md). The order
@@ -1142,9 +1161,9 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         | Op::DamageToPer { .. }
         | Op::DamageToFlips { .. }
         | Op::DamageToByCounters(..) => PromptKind::DamageTo,
-        Op::MayDiscardEnergyFromMine(_) | Op::MayDiscardBenchEnergy { .. } => {
-            PromptKind::DiscardEnergy
-        }
+        Op::MayDiscardEnergyFromMine(_)
+        | Op::MayDiscardBenchEnergy { .. }
+        | Op::MayDiscardEnergyThis { .. } => PromptKind::DiscardEnergy,
         Op::MayDiscardEnergyForBonus { .. } | Op::DrawUntil { may: true, .. } => {
             PromptKind::UseAbility
         }
@@ -1317,7 +1336,8 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         | Op::CantUseIf(_)
         | Op::CountersOnAbilities(_)
         | Op::FlipAllOrStop(_)
-        | Op::TeamTakesLessNextTurn(..) => return None,
+        | Op::TeamTakesLessNextTurn(..)
+        | Op::DiscardTopTimes(..) => return None,
     };
     Some(kind)
 }
@@ -2045,6 +2065,8 @@ mod tests {
                 | Op::BonusPer(..)
                 | Op::MayDiscardEnergyFromMine(_)
                 | Op::MayDiscardBenchEnergy { .. }
+                | Op::MayDiscardEnergyThis { .. }
+                | Op::DiscardTopTimes(..)
                 | Op::DiscardUpTo { .. }
                 | Op::MayDiscardEnergyForBonus { .. }
                 | Op::AddDamage(_)

@@ -409,6 +409,7 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         Op::AttachFromHand { .. }
         | Op::MayDiscardEnergyFromMine(_)
         | Op::MayDiscardBenchEnergy { .. }
+        | Op::MayDiscardEnergyThis { .. }
         | Op::DiscardEnergyThis { .. }
         | Op::EnergyToHand(_)
         | Op::MayShuffleEnergyThis(_)
@@ -576,6 +577,7 @@ pub fn effect_prompt(state: &State) -> Option<EffectPrompt> {
         | Op::AttachToEach { .. }
         | Op::MayDiscardEnergyFromMine(_)
         | Op::MayDiscardBenchEnergy { .. }
+        | Op::MayDiscardEnergyThis { .. }
         | Op::DiscardEnergyThis { .. }
         | Op::MayShuffleEnergyThis(_)
         | Op::MoveEnergy { .. }
@@ -791,6 +793,7 @@ fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
         | Op::HeldAllToHand
         | Op::MillOpp(_)
         | Op::DiscardDeckTop
+        | Op::DiscardTopTimes(..)
         | Op::LookTop(_)
         | Op::LookBottom(_)
         | Op::HeldToDeckBottom
@@ -954,7 +957,12 @@ pub(crate) fn run(state: &mut State, rng: &mut ChaCha8Rng) {
             {
                 // "Discard a card. If you do, ...": too few cards to discard stops the rest.
                 frame(state).stopped = true;
-            } else if matches!(op, Op::MayDiscardEnergyFromMine(_) | Op::DiscardUpTo { .. }) {
+            } else if matches!(
+                op,
+                Op::MayDiscardEnergyFromMine(_)
+                    | Op::MayDiscardEnergyThis { .. }
+                    | Op::DiscardUpTo { .. }
+            ) {
                 // Nothing left to discard: the cards discarded so far are the count.
                 let f = frame(state);
                 f.times = Some(f.count as u16);
@@ -1156,6 +1164,7 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             | Op::HeldAttachAny { .. }
             | Op::MayDiscardEnergyFromMine(_)
             | Op::MayDiscardBenchEnergy { .. }
+            | Op::MayDiscardEnergyThis { .. }
             | Op::OppEnergyToHand(_)
             | Op::DiscardEnergyFromHealed
             | Op::AttachAny { .. }

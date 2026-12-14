@@ -6,7 +6,7 @@ use super::{
     PRIZE_COUNT, candy_slots, energy, evolve, fits, has_energy, heal_slots, passive, players,
     recoverable, removable_cards, target_slots, zone,
 };
-use crate::cards::{EnergyType, Stage, card};
+use crate::cards::{EnergyType, Stage, card, provides};
 use crate::effects::{Cond, Count, Filter, Target};
 use crate::state::{InPlay, PlayerState, Rotation, Slot, Source, Special, State};
 
@@ -157,17 +157,13 @@ pub(super) fn holds(state: &State, owner: usize, source: &Source, cond: Cond) ->
             Filter::BasicPokemon => passive::plays_as_basic(m),
             _ => fits(f, m.top_card()),
         }),
-        Cond::OppActiveAffected(Some(s)) => opp.active.as_ref().is_some_and(|m| has_special(m, s)),
-        Cond::OppActiveAffected(None) => opp.active.as_ref().is_some_and(|m| {
-            let five = [
-                Special::Poisoned,
-                Special::Burned,
-                Special::Asleep,
-                Special::Confused,
-                Special::Paralyzed,
-            ];
-            five.iter().any(|&s| has_special(m, s))
-        }),
+        Cond::OppActiveAffected(s) => opp.active.as_ref().is_some_and(|m| affected(m, s)),
+        Cond::ThisAffected(s) => {
+            this_pokemon(state, owner, *source).is_some_and(|m| affected(m, s))
+        }
+        Cond::StadiumNamed(name) => state
+            .stadium
+            .is_some_and(|(c, _)| card(c).name.contains(name)),
         Cond::SameEnergyAsOppActive => {
             let (mine, theirs) = energies(state, owner, source);
             mine == theirs
@@ -311,7 +307,8 @@ pub(super) fn count(state: &State, owner: usize, source: &Source, c: Count) -> u
         | Count::DamageTakenLastTurn
         | Count::DamagedNamed(_)
         | Count::InPlayNamed(_)
-        | Count::HasEnergy(..) => count_more(state, owner, source, c) as usize,
+        | Count::HasEnergy(..)
+        | Count::BasicEnergyTypes(_) => count_more(state, owner, source, c) as usize,
     };
     n as u16
 }
@@ -324,6 +321,21 @@ fn has_special(mon: &InPlay, s: Special) -> bool {
         Special::Asleep => mon.rotation == Some(Rotation::Asleep),
         Special::Confused => mon.rotation == Some(Rotation::Confused),
         Special::Paralyzed => matches!(mon.rotation, Some(Rotation::Paralyzed { .. })),
+    }
+}
+
+/// Does `mon` have the Special Condition `s` (`None`: any of the five)?
+fn affected(mon: &InPlay, s: Option<Special>) -> bool {
+    let five = [
+        Special::Poisoned,
+        Special::Burned,
+        Special::Asleep,
+        Special::Confused,
+        Special::Paralyzed,
+    ];
+    match s {
+        Some(s) => has_special(mon, s),
+        None => five.iter().any(|&s| has_special(mon, s)),
     }
 }
 
@@ -431,6 +443,18 @@ fn count_more(state: &State, owner: usize, source: &Source, c: Count) -> u16 {
             let mons = counted(state, owner, *source, t);
             let has = |&&(p, m): &&(usize, &InPlay)| energy::count(state, p, m, f) > 0;
             mons.iter().filter(has).count() as u16
+        }
+        Count::BasicEnergyTypes(t) => {
+            let mons = counted(state, owner, *source, t);
+            let mut types: Vec<EnergyType> = mons
+                .iter()
+                .flat_map(|(_, m)| m.energy.iter())
+                .filter(|&&e| card(e).is_basic_energy())
+                .flat_map(|&e| provides(e).iter().copied())
+                .collect();
+            types.sort();
+            types.dedup();
+            types.len() as u16
         }
         other => panic!("{other:?} is counted by `count` itself"),
     }

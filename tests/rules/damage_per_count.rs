@@ -479,3 +479,96 @@ fn juggernaut_horn_adds_the_damage_taken_from_attacks_last_turn() {
     let s = setup(heracross(), mon(dragapult()));
     assert_eq!(hit(&s, 0), Some(100));
 }
+
+#[test]
+fn discard_top_counts_matching_cards() {
+    let (w, fire, mist) = (energy(Water), energy(Fire), print("TEF", "161"));
+    let ball = print("MEG", "131");
+    let discarded = |game: &Game| logged(game, EventKind::Discard).len();
+    // Mega Abomasnow ex MEG 36 Hammer-lanche: 6 cards, 100 for each Basic Water Energy among them.
+    let abomasnow = || duel(print("MEG", "36"), &[Water, Water]);
+    let mut s = abomasnow();
+    s.players[0].deck = vec![fire, w, ball, w, mist, charmander(), froakie()];
+    let game = attack(&s, 0);
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 200)]);
+    assert_eq!(discarded(&game), 6);
+    assert_eq!(game.state.players[0].discard.len(), 6);
+    assert_eq!(game.state.players[0].deck.len(), 1);
+    // A deck of 3 cards: only 3 are discarded, and no one loses.
+    let mut s = abomasnow();
+    s.players[0].deck = vec![w, ball, fire];
+    let game = attack(&s, 0);
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 100)]);
+    assert_eq!(game.state.players[0].discard.len(), 3);
+    assert!(game.state.players[0].deck.is_empty());
+    assert_eq!(game.state.result, None);
+    // No Basic Water Energy: no damage.
+    let mut s = abomasnow();
+    s.players[0].deck = vec![fire; 6];
+    assert_eq!(hit(&s, 0), None);
+    assert_eq!(attack(&s, 0).state.players[0].discard.len(), 6);
+
+    // Avalugg CRI 24 Iceberg Breaker: 6 cards, 60 for each Basic Water Energy.
+    let mut s = duel(print("CRI", "24"), &[Water]);
+    s.players[0].deck = vec![w, w, w, fire, mist, ball, w];
+    assert_eq!(hit(&s, 0), Some(180));
+
+    // Quagsire PR-SV 156 Drenched Headbutt (index 1): 3 cards, 80 for each Energy card, Special too.
+    let mut s = duel(print("PR-SV", "156"), &[Water, Water, Water]);
+    s.players[0].deck = vec![fire, mist, ball, w];
+    let game = attack(&s, 1);
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 160)]);
+    assert_eq!(
+        sorted(game.state.players[0].discard.clone()),
+        sorted(vec![w, ball, mist])
+    );
+    assert_eq!(game.state.players[0].deck, vec![fire]);
+
+    // Misty's Gyarados DRI 49 Splashing Panic: 7 cards, 70 for each Misty's Pokémon (Staryu,
+    // Magikarp); Misty's Vitality is a Supporter and Charmander is no Misty's.
+    let (staryu, magikarp) = (print("DRI", "46"), print("DRI", "48"));
+    let vitality = print("PBL", "80");
+    let mut s = duel(print("DRI", "49"), &[Water]);
+    s.players[0].deck = vec![
+        fire,
+        staryu,
+        vitality,
+        magikarp,
+        charmander(),
+        w,
+        staryu,
+        ball,
+    ];
+    let game = attack(&s, 0);
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 210)]);
+    assert_eq!(game.state.players[0].discard.len(), 7);
+    assert_eq!(game.state.players[0].deck, vec![fire]);
+}
+
+#[test]
+fn colorful_harmony_counts_basic_types() {
+    // Sylveon ex 30C 71 Colorful Harmony: 50 for each type of Basic Energy on all my Pokémon.
+    let (fire, water_e, psychic) = (energy(Fire), energy(Water), energy(Psychic));
+    let prism = print("BLK", "86");
+    let make = |active: &[CardId], bench: Vec<InPlay>| {
+        let mut s = vs(print("30C", "71"), &[], mon(dragapult()));
+        s.players[0].active.as_mut().unwrap().energy = active.to_vec();
+        s.players[0].bench = bench;
+        s
+    };
+    let s = make(
+        &[psychic, fire, water_e],
+        vec![
+            with_cards(charmander(), vec![fire, fire]),
+            with_cards(froakie(), vec![fire]),
+        ],
+    );
+    assert_eq!(hit(&s, 0), Some(150));
+    // Special Energy (Prism, Mist) are no type; two cards of one type are one type.
+    let s = make(
+        &[psychic, prism, fire],
+        vec![with_cards(charmander(), vec![prism, print("TEF", "161")])],
+    );
+    assert_eq!(hit(&s, 0), Some(100));
+    assert_eq!(hit(&make(&[psychic; 3], vec![]), 0), Some(50));
+}

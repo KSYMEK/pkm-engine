@@ -5,12 +5,15 @@ use super::{
     search,
 };
 use crate::cards::EnergyType;
-use crate::cards::EnergyType::{Grass, Lightning, Psychic, Water};
+use crate::cards::EnergyType::{Darkness, Fire, Grass, Lightning, Psychic, Water};
 use crate::state::Special;
 
 /// "Has Team Rocket in its name": every current card uses the "Team Rocket's " prefix.
 const TR: &str = "Team Rocket's ";
 const TR_SUPPORTER: Filter = Filter::AllOf(&[Filter::Supporter, Filter::NamePrefix(TR)]);
+
+/// A Pokémon card with "Misty's" in its name (a Trainer such as Misty's Vitality is no Pokémon).
+const MISTYS_POKEMON: Filter = Filter::AllOf(&[Filter::Pokemon, Filter::NamePrefix("Misty's ")]);
 
 /// The Pokémon with the Hide 'n' Sneak Ability in the owner's discard pile.
 const HIDERS: Count = Count::InZone(
@@ -775,7 +778,11 @@ pub(super) fn add_all(m: &mut Table) {
         "erasure_ball_discards_bench_energy_for_bonus",
         "You may discard up to 2 Energy from your Benched Pokémon. This attack does 60 more damage for each card you discarded in this way.",
         attack(vec![
-            Op::MayDiscardBenchEnergy { max: 2, per: 60 },
+            Op::MayDiscardBenchEnergy {
+                max: 2,
+                per: 60,
+                filter: Filter::Energy,
+            },
             Op::AttackDamage,
         ]),
     );
@@ -1291,6 +1298,191 @@ pub(super) fn add_all(m: &mut Table) {
                 kind: MarkerKind::PreventDamageFromBasicNonColorless,
                 when: When::OppNext,
             },
+        ]),
+    );
+    // Groudon: Brutal Lands
+    add(
+        m,
+        "legendary_stadium_bonus_and_bench_hit",
+        "If a Stadium that has \"Legendary\" in its name is in play, this attack does 170 more damage.",
+        attack(vec![
+            Op::BonusDamage(170, Cond::StadiumNamed("Legendary")),
+            Op::AttackDamage,
+        ]),
+    );
+    // Kyogre: Brutal Whirlpool
+    add(
+        m,
+        "legendary_stadium_bonus_and_bench_hit",
+        "If a Stadium that has \"Legendary\" in its name is in play, this attack also does 50 damage to each of your opponent's Benched Pokémon. (Don't apply Weakness and Resistance for Benched Pokémon.)",
+        attack(vec![
+            Op::AttackDamage,
+            Op::StopUnless(Cond::StadiumNamed("Legendary")),
+            Op::DamageEach {
+                amount: 50,
+                target: Target::OppBench,
+            },
+        ]),
+    );
+    // Jolteon ex: Flashing Spear
+    add(
+        m,
+        "flashing_spear_discards_basic_from_bench",
+        "You may discard up to 2 Basic Energy from your Benched Pokémon. This attack does 90 more damage for each card you discarded in this way.",
+        attack(vec![
+            Op::MayDiscardBenchEnergy {
+                max: 2,
+                per: 90,
+                filter: Filter::BasicEnergy,
+            },
+            Op::AttackDamage,
+        ]),
+    );
+    // Mega Abomasnow ex: Hammer-lanche
+    add(
+        m,
+        "discard_top_counts_matching_cards",
+        "Discard the top 6 cards of your deck, and this attack does 100 damage for each Basic Water Energy card that you discarded in this way.",
+        attack(vec![
+            Op::DiscardTopTimes(6, Filter::BasicEnergyOfType(Water)),
+            Op::AttackDamage,
+        ]),
+    );
+    // Avalugg: Iceberg Breaker
+    add(
+        m,
+        "discard_top_counts_matching_cards",
+        "Discard the top 6 cards of your deck, and this attack does 60 damage for each Basic Water Energy card you discarded in this way.",
+        attack(vec![
+            Op::DiscardTopTimes(6, Filter::BasicEnergyOfType(Water)),
+            Op::AttackDamage,
+        ]),
+    );
+    // Quagsire: Drenched Headbutt
+    add(
+        m,
+        "discard_top_counts_matching_cards",
+        "Discard the top 3 cards of your deck. This attack does 80 damage for each Energy card you discarded in this way.",
+        attack(vec![
+            Op::DiscardTopTimes(3, Filter::Energy),
+            Op::AttackDamage,
+        ]),
+    );
+    // Misty's Gyarados: Splashing Panic
+    add(
+        m,
+        "discard_top_counts_matching_cards",
+        "Discard the top 7 cards of your deck, and this attack does 70 damage for each Misty's Pokémon that you discarded in this way.",
+        attack(vec![
+            Op::DiscardTopTimes(7, MISTYS_POKEMON),
+            Op::AttackDamage,
+        ]),
+    );
+    // Mega Charizard X ex: Inferno X
+    add(
+        m,
+        "inferno_x_discards_fire_from_any",
+        "Discard any amount of Fire Energy from among your Pokémon, and this attack does 90 damage for each card you discarded in this way.",
+        attack(vec![
+            Op::MayDiscardEnergyFromMine(Filter::EnergyOfType(Fire)),
+            Op::AttackDamage,
+        ]),
+    );
+    // Mega Diancie ex: Garland Ray
+    add(
+        m,
+        "garland_ray_discards_up_to_two",
+        "Discard up to 2 Energy cards from this Pokémon, and this attack does 120 damage for each card you discarded in this way.",
+        attack(vec![
+            Op::MayDiscardEnergyThis {
+                max: 2,
+                filter: Filter::Energy,
+            },
+            Op::AttackDamage,
+        ]),
+    );
+    // Mega Mawile ex: Huge Bite (the 260 printed damage becomes 30 by taking 230 off when the
+    // opponent's Active has damage counters; bonuses and Weakness count from 30)
+    add(
+        m,
+        "huge_bite_base_thirty_on_damaged",
+        "If your opponent's Active Pokémon already has any damage counters on it, this attack's base damage is 30.",
+        attack(vec![
+            Op::LessPer(230, Count::Damaged(Target::OppActive)),
+            Op::AttackDamage,
+        ]),
+    );
+    // Okidogi ex: Poisonous Musculature
+    add(
+        m,
+        "poisonous_musculature_attaches_and_poisons",
+        "Search your deck for up to 2 Basic Darkness Energy cards and attach them to this Pokémon. Then, shuffle your deck. If you attached Energy to a Pokémon in this way, this Pokémon is now Poisoned.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::AttachAny {
+                zone: Zone::Deck,
+                max: 2,
+                min: 0,
+                filter: Filter::BasicEnergyOfType(Darkness),
+                target: Target::This,
+            },
+            Op::ShuffleDeck,
+            Op::StopUnless(Cond::AttachedToActive),
+            Op::Inflict(Special::Poisoned, Target::This),
+        ]),
+    );
+    // Okidogi ex: Chain-Crazed
+    add(
+        m,
+        "chain_crazed_poisoned_bonus",
+        "If this Pokémon is Poisoned, this attack does 130 more damage.",
+        attack(vec![
+            Op::BonusDamage(130, Cond::ThisAffected(Some(Special::Poisoned))),
+            Op::AttackDamage,
+        ]),
+    );
+    // Raikou ex: Thunder-Clad (the hook is `attack::blocker`)
+    add(
+        m,
+        "thunder_clad_works_on_first_turn",
+        "If you go first, you can use this attack during your first turn. Search your deck for an Energy card and attach it to this Pokémon. Then, shuffle your deck.",
+        attack(vec![
+            Op::AttackFirstTurn,
+            Op::AttackDamage,
+            Op::AttachAny {
+                zone: Zone::Deck,
+                max: 1,
+                min: 0,
+                filter: Filter::Energy,
+                target: Target::This,
+            },
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Sableye: Cocky Claw
+    add(
+        m,
+        "cocky_claw_needs_stage_two_darkness_bench",
+        "If you have any Stage 2 Darkness Pokémon on your Bench, this attack does 70 more damage.",
+        attack(vec![
+            Op::BonusDamage(
+                70,
+                Cond::CountAtLeast(
+                    Count::Pokemon(Target::MyBenchOfType(Darkness), Filter::Stage2),
+                    1,
+                ),
+            ),
+            Op::AttackDamage,
+        ]),
+    );
+    // Sylveon ex: Colorful Harmony
+    add(
+        m,
+        "colorful_harmony_counts_basic_types",
+        "This attack does 50 damage for each type of Basic Energy attached to all of your Pokémon.",
+        attack(vec![
+            Op::Times(Count::BasicEnergyTypes(Target::MyAny)),
+            Op::AttackDamage,
         ]),
     );
 }

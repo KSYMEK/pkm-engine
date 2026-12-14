@@ -2,7 +2,9 @@
 
 use crate::common::*;
 use pkm_engine::actions::Action;
-use pkm_engine::cards::EnergyType::{Darkness, Fighting, Fire, Grass, Lightning, Psychic, Water};
+use pkm_engine::cards::EnergyType::{
+    Darkness, Fighting, Fire, Grass, Lightning, Metal, Psychic, Water,
+};
 use pkm_engine::cards::{CardId, EnergyType, all_cards};
 use pkm_engine::game::Game;
 use pkm_engine::state::{EventKind, InPlay, Rotation, Slot, State};
@@ -582,4 +584,108 @@ fn coordinated_strike_needs_illumise_on_the_bench() {
     let mut s = duel(illumise, &[Grass, Grass]);
     s.players[0].bench = vec![mon(print("TWM", "9"))];
     assert_ne!(hit(&s, 1), Some(80));
+}
+
+#[test]
+fn legendary_stadium_bonus_and_bench_hit() {
+    let pyroduct = (print("DLR", "94"), print("DLR", "95"));
+    let gravity_mountain = print("SSP", "177");
+    // Groudon DLR 53 Brutal Lands (index 1): 100, +170 with a Stadium that has "Legendary" in its name.
+    let groudon = || duel_dragapult(print("DLR", "53"), &[Fighting; 3]);
+    let mut s = groudon();
+    assert_eq!(hit(&s, 1), Some(100));
+    // Either player's Stadium, either half of the card.
+    s.stadium = Some((pyroduct.0, 0));
+    assert_eq!(hit(&s, 1), Some(270));
+    s.stadium = Some((pyroduct.0, 1));
+    assert_eq!(hit(&s, 1), Some(270));
+    s.stadium = Some((pyroduct.1, 1));
+    assert_eq!(hit(&s, 1), Some(270));
+    // Another Stadium: no bonus.
+    s.stadium = Some((gravity_mountain, 0));
+    assert_eq!(hit(&s, 1), Some(100));
+
+    // Kyogre DLR 26 Brutal Whirlpool (index 1): 100, and 50 to each of their Benched Pokémon only
+    // with a Legendary Stadium (no Weakness: Charmander is weak to Water).
+    let kyogre = || {
+        let mut s = duel_dragapult(print("DLR", "26"), &[Water; 3]);
+        s.players[1].bench = vec![mon(charmander()), mon(froakie())];
+        s
+    };
+    let mut s = kyogre();
+    s.stadium = Some((pyroduct.0, 1));
+    let game = attack(&s, 1);
+    assert_eq!(
+        hits(&game, 1),
+        vec![
+            (Some(dragapult()), 100),
+            (Some(charmander()), 50),
+            (Some(froakie()), 50)
+        ]
+    );
+    for stadium in [None, Some((gravity_mountain, 0))] {
+        let mut s = kyogre();
+        s.stadium = stadium;
+        let game = attack(&s, 1);
+        assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 100)]);
+        assert_eq!(game.state.players[1].bench[0].damage, 0);
+    }
+}
+
+#[test]
+fn huge_bite_base_thirty_on_damaged() {
+    // Mega Mawile ex MEG 94 Huge Bite (index 1): 260, but 30 when the Active has damage counters.
+    let mawile = || with_energy(print("MEG", "94"), &[Metal, Metal, Metal]);
+    let mut hurt = mon(dragapult());
+    hurt.damage = 10;
+    assert_eq!(hit(&setup(mawile(), mon(dragapult())), 1), Some(260));
+    assert_eq!(hit(&setup(mawile(), hurt), 1), Some(30));
+    // Bonuses and Weakness work from 30: Sylveon ex SSP 86 is weak to Metal.
+    let mut sylveon = mon(print("SSP", "86"));
+    assert_eq!(hit(&setup(mawile(), sylveon.clone()), 1), Some(520));
+    sylveon.damage = 10;
+    assert_eq!(hit(&setup(mawile(), sylveon), 1), Some(60));
+}
+
+#[test]
+fn cocky_claw_needs_stage_two_darkness_bench() {
+    // Sableye PFL 59 Cocky Claw: 20, +70 with a Stage 2 Darkness Pokémon on my Bench.
+    let kingambit = print("PR-SV", "113");
+    let with_bench = |bench: Vec<InPlay>| {
+        let mut s = duel_dragapult(print("PFL", "59"), &[Darkness]);
+        s.players[0].bench = bench;
+        hit(&s, 0)
+    };
+    assert_eq!(with_bench(vec![mon(kingambit)]), Some(90));
+    assert_eq!(
+        with_bench(vec![mon(charmander()), mon(kingambit)]),
+        Some(90)
+    );
+    assert_eq!(with_bench(vec![]), Some(20));
+    // A Stage 2 of another type, a Basic Darkness Pokémon and a Stage 1 Darkness one do not count.
+    assert_eq!(with_bench(vec![mon(dragapult())]), Some(20));
+    assert_eq!(with_bench(vec![mon(fezandipiti())]), Some(20));
+    assert_eq!(with_bench(vec![mon(print("SFA", "29"))]), Some(90));
+    assert_eq!(with_bench(vec![mon(print("SFA", "28"))]), Some(20));
+}
+
+#[test]
+fn chain_crazed_poisoned_bonus() {
+    // Okidogi ex SFA 36 Chain-Crazed (index 1): 130, +130 while Okidogi is Poisoned.
+    let okidogi = |poisoned: bool| {
+        let mut m = with_energy(print("SFA", "36"), &[Darkness, Darkness, Darkness]);
+        m.poisoned = poisoned;
+        setup(m, mon(dragapult()))
+    };
+    assert_eq!(hit(&okidogi(true), 1), Some(260));
+    assert_eq!(hit(&okidogi(false), 1), Some(130));
+    // Only Okidogi's own Poison counts, not the defender's.
+    let mut s = okidogi(false);
+    s.players[1].active.as_mut().unwrap().poisoned = true;
+    assert_eq!(hit(&s, 1), Some(130));
+}
+
+/// The attacker (with `types` attached) against Dragapult ex, which has no Weakness.
+fn duel_dragapult(card: CardId, types: &[EnergyType]) -> State {
+    vs(card, types, mon(dragapult()))
 }

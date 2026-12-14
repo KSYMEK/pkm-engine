@@ -8,7 +8,7 @@ use pkm_engine::effects::MarkerKind;
 use pkm_engine::game::Game;
 use pkm_engine::observe::token;
 use pkm_engine::state::{EventKind, InPlay, Rotation, Slot, State};
-use pkm_engine::testing::{coin_seed, energy, in_main, logged, options, print};
+use pkm_engine::testing::{coin_seed, energy, in_main, in_play, logged, options, print};
 
 const ALL: [EnergyType; 24] = [
     EnergyType::Grass,
@@ -1078,4 +1078,229 @@ fn slow_crunch_knock_out_is_not_healed_away_by_a_sleeping_snorlax() {
         assert!(koed, "seed {seed}");
     }
     assert!(tested > 0);
+}
+
+#[test]
+fn flashing_spear_discards_basic_from_bench() {
+    // Jolteon ex PRE 30 Flashing Spear: 60, +90 for each Basic Energy card discarded from my Bench (up to 2).
+    let (fire, water_e, mist) = (
+        energy(EnergyType::Fire),
+        energy(EnergyType::Water),
+        print("TEF", "161"),
+    );
+    let make = || {
+        let mut s = setup(
+            with_energy(print("PRE", "30"), &[EnergyType::Lightning; 2]),
+            InPlay::new(dragapult(), 0),
+        );
+        s.players[0].bench = vec![
+            in_play_with(&[fire, water_e]),
+            in_play_with(&[mist]),
+            in_play_with(&[fire]),
+        ];
+        Game::from_state(s, 1)
+    };
+    let mut game = make();
+    game.step(&Action::Attack(0)).unwrap();
+    // The Pokémon holding only a Special Energy is no option, nor is the Active.
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine(Slot::Bench(0)), mine(Slot::Bench(2)), Action::Done]
+    );
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    // The cards of that Pokémon: both are Basic.
+    assert_eq!(options(&game), (sorted(vec![fire, water_e]), false));
+    game.step(&Action::ChooseCard(water_e)).unwrap();
+    game.step(&mine(Slot::Bench(2))).unwrap();
+    game.step(&Action::ChooseCard(fire)).unwrap();
+    // The cap of 2 ends the question.
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 240)]);
+    assert_eq!(game.state.players[0].discard.len(), 2);
+    assert_eq!(game.state.players[0].bench[1].energy, vec![mist]);
+
+    // One card, then Done: 150. Done at once: 60.
+    let mut game = make();
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    game.step(&Action::ChooseCard(fire)).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 150)]);
+    let mut game = make();
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 60)]);
+}
+
+/// A Charmander with these cards attached.
+fn in_play_with(cards: &[CardId]) -> InPlay {
+    in_play(charmander(), cards)
+}
+
+#[test]
+fn inferno_x_discards_fire_from_any() {
+    // Mega Charizard X ex PFL 13 Inferno X: 90 for each Fire Energy discarded from my Pokémon.
+    let (fire, water_e) = (energy(EnergyType::Fire), energy(EnergyType::Water));
+    let make = || {
+        let mut s = setup(
+            with_energy(print("PFL", "13"), &[EnergyType::Fire; 2]),
+            InPlay::new(dragapult(), 0),
+        );
+        s.players[0].active.as_mut().unwrap().energy.push(water_e);
+        s.players[0].bench = vec![in_play_with(&[fire]), in_play_with(&[water_e])];
+        Game::from_state(s, 1)
+    };
+    let mut game = make();
+    game.step(&Action::Attack(0)).unwrap();
+    // Only the Pokémon with a Fire Energy.
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine(Slot::Active), mine(Slot::Bench(0)), Action::Done]
+    );
+    game.step(&mine(Slot::Active)).unwrap();
+    assert_eq!(options(&game), (vec![fire], false));
+    game.step(&Action::ChooseCard(fire)).unwrap();
+    game.step(&mine(Slot::Active)).unwrap();
+    game.step(&Action::ChooseCard(fire)).unwrap();
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    game.step(&Action::ChooseCard(fire)).unwrap();
+    // Nothing left to discard ends the question: 3 cards.
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 270)]);
+    assert_eq!(game.state.players[0].discard, vec![fire; 3]);
+    assert_eq!(game.state.players[0].bench[1].energy, vec![water_e]);
+
+    // Done at once: nothing is discarded and no damage is dealt.
+    let mut game = make();
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert!(hits(&game, 1).is_empty());
+    assert!(game.state.players[0].discard.is_empty());
+}
+
+#[test]
+fn garland_ray_discards_up_to_two() {
+    // Mega Diancie ex PFL 41 Garland Ray: up to 2 Energy cards from this Pokémon, 120 for each.
+    let (psychic, water_e, mist) = (
+        energy(EnergyType::Psychic),
+        energy(EnergyType::Water),
+        print("TEF", "161"),
+    );
+    let make = |attached: Vec<CardId>| {
+        let m = in_play(print("PFL", "41"), &attached);
+        let mut s = setup(m, InPlay::new(dragapult(), 0));
+        // A Benched Pokémon with Energy is never an option.
+        s.players[0].bench = vec![in_play_with(&[water_e])];
+        Game::from_state(s, 1)
+    };
+    let three = vec![psychic, psychic, mist];
+    let mut game = make(three.clone());
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(options(&game), (sorted(vec![psychic, mist]), true));
+    game.step(&Action::ChooseCard(mist)).unwrap();
+    assert_eq!(options(&game), (vec![psychic], true));
+    game.step(&Action::ChooseCard(psychic)).unwrap();
+    // The cap of 2 ends the question.
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 240)]);
+    assert_eq!(game.state.players[0].discard, vec![mist, psychic]);
+    assert_eq!(
+        game.state.players[0].active.as_ref().unwrap().energy.len(),
+        1
+    );
+
+    // One card, then Done: 120. Done at once: no damage.
+    let mut game = make(three.clone());
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&Action::ChooseCard(psychic)).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 120)]);
+    let mut game = make(three);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert!(hits(&game, 1).is_empty());
+    assert!(game.state.players[0].discard.is_empty());
+    assert_eq!(game.state.turn, 4);
+    // Only 2 cards attached: both go, 240, without a question after the second.
+    let mut game = make(vec![psychic, psychic]);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&Action::ChooseCard(psychic)).unwrap();
+    game.step(&Action::ChooseCard(psychic)).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 240)]);
+}
+
+#[test]
+fn poisonous_musculature_attaches_and_poisons() {
+    // Okidogi ex SFA 36 Poisonous Musculature: up to 2 Basic Darkness Energy from the deck onto
+    // this Pokémon, shuffle; if any were attached, this Pokémon is Poisoned.
+    let (dark, fire) = (energy(EnergyType::Darkness), energy(EnergyType::Fire));
+    let make = || {
+        let mut s = setup(
+            with_energy(print("SFA", "36"), &[EnergyType::Darkness]),
+            InPlay::new(dragapult(), 0),
+        );
+        s.players[0].deck = vec![dark, fire, dark, dark, charmander()];
+        Game::from_state(s, 1)
+    };
+    let mut game = make();
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(options(&game), (vec![dark], true));
+    game.step(&Action::ChooseCard(dark)).unwrap();
+    game.step(&Action::ChooseCard(dark)).unwrap();
+    let me = &game.state.players[0];
+    let okidogi = me.active.as_ref().unwrap();
+    assert_eq!(okidogi.energy, vec![dark; 3]);
+    assert!(okidogi.poisoned);
+    assert_eq!(me.deck.len(), 3);
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    assert!(hits(&game, 1).is_empty());
+
+    // Done at once: nothing attached, no Poison, the deck is still shuffled.
+    let mut game = make();
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&Action::Done).unwrap();
+    let me = &game.state.players[0];
+    assert_eq!(me.active.as_ref().unwrap().energy, vec![dark]);
+    assert!(!me.active.as_ref().unwrap().poisoned);
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+
+    // One Basic Darkness Energy in the deck: it is attached, Okidogi is Poisoned.
+    let mut s = setup(
+        with_energy(print("SFA", "36"), &[EnergyType::Fire]),
+        InPlay::new(dragapult(), 0),
+    );
+    s.players[0].deck = vec![fire, dark];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&Action::ChooseCard(dark)).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert!(game.state.players[0].active.as_ref().unwrap().poisoned);
+}
+
+#[test]
+fn thunder_clad_works_on_first_turn() {
+    // Raikou ex DLR 33 Thunder-Clad: usable on the first turn of the player who goes first;
+    // an Energy card from the deck onto this Pokémon, shuffle.
+    let (fire, lightning) = (energy(EnergyType::Fire), energy(EnergyType::Lightning));
+    let mut s = setup(
+        with_energy(print("DLR", "33"), &[EnergyType::Lightning]),
+        InPlay::new(dragapult(), 0),
+    );
+    s.turn = 1;
+    s.first_player = 0;
+    s.players[0].deck = vec![charmander(), fire, lightning, fire];
+    let mut game = Game::from_state(s.clone(), 1);
+    assert!(game.legal_actions().contains(&Action::Attack(0)));
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(options(&game), (sorted(vec![fire, lightning]), true));
+    game.step(&Action::ChooseCard(fire)).unwrap();
+    // Up to 1: the question ends by itself.
+    let me = &game.state.players[0];
+    assert_eq!(me.active.as_ref().unwrap().energy, vec![lightning, fire]);
+    assert_eq!(me.deck.len(), 3);
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    assert_eq!((game.state.turn, game.state.current), (2, 1));
+    // Done: no Energy attached, still shuffled.
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert_eq!(game.state.players[0].deck.len(), 4);
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
 }

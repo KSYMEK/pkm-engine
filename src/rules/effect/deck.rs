@@ -107,6 +107,20 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
             }
             frame(state).discarded = top;
         }
+        Op::DiscardTopTimes(n, filter) => {
+            let mut matching = 0;
+            for _ in 0..n {
+                let Some(c) = state.players[owner].take_top() else {
+                    break;
+                };
+                state.players[owner].discard.push(c);
+                push_event(state, public_event(EventKind::Discard, owner, Some(c), 0));
+                if fits(filter, c) {
+                    matching += 1;
+                }
+            }
+            frame(state).times = Some(matching);
+        }
         Op::LookTop(n) => {
             let looked = state.players[owner].take_top_n(n as usize);
             // Only the owner sees the cards looked at.
