@@ -1192,11 +1192,14 @@ pub enum Op {
     /// heads: `amount` attack damage to it (Weakness and Resistance only for the Active). All coins
     /// come before any damage, so Backtrack Badge may ask in between (`times` holds the results;
     /// `attack_damage::flip_then_damage`). Stands after `AttackDamage` (Mega Zygarde ex's
-    /// Nullifying Zero).
+    /// Nullifying Zero). It must not follow an op that sets `times`: `None` is its "coins not yet
+    /// flipped".
     DamageFlipEach(u16),
     /// Choice (`PromptKind::DamageTo`): 1 Pokémon of the opponent; then a coin for each card of
     /// `per`, `amount` attack damage per heads (Tauros's Target Together). Nothing is asked
-    /// when `per` counts 0. The coins come before the damage, as for `DamageFlipEach`.
+    /// when `per` counts 0. The coins come before the damage, as for `DamageFlipEach`. It must not
+    /// follow an op that sets `times`: `None` is its "coins not yet flipped" (`chosen` it sets
+    /// itself, and `next_op` clears it).
     DamageToFlips {
         amount: u16,
         per: Count,
@@ -1232,7 +1235,8 @@ pub enum Op {
     },
     /// Bonus op, no choice: the top `n` cards of the owner's deck go to the discard pile (public;
     /// fewer when the deck is shorter, no loss); the printed damage counts once per discarded card
-    /// passing the filter (Mega Abomasnow ex's Hammer-lanche).
+    /// passing the filter (Mega Abomasnow ex's Hammer-lanche). Sets `times` to that count; an
+    /// op that reads it as a count must follow without another op that sets `times` between.
     DiscardTopTimes(u8, Filter),
     /// Bonus op, a choice (`PromptKind::DiscardEnergy`): the owner discards up to `max` Energy
     /// cards passing the filter from this Pokémon, one at a time, `Done` any time; the printed
@@ -1573,11 +1577,13 @@ pub enum Op {
     },
     /// No choice: a random face-down Prize card of the opponent turns face up, a public Reveal
     /// (`deck::turn_prize_up`; nothing when none is face down; Team Rocket's Bother-Bot). The
-    /// frame's `times` is 1 when a card turned up, else 0.
+    /// frame's `times` is 1 when a card turned up, else 0; `RevealRandomOppHand` follows it
+    /// directly.
     TurnOppPrizeUp,
     /// No choice: a random card of the opponent's hand is revealed (public) and waits in `held`;
     /// nothing for an empty hand. After a `TurnOppPrizeUp` that turned nothing up (`times` 0) the
     /// card stays in their hand: there is nothing to switch it with (Team Rocket's Bother-Bot).
+    /// It must not follow an op that sets `times`, other than `TurnOppPrizeUp`.
     RevealRandomOppHand,
     /// Choice (`PromptKind::UseAbility`, Yes / Done), asked only while `held` has the card
     /// `RevealRandomOppHand` took: `Yes` puts the opponent's newest face-up Prize card into their
@@ -1600,7 +1606,8 @@ pub enum Op {
     /// Choice (`PromptKind::HeldToHand`): one of the cards the frame's `DiscardTopTimes` just put
     /// in the owner's discard pile (its last `times` cards) goes into the owner's hand, a public
     /// ToHand: the card leaves a public zone. Nothing is asked when none was discarded (Morpeko's
-    /// Select a Snack).
+    /// Select a Snack). Between its `DiscardTopTimes` and it, no op may set `times` or put cards
+    /// in the owner's discard pile.
     DiscardedOneToHand,
 }
 

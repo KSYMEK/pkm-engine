@@ -334,8 +334,21 @@ pub struct EffectFrame {
     pub offer: bool,
     /// Extra attack damage added by the bonus ops; `AttackDamage` reads it.
     pub bonus: u16,
-    /// Heads of a "damage for each heads" flip: `AttackDamage` multiplies the printed damage by
-    /// it (`None`: once). `next_op` keeps it.
+    /// A number one op leaves for a later op of the same frame; `next_op` keeps it. Its meanings:
+    /// - a count: the heads of a "damage for each heads" flip (`FlipCoinsTimes`; tails for
+    ///   `FlipPerTails`), `Times`, or the cards an op discarded or revealed. `AttackDamage`
+    ///   multiplies the printed damage by it (`None`: once), and the `...Times` ops repeat by it;
+    /// - `DamageFlipEach`: the heads as a mask, bit `i` for the `i`-th Pokémon of the opponent
+    ///   (`attack_damage::flip_then_damage`);
+    /// - `DamageFlipEach` and `DamageToFlips`: the phase. `None` = coins not yet flipped, `Some` =
+    ///   flipped, the damage comes next (Backtrack Badge may ask in between);
+    /// - `TurnOppPrizeUp` for `RevealRandomOppHand`: 1 when a Prize card turned face up, else 0
+    ///   (Team Rocket's Bother-Bot);
+    /// - `DiscardTopTimes` for `DiscardedOneToHand`: how many cards went to the discard pile (the
+    ///   last ones there; Morpeko's Select a Snack).
+    ///
+    /// An op that reads `times` for its own meaning must not follow an op that sets it (each op's
+    /// doc says so).
     pub times: Option<u16>,
     /// Pokémon already hit by this `DamageTo`; `next_op` clears it.
     pub chosen: Vec<(usize, Slot)>,
