@@ -301,8 +301,8 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   through it and `open_to_hand_energy`: a Trainer or an Ability whose every target is stopped is used and does
   nothing, and an Ability's "If you attached Energy in this way" steps don't run (Teal Dance; `effect::run`).
   See section 13 for blocked effects and the one engine guard.
-  An attack's `AttachFromHand` to `Target::This` attaches to the attacking Pokémon wherever it is now
-  (`attach::this_now`): Kilowattrel ex's Return Charge switches first, as printed, then attaches to it on the Bench.
+  An attack's "this Pokémon" (`Target::This`) is the attacking Pokémon wherever it is now (`effect::this_slot`,
+  by `attacked_turn`): Kilowattrel ex's Return Charge switches first, as printed, then attaches to it on the Bench.
 - **Attaching and sweeping.** Whether a card may be attached: `energy::can_attach`. Every attach and move option
   of an effect (`attach::fits_on`; Zinnia's Trust in `board.rs`) leaves out a Pokémon the card may not go onto,
   and a card that may go nowhere: Team Rocket's Energy only onto a Team Rocket's Pokémon. With no card that may

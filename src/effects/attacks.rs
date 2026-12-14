@@ -2525,7 +2525,7 @@ pub(super) fn add_all(m: &mut Table) {
             Op::AttackDamage,
             Op::StopUnless(Cond::HasTarget(Target::MyBench)),
             Op::SwitchMine(Target::MyBench),
-            // `Target::This` follows the Kilowattrel to the Bench (`attach::this_now`).
+            // `Target::This` follows the Kilowattrel to the Bench (`effect::this_slot`).
             Op::AttachFromHand {
                 max: 2,
                 min: 0,

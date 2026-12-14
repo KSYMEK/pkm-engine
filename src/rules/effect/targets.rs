@@ -282,7 +282,7 @@ pub(super) fn energy_owner(
     match target {
         Target::OppActive => Some((1 - f.owner, Slot::Active)),
         Target::Attacker => attacker_slot(state, f.owner),
-        Target::This => Some((f.owner, this_slot(f))),
+        Target::This => Some((f.owner, this_slot(state, f))),
         _ => f.target,
     }
 }
@@ -291,7 +291,7 @@ pub(super) fn energy_owner(
 /// a Pokémon is chosen.
 pub(super) fn move_source(state: &State, f: &EffectFrame, from: Target) -> Option<(usize, Slot)> {
     match from {
-        Target::This => Some((f.owner, this_slot(f))),
+        Target::This => Some((f.owner, this_slot(state, f))),
         Target::Attacker => attacker_slot(state, f.owner),
         // The opponent's Active, unless an effect shield protects it.
         Target::OppActive if blocked(state, f, 1 - f.owner, Slot::Active) => None,

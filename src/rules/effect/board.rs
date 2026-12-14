@@ -11,7 +11,7 @@ use super::{
     discard_tool, discard_tools, distinct, draw_cards, end_conditions_on_stage_change, energy,
     fits, floor, frame, heal, marker, next_op, over_tool_limit, passive, public_event, push_event,
     reachable, removable_cards, shuffle_deck, side_player, slot_actions, stadium_to_discard,
-    swap_active, take, target_slots, this_slot,
+    swap_active, take, target_slots, this_slot, top,
 };
 use crate::actions::{Action, Side};
 use crate::cards::{CardId, card};
@@ -303,7 +303,7 @@ fn shuffle_rest_of_opp_bench(state: &mut State, rng: &mut ChaCha8Rng, owner: usi
 /// This Pokémon (the attacker, or the one with the Ability) and every card attached to it go into
 /// the owner's deck, which is shuffled. An empty Active Spot is filled when the effect is over.
 fn shuffle_this_into_deck(state: &mut State, rng: &mut ChaCha8Rng, owner: usize) {
-    let slot = this_slot(state.effects.last().expect("an effect is running"));
+    let slot = this_slot(state, top(state));
     let me = &mut state.players[owner];
     let mon = match slot {
         Slot::Active => me.active.take(),
@@ -320,7 +320,7 @@ fn shuffle_this_into_deck(state: &mut State, rng: &mut ChaCha8Rng, owner: usize)
 /// card go to the owner's discard pile, and its top card goes on top of the owner's deck, where
 /// the owner knows it is. An empty Active Spot is filled when the effect is over.
 fn this_to_deck_top(state: &mut State, owner: usize) {
-    let slot = this_slot(state.effects.last().expect("an effect is running"));
+    let slot = this_slot(state, top(state));
     discard_tools(state, owner, slot);
     let me = &mut state.players[owner];
     let mon = match slot {
@@ -459,7 +459,7 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
         }
         Op::Mark { target, kind, when } => {
             let (player, slot) = match target {
-                Target::This => (owner, this_slot(frame(state))),
+                Target::This => (owner, this_slot(state, top(state))),
                 Target::OppActive => (1 - owner, Slot::Active),
                 other => panic!("{other:?} gets no marker"),
             };
@@ -479,18 +479,18 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
             }
         }
         Op::RecoverThis => {
-            let slot = this_slot(frame(state));
+            let slot = this_slot(state, top(state));
             if let Some(mon) = state.players[owner].slot_mut(slot) {
                 mon.recover_all();
             }
         }
         Op::LockThisAttack | Op::LockThisAttackUntilLeaves => {
-            let f = frame(state);
+            let f = top(state);
             let Source::Attack { card: c, index } = f.source else {
                 panic!("only an attack locks itself")
             };
             let name = card(c).attacks[index as usize].name.as_str();
-            let slot = this_slot(f);
+            let slot = this_slot(state, f);
             let turn = match op {
                 Op::LockThisAttackUntilLeaves => marker::FOREVER,
                 _ => marker_turn(state, When::MyNext),
@@ -500,7 +500,7 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
         Op::Inflict(special, target) => {
             let (player, slot) = match target {
                 Target::OppActive => (1 - owner, Slot::Active),
-                Target::This => (owner, this_slot(frame(state))),
+                Target::This => (owner, this_slot(state, top(state))),
                 Target::MyActive => (owner, Slot::Active),
                 Target::Attacker => match attacker_slot(state, owner) {
                     Some(found) => found,
@@ -571,7 +571,7 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
             }
         }
         Op::DiscardPokemon(Target::This) => {
-            let slot = this_slot(frame(state));
+            let slot = this_slot(state, top(state));
             discard_in_play(state, owner, slot);
         }
         Op::DiscardPokemon(other) => panic!("{other:?} is not discarded from play"),
@@ -606,7 +606,7 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
             take_stadium(state);
         }
         Op::SwitchThisToActive => {
-            if let Slot::Bench(i) = this_slot(frame(state)) {
+            if let Slot::Bench(i) = this_slot(state, top(state)) {
                 switch_in(state, owner, i);
                 // The Ability's Pokémon is in the Active Spot now.
                 if let Source::Ability { slot, .. } = &mut frame(state).source {
@@ -616,7 +616,7 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
         }
         Op::KnockOut(target) => {
             let (player, slot) = match target {
-                Target::This => (owner, this_slot(frame(state))),
+                Target::This => (owner, this_slot(state, top(state))),
                 Target::OppActive | Target::OppActiveBasic => (1 - owner, Slot::Active),
                 Target::Attacker => match attacker_slot(state, owner) {
                     Some(found) => found,
@@ -643,7 +643,10 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
         // Like `LockThisAttack`: the frame's attack, by name, on this Pokémon.
         Op::BoostThisAttack(n) => {
             let name = attack_name(state).expect("only an attack boosts itself");
-            let (slot, turn) = (this_slot(frame(state)), marker_turn(state, When::MyNext));
+            let (slot, turn) = (
+                this_slot(state, top(state)),
+                marker_turn(state, When::MyNext),
+            );
             let kind = MarkerKind::AttackDealsMore(name, n);
             marker::place(state, owner, slot, kind, turn);
         }

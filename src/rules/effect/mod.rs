@@ -129,6 +129,11 @@ fn frame(state: &mut State) -> &mut EffectFrame {
     state.effects.last_mut().expect("an effect is running")
 }
 
+/// The running frame, read-only.
+fn top(state: &State) -> &EffectFrame {
+    state.effects.last().expect("an effect is running")
+}
+
 /// The op the top frame is at.
 fn current_op(state: &State) -> Op {
     let f = state.effects.last().expect("an effect is running");
@@ -1155,10 +1160,13 @@ fn flip_coins(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, coins: u8) 
     heads
 }
 
-/// The slot of the frame's own Pokémon (`Target::This`): an attack's Pokémon is the Active.
-fn this_slot(f: &EffectFrame) -> Slot {
+/// The slot of the frame's own Pokémon (`Target::This`): an Ability's Pokémon, or the attacking
+/// Pokémon wherever it is now (`attacked_turn`: Kilowattrel ex's Return Charge switches it to the
+/// Bench first, then attaches to it), else the Active.
+fn this_slot(state: &State, f: &EffectFrame) -> Slot {
     match f.source {
         Source::Ability { slot, .. } => slot,
+        Source::Attack { .. } => attacker_slot(state, 1 - f.owner).map_or(Slot::Active, |(_, s)| s),
         _ => Slot::Active,
     }
 }

@@ -8,7 +8,7 @@ use super::{
     EffectFrame, attacker_slot, can_use_trainer, cant_use, choose, count, deal_attack_damage,
     deal_own_damage, discard_attacker_energy, distinct, energy, fits, flip_coin, flip_coins, frame,
     holds, next_op, passive, program, put_counters, shielded, side_player, slot_actions,
-    target_slots, this_slot, use_effect,
+    target_slots, this_slot, top, use_effect,
 };
 use crate::actions::{Action, Side};
 use crate::cards::{CardId, EnergyType, card};
@@ -250,7 +250,7 @@ fn damage_each(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, amount: u1
     };
     match target {
         Target::This => {
-            let slot = this_slot(frame(state));
+            let slot = this_slot(state, top(state));
             hurt_own(state, owner, slot, amount);
         }
         Target::MyBench => {

@@ -8,7 +8,7 @@ use rand_chacha::ChaCha8Rng;
 use super::{
     EffectFrame, choose, choose_or_done, discard_card, distinct, fits, floor, frame, next_op, ops,
     passive, provides, public_event, push_event, put_on_bench, recoverable, reveals, search_floor,
-    shuffle, shuffle_deck, take, this_slot, top_cards, zone,
+    shuffle, shuffle_deck, take, this_slot, top, top_cards, zone,
 };
 use crate::actions::Action;
 use crate::cards::{CardId, card};
@@ -37,7 +37,7 @@ fn fits_here(state: &State, f: &EffectFrame, filter: Filter, c: CardId) -> bool 
     if filter != Filter::OfThisEnergyTypes {
         return fits(filter, c);
     }
-    let this = state.players[f.owner].slot(this_slot(f));
+    let this = state.players[f.owner].slot(this_slot(state, f));
     let basic = this.into_iter().flat_map(|m| m.energy.iter());
     let basic = basic.filter(|&&e| fits(Filter::BasicEnergy, e));
     let attached: Vec<_> = basic.flat_map(|&e| provides(e).iter().copied()).collect();
@@ -516,7 +516,7 @@ pub(super) fn apply(
                 }
                 Dest::Held => frame(state).held.push(*c),
                 Dest::SwapThis => {
-                    let slot = this_slot(frame(state));
+                    let slot = this_slot(state, top(state));
                     let me = &mut state.players[owner];
                     let mon = me.slot_mut(slot).expect("this Pokémon is in play");
                     let old = mem::replace(mon.cards.last_mut().expect("never empty"), *c);
@@ -558,7 +558,7 @@ pub(super) fn apply(
             let pos = f.held.iter().position(|&x| x == *c).expect("card is held");
             f.held.remove(pos);
             f.count += 1;
-            let slot = this_slot(f);
+            let slot = this_slot(state, top(state));
             match dest {
                 Dest::Hand => {
                     state.players[owner].hand.push(*c);

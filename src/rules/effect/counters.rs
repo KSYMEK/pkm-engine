@@ -6,7 +6,7 @@ use super::{
     EffectFrame, attacker_slot, count, counters_blocked, discard_card, discard_tool, frame, heal,
     heal_slots, knocks_itself_out, log_counters, next_op, ops, passive, public_event, push_event,
     put_counters, reachable, reachable_counters, side_player, slot_actions, target_slots,
-    this_slot,
+    this_slot, top,
 };
 use crate::actions::{Action, MAX_NUMBER, Side};
 use crate::effects::{Count, Op, Target};
@@ -182,7 +182,7 @@ pub(super) fn execute(state: &mut State, owner: usize, op: Op) {
             amount,
             target: Target::This,
         } => {
-            let slot = this_slot(frame(state));
+            let slot = this_slot(state, top(state));
             heal(state, owner, slot, amount);
         }
         Op::HealEach {
@@ -269,7 +269,7 @@ pub(super) fn execute(state: &mut State, owner: usize, op: Op) {
             }
         }
         Op::HealDealt => {
-            let (slot, dealt) = (this_slot(frame(state)), frame(state).dealt);
+            let (slot, dealt) = (this_slot(state, top(state)), frame(state).dealt);
             heal(state, owner, slot, dealt);
         }
         Op::CountersOnAttackerThenDiscardTool(n) => {
@@ -304,7 +304,7 @@ pub(super) fn execute(state: &mut State, owner: usize, op: Op) {
                 Target::OppActive => Some((1 - owner, Slot::Active)),
                 Target::Attacker => attacker_slot(state, owner),
                 Target::MyActive => Some((owner, Slot::Active)),
-                Target::This => Some((owner, this_slot(frame(state)))),
+                Target::This => Some((owner, this_slot(state, top(state)))),
                 _ => panic!("{target:?} is not a counters target"),
             };
             let counters = counters_of(state, owner, n, per);
@@ -405,7 +405,7 @@ pub(super) fn apply(state: &mut State, owner: usize, op: Op, action: &Action) {
         }
         (Op::PlaceOwnCountersForDamage(_), Action::ChooseNumber(n)) => {
             // On this Pokémon, by the one counters path; the printed damage multiplies by `n`.
-            let slot = this_slot(frame(state));
+            let slot = this_slot(state, top(state));
             if *n > 0 {
                 put_counters(state, owner, slot, *n as u16);
             }

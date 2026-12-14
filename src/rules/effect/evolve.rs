@@ -4,6 +4,7 @@ use super::{
     EffectFrame, candy_slots, choose, choose_or_done, counted, distinct,
     end_conditions_on_stage_change, evolve, evolved_fits, evolves_onto, fits, frame, next_op,
     passive, reachable, remove_from_hand, side_player, slot_actions, take, target_slots, this_slot,
+    top,
 };
 use crate::actions::{Action, Side};
 use crate::cards::{CardId, basics_of};
@@ -44,7 +45,7 @@ fn salvatore_slots(state: &State, owner: usize, c: CardId) -> Vec<(Side, Slot)> 
 /// first-turn limit, like Salvatore.
 fn skip_stage(state: &State, f: &EffectFrame, c: CardId) -> bool {
     let me = &state.players[f.owner];
-    me.slot(this_slot(f)).is_some_and(|mon| {
+    me.slot(this_slot(state, f)).is_some_and(|mon| {
         passive::plays_as_basic(mon)
             && basics_of(c) == Some(mon.top().name.as_str())
             && passive::may_enter_play(c, None)
@@ -152,7 +153,7 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         },
         // Phantump: a card of the hand that evolves from this Pokémon.
         Op::EvolveThisFromHand => {
-            let Some(mon) = me.slot(this_slot(f)) else {
+            let Some(mon) = me.slot(this_slot(state, f)) else {
                 return Vec::new();
             };
             choose(distinct(&me.hand, |c| evolves_onto(c, mon)), false)
@@ -202,13 +203,13 @@ pub(super) fn apply(state: &mut State, owner: usize, op: Op, action: &Action) {
         // Played from the hand: "evolve from the hand" effects apply (Darkest Impulse).
         (Op::EvolveThisFromHand, Action::ChooseCard(c)) => {
             remove_from_hand(state, owner, *c);
-            let slot = this_slot(frame(state));
+            let slot = this_slot(state, top(state));
             next_op(state);
             evolve(state, owner, slot, *c, true);
         }
         (Op::EvolveFromDeck(Target::This), Action::ChooseCard(c)) => {
             take(state, owner, Zone::Deck, *c);
-            let slot = this_slot(frame(state));
+            let slot = this_slot(state, top(state));
             next_op(state);
             evolve(state, owner, slot, *c, false);
         }
@@ -235,7 +236,7 @@ pub(super) fn apply(state: &mut State, owner: usize, op: Op, action: &Action) {
         }
         (Op::EvolveThisSkipFromDeck(_), Action::ChooseCard(c)) => {
             take(state, owner, Zone::Deck, *c);
-            let slot = this_slot(frame(state));
+            let slot = this_slot(state, top(state));
             next_op(state);
             evolve(state, owner, slot, *c, false);
         }
