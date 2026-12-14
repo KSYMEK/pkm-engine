@@ -363,8 +363,8 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   (`OppBasicAttacksCostMore`, `ColorlessLessPerOppBench`, `IgnoreColorlessIfOppHand`) are arms of `attack_cost`;
   the ones for one named attack (`AttackCostWithTera`, `NoCostIfSameHand`) are in `passive::ability_cost`.
 - **Self-Knock Out Abilities.** Whether Dusclops / Dusknoir may use their Ability is decided once, in
-  `turn::ability_actions`, through `passive::self_ko_blocked` (Psyduck's Damp, either player); a blocked
-  Ability is not offered.
+  `turn::ability_actions`, through `passive::self_ko_blocked` (Psyduck's Damp, either player); an Ability
+  Damp takes away is not offered (Damp says it can't be used; that is not a block, see section 13).
 - **Special Conditions from Abilities.** Can a Pokémon get a condition: `passive::immune_to`. Extra damage at
   Pokémon Checkup (Pecharunt, Magmortar, Perilous Jungle, Snorlax's heal): `passive::checkup_extra`, one pass that
   runs before the Poison/Burn loop. A Knock Out at Checkup is between turns: not "during your opponent's last turn".
