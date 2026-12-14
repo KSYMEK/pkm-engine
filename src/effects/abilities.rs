@@ -3314,7 +3314,10 @@ pub(super) fn add_all(m: &mut Table) {
         m,
         "sandy_flapping_mills_two_on_evolving_or_on_a_knock_out_in_the_active_spot",
         "Once during your turn, when you play this Pokémon from your hand to evolve 1 of your Pokémon, you may use this Ability. You may also use this Ability if this Pokémon is in the Active Spot and is Knocked Out by damage from an attack from your opponent's Pokémon. Discard the top 2 cards of your opponent's deck.",
-        ability(Trigger::OnEvolveOrKnockedOut, vec![Op::MillOpp(2)]),
+        ability(
+            Trigger::OnEvolveOrKnockedOut,
+            vec![Op::MayFor { bonus: 0, ops: 1 }, Op::MillOpp(2)],
+        ),
     );
     // Milotic: Mentally Calm (the hook is `passive::in_play_to_hand_locked`)
     add(

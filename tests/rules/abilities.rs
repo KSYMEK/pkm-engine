@@ -3487,21 +3487,36 @@ fn sandy_flapping_mills_two_on_evolving_or_on_a_knock_out_in_the_active_spot() {
         s.players[1].bench = vec![InPlay::new(charmander(), 0)];
         s
     };
-    let promote = |game: &mut Game| {
+    // Promotes, and answers each "you may" (theirs) with `answer`; how many were asked.
+    let resolve = |game: &mut Game, answer: &Action| {
+        let mut asked = 0;
         while !game.state.pending.is_empty() {
-            game.step(&mine_slot(Slot::Bench(0))).unwrap();
+            if game.legal_actions() == vec![Action::Yes, Action::Done] {
+                assert_eq!(game.state.decision_player(), 1);
+                asked += 1;
+                game.step(answer).unwrap();
+            } else {
+                game.step(&mine_slot(Slot::Bench(0))).unwrap();
+            }
         }
+        asked
     };
-    // Knocked Out in the Active Spot by Jet Headbutt (70): my top 2 cards, without a question.
-    // Ferrothorn's Startling Drop answers only in its owner's opponent's turn: their deck keeps
-    // its 10 cards but for the draw of their turn.
+    // Knocked Out in the Active Spot by Jet Headbutt (70): their owner may discard my top 2
+    // cards. Ferrothorn's Startling Drop answers only in its owner's opponent's turn: their deck
+    // keeps its 10 cards but for the draw of their turn.
     let mut game = Game::from_state(board(80), 1);
     game.step(&Action::Attack(0)).unwrap();
-    promote(&mut game);
+    assert_eq!(resolve(&mut game, &Action::Yes), 1);
     assert_eq!(game.state.players[0].deck, vec![lillie()]);
     assert_eq!(game.state.players[0].discard, vec![ferrothorn, dark()]);
     assert_eq!(game.state.players[1].deck.len(), 9);
     assert!(logged(&game, EventKind::Discard).contains(&(0, Some(ferrothorn), 0)));
+    // Declined: my deck stays.
+    let mut game = Game::from_state(board(80), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(resolve(&mut game, &Action::Done), 1);
+    assert_eq!(game.state.players[0].deck.len(), 3);
+    assert!(game.state.players[1].discard.contains(&flygon()));
     // Not Knocked Out: nothing.
     let mut game = Game::from_state(board(0), 1);
     game.step(&Action::Attack(0)).unwrap();
@@ -3511,7 +3526,7 @@ fn sandy_flapping_mills_two_on_evolving_or_on_a_knock_out_in_the_active_spot() {
     s.players[1].active.as_mut().unwrap().poisoned = true;
     let mut game = Game::from_state(s, 1);
     game.step(&Action::EndTurn).unwrap();
-    promote(&mut game);
+    assert_eq!(resolve(&mut game, &Action::Yes), 0);
     assert!(game.state.players[1].active.as_ref().unwrap().top_card() == charmander());
     assert_eq!(game.state.players[0].deck.len(), 3);
     // Knocked Out on the Bench by Kaboom Needles (50 to each): nothing. Ferrothorn 30C 104 also
@@ -3525,7 +3540,7 @@ fn sandy_flapping_mills_two_on_evolving_or_on_a_knock_out_in_the_active_spot() {
     s.players[1].bench = vec![mon];
     let mut game = Game::from_state(s, 1);
     game.step(&Action::Attack(1)).unwrap();
-    promote(&mut game);
+    assert_eq!(resolve(&mut game, &Action::Yes), 0);
     assert!(game.state.players[1].discard.contains(&flygon()));
     assert_eq!(game.state.players[0].deck.len(), 3);
 }
@@ -3564,6 +3579,22 @@ fn mentally_calm_keeps_the_opponents_pokemon_out_of_their_hand() {
     let me = &game.state.players[0];
     assert_eq!(me.active.as_ref().unwrap().energy, vec![water(); 3]);
     assert!(me.hand.is_empty());
+
+    // Team Rocket's Crobat ex's Assassin's Return: no question, so its cards are not discarded
+    // for nothing; Crobat ex stays with its Energy.
+    let dark2 = [dark(), dark()];
+    let mut s = setup(
+        in_play(print("DRI", "122"), &dark2),
+        InPlay::new(kangaskhan(), 0),
+    );
+    s.players[1].bench = vec![milotic()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.state.turn, 4);
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 120)]);
+    let me = &game.state.players[0];
+    assert_eq!(me.active.as_ref().unwrap().energy, dark2.to_vec());
+    assert!(me.discard.is_empty() && me.hand.is_empty());
 
     // Mega Greninja ex's Ninja Spinner: the Water can't go to the hand, so no bonus is offered.
     let greninja = in_play(print("CRI", "22"), &[water(); 2]);
@@ -3630,4 +3661,84 @@ fn mentally_calm_keeps_the_opponents_pokemon_out_of_their_hand() {
     assert!(can_use(&Game::from_state(s.clone(), 1), Slot::Active));
     s.players[0].bench = vec![milotic()];
     assert!(!can_use(&Game::from_state(s, 1), Slot::Active));
+}
+
+#[test]
+fn mentally_calm_keeps_energy_and_evolution_cards_out_of_the_hand() {
+    // Wally's Compassion: Mega Kangaskhan ex is healed, its Energy stays.
+    let wally = print("MEG", "132");
+    let mut s = ability_base();
+    let mut mega = in_play(kangaskhan(), &[water(), water()]);
+    mega.damage = 100;
+    s.players[0].active = Some(mega);
+    s.players[0].hand = vec![wally];
+    s.players[1].bench = vec![milotic()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(wally)).unwrap();
+    game.step(&mine_slot(Slot::Active)).unwrap();
+    assert!(in_main(&game));
+    let active = game.state.players[0].active.as_ref().unwrap();
+    assert_eq!(
+        (active.damage, active.energy.clone()),
+        (0, vec![water(); 2])
+    );
+    assert!(game.state.players[0].hand.is_empty());
+    assert!(logged(&game, EventKind::ToHand).is_empty());
+
+    // Strange Timepiece: not playable on my Swoobat against their Milotic; mine does not stop it.
+    let (timepiece, woobat, swoobat) =
+        (print("MEG", "128"), print("WHT", "36"), print("WHT", "37"));
+    let mut s = ability_base();
+    s.players[0].active = Some(evolved(&[woobat, swoobat], &[]));
+    s.players[0].hand = vec![timepiece];
+    s.players[0].bench = vec![milotic()];
+    let playable = |s: &State| {
+        Game::from_state(s.clone(), 1)
+            .legal_actions()
+            .contains(&Action::PlayTrainer(timepiece))
+    };
+    assert!(playable(&s));
+    s.players[0].bench.clear();
+    s.players[1].bench = vec![milotic()];
+    assert!(!playable(&s));
+
+    // Dustox's Boisterous Wind: my own Milotic leaves the coin, but nothing moves on heads.
+    let mut s = ability_base();
+    s.players[0].bench = vec![InPlay::new(dustox(), 0), milotic()];
+    s.players[1].active.as_mut().unwrap().energy = vec![water()];
+    let heads = coin_seed(&s, &use_ability(Slot::Bench(0)), true);
+    let mut game = Game::from_state(s, heads);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(logged(&game, EventKind::CoinFlip).len(), 1);
+    let theirs = &game.state.players[1];
+    assert_eq!(theirs.active.as_ref().unwrap().energy, vec![water()]);
+    assert!(theirs.hand.is_empty());
+
+    // Zarude's Jungle Whip (put all its Energy into the hand for 80 more): not offered, 80.
+    let grass = [EnergyType::Grass; 3];
+    let mut s = setup(
+        with_energy(print("SSP", "11"), &grass),
+        InPlay::new(kangaskhan(), 0),
+    );
+    s.players[1].bench = vec![milotic()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(game.state.turn, 4);
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 80)]);
+    let zarude = game.state.players[0].active.as_ref().unwrap();
+    assert_eq!(zarude.energy.len(), 3);
+
+    // Swoobat's Happy Return: no Benched Pokémon to choose; Froakie stays.
+    let mut s = setup(
+        with_energy(swoobat, &[EnergyType::Water]),
+        InPlay::new(kangaskhan(), 0),
+    );
+    s.players[0].bench = vec![InPlay::new(froakie(), 0)];
+    s.players[1].bench = vec![milotic()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.state.turn, 4);
+    assert_eq!(game.state.players[0].bench[0].top_card(), froakie());
+    assert!(game.state.players[0].hand.is_empty());
 }

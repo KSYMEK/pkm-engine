@@ -179,8 +179,10 @@ fn cinderace_never_replaces_the_basic_for_the_mulligan() {
     assert!(saw_both);
 }
 
+/// Palafin ex is a Stage 1, so it is no Basic even without `setup::is_basic`'s
+/// `may_enter_play`: this guards that a deck holding it plays and mulligans like any other.
 #[test]
-fn palafin_ex_is_never_put_into_play_at_setup() {
+fn a_deck_with_palafin_ex_mulligans_to_a_real_basic() {
     let palafin_ex = print("TWM", "61");
     let deck = Deck::parse("1 Charmander ASC 20\n4 Palafin ex TWM 61\n55 Basic Fire Energy SVE 2")
         .unwrap();

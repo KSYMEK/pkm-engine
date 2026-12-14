@@ -563,12 +563,14 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             })
             .map(Action::ChooseNumber)
             .collect(),
-        // "You may ...", not when the op it covers would put cards into a hand Milotic locks (no
-        // free bonus).
-        Op::MayFor { ops: 1.., .. }
+        // "You may ...", not when an op it covers would put cards into a hand Milotic locks (no
+        // free bonus, no cost paid for nothing); `run` then skips the covered ops.
+        Op::MayFor { ops: n, .. }
             if ops(&f.source)
-                .get(f.pc as usize + 1)
-                .is_some_and(|&next| to_locked_hand(state, f.owner, next)) =>
+                .get(f.pc as usize + 1..=f.pc as usize + n as usize)
+                .is_some_and(|covered| {
+                    covered.iter().any(|&o| to_locked_hand(state, f.owner, o))
+                }) =>
         {
             Vec::new()
         }
@@ -1304,6 +1306,9 @@ pub(crate) fn run(state: &mut State, rng: &mut ChaCha8Rng) {
             } else if let Op::ChooseMode(n) = op {
                 // No mode can do anything: none runs.
                 frame(state).pc += n;
+            } else if let Op::MayFor { ops, .. } = op {
+                // A "you may" that is not asked (Milotic): like `Done`, its ops don't run.
+                frame(state).pc += ops;
             } else if matches!(op, Op::MayShuffleEnergyThis(_)) {
                 // Too few Energy to pay: the rest of the attack does not happen.
                 frame(state).stopped = true;
@@ -1526,6 +1531,11 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             let f = frame(state);
             f.offer = false;
             f.pc = requires(&source);
+            // The offer was the "you may": a leading `MayFor` asks only when the program runs
+            // unoffered (Flygon's Knock Out frame).
+            if let Some(Op::MayFor { bonus: 0, .. }) = ops(&source).get(f.pc as usize) {
+                f.pc += 1;
+            }
             let Source::Ability { slot, card, index } = source else {
                 unreachable!("only Abilities are offered")
             };

@@ -1926,8 +1926,9 @@ pub enum Trigger {
     /// after it, so Energy moved to the Bench can reach the next Active (Heavy Baton, Miraidon's
     /// Photon Cord, Huntail's Diver's Catch).
     OnKnockedOutCards(KoCards),
-    /// Ability: offered like `OnEvolveFromHand`, and also run (without a question) like
-    /// `OnKnockedOut { active_only: true }` (Flygon's Sandy Flapping).
+    /// Ability: offered like `OnEvolveFromHand`, and also run like `OnKnockedOut { active_only:
+    /// true }`, where the program's leading `MayFor` asks its owner (the offer skips it; Flygon's
+    /// Sandy Flapping).
     OnEvolveOrKnockedOut,
 }
 

@@ -189,7 +189,7 @@ fn knocked_out_reactions(state: &State) -> Vec<(usize, Source, Option<Slot>)> {
                         Some(Trigger::OnKnockedOut { active_only }) if !active_only || active => {
                             found.push((owner, source, None));
                         }
-                        // Ruling: "you may" is not asked; the frame runs like Maractus's.
+                        // Its leading `MayFor` asks; the Pokémon is gone, so nothing is marked used.
                         Some(Trigger::OnEvolveOrKnockedOut) if active => {
                             found.push((owner, source, None));
                         }

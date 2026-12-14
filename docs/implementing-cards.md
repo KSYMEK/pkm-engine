@@ -220,7 +220,8 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   damage. `Passive::KoToHand` (Gengar) is handled in `knockout::discard_knocked_out`.
   `Trigger::OnKnockedOut` reactions (Maractus, Pecharunt, and a working Tool such as Amulet of Hope) are frames pushed by `resolve_knockouts`;
   Flygon's `Trigger::OnEvolveOrKnockedOut` is offered like `OnEvolveFromHand` and runs there like
-  `OnKnockedOut { active_only: true }`, without asking its "you may" (ruling). The Wonder
+  `OnKnockedOut { active_only: true }`; its program's leading `MayFor` asks the owner then (an offer's
+  `Yes` skips it, and the gone Pokémon is never marked used). The Wonder
   Kiss coin (Togekiss) is flipped at the top of `advance_steps`, before a promotion and before those frames,
   except for a player who has a card reaction below: their `OnKnockedOut` frames start at once, before the
   coin, and they promote after them (see the next item).
@@ -430,7 +431,8 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   cards into its owner's hand: Scoop Up, `ReturnThisToHand`, devolving into the hand, Energy to the hand
   (`EnergyToHand`, `EnergyThisTo(Hand)`, `EnergyToHandFrom`, `OppEnergyToHand`, Wally's Compassion), Diver's
   Catch and Infinite Shadow. `effect::to_locked_hand` stops an effect that starts with such an op (like
-  Patrat) and a `MayFor` covering one (no free bonus). Nitro Fire and Boomerang Energy come back from the
+  Patrat), and a `MayFor` covering one is not asked and skips its ops (Crobat ex keeps its
+  cards; no free bonus). Nitro Fire and Boomerang Energy come back from the
   discard pile, so they are not stopped.
 - **Entering play.** `passive::may_enter_play(card, by)` is the one check of every way a card is put into
   play: setup and the mulligan (`setup::is_basic`), `PlayBasic`, evolving (`turn::evolves_onto`, the Evolve

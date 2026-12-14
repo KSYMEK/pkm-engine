@@ -397,6 +397,7 @@ pub(super) fn legal_actions(state: &State) -> Vec<Action> {
         }
     }
     let evolutions = unique_in_hand(state, |c| {
+        // `evolves_onto` checks it too; Rainbow DNA does not go through it.
         matches!(card(c).stage(), Some(Stage::Stage1 | Stage::Stage2))
             && passive::may_enter_play(c, None)
     });
