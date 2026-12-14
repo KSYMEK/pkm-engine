@@ -91,6 +91,7 @@ pub(crate) fn column(kind: MarkerKind) -> i16 {
         | MarkerKind::NoWeakness
         | MarkerKind::KnockOutAtEnd
         | MarkerKind::PreventDamageFromBasicNonColorless
-        | MarkerKind::WeaknessIs(_) => 9,
+        | MarkerKind::WeaknessIs(_)
+        | MarkerKind::NoEnergyFromHand => 9,
     }
 }

@@ -228,6 +228,9 @@ pub enum MarkerKind {
     PreventDamageFromBasicNonColorless,
     /// Its Weakness is this type (`passive::weakness`; a defender effect, Pikachu's Overwriting Bolt).
     WeaknessIs(EnergyType),
+    /// Energy cards can't be attached from the hand to it, by the owner's attachment for the turn
+    /// or by an effect (`energy::hand_attach_blocked`).
+    NoEnergyFromHand,
 }
 
 /// When a marker applies: "during your opponent's next turn" (turn + 1) or "during your next
@@ -1368,6 +1371,19 @@ pub enum Op {
     /// filter, one of those cards, then another Pokémon of the owner it moves to; repeat, `Done`
     /// any time. It ends by itself after as many moves as there are such cards (Delcatty).
     MoveEnergyAny(Filter),
+    /// Choice (`PromptKind::OppDiscardsFromHand`): the OPPONENT picks up to `n` cards of their own
+    /// hand; they go into their deck at once (no event, nobody sees which), and the deck is
+    /// shuffled after the last one (Banette's Cursed Words).
+    OppHandToDeck(u8),
+    /// Bonus op: the opponent flips a coin for each thing `count` counts; the frame's `times` is
+    /// the number of TAILS, so the printed damage counts once per tails (Team Rocket's Hypno).
+    FlipPerTails(Count),
+    /// Every card in the opponent's hand passing the filter goes to their discard pile (public
+    /// Discard each), with no choice (Rotom's Crushing Pulse, after `RevealHand(Opp)`).
+    OppHandDiscardAll(Filter),
+    /// The owner takes up to `n` Prize cards (`knockout::take_prize`, a public Prizes event each);
+    /// taking the last one wins the game (Gholdengo's Celebration).
+    TakePrizes(u8),
 }
 
 /// What an effect decision asks for (`decision[2]` = kind + 1, see docs/interface.md). The order
@@ -1558,6 +1574,7 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         Op::ScoopUpBench => PromptKind::Heal,
         Op::PlaceOwnCountersForDamage(_) => PromptKind::ChooseMode,
         Op::RevealFromHand { .. } => PromptKind::DiscardFromHand,
+        Op::OppHandToDeck(_) => PromptKind::OppDiscardsFromHand,
         Op::Require(_)
         | Op::FirstTurnSupporter
         | Op::ShuffleDeck
@@ -1621,6 +1638,9 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         // Damage counts.
         | Op::LessPer(..)
         | Op::FlipPerTimes(_)
+        | Op::FlipPerTails(_)
+        | Op::OppHandDiscardAll(_)
+        | Op::TakePrizes(_)
         | Op::DiscardAllThis { .. }
         | Op::DiscardIntoDeck(_)
         // Damage counters.
@@ -2516,6 +2536,7 @@ mod tests {
                 // Damage counts.
                 | Op::LessPer(..)
                 | Op::FlipPerTimes(_)
+                | Op::FlipPerTails(_)
                 | Op::DiscardAllThis { times: true, .. }
                 // "You may ...".
                 | Op::MayFor { bonus: 1.., .. }

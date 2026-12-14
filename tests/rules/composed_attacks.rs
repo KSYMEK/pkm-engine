@@ -1823,3 +1823,40 @@ fn colorful_confection_takes_pokemon_of_the_types_of_attached_basic_energy() {
     assert!(game.state.players[0].hand.is_empty());
     assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
 }
+
+#[test]
+fn roto_call_benches_any_number_of_pokemon_with_rotom_in_the_name() {
+    // Rotom ASC 92 Roto Call: any number of Pokémon with "Rotom" in the name (also Fan Rotom
+    // and Rotom ex, not Charmander), onto my Bench; then shuffle.
+    let (rotom, fan, rotom_ex) = (print("ASC", "92"), print("SCR", "118"), print("PFL", "29"));
+    let mut s = setup(
+        with_energy(rotom, &[EnergyType::Water]),
+        InPlay::new(dragapult(), 0),
+    );
+    s.players[0].deck = vec![water(), charmander(), rotom, fan, rotom_ex, rotom];
+    let mut game = go(s.clone(), 0);
+    assert_eq!(options(&game), (sorted(vec![rotom, fan, rotom_ex]), true));
+    pick(&mut game, fan);
+    pick(&mut game, rotom_ex);
+    done(&mut game);
+    let me = &game.state.players[0];
+    let benched: Vec<CardId> = me.bench.iter().map(|m| m.top_card()).collect();
+    assert_eq!(benched, vec![fan, rotom_ex]);
+    assert_eq!(me.deck.len(), 4);
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+
+    // A Bench with room for one: only one Rotom fits, then nothing more is asked.
+    s.players[0].bench = vec![InPlay::new(charmander(), 0); 4];
+    let mut game = go(s.clone(), 0);
+    pick(&mut game, fan);
+    assert_eq!(game.state.players[0].bench.len(), 5);
+    assert_eq!(game.state.turn, 4);
+
+    // No Rotom in the deck: nothing to take.
+    s.players[0].bench.clear();
+    s.players[0].deck = vec![water(), charmander()];
+    let mut game = go(s, 0);
+    assert_eq!(options(&game), (vec![], true));
+    done(&mut game);
+    assert!(game.state.players[0].bench.is_empty());
+}

@@ -298,8 +298,26 @@ fn chooser(op: Op, owner: usize) -> usize {
         Op::OppChoosesNewActive
         | Op::OppDiscards(_)
         | Op::OppDiscardsDownTo(_)
+        | Op::OppHandToDeck(_)
         | Op::AskOppPrizes => 1 - owner,
         _ => owner,
+    }
+}
+
+/// Is every Pokémon an attach from the hand could go to stopped by `NoEnergyFromHand`?
+fn hand_targets_closed(state: &State, owner: usize, source: &Source, target: Target) -> bool {
+    match (target, source) {
+        (Target::This, Source::Ability { slot, .. }) => {
+            energy::hand_attach_blocked(state, owner, *slot)
+        }
+        (Target::This, _) => false,
+        _ => {
+            let slots = target_slots(state, owner, target, |_| true);
+            let closed = |&(side, slot): &(Side, Slot)| {
+                energy::hand_attach_blocked(state, side_player(side, owner), slot)
+            };
+            !slots.is_empty() && slots.iter().all(closed)
+        }
     }
 }
 
@@ -309,6 +327,18 @@ pub(crate) fn can_start(state: &State, owner: usize, source: &Source, ops: &[Op]
         match op {
             Op::Require(cond) if !holds(state, owner, source, *cond) => return false,
             Op::Require(_) | Op::FirstTurnSupporter => {}
+            // Glimmora's marker: an Ability that attaches from the hand can't start when every
+            // Pokémon it could attach to is stopped (it would be offered again and again).
+            Op::AttachFromHand { target, .. }
+            | Op::AttachAny {
+                zone: Zone::Hand,
+                target,
+                ..
+            } if !matches!(source, Source::Attack { .. })
+                && hand_targets_closed(state, owner, source, *target) =>
+            {
+                return false;
+            }
             // Patrat: an effect that only moves damage counters can't start.
             Op::MoveCounters { .. } if passive::counters_cant_move(state) => return false,
             _ => break,
@@ -419,6 +449,7 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         | Op::HandToDeckBottomOne
         | Op::OppDiscards(_)
         | Op::OppDiscardsDownTo(_)
+        | Op::OppHandToDeck(_)
         | Op::DiscardDownTo(_)
         | Op::FromOppHand { .. }
         | Op::RevealFromHand { .. }
@@ -621,6 +652,7 @@ pub fn effect_prompt(state: &State) -> Option<EffectPrompt> {
         Op::DiscardFromHand { .. }
         | Op::DiscardUpTo { .. }
         | Op::OppDiscards(_)
+        | Op::OppHandToDeck(_)
         | Op::FromOppHand { .. }
         | Op::OppDiscardsDownTo(_)
         | Op::DiscardDownTo(_) => hand::prompt(state, f, op),
@@ -922,6 +954,7 @@ fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
         | Op::DrawKeepTrainer { .. }
         | Op::HandToDeckBottomRedraw
         | Op::DiscardHandAtEnd(_)
+        | Op::OppHandDiscardAll(_)
         | Op::DiscardOtherCopy => hand::execute(state, rng, owner, op),
         Op::CountersEach { .. }
         | Op::Heal { .. }
@@ -961,6 +994,7 @@ fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
         | Op::AddDamage(_)
         | Op::LessPer(..)
         | Op::FlipPerTimes(_)
+        | Op::FlipPerTails(_)
         | Op::Retaliate
         | Op::UseDiscardedSupporter => attack_damage::execute(state, rng, owner, op),
         Op::Mark { .. }
@@ -991,6 +1025,7 @@ fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
         | Op::SwitchThisToActive
         | Op::RecoverThis
         | Op::InflictActives { .. }
+        | Op::TakePrizes(_)
         | Op::BoostThisAttack(_) => board::execute(state, rng, owner, op),
         Op::DevolveToHand(_) => evolve::execute(state, owner, op),
         Op::EndTurn => state.step = TurnStep::Checkup,
@@ -1372,6 +1407,7 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             | Op::DiscardUpTo { .. }
             | Op::OppDiscards(_)
             | Op::OppDiscardsDownTo(_)
+            | Op::OppHandToDeck(_)
             | Op::DiscardDownTo(_)
             | Op::FromOppHand { .. }
             | Op::HandToDeckTop
@@ -1381,7 +1417,7 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             | Op::MayDiscardHandForBonus(_)
             | Op::DrawUntil { .. },
             _,
-        ) => hand::apply(state, owner, op, action),
+        ) => hand::apply(state, rng, owner, op, action),
         (
             Op::Search { .. }
             | Op::SearchTimes { .. }

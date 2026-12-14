@@ -886,3 +886,47 @@ fn thump_thump_boom_hurts_itself_and_knocks_out_on_heads() {
     assert_eq!(kos(&game), 1);
     assert!(game.state.players[1].active.is_some());
 }
+
+fn gholdengo_celebration(hand: usize, prizes: usize) -> Game {
+    let mut s = duel(
+        with_energy(print("30C", "108"), &[Metal]),
+        mon(kangaskhan()),
+    );
+    s.players[0].hand = vec![water(); hand];
+    s.players[0].deck = vec![water(); 10];
+    s.players[0].prizes = vec![water(); prizes];
+    attack(s, 0)
+}
+
+#[test]
+fn celebration_takes_two_prizes_with_exactly_thirty_cards_in_hand() {
+    // Gholdengo 30C 108: exactly 30 cards in hand: take 2 Prize cards, then shuffle the hand
+    // (the two Prize cards too) into the deck.
+    let game = gholdengo_celebration(30, 6);
+    let me = &game.state.players[0];
+    assert_eq!(me.prizes.len(), 4);
+    assert!(me.hand.is_empty());
+    assert_eq!(me.deck.len(), 42);
+    assert_eq!(logged(&game, EventKind::Prizes), vec![(0, None, 1); 2]);
+    assert_eq!(logged(&game, EventKind::Shuffle), vec![(0, None, 0)]);
+    assert_eq!(game.result(), None);
+    // Fewer or more cards: nothing happens, the hand stays.
+    for hand in [29, 31, 0] {
+        let game = gholdengo_celebration(hand, 6);
+        let me = &game.state.players[0];
+        assert_eq!((me.prizes.len(), me.hand.len()), (6, hand));
+        assert!(logged(&game, EventKind::Prizes).is_empty());
+        assert!(logged(&game, EventKind::Shuffle).is_empty());
+    }
+}
+
+#[test]
+fn celebration_with_two_prizes_left_wins_the_game() {
+    let game = gholdengo_celebration(30, 2);
+    assert_eq!(game.result(), Some(GameResult::Win(0)));
+    assert!(game.state.pending.is_empty() && game.state.effects.is_empty());
+    // One Prize card left: it is taken and wins as well.
+    let game = gholdengo_celebration(30, 1);
+    assert_eq!(game.result(), Some(GameResult::Win(0)));
+    assert_eq!(logged(&game, EventKind::Prizes).len(), 1);
+}

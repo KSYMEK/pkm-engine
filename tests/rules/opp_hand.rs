@@ -4,7 +4,7 @@
 
 use crate::common::*;
 use pkm_engine::actions::Action;
-use pkm_engine::cards::EnergyType::{Colorless, Fire, Metal, Water};
+use pkm_engine::cards::EnergyType::{Colorless, Fire, Lightning, Metal, Water};
 use pkm_engine::cards::{CardId, card};
 use pkm_engine::effects::PromptKind;
 use pkm_engine::game::Game;
@@ -457,4 +457,160 @@ fn tongue_pull_benches_up_to_two_basic_pokemon_from_their_hand() {
     game.step(&Action::Attack(0)).unwrap();
     assert_eq!(game.state.turn, 4);
     assert_eq!(game.state.players[1].bench.len(), 5);
+}
+
+fn banette() -> CardId {
+    print("JTG", "60")
+}
+
+fn boss() -> CardId {
+    print("MEG", "114")
+}
+
+fn rescue_board() -> CardId {
+    print("TEF", "159")
+}
+
+/// Everything of player 1's, hand and deck, ascending.
+fn all_theirs(game: &Game) -> Vec<CardId> {
+    let p = &game.state.players[1];
+    sorted([p.hand.clone(), p.deck.clone()].concat())
+}
+
+#[test]
+fn cursed_words_shuffles_three_cards_of_their_choice_into_their_deck() {
+    // Banette JTG 60: THEY pick 3 cards of their own hand; they go into their deck, which is
+    // shuffled. Nobody sees which (no Discard or Reveal), and only they see the choices.
+    let lightning = energy(Lightning);
+    let theirs = [water(), fire(), ultra_ball(), boss(), lightning];
+    let mut game = attacked(banette(), 0, &theirs);
+    assert_eq!(game.decision_player(), 1);
+    assert_eq!(prompt(&game), (PromptKind::OppDiscardsFromHand, 0, 3));
+    assert_eq!(options(&game), (sorted(theirs.to_vec()), false));
+    assert_eq!(game.observe(0).choices, [0; 64]);
+    assert_ne!(game.observe(1).choices, [0; 64]);
+    game.step(&Action::ChooseCard(water())).unwrap();
+    game.step(&Action::ChooseCard(fire())).unwrap();
+    assert_eq!(prompt(&game), (PromptKind::OppDiscardsFromHand, 2, 3));
+    assert_eq!(
+        options(&game),
+        (sorted(vec![ultra_ball(), boss(), lightning]), false)
+    );
+    // Not shuffled before the last card.
+    assert!(logged(&game, EventKind::Shuffle).is_empty());
+    game.step(&Action::ChooseCard(ultra_ball())).unwrap();
+    assert!(game.state.pending.is_empty() && game.state.effects.is_empty());
+    assert_eq!(logged(&game, EventKind::Shuffle), vec![(1, None, 0)]);
+    assert!(logged(&game, EventKind::Discard).is_empty());
+    assert!(logged(&game, EventKind::Reveal).is_empty());
+    // The two cards they kept are still in the hand (one more card came with their turn).
+    let hand = &game.state.players[1].hand;
+    assert!(hand.contains(&boss()) && hand.contains(&lightning) && hand.len() == 3);
+    let mut want = [theirs.to_vec(), vec![metal(); 10]].concat();
+    want.sort();
+    assert_eq!(all_theirs(&game), want);
+
+    // A hand of 2: both go, and the question ends by itself.
+    let mut game = attacked(banette(), 0, &[water(), fire()]);
+    game.step(&Action::ChooseCard(fire())).unwrap();
+    game.step(&Action::ChooseCard(water())).unwrap();
+    assert!(game.state.pending.is_empty() && game.state.effects.is_empty());
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    assert_eq!(all_theirs(&game).len(), 12);
+    // An empty hand: nothing is asked, nothing is shuffled.
+    let game = attacked(banette(), 0, &[]);
+    assert!(game.state.pending.is_empty() && game.state.effects.is_empty());
+    assert!(logged(&game, EventKind::Shuffle).is_empty());
+}
+
+fn salazzle() -> CardId {
+    print("SCR", "24")
+}
+
+fn salandit() -> CardId {
+    print("SCR", "23")
+}
+
+/// Player 0 attacks with a Salazzle on a Salandit, put on it in turn `played`.
+fn sudden_scorching(salandit: CardId, played: u16, theirs: &[CardId]) -> Game {
+    let mut mon = evolved(&[salandit, salazzle()], &[fire(), fire()]);
+    mon.turn_played = played;
+    let mut s = setup(mon, InPlay::new(kangaskhan(), 0));
+    s.players[1].hand = theirs.to_vec();
+    s.players[1].deck = vec![metal(); 10];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game
+}
+
+#[test]
+fn sudden_scorching_discards_two_more_when_evolved_from_salandit_this_turn() {
+    // Salazzle SCR 24: they discard 1 card of their choice; if it evolved from Salandit this
+    // turn (turn 3), 2 more.
+    let theirs = [water(), fire(), ultra_ball(), boss(), energy(Lightning)];
+    let mut game = sudden_scorching(salandit(), 3, &theirs);
+    assert_eq!(game.decision_player(), 1);
+    assert_eq!(prompt(&game), (PromptKind::OppDiscardsFromHand, 0, 1));
+    game.step(&Action::ChooseCard(water())).unwrap();
+    assert_eq!(game.decision_player(), 1);
+    assert_eq!(prompt(&game), (PromptKind::OppDiscardsFromHand, 0, 2));
+    assert_eq!(options(&game).0.len(), 4);
+    game.step(&Action::ChooseCard(boss())).unwrap();
+    game.step(&Action::ChooseCard(fire())).unwrap();
+    assert!(game.state.pending.is_empty() && game.state.effects.is_empty());
+    assert_eq!(discards(&game, 1), vec![water(), boss(), fire()]);
+    assert_eq!(hand_of(&game, 1).len(), 2);
+
+    // The other Salandit print counts as well; a hand of 2 ends after both.
+    let mut game = sudden_scorching(print("POR", "15"), 3, &[water(), fire()]);
+    game.step(&Action::ChooseCard(water())).unwrap();
+    game.step(&Action::ChooseCard(fire())).unwrap();
+    assert!(game.state.pending.is_empty() && game.state.effects.is_empty());
+    assert_eq!(discards(&game, 1).len(), 2);
+
+    // Evolved in an earlier turn: only 1 card.
+    let mut game = sudden_scorching(salandit(), 1, &theirs);
+    game.step(&Action::ChooseCard(water())).unwrap();
+    assert!(game.state.pending.is_empty() && game.state.effects.is_empty());
+    assert_eq!(discards(&game, 1), vec![water()]);
+    // Evolved this turn from something else: 1 card.
+    let mut game = sudden_scorching(charmander(), 3, &theirs);
+    game.step(&Action::ChooseCard(water())).unwrap();
+    assert!(game.state.pending.is_empty() && game.state.effects.is_empty());
+    // An empty hand: nothing happens.
+    let game = sudden_scorching(salandit(), 3, &[]);
+    assert!(game.state.pending.is_empty() && game.state.effects.is_empty());
+    assert!(discards(&game, 1).is_empty());
+}
+
+#[test]
+fn crushing_pulse_reveals_the_hand_and_discards_every_item_and_tool() {
+    // Rotom SSP 61: Reveal, then every Item and Pokémon Tool they hold is discarded.
+    let theirs = [
+        ultra_ball(),
+        rescue_board(),
+        boss(),
+        water(),
+        ultra_ball(),
+        fire(),
+    ];
+    let game = attacked(print("SSP", "61"), 0, &theirs);
+    assert!(game.state.pending.is_empty() && game.state.effects.is_empty());
+    assert_eq!(logged(&game, EventKind::Reveal).len(), 6);
+    assert_eq!(
+        sorted(discards(&game, 1)),
+        sorted(vec![ultra_ball(), ultra_ball(), rescue_board()])
+    );
+    assert_eq!(hand_of(&game, 1), sorted(vec![boss(), water(), fire()]));
+    // The discards are public.
+    assert_eq!(logged(&game, EventKind::Discard).len(), 3);
+    // Nothing to discard: the hand is still revealed.
+    let game = attacked(print("SSP", "61"), 0, &[boss(), water()]);
+    assert_eq!(logged(&game, EventKind::Reveal).len(), 2);
+    assert!(discards(&game, 1).is_empty());
+    assert_eq!(hand_of(&game, 1).len(), 2);
+    // An empty hand: nothing happens.
+    let game = attacked(print("SSP", "61"), 0, &[]);
+    assert!(logged(&game, EventKind::Reveal).is_empty());
+    assert!(discards(&game, 1).is_empty());
 }

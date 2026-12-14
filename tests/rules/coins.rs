@@ -668,3 +668,43 @@ fn magical_leaf_heals_thirty_on_heads() {
     assert_eq!(damage_to_kangaskhan(&game), Some(60));
     assert!(logged(&game, EventKind::Heal).is_empty());
 }
+
+#[test]
+fn bench_manipulation_does_eighty_for_each_tails_of_their_bench_coins() {
+    // Team Rocket's Hypno DRI 80: THEY flip a coin per Benched Pokémon of theirs; 80 for each
+    // tails, ignoring Weakness (Mega Lucario ex MEG 77 is weak to Psychic).
+    let lucario = print("MEG", "77");
+    let make = |bench: usize| {
+        let mut s = setup(
+            with_energy(print("DRI", "80"), &[Psychic, Psychic, Psychic]),
+            InPlay::new(lucario, 0),
+        );
+        s.players[1].bench = vec![InPlay::new(froakie(), 0); bench];
+        s
+    };
+    let (mut saw_tails, mut saw_heads) = (false, false);
+    for seed in 0..16 {
+        let (game, flips) = run(&make(3), 1, seed);
+        assert_eq!(flips.len(), 3);
+        // The opponent is the one who flips.
+        assert!(logged(&game, EventKind::CoinFlip).iter().all(|f| f.0 == 1));
+        let tails = 3 - heads(&flips);
+        saw_tails |= tails > 0;
+        saw_heads |= tails < 3;
+        let want = if tails > 0 {
+            vec![(Some(lucario), 80 * tails)]
+        } else {
+            vec![]
+        };
+        assert_eq!(hits(&game, 1), want);
+    }
+    assert!(saw_tails && saw_heads);
+    // One Benched Pokémon: one coin.
+    let (game, flips) = run(&make(1), 1, 0);
+    assert_eq!(flips.len(), 1);
+    assert_eq!(hits(&game, 1).len(), (heads(&flips) == 0) as usize);
+    // No Bench: no coin, no damage.
+    let (game, flips) = run(&make(0), 1, 0);
+    assert!(flips.is_empty());
+    assert!(hits(&game, 1).is_empty());
+}

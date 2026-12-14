@@ -3109,4 +3109,84 @@ pub(super) fn add_all(m: &mut Table) {
             Op::MoveEnergyAny(Filter::EnergyOfType(Metal)),
         ]),
     );
+    // Rotom: Roto Call
+    add(
+        m,
+        "roto_call_benches_any_number_of_pokemon_with_rotom_in_the_name",
+        "You may search your deck for any number of Pokémon that have \"Rotom\" in their name and put them onto your Bench. Then, shuffle your deck.",
+        attack(vec![
+            Op::AttackDamage,
+            search(Zone::Deck, Filter::NameContains("Rotom"), 8, Dest::Bench),
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Banette: Cursed Words
+    add(
+        m,
+        "cursed_words_shuffles_three_cards_of_their_choice_into_their_deck",
+        "Your opponent chooses 3 cards from their hand and shuffles those cards into their deck.",
+        attack(vec![Op::AttackDamage, Op::OppHandToDeck(3)]),
+    );
+    // Salazzle: Sudden Scorching
+    add(
+        m,
+        "sudden_scorching_discards_two_more_when_evolved_from_salandit_this_turn",
+        "Your opponent discards a card from their hand. If this Pokémon evolved from Salandit during this turn, your opponent discards 2 more cards.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::OppDiscards(1),
+            Op::StopUnless(Cond::ThisEvolvedFrom("Salandit")),
+            Op::OppDiscards(2),
+        ]),
+    );
+    // Team Rocket's Hypno: Bench Manipulation
+    add(
+        m,
+        "bench_manipulation_does_eighty_for_each_tails_of_their_bench_coins",
+        "Your opponent flips a coin for each of their Benched Pokémon. This attack does 80 damage to your opponent's Active Pokémon for each tails. This attack's damage isn't affected by Weakness or Resistance.",
+        attack(vec![
+            Op::FlipPerTails(Count::Benched(Who::Opp)),
+            Op::Ignore(Ignore::WeaknessResistance),
+            Op::AttackDamage,
+        ]),
+    );
+    // Rotom: Crushing Pulse
+    add(
+        m,
+        "crushing_pulse_reveals_the_hand_and_discards_every_item_and_tool",
+        "Your opponent reveals their hand. Discard all Item cards and Pokémon Tool cards you find there.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::RevealHand(Who::Opp),
+            Op::OppHandDiscardAll(Filter::AnyOf(&[Filter::Item, Filter::Tool])),
+        ]),
+    );
+    // Glimmora: Corrosive Shards
+    add(
+        m,
+        "corrosive_shards_poisons_and_stops_energy_from_hand_to_that_pokemon_next_turn",
+        "Your opponent's Active Pokémon is now Poisoned. During your opponent's next turn, Energy cards can't be attached from your opponent's hand to that Pokémon.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::Inflict(Special::Poisoned, Target::OppActive),
+            Op::Mark {
+                target: Target::OppActive,
+                kind: MarkerKind::NoEnergyFromHand,
+                when: When::OppNext,
+            },
+        ]),
+    );
+    // Gholdengo: Celebration (the data starts with a small "if")
+    add(
+        m,
+        "celebration_takes_two_prizes_with_exactly_thirty_cards_in_hand",
+        "if you have exactly 30 cards in your hand, take 2 Prize cards. If you do, shuffle your hand into your deck.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::StopUnless(Cond::CountAtLeast(Count::Hand(Who::Me), 30)),
+            Op::StopUnless(Cond::CountAtMost(Count::Hand(Who::Me), 30)),
+            Op::TakePrizes(2),
+            Op::ShuffleHandIntoDeck(Who::Me),
+        ]),
+    );
 }

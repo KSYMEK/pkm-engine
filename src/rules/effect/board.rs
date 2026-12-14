@@ -333,9 +333,36 @@ fn marker_turn(state: &State, when: When) -> u16 {
     }
 }
 
+/// Taking the last Prize card wins; both at once is a tie (like `resolve_knockouts`). Returns true
+/// when the game is over (every frame closes: `close_frames`).
+fn end_if_won(state: &mut State, owner: usize) -> bool {
+    let wins = |p: usize| state.players[p].prizes.is_empty();
+    match (wins(owner), wins(1 - owner)) {
+        (true, true) => state.result = Some(GameResult::Tie),
+        (true, false) => state.result = Some(GameResult::Win(owner)),
+        (false, true) => state.result = Some(GameResult::Win(1 - owner)),
+        (false, false) => {}
+    }
+    if state.is_over() {
+        close_frames(state);
+    }
+    state.is_over()
+}
+
 /// A board op that needs no choice.
 pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
     match op {
+        // Up to `n` Prize cards (a public Prizes event each); the last one wins.
+        Op::TakePrizes(n) => {
+            for _ in 0..n {
+                if state.players[owner].prizes.is_empty() {
+                    break;
+                }
+                take_prize(state, owner);
+                push_event(state, public_event(EventKind::Prizes, owner, None, 1));
+            }
+            end_if_won(state, owner);
+        }
         Op::Mark { target, kind, when } => {
             let (player, slot) = match target {
                 Target::This => (owner, this_slot(frame(state))),
@@ -696,17 +723,7 @@ pub(super) fn apply(
                 take_prize(state, p);
                 push_event(state, public_event(EventKind::Prizes, p, None, 1));
             }
-            // Taking the last Prize card wins; both at once is a tie (like `resolve_knockouts`).
-            let wins = |p: usize| state.players[p].prizes.is_empty();
-            match (wins(owner), wins(1 - owner)) {
-                (true, true) => state.result = Some(GameResult::Tie),
-                (true, false) => state.result = Some(GameResult::Win(owner)),
-                (false, true) => state.result = Some(GameResult::Win(1 - owner)),
-                (false, false) => {}
-            }
-            if state.is_over() {
-                close_frames(state);
-            } else {
+            if !end_if_won(state, owner) {
                 next_op(state);
             }
         }

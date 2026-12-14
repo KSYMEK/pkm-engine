@@ -82,6 +82,9 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         Op::OppDiscards(n) if f.count < n => {
             choose(distinct(&state.players[1 - f.owner].hand, |_| true), false)
         }
+        Op::OppHandToDeck(n) if f.count < n => {
+            choose(distinct(&state.players[1 - f.owner].hand, |_| true), false)
+        }
         Op::OppDiscardsDownTo(k) if state.players[1 - f.owner].hand.len() > k as usize => {
             choose(distinct(&state.players[1 - f.owner].hand, |_| true), false)
         }
@@ -196,6 +199,16 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
             let times = frame(state).times.unwrap_or(0).min(u8::MAX as u16) as u8;
             execute(state, rng, owner, Op::RandomToDeck(times));
         }
+        // Their hand was revealed first, so these discards show nothing new.
+        Op::OppHandDiscardAll(filter) => {
+            let opp = 1 - owner;
+            for c in state.players[opp].hand.clone() {
+                if fits(filter, c) {
+                    remove_from_hand(state, opp, c);
+                    discard_card(state, opp, c);
+                }
+            }
+        }
         Op::DiscardRandom(n) => {
             for _ in 0..n {
                 let Some(c) = random_from_hand(state, rng, 1 - owner) else {
@@ -309,7 +322,13 @@ pub(super) fn finish_reveal(state: &mut State) {
 }
 
 /// An answer to a hand choice op.
-pub(super) fn apply(state: &mut State, owner: usize, op: Op, action: &Action) {
+pub(super) fn apply(
+    state: &mut State,
+    rng: &mut ChaCha8Rng,
+    owner: usize,
+    op: Op,
+    action: &Action,
+) {
     match (op, action) {
         (Op::DiscardFromHand { .. } | Op::DiscardUpTo { .. }, Action::ChooseCard(c)) => {
             remove_from_hand(state, owner, *c);
@@ -331,6 +350,17 @@ pub(super) fn apply(state: &mut State, owner: usize, op: Op, action: &Action) {
             remove_from_hand(state, 1 - owner, *c);
             discard_card(state, 1 - owner, *c);
             frame(state).count += 1;
+        }
+        // Into their deck, no event; the shuffle after the last card hides which cards went.
+        (Op::OppHandToDeck(n), Action::ChooseCard(c)) => {
+            let opp = 1 - owner;
+            remove_from_hand(state, opp, *c);
+            state.players[opp].deck.push(*c);
+            let f = frame(state);
+            f.count += 1;
+            if f.count >= n || state.players[opp].hand.is_empty() {
+                shuffle_deck(state, rng, opp);
+            }
         }
         (Op::DiscardDownTo(_), Action::ChooseCard(c)) => {
             remove_from_hand(state, owner, *c);
@@ -400,7 +430,7 @@ pub(super) fn apply(state: &mut State, owner: usize, op: Op, action: &Action) {
 pub(super) fn prompt(state: &State, f: &EffectFrame, op: Op) -> (u8, u8) {
     match op {
         Op::DiscardFromHand { count: n, .. } | Op::DiscardUpTo { max: n, .. } => (f.count, n),
-        Op::OppDiscards(n) => (f.count, n),
+        Op::OppDiscards(n) | Op::OppHandToDeck(n) => (f.count, n),
         Op::FromOppHand { max, .. } => (f.count, max),
         // Cards discarded so far; the cards still above the target follow.
         Op::OppDiscardsDownTo(k) => {

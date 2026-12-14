@@ -362,7 +362,8 @@ pub(super) fn legal_actions(state: &State) -> Vec<Action> {
             card(c).supertype == Supertype::Energy && allowed(c)
         }) {
             for target in in_play_slots(state) {
-                if me.slot(target).is_some_and(|m| !energy::can_attach(c, m)) {
+                let fits = me.slot(target).is_some_and(|m| energy::can_attach(c, m));
+                if !fits || energy::hand_attach_blocked(state, state.current, target) {
                     continue;
                 }
                 out.push(Action::AttachEnergy { card: c, target });

@@ -414,6 +414,13 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
                 use_effect(state, owner, Source::Trainer(c));
             }
         }
+        // The opponent flips: `times` is the number of tails.
+        Op::FlipPerTails(c) => {
+            let source = frame(state).source;
+            let coins = total(state, owner, &source, c).min(u8::MAX as u16) as u8;
+            let heads = flip_coins(state, rng, 1 - owner, coins);
+            frame(state).times = Some(coins as u16 - heads);
+        }
         Op::Retaliate => {
             // The counters were counted when the Pokémon was hit. A shield against this side's
             // attack effects stops them.

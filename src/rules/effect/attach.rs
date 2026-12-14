@@ -85,6 +85,14 @@ fn shielded_for(state: &State, f: &EffectFrame) -> bool {
     blocked(state, f, 1 - f.owner, Slot::Active)
 }
 
+/// `slots` without the Pokémon that may not get Energy from the hand (`NoEnergyFromHand`).
+fn open_to_hand(state: &State, owner: usize, slots: Vec<(Side, Slot)>) -> Vec<(Side, Slot)> {
+    let blocked = |&(side, slot): &(Side, Slot)| {
+        energy::hand_attach_blocked(state, side_player(side, owner), slot)
+    };
+    slots.into_iter().filter(|s| !blocked(s)).collect()
+}
+
 /// Takes `c` out of the owner's `z` and attaches it to the Pokémon of `player` at `slot` (public).
 fn attach(state: &mut State, z: Zone, c: CardId, player: usize, slot: Slot) {
     let owner = frame(state).owner;
@@ -146,8 +154,15 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         } => {
             let found = distinct(&me.hand, |c| fits(filter, c));
             match f.target {
-                None if target != Target::This && !found.is_empty() => {
-                    slot_actions(target_slots(state, f.owner, target, |_| true))
+                None if target != Target::This && !found.is_empty() => slot_actions(open_to_hand(
+                    state,
+                    f.owner,
+                    target_slots(state, f.owner, target, |_| true),
+                )),
+                _ if target == Target::This
+                    && energy::hand_attach_blocked(state, f.owner, this_slot(f)) =>
+                {
+                    Vec::new()
                 }
                 _ if (target == Target::This || f.target.is_some()) && f.count < max => {
                     choose(found, f.count >= min)
@@ -430,11 +445,18 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             target,
         } => {
             // No Pokémon to attach to: nothing is asked.
-            let slots = match target {
+            let mut slots = match target {
                 Target::This => Vec::new(),
                 _ => target_slots(state, f.owner, target, |_| true),
             };
-            if f.count >= max || (target != Target::This && slots.is_empty()) {
+            let from_hand = z == Zone::Hand;
+            if from_hand {
+                slots = open_to_hand(state, f.owner, slots);
+            }
+            let this_blocked = from_hand
+                && target == Target::This
+                && energy::hand_attach_blocked(state, f.owner, this_slot(f));
+            if f.count >= max || this_blocked || (target != Target::This && slots.is_empty()) {
                 return Vec::new();
             }
             if f.discarded.is_some() {

@@ -9,7 +9,7 @@ use pkm_engine::cards::EnergyType::{
 use pkm_engine::effects::MarkerKind;
 use pkm_engine::game::Game;
 use pkm_engine::state::{EventKind, InPlay, Marker, Slot, State};
-use pkm_engine::testing::{coin_seed, in_main, logged, print};
+use pkm_engine::testing::{coin_seed, energy, in_main, logged, print};
 
 fn seedot() -> CardId {
     print("TEF", "3")
@@ -776,4 +776,86 @@ fn now_youre_in_my_power_makes_the_defenders_weakness_colorless() {
     end_turns(&mut game, 1);
     game.step(&Action::Attack(1)).unwrap();
     assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 160)]);
+}
+
+fn attach_targets(game: &Game, card: CardId) -> Vec<Slot> {
+    game.legal_actions()
+        .into_iter()
+        .filter_map(|a| match a {
+            Action::AttachEnergy { card: c, target } if c == card => Some(target),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn corrosive_shards_poisons_and_stops_energy_from_hand_to_that_pokemon_next_turn() {
+    // Glimmora SSP 115 (20): their Active is Poisoned; during their next turn no Energy goes
+    // from their hand to it. A Benched Pokémon still gets the manual attachment.
+    let make = || {
+        let mut s = setup(
+            with_energy(print("SSP", "115"), &[Water]),
+            with_energy(charmander(), &[Water]),
+        );
+        s.players[1].bench = vec![InPlay::new(froakie(), 0)];
+        s.players[1].hand = vec![water()];
+        Game::from_state(s, 1)
+    };
+    let mut game = make();
+    game.step(&Action::Attack(0)).unwrap();
+    assert!(active(&game, 1).poisoned);
+    // The "other markers" column (value 9).
+    assert_eq!(
+        logged(&game, EventKind::Marker),
+        vec![(1, Some(charmander()), 9)]
+    );
+    assert_eq!(attach_targets(&game, water()), vec![Slot::Bench(0)]);
+
+    // They retreat: the marker was on that Pokémon, which has left the Active Spot, so it can
+    // get Energy again; the new Active was never marked.
+    game.step(&Action::Retreat { to: 0 }).unwrap();
+    assert!(game.state.players[1].bench[0].markers.is_empty());
+    let targets = attach_targets(&game, water());
+    assert!(targets.contains(&Slot::Active) && targets.contains(&Slot::Bench(0)));
+
+    // Their turn after that: the marker is gone.
+    let mut game = make();
+    game.step(&Action::Attack(0)).unwrap();
+    end_turns(&mut game, 2);
+    assert_eq!(game.state.turn, 6);
+    assert!(active(&game, 1).markers.is_empty());
+    let targets = attach_targets(&game, water());
+    assert!(targets.contains(&Slot::Active) && targets.contains(&Slot::Bench(0)));
+}
+
+#[test]
+fn corrosive_shards_also_stops_attach_effects_from_the_hand() {
+    // Iono's Bellibolt ex JTG 53 (Electric Streamer, as often as you like) is their Active and
+    // marked: its Ability offers only the Benched Iono's Pokémon, and is not offered at all
+    // when there is none (it could only do nothing again and again).
+    let lightning = energy(Lightning);
+    let make = |bench: Vec<InPlay>| {
+        let mut s = setup(
+            with_energy(print("SSP", "115"), &[Water]),
+            with_energy(print("JTG", "53"), &[Water]),
+        );
+        s.players[1].bench = bench;
+        s.players[1].hand = vec![lightning, lightning];
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Attack(0)).unwrap();
+        game
+    };
+    let mut game = make(vec![InPlay::new(print("JTG", "55"), 0)]);
+    assert!(can_use(&game, Slot::Active));
+    game.step(&use_ability(Slot::Active)).unwrap();
+    assert_eq!(game.legal_actions(), vec![mine_slot(Slot::Bench(0))]);
+    game.step(&mine_slot(Slot::Bench(0))).unwrap();
+    game.step(&Action::ChooseCard(lightning)).unwrap();
+    assert_eq!(game.state.players[1].bench[0].energy, vec![lightning]);
+    assert!(active(&game, 1).energy == vec![water()]);
+
+    let game = make(vec![InPlay::new(froakie(), 0)]);
+    assert!(!can_use(&game, Slot::Active));
+    let game = make(vec![]);
+    assert!(!can_use(&game, Slot::Active));
 }
