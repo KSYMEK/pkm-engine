@@ -2014,3 +2014,88 @@ fn ground_burn_does_140_more_damage_for_each_energy_discarded_from_the_top_of_bo
     assert_eq!(damage(&game), 140);
     assert!(logged(&game, EventKind::Discard).is_empty());
 }
+
+fn combee() -> CardId {
+    print("DLR", "6")
+}
+
+fn masquerain() -> CardId {
+    print("DLR", "3")
+}
+
+fn spinarak() -> CardId {
+    print("DLR", "58")
+}
+
+/// Bug Out (Combee, Masquerain, Sizzlipede, Spinarak): the bottom 7 cards are revealed, 50 damage
+/// for each Pokémon there with Bug Out; the Pokémon found are shuffled back, the rest discarded.
+#[test]
+fn bug_out_counts_bug_out_pokemon_at_the_bottom_of_the_deck() {
+    let ball = ultra_ball();
+    // Combee (Bug Out is attack 1, [C, C, C]). Bottom..top: the bottom 7 hold 3 Pokémon with Bug
+    // Out, a Charmander and 3 other cards; 2 Water lie above them.
+    let mut s = setup(
+        with_energy(combee(), &[Water; 3]),
+        InPlay::new(kangaskhan(), 0),
+    );
+    s.players[0].deck = vec![
+        combee(),
+        water(),
+        spinarak(),
+        ball,
+        masquerain(),
+        charmander(),
+        water(),
+        water(),
+        water(),
+    ];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 150)]);
+    let me = &game.state.players[0];
+    assert_eq!(
+        sorted(me.discard.clone()),
+        sorted(vec![water(), ball, water()])
+    );
+    assert_eq!(
+        sorted(me.deck.clone()),
+        sorted(vec![
+            water(),
+            water(),
+            combee(),
+            spinarak(),
+            masquerain(),
+            charmander()
+        ])
+    );
+    let revealed: Vec<CardId> = logged(&game, EventKind::Reveal)
+        .into_iter()
+        .map(|e| e.1.unwrap())
+        .collect();
+    assert_eq!(
+        sorted(revealed),
+        sorted(vec![
+            combee(),
+            water(),
+            spinarak(),
+            ball,
+            masquerain(),
+            charmander(),
+            water()
+        ])
+    );
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+
+    // Masquerain ([G]) with 2 cards, no Pokémon: no damage, both discarded, no shuffle.
+    let mut s = setup(
+        with_energy(masquerain(), &[EnergyType::Grass]),
+        InPlay::new(kangaskhan(), 0),
+    );
+    s.players[0].deck = vec![ball, water()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(1)).unwrap();
+    assert!(hits(&game, 1).is_empty());
+    assert!(game.state.players[0].deck.is_empty());
+    assert_eq!(game.state.players[0].discard.len(), 2);
+    assert!(logged(&game, EventKind::Shuffle).is_empty());
+}

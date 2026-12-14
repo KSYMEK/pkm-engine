@@ -1502,6 +1502,34 @@ pub enum Op {
     HealMineThenEndTurn(u16),
     /// Like `FlipAfter`, with one coin per `count` (Maushold's Family Fun).
     FlipAfterPer(Count),
+    /// Choice (`PromptKind::DiscardFromHand`): up to `max` hand cards passing the filter, one at a
+    /// time, each revealed (a public Reveal) and put into the deck; `Done` once one went in. When
+    /// it ends, the frame's `times` is their number (Perrin).
+    HandIntoDeckUpTo {
+        max: u8,
+        filter: Filter,
+    },
+    /// Choice: the owner names a Pokémon of their hand (`PromptKind::HandToDeckTop`); it waits
+    /// face down in `held` and only its name is public (a Reveal of the first card with that
+    /// name). Then the OPPONENT guesses its HP (`PromptKind::ChooseMode`, `ChooseNumber(hp / 10)`):
+    /// the card is revealed, the opponent draws 4 if right, else the owner does, and it goes back
+    /// to the hand (Tyme).
+    TymeGuess,
+    /// Choice answered by the OPPONENT (`PromptKind::AttachFromHand`): up to `max` cards passing
+    /// the filter from their own hand, each to one of their Pokémon (a card, then the Pokémon;
+    /// `Done` any time, also when no card passes, so the decision hides their hand) (Delibird's
+    /// Pleasing Present).
+    OppAttachFromHand {
+        max: u8,
+        filter: Filter,
+    },
+    /// Bonus op: the bottom `n` cards of the owner's deck are revealed (a public Reveal each); the
+    /// frame's `times` is how many pass the filter. The Pokémon among them are shuffled back into
+    /// the deck and the other cards discarded (Bug Out).
+    RevealBottomTimes {
+        n: u8,
+        filter: Filter,
+    },
 }
 
 /// What an effect decision asks for (`decision[2]` = kind + 1, see docs/interface.md). The order
@@ -1697,6 +1725,10 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         Op::PlaceOwnCountersForDamage(_) => PromptKind::ChooseMode,
         Op::RevealFromHand { .. } => PromptKind::DiscardFromHand,
         Op::OppHandToDeck(_) => PromptKind::OppDiscardsFromHand,
+        Op::HandIntoDeckUpTo { .. } => PromptKind::DiscardFromHand,
+        // The Pokémon first; then the opponent's guess (`effect_prompt`: `ChooseMode`).
+        Op::TymeGuess => PromptKind::HandToDeckTop,
+        Op::OppAttachFromHand { .. } => PromptKind::AttachFromHand,
         Op::Require(_)
         | Op::FirstTurnSupporter
         | Op::ShuffleDeck
@@ -1832,7 +1864,8 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         | Op::TeamAttackLock { .. }
         | Op::FlipBonusByHeads { .. }
         | Op::FlipAfter(_)
-        | Op::FlipAfterPer(_) => return None,
+        | Op::FlipAfterPer(_)
+        | Op::RevealBottomTimes { .. } => return None,
     };
     Some(kind)
 }
@@ -2764,6 +2797,7 @@ mod tests {
                 | Op::DiscardUpTo { .. }
                 | Op::RevealFromHand { .. }
                 | Op::RevealTopTimes { .. }
+                | Op::RevealBottomTimes { .. }
                 | Op::PlaceOwnCountersForDamage(_)
                 | Op::MayDiscardEnergyForBonus { .. }
                 | Op::AddDamage(_)

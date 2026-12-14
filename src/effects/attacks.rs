@@ -2790,6 +2790,39 @@ pub(super) fn add_all(m: &mut Table) {
             Op::AttackDamage,
         ]),
     );
+    // Combee, Masquerain, Sizzlipede, Spinarak: Bug Out
+    add(
+        m,
+        "bug_out_counts_bug_out_pokemon_at_the_bottom_of_the_deck",
+        "Reveal the bottom 7 cards of your deck, and this attack does 50 damage for each Pokémon you find there that has the Bug Out attack. Then, shuffle any revealed Pokémon back into your deck. Discard the other cards.",
+        attack(vec![
+            Op::RevealBottomTimes {
+                n: 7,
+                filter: Filter::HasAttack("Bug Out"),
+            },
+            Op::AttackDamage,
+        ]),
+    );
+    // Delibird: Pleasing Present
+    add(
+        m,
+        "pleasing_present_lets_each_player_attach_opponent_first",
+        "Each player may attach up to 3 Basic Energy cards from their hand to their Pokémon in any way they like. Your opponent does this first.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::OppAttachFromHand {
+                max: 3,
+                filter: Filter::BasicEnergy,
+            },
+            Op::AttachAny {
+                zone: Zone::Hand,
+                max: 3,
+                min: 0,
+                filter: Filter::BasicEnergy,
+                target: Target::MyAny,
+            },
+        ]),
+    );
     // Jynx: Inviting Kiss
     add(
         m,

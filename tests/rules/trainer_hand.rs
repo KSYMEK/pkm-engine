@@ -1012,3 +1012,76 @@ fn booming_call_benches_up_to_three_dragon_pokemon_from_the_discard_pile() {
     game.step(&Action::Attack(0)).unwrap();
     assert!(game.state.players[0].bench.is_empty());
 }
+
+fn perrin() -> CardId {
+    print("TWM", "160")
+}
+
+/// Perrin: up to 2 Pokémon of the hand are revealed and go into the deck (at least 1), then up to
+/// as many Pokémon of the deck are revealed and go into the hand, and the deck is shuffled.
+#[test]
+fn perrin_trades_revealed_pokemon_for_as_many_from_the_deck() {
+    let (dragapult, charmeleon) = (print("TWM", "130"), print("PFL", "12"));
+    // No Pokémon in the hand: it can't be played.
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![perrin(), water()];
+    assert!(!can_play(&Game::from_state(s.clone(), 1), perrin()));
+
+    s.players[0].hand = vec![perrin(), charmander(), froakie(), water()];
+    s.players[0].deck = vec![water(), dragapult, water(), charmeleon];
+    let mut game = Game::from_state(s.clone(), 1);
+    play_trainer(&mut game, perrin());
+    // The first Pokémon must go in (no `Done` yet), then one more may.
+    assert_eq!(
+        trainer_options(&game),
+        (sorted(vec![charmander(), froakie()]), false)
+    );
+    game.step(&Action::ChooseCard(charmander())).unwrap();
+    assert_eq!(trainer_options(&game), (vec![froakie()], true));
+    game.step(&Action::ChooseCard(froakie())).unwrap();
+    // Up to 2 Pokémon from the deck, the ones just put there too; `Done` any time.
+    assert_eq!(
+        trainer_options(&game),
+        (
+            sorted(vec![charmander(), froakie(), dragapult, charmeleon]),
+            true
+        )
+    );
+    game.step(&Action::ChooseCard(dragapult)).unwrap();
+    game.step(&Action::ChooseCard(charmeleon)).unwrap();
+    assert!(in_main(&game));
+    let p = &game.state.players[0];
+    assert_eq!(
+        sorted(p.hand.clone()),
+        sorted(vec![water(), dragapult, charmeleon])
+    );
+    assert_eq!(
+        sorted(p.deck.clone()),
+        sorted(vec![water(), water(), charmander(), froakie()])
+    );
+    assert_eq!(p.discard, vec![perrin()]);
+    // Every card that moved was revealed: the 2 put into the deck, then the 2 found.
+    let revealed: Vec<CardId> = logged(&game, EventKind::Reveal)
+        .into_iter()
+        .map(|e| e.1.unwrap())
+        .collect();
+    assert_eq!(
+        revealed,
+        vec![charmander(), froakie(), dragapult, charmeleon]
+    );
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+
+    // One Pokémon in: at most one comes back.
+    let mut game = Game::from_state(s, 1);
+    play_trainer(&mut game, perrin());
+    game.step(&Action::ChooseCard(charmander())).unwrap();
+    game.step(&Action::Done).unwrap();
+    game.step(&Action::ChooseCard(dragapult)).unwrap();
+    assert!(in_main(&game));
+    let p = &game.state.players[0];
+    assert_eq!(
+        sorted(p.hand.clone()),
+        sorted(vec![froakie(), water(), dragapult])
+    );
+    assert_eq!(p.deck.len(), 4);
+}

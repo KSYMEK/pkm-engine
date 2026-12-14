@@ -38,7 +38,7 @@ or with the texts of the deck you want to support.
   passive Abilities/Tools/Energy via `Trigger::Passive(..)` with the hook in `src/rules/passive.rs`.
 - An attack program is: pre-damage ops (bonus ops `BonusDamage`, `FlipUntilTailsBonus`,
   `Times`, `BonusPer`, `MayDiscardEnergyFromMine`, `MayDiscardEnergyForBonus`, `MayDiscardEnergyThis`,
-  `DiscardTopTimes`, `AddDamage`, `RevealFromHand`, `RevealTopTimes`, `PlaceOwnCountersForDamage`, `TimesToBonus`,
+  `DiscardTopTimes`, `AddDamage`, `RevealFromHand`, `RevealTopTimes`, `RevealBottomTimes`, `PlaceOwnCountersForDamage`, `TimesToBonus`,
   `MayDiscardStadiumBonus`, `MayDiscardHandForBonus`, `FlipPerTails`, `FlipBonusByHeads`,
   `MayDiscardEnergyMineUpTo`, `DiscardTopBothForBonus`; also `FlipOrStop`, `Gust`, `OppChoosesNewActive`,
   `CantUseIf` / `CantUseUnless`, and an `AttachAny` the text puts before the damage), then
@@ -406,6 +406,12 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   fewer; no `Done`), which go into their deck with no event and are shuffled after the last one. `Op::OppHandDiscardAll(filter)`
   (Rotom's Crushing Pulse) discards every matching card at once, a public Discard each; it reveals nothing, so a text that shows the
   hand first puts its own `RevealHand(Opp)` before it.
+- **The opponent decides in the middle of a card.** Tyme's `Op::TymeGuess`: the owner names a Pokémon of their hand
+  (kind 16); it waits face down in `held` and its Reveal carries the first card with that name, so only the name is
+  public; then `chooser` gives the guess (kind 22, `ChooseNumber(hp / 10)`) to the opponent. Delibird's
+  `Op::OppAttachFromHand`: the opponent attaches from their own hand (kind 20, sides seen from them), with `Done`
+  offered even when no card passes, so the decision does not show what their hand holds. Perrin's
+  `Op::HandIntoDeckUpTo` reveals each hand card it puts into the deck and counts them in `times` for `SearchTimes`.
 - **Coins that count tails.** `Op::FlipPerTails(count)` (Hypno): the opponent flips one coin per `count`, `times` = tails.
 - **Taking Prize cards.** `Op::TakePrizes(n)` goes through `knockout::take_prizes`, the helper Knock Outs use (as many as remain, one
   public Prizes event of value `n`), and the shared win check `knockout::check_prize_win` (`board::end_if_won` only clears the frames
@@ -464,7 +470,8 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
     a time; `u8::MAX` = all: Jet Cyclone, Sunny Assist),
     `MoveEnergySpreadToBench` (card by card to Benched Pokémon), `MoveEnergyThisToNew` (to the Pokémon the last `Search` benched),
     `DiscardEnergyFromTimes(target, filter)` (one card per `times`).
-  - Counts through `times`: `MillOppTimes`, `SearchTimes` (a `Search` for up to `times` cards), `FlipUntilTailsHeads` (use it
+  - Counts through `times`: `MillOppTimes`, `SearchTimes` (a `Search` for up to `times` cards), `RevealBottomTimes`
+    (Bug Out: the bottom cards revealed, the Pokémon shuffled back, the rest discarded), `FlipUntilTailsHeads` (use it
     instead of `FlipUntilTailsTimes` when the text's damage is printed and the flips come after `AttackDamage`; the latter is a
     bonus op that multiplies the damage), `RevealTopTimes`, `RevealFromHand`, `PlaceOwnCountersForDamage`.
   - Knock Outs and boards: `KnockOutChosen`, `KnockOutEachHpAtMost`, `ShuffleOppIntoDeck`, `ShuffleMyBenchedIntoDeck`,
@@ -500,7 +507,7 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
 - Torment may lock any attack of the opponent's Active, even one it cannot pay for.
 - Pokémon Checkup is between turns. Magma Surge puts +3 counters together with the Burn counters, before the flip;
   two Magmortars stack. Good Sleep heals before the Checkup KO check.
-- Gwynn needs at least 1 discard.
+- Gwynn needs at least 1 discard; Perrin at least 1 Pokémon put into the deck ("If you do").
 - Harden is checked on the final damage, then Drednaw's "N or more", last. Retaliate counters land after the attack. Recoil ("also does N
   damage to itself") comes AFTER the damage to the opponent; KOs resolve together.
 - "Search your deck for … and attach them to your Benched Pokémon in any way you like. Then, shuffle your deck."

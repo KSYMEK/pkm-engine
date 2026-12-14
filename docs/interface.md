@@ -167,7 +167,8 @@ More on some kinds:
 - **Reveal.** A private `Reveal` also marks cards that a player put on top of their own deck
   (Ciphermaniac, Academy at Night), so the newest such row is usually the top card of their deck.
   Recon Directive also makes private `Reveal` rows for cards that do not end up on top, and a later
-  `Draw` or `Shuffle` makes this knowledge stale.
+  `Draw` or `Shuffle` makes this knowledge stale. The Pokémon Tyme names is face down: its first public
+  `Reveal` carries the first card with that name (only the name is told), the second one the card itself.
 - **Energy that moves itself.** Jet Energy logs a `Switch`; Ignition Energy and Energy discarded for
   sitting on a Pokémon that can't hold it log a `Discard`; Nitro Fire logs a `ToHand`.
 - **Same-attack Knock Outs.** `Marker` and `Condition` are logged even for a Pokémon that the same
@@ -186,7 +187,7 @@ the kind. The order of `PromptKind` is part of the format.
 |---|---|---|---|
 | 0 | none | not an effect decision | |
 | 1 | UseAbility | Yes or Done for any optional effect: a triggered Ability (Meowth ex benched from the hand), an attack's optional extra cost (Metallic Hammer), "You may …" in an attack, "You may draw cards until …", Torrential Pump, "you may shuffle this Pokémon into your deck" (Run Away Draw), "you may discard the Stadium" | 0 / 1 |
-| 2 | DiscardFromHand | discard cards from the hand (Ultra Ball); for "up to" texts (Gwynn, Rocket Feathers, Slowpoke) `Done` is legal once the minimum is discarded | discarded / required ("up to": discarded / most) |
+| 2 | DiscardFromHand | discard cards from the hand (Ultra Ball); for "up to" texts (Gwynn, Rocket Feathers, Slowpoke) `Done` is legal once the minimum is discarded; also Perrin's revealed Pokémon put into the deck (`Done` after the first) | discarded / required ("up to": discarded / most) |
 | 3 | Search | take cards from the deck or the discard pile (Ultra Ball, Poké Pad, Buddy-Buddy Poffin, Night Stretcher, Crispin, Meowth ex), evolve from the deck (Ascension, Evo-Powder), find a Stadium (Lumiose City); `deck_cards` is filled during a search of the deck. Also "attach Energy from your deck in any way you like": a card, then a Pokémon, with `Done` always legal because the deck is hidden | taken / most (attaching: 2·count + 1 while a card waits for its Pokémon, and 2·most) |
 | 4 | SearchEach | Dawn: one card of each kind | taken / number of kinds |
 | 5 | Gust | one of the opponent's Benched Pokémon to the Active Spot (Boss's Orders) | 0 / 1 |
@@ -200,13 +201,13 @@ the kind. The order of `PromptKind` is part of the format.
 | 13 | PlaceCounters | where the next damage counter goes (Phantom Dive; "put 2 damage counters on 1 of your opponent's Pokémon": the target) | placed / all |
 | 14 | DamageTo | the target of damage (Cruel Arrow, Trifrost, Thunder Raid), also an amount times a count | targets hit / number of targets |
 | 15 | ChooseAttack | which attack of a discarded card to use (Seek Inspiration); Night Joker, answered with `AttackWith` | 0 / 1 |
-| 16 | HandToDeckTop | a card from the hand to the top of the deck (Academy at Night) | 0 / 1 |
+| 16 | HandToDeckTop | a card from the hand to the top of the deck (Academy at Night); also the Pokémon Tyme names | 0 / 1 |
 | 17 | Heal | which of my damaged Pokémon is healed | 0 / 1 |
 | 18 | MoveEnergy | move an Energy: from which Pokémon (skipped for "this Pokémon"), which Energy, to which Pokémon (Energy Switch). Handheld Fan: the player whose Pokémon holds the Fan decides, and "from" is the opponent's Attacking Pokémon with no choice. When "from" is the opponent's Active Pokémon, there is no choice of Pokémon either | steps made / 3 (2 for "this Pokémon" and when "from" is the opponent's Active) |
 | 19 | DiscardBench | a Benched Pokémon to discard when the Bench is over its limit (Area Zero Underdepths) | discarded / discarded + excess |
-| 20 | AttachFromHand | a card from the hand to attach, and to which Pokémon (Teal Dance); "attach Energy from your hand in any way you like" (same count / most as kind 12); Rare Candy: a Stage 2 from the hand, then the Basic Pokémon that evolves; Phantump's Spiteful Evolution: a card from the hand that evolves this Pokémon (0 / 1) | target + attached / 1 + most (no target for "this Pokémon") |
+| 20 | AttachFromHand | a card from the hand to attach, and to which Pokémon (Teal Dance); "attach Energy from your hand in any way you like" (same count / most as kind 12); Rare Candy: a Stage 2 from the hand, then the Basic Pokémon that evolves; Phantump's Spiteful Evolution: a card from the hand that evolves this Pokémon (0 / 1); Pleasing Present: **the opponent decides** first, from their own hand to their own Pokémon (sides seen from them), with `Done` always legal | target + attached / 1 + most (no target for "this Pokémon") |
 | 21 | SwapPokemon | a Basic Pokémon from the discard pile, then the Pokémon in play it replaces (Transformation Tome) | 0 / 2, then 1 / 2 |
-| 22 | ChooseMode | the mode of a "Choose 1:" card (Kieran, Brock's Scouting), answered with `ChooseNumber(i)` for mode i. Only modes that would do something are offered (a deck search whenever the deck is not empty). The chosen mode runs as ordinary steps with their own decisions; the other mode does not run | 0 / 1 |
+| 22 | ChooseMode | the mode of a "Choose 1:" card (Kieran, Brock's Scouting), answered with `ChooseNumber(i)` for mode i. Only modes that would do something are offered (a deck search whenever the deck is not empty). The chosen mode runs as ordinary steps with their own decisions; the other mode does not run. Tyme: **the opponent decides**, guessing the named Pokémon's HP as `ChooseNumber(hp / 10)` (1–60) | 0 / 1 |
 | 23 | ChooseFromOppHand | `ChooseCard` from the opponent's revealed hand (a public `Reveal`), decided by the player of the effect: Eri (up to 2 Items, `Done` at any time), Energy Swatter, "you discard a card you find there", Fetch and Hide; `Done` only when taking fewer is allowed | taken / most |
 | 24 | OppDiscardsFromHand | **the opponent decides** (they are the decision player and their `global[2]` is 1): `ChooseCard` from their own hand, with the candidates only in their `choices`: Xerosic's Machinations, Hand Trimmer, "Your opponent discards N cards", Team Rocket's Porygon. With a smaller hand they discard all of it | discarded / required ("until they have N": discarded + excess) |
 | 25 | LockOppAttack | Torment (Team Rocket's Murkrow, Pangoro, Klefki): the attacker's player decides, answering with `Attack(i)` (93–96) for attack i of the top card of the opponent's Active Pokémon; that attack is locked during their next turn. Public | 0 / 1 |

@@ -10,9 +10,9 @@ use super::{
     flip_coin, frame, holds, next_op, passive, players, private_event, public_event, push_event,
     put_on_bench, remove_from_hand, shuffle, shuffle_deck,
 };
-use crate::actions::Action;
-use crate::cards::{CardId, card};
-use crate::effects::{Cond, Dest, Op};
+use crate::actions::{Action, MAX_NUMBER};
+use crate::cards::{CardId, card, find_by_name};
+use crate::effects::{Cond, Dest, Filter, Op};
 use crate::state::{EventKind, InPlay, Source, State};
 
 /// How many cards the owner draws to hold `hand` (0 when they hold that many already).
@@ -73,6 +73,18 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         Op::DiscardFromHand { count, filter } if f.count < count => {
             choose(distinct(&me.hand, |c| fits(filter, c)), false)
         }
+        // "If you do": at least one card goes in (Perrin), like Gwynn's discard.
+        Op::HandIntoDeckUpTo { max, filter } if f.count < max => {
+            choose(distinct(&me.hand, |c| fits(filter, c)), f.count >= 1)
+        }
+        // Tyme: the owner names a Pokémon of their hand; once it is face down (`held`), the
+        // opponent guesses its HP in tens (`chooser`), from 10 to 600 whatever the name.
+        // ponytail: `Game::determinize` keeps the face-down card, so a search by the guessing
+        // player knows its HP; redeal it among same-name cards if a search agent plays Tyme.
+        Op::TymeGuess if f.held.is_empty() => {
+            choose(distinct(&me.hand, |c| fits(Filter::Pokemon, c)), false)
+        }
+        Op::TymeGuess => (1..=MAX_NUMBER).map(Action::ChooseNumber).collect(),
         // Nothing to discard: nothing is asked.
         Op::MayDiscardHandForBonus(_) if !me.hand.is_empty() => vec![Action::Yes, Action::Done],
         Op::HandToDeckTop | Op::HandToDeckBottomOne | Op::SwitchHandWithTop if f.count == 0 => {
@@ -346,6 +358,32 @@ pub(super) fn apply(
             finish_reveal(state);
             next_op(state);
         }
+        // Revealed, then into the deck (under it, so a known top stays known; a shuffle follows).
+        (Op::HandIntoDeckUpTo { .. }, Action::ChooseCard(c)) => {
+            remove_from_hand(state, owner, *c);
+            push_event(state, public_event(EventKind::Reveal, owner, Some(*c), 0));
+            state.players[owner].deck.insert(0, *c);
+            frame(state).count += 1;
+        }
+        // Face down: only the name is told, as the first card with that name.
+        (Op::TymeGuess, Action::ChooseCard(c)) => {
+            remove_from_hand(state, owner, *c);
+            let named = find_by_name(&card(*c).name).expect("the card's own name");
+            push_event(
+                state,
+                public_event(EventKind::Reveal, owner, Some(named), 0),
+            );
+            frame(state).held.push(*c);
+        }
+        (Op::TymeGuess, Action::ChooseNumber(tens)) => {
+            let c = frame(state).held.pop().expect("a Pokémon is face down");
+            push_event(state, public_event(EventKind::Reveal, owner, Some(c), 0));
+            let right = card(c).hp == *tens as u16 * 10;
+            draw_cards(state, if right { 1 - owner } else { owner }, 4);
+            state.players[owner].hand.push(c);
+            push_event(state, public_event(EventKind::ToHand, owner, Some(c), 0));
+            next_op(state);
+        }
         (Op::OppDiscards(_) | Op::OppDiscardsDownTo(_), Action::ChooseCard(c)) => {
             remove_from_hand(state, 1 - owner, *c);
             discard_card(state, 1 - owner, *c);
@@ -420,7 +458,7 @@ pub(super) fn apply(
             draw_cards(state, owner, n);
             next_op(state);
         }
-        (Op::DiscardUpTo { .. }, Action::Done) => {
+        (Op::DiscardUpTo { .. } | Op::HandIntoDeckUpTo { .. }, Action::Done) => {
             let f = frame(state);
             f.times = Some(f.count as u16);
             next_op(state);
@@ -433,7 +471,9 @@ pub(super) fn apply(
 /// (Choices made, most choices) of a hand choice op.
 pub(super) fn prompt(state: &State, f: &EffectFrame, op: Op) -> (u8, u8) {
     match op {
-        Op::DiscardFromHand { count: n, .. } | Op::DiscardUpTo { max: n, .. } => (f.count, n),
+        Op::DiscardFromHand { count: n, .. }
+        | Op::DiscardUpTo { max: n, .. }
+        | Op::HandIntoDeckUpTo { max: n, .. } => (f.count, n),
         Op::OppDiscards(n) | Op::OppHandToDeck(n) => (f.count, n),
         Op::FromOppHand { max, .. } => (f.count, max),
         // Cards discarded so far; the cards still above the target follow.

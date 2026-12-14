@@ -492,6 +492,21 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             }
             choose(distinct(&opp.discard, |c| fits(Filter::Energy, c)), true)
         }
+        // THEY attach from their own hand to their own Pokémon (`chooser`: sides are theirs). The
+        // hand is hidden: `Done` is offered even when no card passes, unless it is empty.
+        Op::OppAttachFromHand { max, filter } => {
+            let opp = 1 - f.owner;
+            let slots = target_slots(state, opp, Target::MyAny, |_| true);
+            let slots = open_to_hand_energy(state, opp, slots);
+            if f.count >= max || slots.is_empty() {
+                return Vec::new();
+            }
+            if f.discarded.is_some() {
+                return slot_actions(slots);
+            }
+            let hand = &state.players[opp].hand;
+            choose_or_done(distinct(hand, |c| fits(filter, c)), !hand.is_empty())
+        }
         // "You may put N Energy of their Active into their hand": one at a time, not when shielded.
         Op::OppEnergyToHand(n) => {
             let opp = &state.players[1 - f.owner];
@@ -993,6 +1008,16 @@ pub(super) fn apply(
             Action::Done => next_op(state),
             other => unreachable!("{other:?} is not an option of {op:?}"),
         },
+        // The card stays in their hand until they choose their Pokémon.
+        (Op::OppAttachFromHand { .. }, Action::ChooseCard(c)) => frame(state).discarded = Some(*c),
+        (Op::OppAttachFromHand { .. }, Action::ChooseSlot { side, slot }) => {
+            let c = frame(state)
+                .discarded
+                .take()
+                .expect("a card was chosen first");
+            attach_from_hand(state, side_player(*side, 1 - owner), c, *slot);
+            frame(state).count += 1;
+        }
         (_, Action::Done) => next_op(state),
         (_, other) => unreachable!("{other:?} is not an option of {op:?}"),
     }
@@ -1051,7 +1076,9 @@ pub(super) fn prompt(f: &EffectFrame, op: Op) -> (u8, u8) {
             (chosen(f.target) + f.count, n.saturating_add(1))
         }
         // A card, then the Pokémon, per attachment.
-        Op::AttachOppDiscard { max } => (2 * f.count + f.discarded.is_some() as u8, 2 * max),
+        Op::AttachOppDiscard { max } | Op::OppAttachFromHand { max, .. } => {
+            (2 * f.count + f.discarded.is_some() as u8, 2 * max)
+        }
         _ => (0, 1),
     }
 }

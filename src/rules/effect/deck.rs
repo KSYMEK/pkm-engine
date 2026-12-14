@@ -215,13 +215,29 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
             frame(state).held.extend(looked);
         }
         Op::LookBottom(n) => {
-            let me = &mut state.players[owner];
-            let looked: Vec<CardId> = me.deck.drain(..(n as usize).min(me.deck.len())).collect();
-            me.known_top = me.known_top.min(me.deck.len() as u8);
+            let looked = take_bottom(state, owner, n);
             for &c in &looked {
                 push_event(state, private_event(owner, c));
             }
             frame(state).held.extend(looked);
+        }
+        // The Pokémon found go back (shuffled in), the other cards to the discard pile.
+        Op::RevealBottomTimes { n, filter } => {
+            let looked = take_bottom(state, owner, n);
+            for &c in &looked {
+                push_event(state, public_event(EventKind::Reveal, owner, Some(c), 0));
+            }
+            let matching = looked.iter().filter(|&&c| fits(filter, c)).count();
+            frame(state).times = Some(matching as u16);
+            let (back, rest): (Vec<CardId>, Vec<CardId>) =
+                looked.into_iter().partition(|&c| fits(Filter::Pokemon, c));
+            if !back.is_empty() {
+                state.players[owner].deck.extend(back);
+                shuffle_deck(state, rng, owner);
+            }
+            for c in rest {
+                discard_card(state, owner, c);
+            }
         }
         Op::HeldToDeckBottom => {
             let mut held = mem::take(&mut frame(state).held);
@@ -316,6 +332,14 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
         }
         other => panic!("{other:?} is not interpreted yet"),
     }
+}
+
+/// Takes the bottom `n` cards of `player`'s deck (fewer when it is smaller), bottom first.
+fn take_bottom(state: &mut State, player: usize, n: u8) -> Vec<CardId> {
+    let me = &mut state.players[player];
+    let taken = me.deck.drain(..(n as usize).min(me.deck.len())).collect();
+    me.known_top = me.known_top.min(me.deck.len() as u8);
+    taken
 }
 
 /// The top `n` cards of the opponent's deck go to their discard pile (fewer when it runs out).

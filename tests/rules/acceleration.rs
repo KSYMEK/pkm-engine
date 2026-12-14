@@ -6,6 +6,7 @@ use pkm_engine::cards::CardId;
 use pkm_engine::cards::EnergyType::{
     self, Fighting, Fire, Grass, Lightning, Metal, Psychic, Water,
 };
+use pkm_engine::effects::PromptKind;
 use pkm_engine::game::Game;
 use pkm_engine::observe::{effect_prompt, token};
 use pkm_engine::state::{EventKind, InPlay, Slot, State};
@@ -1147,4 +1148,74 @@ fn flip_coins_attach_energy_up_to_the_heads_to_the_bench() {
     assert_eq!(on_bench(&game, 1), vec![grass]);
     assert_eq!(attaches(&game), vec![fire, grass]);
     assert_eq!(options(&game), (vec![lightning], true));
+}
+
+/// Delibird CRI 18, Pleasing Present ([C], no damage).
+fn delibird() -> CardId {
+    print("CRI", "18")
+}
+
+/// Pleasing Present: the opponent first attaches up to 3 Basic Energy from their hand to their own
+/// Pokémon (they decide, sides seen from them), then the attacker does the same from theirs.
+#[test]
+fn pleasing_present_lets_each_player_attach_opponent_first() {
+    let (fire, water, grass) = (energy(Fire), energy(Water), energy(Grass));
+    let mut s = setup(with_energy(delibird(), &[Water]), InPlay::new(froakie(), 0));
+    s.players[1].bench = vec![InPlay::new(charmander(), 0)];
+    s.players[1].hand = vec![fire, water, mist(), ultra_ball()];
+    s.players[0].hand = vec![fire, grass, ultra_ball()];
+    let mut game = go(s.clone(), 0);
+    // The opponent decides first: their Basic Energy, `Done` any time.
+    assert_eq!(game.state.pending.last().map(|p| p.player), Some(1));
+    let p = effect_prompt(&game.state).unwrap();
+    assert_eq!((p.kind, p.count, p.max), (PromptKind::AttachFromHand, 0, 6));
+    assert_eq!(options(&game), (sorted(vec![fire, water]), true));
+    pick(&mut game, water);
+    // Then one of THEIR Pokémon, seen from their side.
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine(Slot::Active), mine(Slot::Bench(0))]
+    );
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    pick(&mut game, fire);
+    game.step(&mine(Slot::Active)).unwrap();
+    // No Basic Energy left in their hand: still asked, with only `Done` (the hand stays hidden).
+    assert_eq!(game.legal_actions(), vec![Action::Done]);
+    done(&mut game);
+    // Then the attacker, from their own hand to their own Pokémon.
+    assert_eq!(game.state.pending.last().map(|p| p.player), Some(0));
+    assert_eq!(options(&game), (sorted(vec![fire, grass]), true));
+    pick(&mut game, grass);
+    game.step(&mine(Slot::Active)).unwrap();
+    done(&mut game);
+    assert_eq!(game.state.turn, 4);
+    let theirs = &game.state.players[1];
+    assert_eq!(theirs.active.as_ref().unwrap().energy, vec![fire]);
+    assert_eq!(theirs.bench[0].energy, vec![water]);
+    assert_eq!(on_active(&game), vec![water, grass]);
+    assert_eq!(
+        logged(&game, EventKind::Attach),
+        vec![(1, Some(water), 0), (1, Some(fire), 0), (0, Some(grass), 0)]
+    );
+
+    // Up to 3: after the third the opponent is not asked again.
+    s.players[1].hand = vec![water; 4];
+    s.players[0].hand.clear();
+    let mut game = go(s.clone(), 0);
+    for _ in 0..3 {
+        pick(&mut game, water);
+        game.step(&mine(Slot::Active)).unwrap();
+    }
+    assert_eq!(game.state.turn, 4);
+    assert_eq!(theirs_active_energy(&game), 3);
+
+    // An empty hand is public: they are not asked, nothing is attached.
+    s.players[1].hand.clear();
+    let game = go(s, 0);
+    assert_eq!(game.state.turn, 4);
+    assert!(logged(&game, EventKind::Attach).is_empty());
+}
+
+fn theirs_active_energy(game: &Game) -> usize {
+    game.state.players[1].active.as_ref().unwrap().energy.len()
 }

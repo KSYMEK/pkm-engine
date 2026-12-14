@@ -1,7 +1,7 @@
 //! What each side can and cannot see: hidden cards, looked-at cards and the opponent's choices.
 
 use pkm_engine::actions::{Action, Side};
-use pkm_engine::cards::{CardId, EnergyType};
+use pkm_engine::cards::{CardId, EnergyType, find_by_name};
 use pkm_engine::deck::Deck;
 use pkm_engine::deck_search_owner;
 use pkm_engine::effects::PromptKind;
@@ -1651,4 +1651,118 @@ fn sorted_cards(cards: &[CardId]) -> Vec<CardId> {
     let mut v = cards.to_vec();
     v.sort();
     v
+}
+
+/// The tokens of the Reveal rows `player` sees, oldest first.
+fn reveal_rows(game: &Game, player: usize) -> Vec<i32> {
+    let reveal = EventKind::Reveal as i32 + 1;
+    (game.observe(player).events.iter())
+        .filter(|r| r[0] == reveal)
+        .map(|r| r[2])
+        .collect()
+}
+
+/// Tyme: the owner picks from their own hand (their choices only); the named Pokémon is face
+/// down, so both players see only its name (the first card with that name) until the guess
+/// reveals the print. The opponent guesses with numbers: no card choices for anyone.
+#[test]
+fn tyme_tells_only_the_name_until_the_guess() {
+    let (tyme, froakie_70) = (print("SSP", "190"), print("CRI", "20"));
+    let mut s = observe_base(3);
+    s.players[0].hand = vec![tyme, froakie_70];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(tyme)).unwrap();
+    assert_eq!(game.observe(0).choices[..2], [token(froakie_70), 0]);
+    assert_eq!(game.observe(1).choices, [0; 64]);
+    game.step(&Action::ChooseCard(froakie_70)).unwrap();
+    let name = token(find_by_name("Froakie").unwrap());
+    assert_ne!(name, token(froakie_70));
+    for player in [0, 1] {
+        assert_eq!(reveal_rows(&game, player), vec![name]);
+    }
+    let (mine, theirs) = (game.observe(0), game.observe(1));
+    let guess = PromptKind::ChooseMode as i32 + 1;
+    assert_eq!(theirs.decision, [8, token(tyme), guess]);
+    assert_eq!((mine.global[2], theirs.global[2]), (0.0, 1.0));
+    assert!(mine.choices.iter().chain(&theirs.choices).all(|&c| c == 0));
+    game.step(&Action::ChooseNumber(6)).unwrap();
+    for player in [0, 1] {
+        assert_eq!(reveal_rows(&game, player), vec![name, token(froakie_70)]);
+    }
+}
+
+/// Perrin: the Pokémon put into the deck and the ones found are revealed to both players; only the
+/// owner sees the deck and the choices while searching.
+#[test]
+fn perrin_reveals_the_pokemon_put_in_and_the_pokemon_found() {
+    let perrin = print("TWM", "160");
+    let mut s = observe_base(3);
+    s.players[0].hand = vec![perrin, froakie()];
+    s.players[0].deck.push(dragapult());
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(perrin)).unwrap();
+    assert_eq!(game.observe(0).choices[..2], [token(froakie()), 0]);
+    assert_eq!(game.observe(1).choices, [0; 64]);
+    game.step(&Action::ChooseCard(froakie())).unwrap();
+    for player in [0, 1] {
+        assert_eq!(reveal_rows(&game, player), vec![token(froakie())]);
+    }
+    // The search: the owner's deck and choices, nothing for the opponent.
+    let (mine, theirs) = (game.observe(0), game.observe(1));
+    assert_eq!(mine.deck_cards.iter().filter(|&&t| t != 0).count(), 12);
+    assert_eq!(theirs.deck_cards, [0; 60]);
+    assert_eq!(theirs.choices, [0; 64]);
+    game.step(&Action::ChooseCard(dragapult())).unwrap();
+    for player in [0, 1] {
+        assert_eq!(
+            reveal_rows(&game, player),
+            vec![token(froakie()), token(dragapult())]
+        );
+    }
+}
+
+/// Bug Out reveals the bottom 7 cards of the attacker's deck to both players alike.
+#[test]
+fn bug_out_reveals_the_bottom_seven_to_both_players() {
+    let combee = print("DLR", "6");
+    let water = energy(EnergyType::Water);
+    let mut s = observe_base(3);
+    s.players[0].active = Some(in_play(combee, &[water; 3]));
+    // Bottom..top: Combee and 6 Water are the bottom 7; Froakie on top stays hidden.
+    s.players[0].deck = vec![combee, water, water, water, water, water, water, froakie()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(1)).unwrap();
+    let want = sorted_tokens(&[combee, water, water, water, water, water, water]);
+    for player in [0, 1] {
+        let mut seen = reveal_rows(&game, player);
+        seen.sort();
+        assert_eq!(seen, want);
+    }
+}
+
+/// Pleasing Present: the opponent attaches from their own hidden hand, so its Basic Energy are only
+/// in their `choices`; a hand without one still gets a question (only `Done`), so whether they had
+/// any is not shown to the attacker.
+#[test]
+fn pleasing_present_shows_the_opponents_hand_only_to_them() {
+    let delibird = print("CRI", "18");
+    let (fire, water) = (energy(EnergyType::Fire), energy(EnergyType::Water));
+    let mut s = observe_base(3);
+    s.players[0].active = Some(in_play(delibird, &[water]));
+    s.players[1].hand = vec![fire, charmeleon()];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    let (mine, theirs) = (game.observe(0), game.observe(1));
+    assert_eq!(theirs.choices[..2], [token(fire), 0]);
+    assert_eq!(mine.choices, [0; 64]);
+    assert_eq!((mine.global[2], theirs.global[2]), (0.0, 1.0));
+    let attach = PromptKind::AttachFromHand as i32 + 1;
+    assert_eq!(theirs.decision, [8, token(delibird), attach]);
+    // No Basic Energy: the same question, with only `Done`.
+    s.players[1].hand = vec![charmeleon()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.decision_player(), 1);
+    assert_eq!(game.legal_actions(), vec![Action::Done]);
+    assert_eq!(game.observe(0).decision, [8, token(delibird), attach]);
 }

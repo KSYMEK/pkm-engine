@@ -297,16 +297,19 @@ fn side_player(side: Side, owner: usize) -> usize {
     }
 }
 
-/// The player who answers the decision of `op`: the frame owner, except when the opponent chooses
-/// (`OppChoosesNewActive`, `OppDiscards`, `OppDiscardsDownTo`).
-fn chooser(op: Op, owner: usize) -> usize {
+/// The player who answers the decision of `op` in frame `f`: the frame owner, except when the
+/// opponent chooses (`OppChoosesNewActive`, `OppDiscards`, `OppDiscardsDownTo`, ...; Tyme's guess
+/// once the Pokémon is face down).
+fn chooser(f: &EffectFrame, op: Op) -> usize {
     match op {
         Op::OppChoosesNewActive
         | Op::OppDiscards(_)
         | Op::OppDiscardsDownTo(_)
         | Op::OppHandToDeck(_)
-        | Op::AskOppPrizes => 1 - owner,
-        _ => owner,
+        | Op::AskOppPrizes
+        | Op::OppAttachFromHand { .. } => 1 - f.owner,
+        Op::TymeGuess if !f.held.is_empty() => 1 - f.owner,
+        _ => f.owner,
     }
 }
 
@@ -457,6 +460,8 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         | Op::DiscardDownTo(_)
         | Op::FromOppHand { .. }
         | Op::RevealFromHand { .. }
+        | Op::HandIntoDeckUpTo { .. }
+        | Op::TymeGuess
         | Op::MayDiscardHandForBonus(_)
         | Op::DrawUntil { .. } => hand::options(state, f, op),
         Op::HeldSearch { .. }
@@ -498,6 +503,7 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         | Op::DiscardEnergyFromHealed
         | Op::EnergyToHandFrom(..)
         | Op::AttachOppDiscard { .. }
+        | Op::OppAttachFromHand { .. }
         | Op::OppEnergyToHand(_) => attach::options(state, f, op),
         Op::PlaceCounters(..)
         | Op::Heal { .. }
@@ -651,6 +657,10 @@ pub fn effect_prompt(state: &State) -> Option<EffectPrompt> {
     if matches!(op, Op::CopyHeldAttack) && f.discarded.is_some() {
         kind = PromptKind::ChooseAttack;
     }
+    // Tyme: the Pokémon first, then the opponent's guess.
+    if matches!(op, Op::TymeGuess) && !f.held.is_empty() {
+        kind = PromptKind::ChooseMode;
+    }
     // Choices this step took so far, and the most it takes.
     let (count, max) = match op {
         Op::PlaceCounters(..)
@@ -659,6 +669,7 @@ pub fn effect_prompt(state: &State) -> Option<EffectPrompt> {
         | Op::CountersOnChosen { .. } => counters::prompt(f, op),
         Op::DiscardFromHand { .. }
         | Op::DiscardUpTo { .. }
+        | Op::HandIntoDeckUpTo { .. }
         | Op::OppDiscards(_)
         | Op::OppHandToDeck(_)
         | Op::FromOppHand { .. }
@@ -693,6 +704,7 @@ pub fn effect_prompt(state: &State) -> Option<EffectPrompt> {
         | Op::DiscardEnergyFromHealed
         | Op::EnergyToHandFrom(..)
         | Op::AttachOppDiscard { .. }
+        | Op::OppAttachFromHand { .. }
         | Op::OppEnergyToHand(_) => attach::prompt(f, op),
         Op::Search { .. } | Op::SearchTimes { .. } | Op::SearchEach(_) => deck::prompt(f, op),
         Op::DamageTo { .. }
@@ -1007,6 +1019,7 @@ fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
         | Op::LookOppTop(_)
         | Op::HeldIntoOppDeck
         | Op::RevealTopTimes { .. }
+        | Op::RevealBottomTimes { .. }
         | Op::DiscardTopBothForBonus { .. }
         | Op::DiscardIntoDeck(_) => deck::execute(state, rng, owner, op),
         Op::ShuffleHandIntoDeck(_)
@@ -1235,8 +1248,9 @@ pub(crate) fn run(state: &mut State, rng: &mut ChaCha8Rng) {
                     | Op::MayDiscardEnergyMineUpTo { .. }
                     | Op::MayDiscardEnergyThis { .. }
                     | Op::DiscardUpTo { .. }
+                    | Op::HandIntoDeckUpTo { .. }
             ) {
-                // Nothing left to discard: the cards discarded so far are the count.
+                // Nothing left to discard (or put in): the cards so far are the count.
                 let f = frame(state);
                 f.times = Some(f.count as u16);
             } else if let Op::RevealFromHand { .. } = op {
@@ -1262,6 +1276,7 @@ pub(crate) fn run(state: &mut State, rng: &mut ChaCha8Rng) {
             }
             next_op(state);
         } else {
+            let player = chooser(f, op);
             if let Op::LookTopTakeOne(n) = op {
                 // Private: only the owner sees the cards looked at.
                 for c in top_cards(&state.players[owner].deck, n).to_vec() {
@@ -1269,7 +1284,7 @@ pub(crate) fn run(state: &mut State, rng: &mut ChaCha8Rng) {
                 }
             }
             state.pending.push(Pending {
-                player: chooser(op, owner),
+                player,
                 decision: Decision::Effect,
             });
         }
@@ -1493,6 +1508,8 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             | Op::SwitchHandWithTop
             | Op::HandToDeckBottomOne
             | Op::RevealFromHand { .. }
+            | Op::HandIntoDeckUpTo { .. }
+            | Op::TymeGuess
             | Op::MayDiscardHandForBonus(_)
             | Op::DrawUntil { .. },
             _,
@@ -1570,6 +1587,7 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             | Op::AttachAny { .. }
             | Op::AttachAnyTimes { .. }
             | Op::AttachOppDiscard { .. }
+            | Op::OppAttachFromHand { .. }
             | Op::AttachToEachFromDeck(..),
             _,
         ) => attach::apply(state, rng, owner, op, action),

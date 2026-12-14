@@ -5,12 +5,12 @@
 use crate::common::*;
 use pkm_engine::actions::Action;
 use pkm_engine::cards::EnergyType::{Colorless, Fire, Lightning, Metal, Water};
-use pkm_engine::cards::{CardId, card};
+use pkm_engine::cards::{CardId, card, find_by_name};
 use pkm_engine::effects::PromptKind;
 use pkm_engine::game::Game;
 use pkm_engine::observe::effect_prompt;
 use pkm_engine::state::{EventKind, InPlay, Slot};
-use pkm_engine::testing::{energy, logged, options, print};
+use pkm_engine::testing::{energy, in_main, logged, options, print};
 
 fn ultra_ball() -> CardId {
     print("MEG", "131")
@@ -831,4 +831,75 @@ fn flip_until_tails_shuffles_random_cards_of_their_hand_into_their_deck() {
     // An empty hand: nothing is revealed.
     let game = flipped(houndstone, 0, &[], 2);
     assert!(logged(&game, EventKind::Reveal).is_empty());
+}
+
+fn tyme() -> CardId {
+    print("SSP", "190")
+}
+
+/// Froakie CRI 20 has 70 HP; the first card named Froakie (TWM 56) has 60.
+fn froakie_70() -> CardId {
+    print("CRI", "20")
+}
+
+/// Tyme: the owner names a Pokémon of their hand (face down: only the name is public), then the
+/// OPPONENT guesses its HP; right, they draw 4, wrong, the owner draws 4. It goes back to the hand.
+#[test]
+fn tyme_lets_the_opponent_guess_the_named_pokemons_hp() {
+    // No Pokémon in the hand: it can't be played.
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![tyme(), water()];
+    assert!(!can_play(&Game::from_state(s.clone(), 1), tyme()));
+
+    s.players[0].hand = vec![tyme(), froakie_70(), charmander(), water()];
+    let make = || Game::from_state(s.clone(), 1);
+    let mut game = make();
+    play_trainer(&mut game, tyme());
+    // The owner picks one of their Pokémon.
+    assert_eq!(game.state.pending.last().map(|p| p.player), Some(0));
+    assert_eq!(prompt(&game).0, PromptKind::HandToDeckTop);
+    assert_eq!(
+        options(&game),
+        (sorted(vec![froakie_70(), charmander()]), false)
+    );
+    game.step(&Action::ChooseCard(froakie_70())).unwrap();
+    // It leaves the hand; the opponent guesses the HP in tens (10 to 600).
+    assert_eq!(
+        sorted(game.state.players[0].hand.clone()),
+        sorted(vec![charmander(), water()])
+    );
+    assert_eq!(game.state.pending.last().map(|p| p.player), Some(1));
+    assert_eq!(prompt(&game), (PromptKind::ChooseMode, 0, 1));
+    let guesses: Vec<Action> = (1..=60).map(Action::ChooseNumber).collect();
+    assert_eq!(game.legal_actions(), guesses);
+    game.step(&Action::ChooseNumber(7)).unwrap();
+    // Right: they draw 4; it is revealed and goes back to the hand.
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[1].hand.len(), 4);
+    assert_eq!(
+        sorted(game.state.players[0].hand.clone()),
+        sorted(vec![froakie_70(), charmander(), water()])
+    );
+    let named = find_by_name("Froakie");
+    assert_ne!(named, Some(froakie_70()));
+    assert_eq!(
+        logged(&game, EventKind::Reveal),
+        vec![(0, named, 0), (0, Some(froakie_70()), 0)]
+    );
+    assert_eq!(logged(&game, EventKind::Draw), vec![(1, None, 4)]);
+    assert_eq!(
+        logged(&game, EventKind::ToHand),
+        vec![(0, Some(froakie_70()), 0)]
+    );
+    assert_eq!(game.state.players[0].discard, vec![tyme()]);
+
+    // Wrong (60, the first Froakie's HP): the owner draws 4, the opponent nothing.
+    let mut game = make();
+    play_trainer(&mut game, tyme());
+    game.step(&Action::ChooseCard(froakie_70())).unwrap();
+    game.step(&Action::ChooseNumber(6)).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].hand.len(), 3 + 4);
+    assert!(game.state.players[1].hand.is_empty());
+    assert_eq!(logged(&game, EventKind::Draw), vec![(0, None, 4)]);
 }

@@ -1423,6 +1423,34 @@ pub(super) fn add_all(m: &mut Table) {
         "Ask your opponent if each player may take a Prize card. If yes, each player takes a Prize card. If no, you draw 4 cards.",
         play(vec![Op::AskOppPrizes]),
     );
+    // Tyme
+    add(
+        m,
+        "tyme_lets_the_opponent_guess_the_named_pokemons_hp",
+        "Tell your opponent the name of a Pokémon in your hand and put that Pokémon face down in front of you. Your opponent guesses that Pokémon's HP, and then you reveal it. If your opponent guessed right, they draw 4 cards. If they guessed wrong, you draw 4 cards. Then, return the Pokémon to your hand.",
+        play(vec![
+            Op::Require(Cond::InZone(Zone::Hand, Filter::Pokemon)),
+            Op::TymeGuess,
+        ]),
+    );
+    // Perrin
+    add(
+        m,
+        "perrin_trades_revealed_pokemon_for_as_many_from_the_deck",
+        "Reveal up to 2 Pokémon in your hand and put them into your deck. If you do, search your deck for up to that many Pokémon, reveal them, and put them into your hand. Then, shuffle your deck.",
+        play(vec![
+            Op::Require(Cond::InZone(Zone::Hand, Filter::Pokemon)),
+            Op::HandIntoDeckUpTo {
+                max: 2,
+                filter: Filter::Pokemon,
+            },
+            Op::SearchTimes {
+                filter: Filter::Pokemon,
+                dest: Dest::Hand,
+            },
+            Op::ShuffleDeck,
+        ]),
+    );
     // Redeemable Ticket
     add(
         m,
