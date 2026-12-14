@@ -324,7 +324,7 @@ pub struct EffectFrame {
     /// attack's coin op, and flips again; `Done` goes on (`effect::offer_reflip`).
     pub reflip: Option<CoinStart>,
     /// The frame runs another card's program as the effect of an attack (`effect::use_effect`):
-    /// a Trainer's effect is then also stopped like an attack's (`targets::blocked`).
+    /// a Trainer's effect is then stopped like an attack's, not by Trainer shields (`targets::blocked`).
     pub by_attack: bool,
 }
 

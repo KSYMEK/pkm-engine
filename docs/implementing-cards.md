@@ -175,8 +175,9 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   `passive::trainer_effects_prevented` (Cetitan ex, Fraxure, Antique Sail Fossil stop the opponent's
   Supporters, some also their Items), so a Trainer op on the opponent's Pokémon goes through
   `blocked` / `reachable` too. A Supporter whose effect an attack uses (`EffectFrame::by_attack`, section 10)
-  is both: the Trainer check and the attack check apply. Damage counters put by an effect: `counters_blocked`
-  (shields and Battle Cage). A new shield is an arm in one of these checks; never test a shield inline in an op.
+  is the attack's effect: attack shields stop it, and Trainer shields, which say "plays … from their hand",
+  don't apply. Damage counters put by an effect: `counters_blocked` (shields and Battle Cage). A new shield
+  is an arm in one of these checks; never test a shield inline in an op.
   A Trainer's or an Ability's gust that switches nothing in ends its effect (section 13).
 - **Reactions.** Damage reactions (Spiky Energy, Shell Spikes-like Abilities) run from `damage::react`
   after the damage step. "The Attacking Pokémon" is found by `effect::attacker_slot` through
@@ -440,9 +441,9 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
 - Fan Call works only on its owner's first turn.
 - Team Rocket's Mimikyu copies an attack of a Tera Active without paying its cost; copying attacks are not offered.
 - An attack that uses a Supporter's effect (Supernatural Shapeshifter, Look-Alike Show) uses it only when the card
-  could be played from its user's hand now, other than the one-Supporter-a-turn rule. The effect is the attack's and
-  still the Supporter's, so an effect shield against attacks (Mist Energy) and a shield against the opponent's
-  Supporters (Fraxure) both stop it. The card is not played, so "instead of discarding it" (Caretaker, Tate & Liza's
+  could be played from its user's hand now, other than the one-Supporter-a-turn rule. The effect is the attack's, so
+  an effect shield against attacks (Mist Energy) stops it. The card is not played from the hand, so a shield against
+  the opponent's played Supporters (Fraxure) does not, and "instead of discarding it" (Caretaker, Tate & Liza's
   Training) moves nothing. Haughty Order offers only Pokémon with an attack that could be used, and not attacks
   that copy an attack themselves.
 - Backtrack Badge: the Confusion coin and an `AttackFlip` marker's coin are not "coins for an attack"; flipping again

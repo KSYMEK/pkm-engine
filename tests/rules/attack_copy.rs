@@ -875,19 +875,24 @@ fn a_used_supporter_is_an_effect_of_the_attack() {
     assert_eq!(active.top_card(), charmander());
 }
 
-/// A used Supporter's effect is also a Trainer's: their Fraxure (Snow Camouflage, against their
-/// opponent's Items and Supporters) is out of reach of a used Boss's Orders, and so is a Pokémon
-/// with Mist Energy (against attacks); the other Benched Pokémon is not.
+/// A used Supporter is the attack's effect, not a card played from the hand: a Pokémon with Mist
+/// Energy (against attacks) is out of reach of a used Boss's Orders, but their Fraxure (against
+/// Items and Supporters the opponent plays from their hand) is not.
 #[test]
-fn a_used_supporter_is_stopped_by_trainer_and_attack_shields() {
+fn a_used_supporter_is_stopped_by_attack_shields_only() {
     let mut misty = InPlay::new(froakie(), 0);
     misty.energy = vec![mist_energy()];
-    for shielded in [InPlay::new(print("SFA", "45"), 0), misty] {
+    let both = vec![attack_theirs(Slot::Bench(0)), attack_theirs(Slot::Bench(1))];
+    let cases = [
+        (misty, vec![attack_theirs(Slot::Bench(1))]),
+        (InPlay::new(print("SFA", "45"), 0), both),
+    ];
+    for (shielded, targets) in cases {
         let mut s = look_alike(&[boss()], false);
         s.players[1].bench = vec![shielded, InPlay::new(froakie(), 0)];
         let mut game = attacked(s);
         game.step(&Action::ChooseCard(boss())).unwrap();
-        assert_eq!(game.legal_actions(), vec![attack_theirs(Slot::Bench(1))]);
+        assert_eq!(game.legal_actions(), targets);
     }
 }
 

@@ -116,15 +116,14 @@ pub(super) fn slot_actions(slots: Vec<(Side, Slot)>) -> Vec<Action> {
 /// Is (`player`, `slot`) out of reach of this frame's effects? An attack's effects and an
 /// Ability's effects on the opponent's Pokémon can be stopped (`damage::shielded`); a Trainer's
 /// only by a Supporter/Item shield (`trainer_blocked`). A Supporter whose effect an attack uses
-/// (`effect::use_effect`) is both: a Trainer's effect and the attack's.
+/// (`effect::use_effect`) is the attack's effect: it was not played from the hand, so only the
+/// attack's shields stop it.
 pub(super) fn blocked(state: &State, f: &EffectFrame, player: usize, slot: Slot) -> bool {
     match f.source {
         Source::Attack { .. } => shielded(state, f.owner, player, slot, false),
         Source::Ability { .. } => shielded(state, f.owner, player, slot, true),
-        Source::Trainer(c) => {
-            trainer_blocked(state, f.owner, c, player, slot)
-                || (f.by_attack && shielded(state, f.owner, player, slot, false))
-        }
+        Source::Trainer(_) if f.by_attack => shielded(state, f.owner, player, slot, false),
+        Source::Trainer(c) => trainer_blocked(state, f.owner, c, player, slot),
         Source::Retaliate(..) => false,
     }
 }
@@ -143,16 +142,16 @@ fn trainer_blocked(state: &State, by: usize, c: CardId, player: usize, slot: Slo
 }
 
 /// Can't this frame put counters on (`player`, `slot`)? Attacks and Abilities: `counters_blocked_by`;
-/// Trainers by `trainer_blocked`, and like an attack when an attack uses their effect;
-/// retaliation counters skip shields but not Battle Cage.
+/// Trainers by `trainer_blocked`, or like an attack when an attack uses their effect; retaliation
+/// counters skip shields but not Battle Cage.
 pub(super) fn counters_blocked(state: &State, f: &EffectFrame, player: usize, slot: Slot) -> bool {
     match f.source {
         Source::Attack { .. } => counters_blocked_by(state, f.owner, false, player, slot),
         Source::Ability { .. } => counters_blocked_by(state, f.owner, true, player, slot),
-        Source::Trainer(c) => {
-            trainer_blocked(state, f.owner, c, player, slot)
-                || (f.by_attack && counters_blocked_by(state, f.owner, false, player, slot))
+        Source::Trainer(_) if f.by_attack => {
+            counters_blocked_by(state, f.owner, false, player, slot)
         }
+        Source::Trainer(c) => trainer_blocked(state, f.owner, c, player, slot),
         Source::Retaliate(..) => passive::bench_counters_blocked(state, f.owner, player, slot),
     }
 }
