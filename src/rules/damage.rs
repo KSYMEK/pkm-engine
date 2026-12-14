@@ -64,10 +64,12 @@ pub(crate) fn deal_attack_damage(
         if state.flags.ex_attack_bonus > 0 && defender.has_subtype("ex") {
             d += state.flags.ex_attack_bonus;
         }
-        if atk.poisoned
-            && let Some(Passive::PoisonedDealsMore(n)) = passive::tool_passive(state, atk)
-        {
-            d += n;
+        if atk.poisoned {
+            for tool in passive::tool_passives(state, atk) {
+                if let Some(Passive::PoisonedDealsMore(n)) = tool {
+                    d += n;
+                }
+            }
         }
         for p in passive::typed_passives(state, atk) {
             if let Passive::DealsMoreForType(_, n) = p {
@@ -108,7 +110,7 @@ pub(crate) fn deal_attack_damage(
         }
     }
     let tera_on_bench = matches!(slot, Slot::Bench(_)) && defender.has_subtype("Tera");
-    let mut used = false;
+    let mut used = Vec::new();
     if !tera_on_bench && !matches!(ignore, Some(Ignore::DefenderEffects | Ignore::All)) {
         (d, used) = passive::damage_taken(state, owner, opp, slot, d);
         if d > 0 && passive::coin_prevents(state, opp, slot) && flip_coin(state, rng, opp) {
@@ -138,17 +140,18 @@ pub(crate) fn deal_attack_damage(
             react(state, opp, d);
         }
     }
-    if used || brace {
-        discard_tool(state, opp, slot);
+    // The Berries and the Survival Brace that worked.
+    for t in used.into_iter().chain(brace) {
+        discard_tool(state, opp, slot, t);
     }
     d
 }
 
-/// Queues the damage reactions of `player`'s Active, hit by an attack: its Tool, then its
-/// Special Energy in the order attached, then its Abilities by number. They run after the attack,
-/// before Knock Outs, each against the Attacking Pokémon (`effect::attacker_slot`). An Ability
-/// reacts only while it works. Its `Retaliate` markers queue last (`damage` is what the hit did,
-/// for `RetaliateEqual`).
+/// Queues the damage reactions of `player`'s Active, hit by an attack: its Tools, then its
+/// Special Energy, each in the order attached, then its Abilities by number. They run after the
+/// attack, before Knock Outs, each against the Attacking Pokémon (`effect::attacker_slot`). An
+/// Ability reacts only while it works. Its `Retaliate` markers queue last (`damage` is what the hit
+/// did, for `RetaliateEqual`).
 /// ponytail: queued per damage instance, so an attack hitting the Active twice reacts twice; no
 /// current card does that.
 pub(crate) fn react(state: &mut State, player: usize, damage: u16) {
@@ -157,8 +160,12 @@ pub(crate) fn react(state: &mut State, player: usize, damage: u16) {
     };
     let reacts = |c| rule_effect(c).is_some_and(|e| e.trigger == Trigger::OnDamagedActive);
     // Jamming Tower: a Tool does not react (the Special Energy still does).
-    let tool = mon.tool.filter(|_| passive::tools_work(state));
-    for c in tool.iter().chain(&mon.energy) {
+    let tools = if passive::tools_work(state) {
+        &mon.tools[..]
+    } else {
+        &[]
+    };
+    for c in tools.iter().chain(&mon.energy) {
         if reacts(*c) {
             state.queued.push((player, Source::Trainer(*c)));
         }

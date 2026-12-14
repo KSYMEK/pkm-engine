@@ -137,14 +137,16 @@ pub(super) fn holds(state: &State, owner: usize, source: &Source, cond: Cond) ->
             }
             _ => false,
         },
-        Cond::ThisHasTool => this_pokemon(state, owner, *source).is_some_and(|m| m.tool.is_some()),
-        Cond::OppActiveHasTool => opp.active.as_ref().is_some_and(|m| m.tool.is_some()),
+        Cond::ThisHasTool => {
+            this_pokemon(state, owner, *source).is_some_and(|m| !m.tools.is_empty())
+        }
+        Cond::OppActiveHasTool => opp.active.as_ref().is_some_and(|m| !m.tools.is_empty()),
         Cond::OppStadiumInPlay => state.stadium.is_some_and(|(_, p)| p != owner),
         Cond::MyStadiumInPlay => state.stadium.is_some_and(|(_, p)| p == owner),
         Cond::ToolInPlay => in_play(me)
             .iter()
             .chain(&in_play(opp))
-            .any(|m| m.tool.is_some()),
+            .any(|m| !m.tools.is_empty()),
         Cond::OppPokemonHasEnergyOf(f) => in_play(opp)
             .iter()
             .any(|m| has_energy(state, 1 - owner, m, f)),
@@ -383,10 +385,11 @@ pub(super) fn count(state: &State, owner: usize, source: &Source, c: Count) -> u
         Count::Hand(who) => players(who, owner)
             .map(|p| state.players[p].hand.len())
             .sum(),
+        // Every Tool attached: two on one Pokémon count as two.
         Count::Tools(who) => players(who, owner)
             .map(|p| {
-                let tools = in_play(&state.players[p]);
-                tools.iter().filter(|m| m.tool.is_some()).count()
+                let mons = in_play(&state.players[p]);
+                mons.iter().map(|m| m.tools.len()).sum::<usize>()
             })
             .sum(),
         // The played Trainer is already in the discard pile.

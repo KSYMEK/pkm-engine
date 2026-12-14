@@ -46,25 +46,27 @@ pub(super) fn legal_actions(state: &State, out: &mut Vec<Action>) {
 }
 
 /// The attacks `player`'s Active can use, as (card they are printed on, index there): those of its
-/// top card, then those of a working Tool that gives its attack (Mega Rayquaza Cap, a Technical
-/// Machine, or Core Memory to its named holder), then, with a working Relicanth, those of its
-/// previous Evolutions from the top down.
+/// top card, then those of each working Tool that gives its attack (Mega Rayquaza Cap, a Technical
+/// Machine, or Core Memory to its named holder; two copies of one Tool give it once), then, with a
+/// working Relicanth, those of its previous Evolutions from the top down.
 /// `Attack(n)` is entry `n`; at most `MAX_ATTACKS` (4, the action space) are offered. A card prints
-/// at most 2 attacks, so the Tool's always fits.
+/// at most 2 attacks, so one Tool's always fits; two Tools are on a Rotom (at most 2 attacks), and
+/// only a Technical Machine gives every Pokémon its attack.
 // ponytail: a stack with more than 4 attacks loses the last ones; widen the action space then.
 pub(crate) fn attack_list(state: &State, player: usize, active: &InPlay) -> Vec<(CardId, u8)> {
     let mut list: Vec<(CardId, u8)> = (0..active.top().attacks.len() as u8)
         .map(|i| (active.top_card(), i))
         .collect();
-    let gives = match passive::tool_passive(state, active) {
-        Some(Passive::ToolAttack | Passive::ToolAttackUntilEndOfTurn) => true,
-        Some(Passive::ToolAttackFor(name)) => active.top().name == name,
-        _ => false,
-    };
-    if let Some(tool) = active.tool
-        && gives
-    {
-        list.extend((0..card(tool).attacks.len() as u8).map(|i| (tool, i)));
+    let tools = passive::tool_passives(state, active);
+    for (i, &tool) in active.tools.iter().enumerate() {
+        let gives = match tools[i] {
+            Some(Passive::ToolAttack | Passive::ToolAttackUntilEndOfTurn) => true,
+            Some(Passive::ToolAttackFor(name)) => active.top().name == name,
+            _ => false,
+        };
+        if gives && !active.tools[..i].contains(&tool) {
+            list.extend((0..card(tool).attacks.len() as u8).map(|a| (tool, a)));
+        }
     }
     if passive::any_in_play(state, player, Passive::EvolvedUseOldAttacks) {
         for &c in active.cards.iter().rev().skip(1) {

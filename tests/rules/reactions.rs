@@ -108,7 +108,7 @@ fn blade() -> InPlay {
 
 fn holding(card: CardId, tool: CardId) -> InPlay {
     let mut mon = InPlay::new(card, 0);
-    mon.tool = Some(tool);
+    mon.tools = vec![tool];
     mon
 }
 

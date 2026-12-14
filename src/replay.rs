@@ -19,6 +19,7 @@ const VIEW_EVENTS: usize = 32;
 pub struct MonView {
     pub cards: Vec<CardId>,
     pub energy: Vec<CardId>,
+    /// The first (oldest) Pokémon Tool.
     pub tool: Option<CardId>,
     pub damage: u16,
     pub hp: u16,
@@ -132,7 +133,7 @@ fn mon_view(state: &State, mon: &InPlay) -> MonView {
     MonView {
         cards: mon.cards.clone(),
         energy: mon.energy.clone(),
-        tool: mon.tool,
+        tool: mon.tools.first().copied(),
         damage: mon.damage,
         hp: crate::max_hp(state, mon),
         conditions,

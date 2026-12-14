@@ -355,7 +355,7 @@ pub fn fuzz(deck_a: &Deck, deck_b: &Deck, seeds: u64, mode: Mode) -> Stats {
             let helmet_worn = game.state.players[1 - game.state.current]
                 .active
                 .as_ref()
-                .is_some_and(|m| m.tool == Some(print("TWM", "158")));
+                .is_some_and(|m| m.tools.contains(&print("TWM", "158")));
             let (before, turn_before, mover) = (
                 game.state.events.clone(),
                 game.state.turn,

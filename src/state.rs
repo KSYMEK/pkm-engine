@@ -31,7 +31,9 @@ pub struct InPlay {
     /// Evolution stack, last = top.
     pub cards: Vec<CardId>,
     pub energy: Vec<CardId>,
-    pub tool: Option<CardId>,
+    /// Pokémon Tools in the order attached, oldest first: at most `passive::tool_limit` (1, or 2
+    /// with Rotom ex's Multi Adapter).
+    pub tools: Vec<CardId>,
     pub damage: u16,
     pub poisoned: bool,
     pub burned: bool,
@@ -75,7 +77,7 @@ impl InPlay {
         InPlay {
             cards: vec![card],
             energy: Vec::new(),
-            tool: None,
+            tools: Vec::new(),
             damage: 0,
             poisoned: false,
             burned: false,
@@ -638,7 +640,7 @@ impl State {
         for mon in p.active.iter().chain(p.bench.iter()) {
             out.extend(&mon.cards);
             out.extend(&mon.energy);
-            out.extend(mon.tool);
+            out.extend(&mon.tools);
         }
         for frame in &self.effects {
             if frame.held_owner == player {

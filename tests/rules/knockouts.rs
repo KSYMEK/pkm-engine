@@ -101,7 +101,7 @@ fn knock_out_effect_ignores_a_raised_max_hp() {
     // KOs a Charmander (80 HP, 180 with it) holding Hero's Cape (+100 HP).
     let charm = print("TEF", "152");
     let mut target = mon(charmander());
-    target.tool = Some(charm);
+    target.tools = vec![charm];
     let game = attack(duel(haxorus(), target), 1);
     assert_eq!(kos(&game), 1);
     assert_eq!(game.state.ko_by_attack, [false, false]);
@@ -203,7 +203,7 @@ fn durable_body_survives_on_heads() {
     assert!(logged(&game, EventKind::CoinFlip).is_empty());
     // Survival Brace works first at full HP: no coin, the Brace is used up.
     let mut braced = mon(ape);
-    braced.tool = Some(print("TWM", "164"));
+    braced.tools = vec![print("TWM", "164")];
     let game = attack(duel(blade(), braced), 0);
     assert_eq!(hits(&game, 1), vec![(Some(ape), 140)]);
     assert!(logged(&game, EventKind::CoinFlip).is_empty());
@@ -491,7 +491,7 @@ fn knocked_out_cards_go_to_each_reaction_in_turn() {
     // Their Abomasnow DRI 60 (Water, 150 HP, Retreat Cost 4, 80 HP left) holds Heavy Baton, 3
     // Water and a Grass; Huntail and a Froakie on their Bench.
     let mut abomasnow = with_energy(print("DRI", "60"), &[Water, Water, Water, Grass]);
-    abomasnow.tool = Some(heavy_baton);
+    abomasnow.tools = vec![heavy_baton];
     abomasnow.damage = 80;
     let mut s = setup(with_energy(dragapult(), &[Water]), abomasnow);
     s.players[1].bench = vec![mon(huntail), mon(froakie())];
@@ -522,7 +522,7 @@ fn knocked_out_cards_go_to_each_reaction_in_turn() {
 
     // The Knock Out takes the last Prize card: the game is over, every card is discarded.
     let mut abomasnow = with_energy(print("DRI", "60"), &[Water, Grass]);
-    abomasnow.tool = Some(heavy_baton);
+    abomasnow.tools = vec![heavy_baton];
     abomasnow.damage = 80;
     let mut s = setup(with_energy(dragapult(), &[Water]), abomasnow);
     s.players[1].bench = vec![mon(huntail)];
@@ -535,7 +535,7 @@ fn knocked_out_cards_go_to_each_reaction_in_turn() {
     // Togekiss's Wonder Kiss coin takes the last Prize card while Heavy Baton is still to be
     // answered: the game is over and the cards it held go to the discard pile.
     let mut snorlax = with_energy(print("TWM", "136"), &[Water, Grass]);
-    snorlax.tool = Some(heavy_baton);
+    snorlax.tools = vec![heavy_baton];
     snorlax.damage = 20;
     let mut s = setup(with_energy(print("SSP", "72"), &[Water; 3]), snorlax);
     s.players[1].bench = vec![mon(froakie())];
@@ -602,7 +602,7 @@ fn a_nested_attack_knock_out_feeds_heavy_baton_then_divers_catch() {
     let grass = energy(Grass);
     let board = || {
         let mut ab = with_energy(print("DRI", "60"), &[Water, Water, Water, Grass]);
-        ab.tool = Some(baton);
+        ab.tools = vec![baton];
         let mut s = setup(with_energy(persian, &[Water; 2]), ab);
         s.players[1].bench = vec![mon(huntail), mon(froakie())];
         s.players[1].deck.push(snorlax);
@@ -944,7 +944,7 @@ fn hurt_gengar() -> InPlay {
         &[print("POR", "48"), print("POR", "49"), gengar()],
         &[energy(Darkness)],
     );
-    stack.tool = Some(print("BLK", "79"));
+    stack.tools = vec![print("BLK", "79")];
     stack.damage = 110;
     stack
 }
@@ -1102,7 +1102,7 @@ fn evil_incineration_discards_their_active_pokemon_and_all_attached_cards() {
         m
     };
     let mut defender = with_energy(dragapult(), &[Fire]);
-    defender.tool = Some(print("TEF", "152"));
+    defender.tools = vec![print("TEF", "152")];
     let s = duel(moltres(&[tr]), defender.clone());
     let mut game = attack(s.clone(), 1);
     // A Team Rocket's Energy is discarded first.
@@ -1175,7 +1175,7 @@ fn shattering_speed_discards_this_pokemon_and_all_attached_cards() {
     let (rev, tool) = (print("SFA", "15"), print("TEF", "152"));
     let revavroom = || {
         let mut m = with_energy(rev, &[Metal, Metal, Metal]);
-        m.tool = Some(tool);
+        m.tools = vec![tool];
         m
     };
     let mut game = attack(duel(revavroom(), mon(dragapult())), 1);

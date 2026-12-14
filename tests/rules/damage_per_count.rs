@@ -329,7 +329,7 @@ fn bouncy_circle_counts_benched_thirty_hp() {
     s.players[1].bench.push(mon(print("30C", "120")));
     assert_eq!(hit(&s, 0), Some(60));
     // Hero's Cape raises its maximum HP to 130: it no longer counts.
-    s.players[0].bench[1].tool = Some(cape);
+    s.players[0].bench[1].tools = vec![cape];
     assert_eq!(hit(&s, 0), Some(30));
 }
 

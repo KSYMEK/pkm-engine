@@ -224,7 +224,7 @@ fn immunity_sources() {
 
     // Ancient Booster Energy Capsule: +60 HP, immune, and it cures on attaching.
     let mut capped = InPlay::new(brute_bonnet(), 0);
-    capped.tool = Some(capsule());
+    capped.tools = vec![capsule()];
     let s = setup(in_play(brute_bonnet(), &[dark()]), capped.clone());
     let mut game = Game::from_state(s, 1);
     assert_eq!(max_hp(&game.state, their(&game)), 180);
@@ -249,7 +249,7 @@ fn immunity_sources() {
 
     // A non-Ancient holder gets nothing.
     let mut plain = InPlay::new(charmander(), 0);
-    plain.tool = Some(capsule());
+    plain.tools = vec![capsule()];
     let s = setup(in_play(brute_bonnet(), &[dark()]), plain);
     let mut game = Game::from_state(s, 1);
     assert_eq!(max_hp(&game.state, their(&game)), 80);

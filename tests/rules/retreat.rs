@@ -67,7 +67,7 @@ fn flutter_mane() -> CardId {
 }
 
 fn holding(mut mon: InPlay, tool: CardId) -> InPlay {
-    mon.tool = Some(tool);
+    mon.tools = vec![tool];
     mon
 }
 

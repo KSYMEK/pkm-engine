@@ -36,6 +36,17 @@ pub fn check_invariants(game: &Game, decks: &[Vec<CardId>; 2]) {
             pl.prizes_up as usize <= pl.prizes.len(),
             "face-up Prize cards, player {p}"
         );
+        // At most 2 Tools, and only a Rotom has 2 (Rotom ex's Multi Adapter) once no effect is
+        // open (a swapped-in card waits for the Multi Adapter discard frame).
+        for m in pl.active.iter().chain(&pl.bench) {
+            let rotom = m.top().name.contains("Rotom") || !s.effects.is_empty();
+            assert!(
+                m.tools.len() <= 1 || (m.tools.len() == 2 && rotom),
+                "{} Tools on {}, player {p}",
+                m.tools.len(),
+                m.top().name
+            );
+        }
         // Only an open effect (Bench-filling Abilities) or a pending discard may exceed the limit.
         if s.effects.is_empty() && s.pending.is_empty() && !game.is_over() {
             assert!(

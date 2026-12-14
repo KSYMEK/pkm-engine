@@ -12,7 +12,7 @@ use pkm_engine::game::Game;
 use pkm_engine::max_hp;
 use pkm_engine::observe::effect_prompt;
 use pkm_engine::state::{Decision, EventKind, GameResult, InPlay, Marker, Rotation, Slot, State};
-use pkm_engine::testing::{energy, in_main, logged, print};
+use pkm_engine::testing::{energy, in_main, logged, options, print};
 
 fn cape() -> CardId {
     print("TEF", "152")
@@ -100,7 +100,7 @@ fn lillies_clefairy() -> CardId {
 }
 
 fn holding(mut mon: InPlay, tool: CardId) -> InPlay {
-    mon.tool = Some(tool);
+    mon.tools = vec![tool];
     mon
 }
 
@@ -237,7 +237,7 @@ fn air_balloon_lowers_the_retreat_cost_by_two() {
         froakie()
     );
     // Without it the Retreat Cost of 3 is out of reach; a cost never drops below 0.
-    s.players[0].active.as_mut().unwrap().tool = None;
+    s.players[0].active.as_mut().unwrap().tools.clear();
     let game = Game::from_state(s.clone(), 1);
     assert!(!game.legal_actions().contains(&Action::Retreat { to: 0 }));
     s.players[0].active = Some(holding(InPlay::new(froakie(), 0), balloon()));
@@ -277,8 +277,8 @@ fn tool_removal_before_damage() {
     let game = attack_with(board(with_energy(mow_rotom(), &[Water]), defender), 0);
     let defender = game.state.players[1].active.as_ref().unwrap();
     assert_eq!(
-        (defender.tool, defender.energy.clone()),
-        (None, vec![water()])
+        (defender.tools.clone(), defender.energy.clone()),
+        (vec![], vec![water()])
     );
     assert!(logged(&game, EventKind::Counters).is_empty());
 
@@ -287,8 +287,8 @@ fn tool_removal_before_damage() {
     let game = attack_with(board(with_energy(mow_rotom(), &[Water]), defender), 0);
     let defender = game.state.players[1].active.as_ref().unwrap();
     assert_eq!(
-        (defender.tool, defender.energy.clone()),
-        (Some(cape()), vec![mist()])
+        (defender.tools.clone(), defender.energy.clone()),
+        (vec![cape()], vec![mist()])
     );
 
     // Mega Dragalge ex: every Tool and Special Energy on their side, the Bench included.
@@ -300,7 +300,7 @@ fn tool_removal_before_damage() {
         ),
     );
     s.players[1].bench = vec![with_cards(froakie_with(helmet()), &[spiky()])];
-    s.players[0].active.as_mut().unwrap().tool = Some(helmet());
+    s.players[0].active.as_mut().unwrap().tools = vec![helmet()];
     let before = sorted_cards(&s, 1);
     let game = attack_with(s, 0);
     let (active, bench) = (
@@ -308,13 +308,16 @@ fn tool_removal_before_damage() {
         &game.state.players[1].bench[0],
     );
     assert_eq!(
-        (active.tool, active.energy.clone()),
-        (None, vec![energy(Fire)])
+        (active.tools.clone(), active.energy.clone()),
+        (vec![], vec![energy(Fire)])
     );
-    assert_eq!((bench.tool, bench.energy.clone()), (None, vec![]));
     assert_eq!(
-        game.state.players[0].active.as_ref().unwrap().tool,
-        Some(helmet())
+        (bench.tools.clone(), bench.energy.clone()),
+        (vec![], vec![])
+    );
+    assert_eq!(
+        game.state.players[0].active.as_ref().unwrap().tools,
+        vec![helmet()]
     );
     assert_eq!(game.state.players[1].discard.len(), 4);
     assert_eq!(sorted_cards(&game.state, 1), before);
@@ -456,10 +459,10 @@ fn discard_up_to_two_tools() {
     );
     game.step(&Action::Done).unwrap();
     assert!(in_main(&game));
-    assert_eq!(game.state.players[1].bench[0].tool, None);
+    assert!(game.state.players[1].bench[0].tools.is_empty());
     assert_eq!(
-        game.state.players[1].active.as_ref().unwrap().tool,
-        Some(cape())
+        game.state.players[1].active.as_ref().unwrap().tools,
+        vec![cape()]
     );
     assert_eq!(sorted_cards(&game.state, 1), before);
 
@@ -470,8 +473,8 @@ fn discard_up_to_two_tools() {
     game.step(&theirs(Slot::Active)).unwrap();
     game.step(&theirs(Slot::Bench(1))).unwrap();
     assert!(in_main(&game));
-    assert_eq!(game.state.players[1].bench[0].tool, Some(helmet()));
-    assert_eq!(game.state.players[1].bench[1].tool, None);
+    assert_eq!(game.state.players[1].bench[0].tools, vec![helmet()]);
+    assert!(game.state.players[1].bench[1].tools.is_empty());
 
     // Mist Energy: the Pokémon is not an option; with nothing to pick the effect just ends.
     let mut s = board(
@@ -489,7 +492,7 @@ fn discard_up_to_two_tools() {
 
     // Tool Scrapper: either side's Tools; not playable with none in play.
     let mut s = board(InPlay::new(charmander(), 0), froakie_with(helmet()));
-    s.players[0].active.as_mut().unwrap().tool = Some(cape());
+    s.players[0].active.as_mut().unwrap().tools = vec![cape()];
     s.players[0].hand = vec![scrapper()];
     let mut game = Game::from_state(s, 1);
     game.step(&Action::PlayTrainer(scrapper())).unwrap();
@@ -554,7 +557,7 @@ fn enhanced_hammer_and_megaton_blower() {
         ),
     );
     s.players[1].bench = vec![with_cards(froakie_with(helmet()), &[mist()])];
-    s.players[0].active.as_mut().unwrap().tool = Some(fan());
+    s.players[0].active.as_mut().unwrap().tools = vec![fan()];
     s.stadium = Some((area_zero(), 1));
     s.players[0].hand = vec![blower()];
     let before = [sorted_cards(&s, 0), sorted_cards(&s, 1)];
@@ -566,14 +569,17 @@ fn enhanced_hammer_and_megaton_blower() {
         &game.state.players[1].bench[0],
     );
     assert_eq!(
-        (active.tool, active.energy.clone()),
-        (None, vec![energy(Fire)])
+        (active.tools.clone(), active.energy.clone()),
+        (vec![], vec![energy(Fire)])
     );
-    assert_eq!((bench.tool, bench.energy.clone()), (None, vec![]));
+    assert_eq!(
+        (bench.tools.clone(), bench.energy.clone()),
+        (vec![], vec![])
+    );
     assert_eq!(game.state.stadium, None);
     assert_eq!(
-        game.state.players[0].active.as_ref().unwrap().tool,
-        Some(fan())
+        game.state.players[0].active.as_ref().unwrap().tools,
+        vec![fan()]
     );
     assert_eq!(game.state.players[1].discard.len(), 5);
     assert_eq!(sorted_cards(&game.state, 0), before[0]);
@@ -642,9 +648,9 @@ fn ace_nullifier_blocks_ace_spec_cards() {
     }));
 
     // Genesect without a Tool: both legal. The lock is on the opponent only.
-    s.players[1].active.as_mut().unwrap().tool = None;
+    s.players[1].active.as_mut().unwrap().tools.clear();
     assert_eq!(locked(s.clone()), (true, true));
-    s.players[1].active.as_mut().unwrap().tool = Some(helmet());
+    s.players[1].active.as_mut().unwrap().tools = vec![helmet()];
     s.players[0].active = Some(holding(InPlay::new(genesect(), 0), helmet()));
     s.players[0].bench = vec![InPlay::new(froakie(), 0)];
     s.players[0].hand = vec![cape(), blower()];
@@ -658,7 +664,7 @@ fn brave_bangle_and_maximum_belt_hit_ex_actives() {
     // Damage of attack 0 of `attacker` holding `tool` (Fire Energy) on `defender`.
     let dealt = |attacker: CardId, tool: CardId, defender: CardId, jamming: bool| {
         let mut mon = with_energy(attacker, &[Fire, Fire]);
-        mon.tool = Some(tool);
+        mon.tools = vec![tool];
         let mut s = setup(mon, InPlay::new(defender, 0));
         s.stadium = jamming.then_some((tower(), 1));
         let mut game = Game::from_state(s, 1);
@@ -678,7 +684,7 @@ fn brave_bangle_and_maximum_belt_hit_ex_actives() {
     // Only the Active takes the bonus: Cruel Arrow (100) into the Active ex or a Benched ex.
     let arrow_at = |slot: Slot| {
         let mut mon = with_energy(fezandipiti(), &[Water; 3]);
-        mon.tool = Some(belt);
+        mon.tools = vec![belt];
         let mut s = setup(mon, InPlay::new(kangaskhan(), 0));
         s.players[1].bench.push(InPlay::new(kangaskhan(), 0));
         let mut game = Game::from_state(s, 1);
@@ -783,7 +789,7 @@ fn cynthias_power_weight_adds_hp() {
     // 70 damage Knocks Out a plain Gible, not one with the Weight.
     for (tool, ko) in [(None, true), (Some(power_weight()), false)] {
         let mut defender = InPlay::new(gible, 0);
-        defender.tool = tool;
+        defender.tools = tool.into_iter().collect();
         defender.damage = 40;
         let game = attack_with(board(claws(), defender), 0);
         assert_eq!(!logged(&game, EventKind::KnockOut).is_empty(), ko);
@@ -795,7 +801,7 @@ fn light_ball_boosts_pikachu_ex_against_ex() {
     // Thunderbolt (120) by a Pikachu ex into Mega Kangaskhan ex or a Charmander.
     let dealt = |tool: Option<CardId>, defender: CardId, jamming: bool| {
         let mut mon = with_energy(pikachu_ex(), &[Lightning, Lightning, Lightning]);
-        mon.tool = tool;
+        mon.tools = tool.into_iter().collect();
         let mut s = setup(mon, InPlay::new(defender, 0));
         s.stadium = jamming.then_some((tower(), 1));
         let mut game = Game::from_state(s, 1);
@@ -808,7 +814,7 @@ fn light_ball_boosts_pikachu_ex_against_ex() {
     assert_eq!(dealt(Some(light_ball()), kangaskhan(), true), 120);
     // Another Pokémon with the Tool gets nothing (Latias ex: Eon Blade 200).
     let mut mon = with_energy(latias_ex(), &[Psychic, Psychic, Psychic]);
-    mon.tool = Some(light_ball());
+    mon.tools = vec![light_ball()];
     let mut game = Game::from_state(setup(mon, InPlay::new(kangaskhan(), 0)), 1);
     game.step(&Action::Attack(0)).unwrap();
     assert_eq!(hits(&game, 1)[0].1, 200);
@@ -819,7 +825,7 @@ fn sacred_charm_cuts_damage_from_ability_attackers() {
     // Latias ex has an Ability (Skyliner, Eon Blade 200); Charmander has none (Fire Claws 30).
     let dealt = |attacker: InPlay, charm: bool, jamming: bool| {
         let mut defender = InPlay::new(kangaskhan(), 0);
-        defender.tool = charm.then(sacred_charm);
+        defender.tools = charm.then(sacred_charm).into_iter().collect();
         let mut s = setup(attacker, defender);
         s.stadium = jamming.then_some((tower(), 1));
         let mut game = Game::from_state(s, 1);
@@ -831,7 +837,13 @@ fn sacred_charm_cuts_damage_from_ability_attackers() {
     let (cut, game) = dealt(latias(), true, false);
     assert_eq!(cut, 170);
     // The Charm is not used up.
-    let tool = game.state.players[1].active.as_ref().unwrap().tool;
+    let tool = game.state.players[1]
+        .active
+        .as_ref()
+        .unwrap()
+        .tools
+        .first()
+        .copied();
     assert_eq!(tool, Some(sacred_charm()));
     assert_eq!(dealt(latias(), true, true).0, 200);
     // An attacker without an Ability: no cut.
@@ -862,7 +874,7 @@ fn deluxe_bomb_puts_twelve_counters_then_goes() {
         let attacker = with_energy(dragapult(), &[Fire]);
         let mut s = board(attacker, InPlay::new(charmander(), 0));
         if active_holds {
-            s.players[1].active.as_mut().unwrap().tool = Some(deluxe_bomb());
+            s.players[1].active.as_mut().unwrap().tools = vec![deluxe_bomb()];
         } else {
             s.players[1].bench = vec![froakie_with(deluxe_bomb())];
         }
@@ -908,7 +920,7 @@ fn counter_gain_lowers_the_cost_while_behind_in_prizes() {
 }
 
 fn holding_opt(mut mon: InPlay, tool: Option<CardId>) -> InPlay {
-    mon.tool = tool;
+    mon.tools = tool.into_iter().collect();
     mon
 }
 
@@ -979,7 +991,13 @@ fn custom_vest_reduces_mega_ex_damage() {
     assert_eq!(dealt(gallade(), 1, dragapult(), false, false).0, 240);
     let (cut, game) = dealt(gallade(), 1, dragapult(), true, false);
     assert_eq!(cut, 180);
-    let tool = game.state.players[1].active.as_ref().unwrap().tool;
+    let tool = game.state.players[1]
+        .active
+        .as_ref()
+        .unwrap()
+        .tools
+        .first()
+        .copied();
     assert_eq!(tool, Some(custom_vest()));
     // An ex that is not a Mega Evolution: Jet Headbutt (70) is not cut.
     let jet = with_energy(dragapult(), &[Fire]);
@@ -1312,7 +1330,7 @@ fn technical_machine_fluorite_gives_its_attack_and_discards_at_end_of_turn() {
     let mut game = ready(None);
     game.step(&Action::EndTurn).unwrap();
     let active = game.state.players[0].active.as_ref().unwrap();
-    assert_eq!(active.tool, None);
+    assert!(active.tools.is_empty());
     assert!(game.state.players[0].discard.contains(&fluorite()));
     assert_eq!(discards(&game), vec![(0, Some(fluorite()), 0)]);
 
@@ -1321,7 +1339,7 @@ fn technical_machine_fluorite_gives_its_attack_and_discards_at_end_of_turn() {
     s.players[0].bench = vec![holding(InPlay::new(froakie(), 0), fluorite())];
     let mut game = Game::from_state(s, 1);
     game.step(&Action::EndTurn).unwrap();
-    assert_eq!(game.state.players[0].bench[0].tool, None);
+    assert!(game.state.players[0].bench[0].tools.is_empty());
     assert!(game.state.players[0].discard.contains(&fluorite()));
 
     // On the opponent's Pokémon it stays through my turn.
@@ -1333,8 +1351,8 @@ fn technical_machine_fluorite_gives_its_attack_and_discards_at_end_of_turn() {
     let mut game = Game::from_state(s, 1);
     game.step(&Action::EndTurn).unwrap();
     assert_eq!(
-        game.state.players[1].active.as_ref().unwrap().tool,
-        Some(fluorite())
+        game.state.players[1].active.as_ref().unwrap().tools,
+        vec![fluorite()]
     );
 }
 
@@ -1362,7 +1380,7 @@ fn fluorite_discards_energy_and_heals_every_tera_pokemon() {
     assert_eq!(me.bench[1].damage, 30);
     assert_eq!(discards(&game).len(), 4);
     // The attack ended the turn, so the Tool is gone too.
-    assert_eq!(active.tool, None);
+    assert!(active.tools.is_empty());
     assert!(me.discard.contains(&fluorite()));
     assert_eq!(
         logged(&game, EventKind::Heal),
@@ -1411,7 +1429,14 @@ fn tremendous_bomb_puts_12_counters_on_a_mega_ex_that_hit_for_240() {
     );
     let attacker = game.state.players[0].active.as_ref().unwrap();
     assert_eq!(attacker.damage, 120);
-    assert_eq!(game.state.players[1].active.as_ref().unwrap().tool, None);
+    assert!(
+        game.state.players[1]
+            .active
+            .as_ref()
+            .unwrap()
+            .tools
+            .is_empty()
+    );
     assert!(game.state.players[1].discard.contains(&tremendous_bomb()));
     // A Mega Evolution Pokémon ex holder is spared.
     let game = hit(
@@ -1420,8 +1445,8 @@ fn tremendous_bomb_puts_12_counters_on_a_mega_ex_that_hit_for_240() {
     );
     assert_eq!(game.state.players[0].active.as_ref().unwrap().damage, 0);
     assert_eq!(
-        game.state.players[1].active.as_ref().unwrap().tool,
-        Some(tremendous_bomb())
+        game.state.players[1].active.as_ref().unwrap().tools,
+        vec![tremendous_bomb()]
     );
     // Less than 240 damage (Mega Lopunny ex's Spiky Hopper, 160).
     let lopunny = with_energy(print("PFL", "84"), &[Water; 2]);
@@ -1432,12 +1457,12 @@ fn tremendous_bomb_puts_12_counters_on_a_mega_ex_that_hit_for_240() {
     let game = attack_with(s, 1);
     assert_eq!(game.state.players[0].active.as_ref().unwrap().damage, 0);
     assert!(
-        game.state.players[1]
+        !game.state.players[1]
             .active
             .as_ref()
             .unwrap()
-            .tool
-            .is_some()
+            .tools
+            .is_empty()
     );
     // Not from a Mega Evolution Pokémon ex: N's Zekrom's 250 is not enough.
     let zekrom = with_energy(print("ASC", "155"), &[Fire, Lightning, Lightning, Water]);
@@ -1568,7 +1593,14 @@ fn reforged_axe_discards_its_tools_before_the_damage() {
     let s = board(armed(), InPlay::new(dragapult(), 0));
     let before = sorted_cards(&s, 0);
     let game = attack_with(s, 1);
-    assert_eq!(game.state.players[0].active.as_ref().unwrap().tool, None);
+    assert!(
+        game.state.players[0]
+            .active
+            .as_ref()
+            .unwrap()
+            .tools
+            .is_empty()
+    );
     assert_eq!(
         log(&game),
         vec![
@@ -1592,8 +1624,8 @@ fn reforged_axe_discards_its_tools_before_the_damage() {
     let s = board(armed(), holding(InPlay::new(dragapult(), 0), cape()));
     let game = attack_with(s, 1);
     assert_eq!(
-        game.state.players[1].active.as_ref().unwrap().tool,
-        Some(cape())
+        game.state.players[1].active.as_ref().unwrap().tools,
+        vec![cape()]
     );
 }
 
@@ -1660,7 +1692,14 @@ fn zapping_short_discards_their_tools_and_paralyzes_if_it_discarded_one() {
             (EventKind::Damage, Some(charmander()), 30)
         ]
     );
-    assert_eq!(game.state.players[1].active.as_ref().unwrap().tool, None);
+    assert!(
+        game.state.players[1]
+            .active
+            .as_ref()
+            .unwrap()
+            .tools
+            .is_empty()
+    );
     assert!(game.state.players[1].discard.contains(&cape()));
     assert!(paralyzed(&game));
 
@@ -1681,9 +1720,338 @@ fn zapping_short_discards_their_tools_and_paralyzes_if_it_discarded_one() {
     shielded.energy = vec![mist()];
     let game = attack_with(board(joltik(), shielded), 0);
     assert_eq!(
-        game.state.players[1].active.as_ref().unwrap().tool,
-        Some(cape())
+        game.state.players[1].active.as_ref().unwrap().tools,
+        vec![cape()]
     );
     assert!(!paralyzed(&game));
     assert_eq!(hits(&game, 1), vec![(Some(charmander()), 30)]);
+}
+
+// ---- Rotom ex's Multi Adapter: a second Pokémon Tool ----
+
+fn rotom_ex() -> CardId {
+    print("PFL", "29")
+}
+/// Rotom DRI 77: Astonish, Gadget Show ([C][C], 30 for each Tool on all of my Pokémon).
+fn gadget_rotom() -> CardId {
+    print("DRI", "77")
+}
+fn iron_thorns() -> CardId {
+    print("TWM", "77")
+}
+fn flutter_mane() -> CardId {
+    print("TEF", "78")
+}
+
+fn holding_two(mut mon: InPlay, first: CardId, second: CardId) -> InPlay {
+    mon.tools = vec![first, second];
+    mon
+}
+
+fn attach(card: CardId, target: Slot) -> Action {
+    Action::AttachTool { card, target }
+}
+
+#[test]
+fn multi_adapter_lets_rotom_hold_two_tools() {
+    // Bench: Rotom ex with Air Balloon, Rotom with Air Balloon, Froakie with Air Balloon, Rotom
+    // with two Tools.
+    let mut s = board(InPlay::new(charmander(), 0), InPlay::new(froakie(), 0));
+    s.players[0].bench = vec![
+        holding(InPlay::new(rotom_ex(), 0), balloon()),
+        holding(InPlay::new(gadget_rotom(), 0), balloon()),
+        froakie_with(balloon()),
+        holding_two(InPlay::new(gadget_rotom(), 0), balloon(), fan()),
+    ];
+    s.players[0].hand = vec![helmet()];
+    let mut game = Game::from_state(s.clone(), 1);
+    let legal = game.legal_actions();
+    for (slot, ok) in [
+        (Slot::Active, true),
+        (Slot::Bench(0), true),
+        (Slot::Bench(1), true),
+        (Slot::Bench(2), false),
+        (Slot::Bench(3), false),
+    ] {
+        assert_eq!(legal.contains(&attach(helmet(), slot)), ok, "{slot:?}");
+    }
+    game.step(&attach(helmet(), Slot::Bench(1))).unwrap();
+    assert_eq!(
+        game.state.players[0].bench[1].tools,
+        vec![balloon(), helmet()]
+    );
+    assert_eq!(
+        logged(&game, EventKind::Attach),
+        vec![(0, Some(helmet()), 0)]
+    );
+    assert!(in_main(&game));
+
+    // The opponent's Rotom ex does not help my Rotom: its Ability is only for its owner's Pokémon.
+    let rotom_ex = s.players[0].bench.remove(0);
+    s.players[1].bench = vec![rotom_ex];
+    s.players[0].bench.pop();
+    let game = Game::from_state(s, 1);
+    assert!(
+        !game
+            .legal_actions()
+            .contains(&attach(helmet(), Slot::Bench(0)))
+    );
+}
+
+#[test]
+fn multi_adapter_needs_a_working_ability() {
+    // Rotom ex and Rotom on my Bench, one Tool each.
+    let state = |their_active: CardId| {
+        let mut s = board(InPlay::new(charmander(), 0), InPlay::new(their_active, 0));
+        s.players[0].bench = vec![
+            holding(InPlay::new(rotom_ex(), 0), balloon()),
+            holding(InPlay::new(gadget_rotom(), 0), balloon()),
+        ];
+        s.players[0].hand = vec![helmet()];
+        s
+    };
+    let offered = |game: &Game, slot: Slot| game.legal_actions().contains(&attach(helmet(), slot));
+    let game = Game::from_state(state(froakie()), 1);
+    assert!(offered(&game, Slot::Bench(0)) && offered(&game, Slot::Bench(1)));
+    // Their Active Iron Thorns ex (Initialization) turns off the Abilities of Pokémon ex.
+    let game = Game::from_state(state(iron_thorns()), 1);
+    assert!(!offered(&game, Slot::Bench(0)));
+    assert!(!offered(&game, Slot::Bench(1)));
+    assert!(offered(&game, Slot::Active));
+}
+
+#[test]
+fn both_tools_work_and_jamming_tower_stops_both() {
+    // Rotom ex (190 HP, Retreat Cost 1, no Energy) with Air Balloon and Hero's Cape.
+    let state = |stadium: Option<CardId>| {
+        let rotom = holding_two(InPlay::new(rotom_ex(), 0), balloon(), cape());
+        let mut s = board(rotom, InPlay::new(froakie(), 0));
+        s.players[0].bench = vec![InPlay::new(froakie(), 0)];
+        s.stadium = stadium.map(|c| (c, 1));
+        Game::from_state(s, 1)
+    };
+    let game = state(None);
+    assert_eq!(game.observe(0).pokemon_feats[0][0][2], 290.0);
+    assert!(game.legal_actions().contains(&Action::Retreat { to: 0 }));
+    // Under Jamming Tower neither works, and both stay attached.
+    let game = state(Some(tower()));
+    assert_eq!(game.observe(0).pokemon_feats[0][0][2], 190.0);
+    assert!(!game.legal_actions().contains(&Action::Retreat { to: 0 }));
+    assert_eq!(
+        game.state.players[0].active.as_ref().unwrap().tools,
+        vec![balloon(), cape()]
+    );
+
+    // The second Tool reacts too: their Rotom ex with Air Balloon and Lucky Helmet, hit by Fire
+    // Claws, draws 2 cards; not under Jamming Tower.
+    for (stadium, draws) in [(None, true), (Some(tower()), false)] {
+        let mut s = board(
+            claws(),
+            holding_two(InPlay::new(rotom_ex(), 0), balloon(), helmet()),
+        );
+        s.stadium = stadium.map(|c| (c, 1));
+        let game = attack_with(s, 0);
+        let drew = logged(&game, EventKind::Draw)
+            .iter()
+            .any(|d| d.0 == 1 && d.2 == 2);
+        assert_eq!(drew, draws, "{stadium:?}");
+    }
+}
+
+#[test]
+fn losing_multi_adapter_makes_its_owner_discard_down_to_one_tool() {
+    // My Active Charmander retreats to a Benched Rotom ex with Air Balloon and Hero's Cape and
+    // 200 damage; their Active Flutter Mane turns off the Abilities of my Active Pokémon.
+    let state = |tools: Vec<CardId>, damage: u16| {
+        let mut rotom = InPlay::new(rotom_ex(), 0);
+        rotom.tools = tools;
+        rotom.damage = damage;
+        let mut s = board(
+            with_energy(charmander(), &[Fire]),
+            InPlay::new(flutter_mane(), 0),
+        );
+        s.players[0].bench = vec![rotom];
+        s
+    };
+    let retreat = |s: State| {
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Retreat { to: 0 }).unwrap();
+        game
+    };
+    let mut game = retreat(state(vec![balloon(), cape()], 200));
+    // Its owner chooses which Tool goes (the Tool choice of Tool Scrapper).
+    assert_eq!(options(&game), (sorted(vec![balloon(), cape()]), false));
+    let prompt = effect_prompt(&game.state).unwrap();
+    assert_eq!(
+        (prompt.kind, prompt.source),
+        (PromptKind::DiscardEnergy, rotom_ex())
+    );
+    assert_eq!(game.state.pending.last().unwrap().player, 0);
+    let mut kept = game.clone();
+    // Hero's Cape goes: 190 HP with 200 damage is a Knock Out in the same step.
+    game.step(&Action::ChooseCard(cape())).unwrap();
+    assert!(discards(&game).contains(&(0, Some(cape()), 0)));
+    assert_eq!(
+        logged(&game, EventKind::KnockOut),
+        vec![(0, Some(rotom_ex()), 0)]
+    );
+    assert_eq!(game.state.players[1].prizes.len(), 4);
+    assert!(game.state.players[0].discard.contains(&balloon()));
+    // Air Balloon goes: Rotom ex keeps Hero's Cape and stays in play.
+    kept.step(&Action::ChooseCard(balloon())).unwrap();
+    let active = kept.state.players[0].active.as_ref().unwrap();
+    assert_eq!(active.tools, vec![cape()]);
+    assert!(logged(&kept, EventKind::KnockOut).is_empty());
+    assert!(in_main(&kept));
+
+    // With one Tool nothing is discarded.
+    let game = retreat(state(vec![cape()], 0));
+    assert!(in_main(&game));
+    assert_eq!(
+        game.state.players[0].active.as_ref().unwrap().tools,
+        vec![cape()]
+    );
+    assert!(!discards(&game).iter().any(|d| d.1 == Some(cape())));
+}
+
+#[test]
+fn gadget_show_counts_every_tool() {
+    // My Active Rotom with two Tools, a Benched Froakie with one; Rotom ex on the Bench.
+    let state = || {
+        let rotom = holding_two(
+            with_energy(gadget_rotom(), &[Water; 2]),
+            balloon(),
+            helmet(),
+        );
+        let mut s = board(rotom, InPlay::new(dragapult(), 0));
+        s.players[0].bench = vec![InPlay::new(rotom_ex(), 0), froakie_with(fan())];
+        s
+    };
+    assert_eq!(
+        hits(&attack_with(state(), 1), 1),
+        vec![(Some(dragapult()), 90)]
+    );
+    // Two Tools of one Pokémon count as two.
+    let mut s = state();
+    s.players[0].bench.pop();
+    assert_eq!(hits(&attack_with(s, 1), 1), vec![(Some(dragapult()), 60)]);
+}
+
+#[test]
+fn tool_scrapper_can_take_both_tools_of_one_pokemon() {
+    // My Active Charmander has Hero's Cape; their Active Rotom has Air Balloon and Lucky Helmet,
+    // and their Rotom ex is on the Bench.
+    let mut s = board(
+        holding(InPlay::new(charmander(), 0), cape()),
+        holding_two(InPlay::new(gadget_rotom(), 0), balloon(), helmet()),
+    );
+    s.players[1].bench = vec![InPlay::new(rotom_ex(), 0)];
+    s.players[0].hand = vec![scrapper()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(scrapper())).unwrap();
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine(Slot::Active), theirs(Slot::Active), Action::Done]
+    );
+    let mut mine_first = game.clone();
+    // A Pokémon with two Tools: which one is the next choice.
+    game.step(&theirs(Slot::Active)).unwrap();
+    assert_eq!(options(&game), (sorted(vec![balloon(), helmet()]), false));
+    assert_eq!(
+        effect_prompt(&game.state).map(|p| p.kind),
+        Some(PromptKind::DiscardEnergy)
+    );
+    game.step(&Action::ChooseCard(helmet())).unwrap();
+    // The second pick of the same Pokémon takes its other Tool, with no question.
+    game.step(&theirs(Slot::Active)).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[1].discard, vec![helmet(), balloon()]);
+    assert!(
+        game.state.players[1]
+            .active
+            .as_ref()
+            .unwrap()
+            .tools
+            .is_empty()
+    );
+    assert_eq!(
+        game.state.players[0].active.as_ref().unwrap().tools,
+        vec![cape()]
+    );
+
+    // A Pokémon with one Tool loses it at once.
+    mine_first.step(&mine(Slot::Active)).unwrap();
+    assert!(
+        mine_first.state.players[0]
+            .active
+            .as_ref()
+            .unwrap()
+            .tools
+            .is_empty()
+    );
+    assert_eq!(
+        mine_first.legal_actions(),
+        vec![theirs(Slot::Active), Action::Done]
+    );
+}
+
+#[test]
+fn knocked_out_rotom_discards_both_tools() {
+    // Their Active Rotom ex with Air Balloon and Hero's Cape has 280 damage (290 HP); Charmander's
+    // Fire Claws (30) Knocks it Out. Their Benched Rotom keeps two Tools while Rotom ex is in play.
+    let mut rotom = holding_two(InPlay::new(rotom_ex(), 0), balloon(), cape());
+    rotom.damage = 280;
+    let mut s = board(claws(), rotom);
+    s.players[1].bench = vec![
+        InPlay::new(froakie(), 0),
+        holding_two(InPlay::new(gadget_rotom(), 0), helmet(), fan()),
+    ];
+    let before = sorted_cards(&s, 1);
+    let mut game = attack_with(s, 0);
+    assert_eq!(
+        logged(&game, EventKind::KnockOut),
+        vec![(1, Some(rotom_ex()), 0)]
+    );
+    let discard = &game.state.players[1].discard;
+    assert!(discard.contains(&balloon()) && discard.contains(&cape()));
+    assert_eq!(game.state.players[0].prizes.len(), 4);
+    // They promote, then their Rotom, without Multi Adapter in play, keeps 1 of its Tools.
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert_eq!(game.state.pending.last().unwrap().player, 1);
+    assert_eq!(options(&game), (sorted(vec![helmet(), fan()]), false));
+    game.step(&Action::ChooseCard(helmet())).unwrap();
+    assert_eq!(game.state.players[1].bench[0].tools, vec![fan()]);
+    assert!(game.state.players[1].discard.contains(&helmet()));
+    assert_eq!(sorted_cards(&game.state, 1), before);
+}
+
+#[test]
+fn two_copies_of_a_technical_machine_give_one_attack() {
+    // My Active Rotom with two TM: Fluorite (Rotom ex on the Bench): its 2 attacks and Fluorite.
+    let rotom = holding_two(
+        with_energy(gadget_rotom(), &[Grass, Water, Psychic]),
+        fluorite(),
+        fluorite(),
+    );
+    let mut s = setup(rotom, InPlay::new(froakie(), 0));
+    s.players[0].bench = vec![InPlay::new(rotom_ex(), 0)];
+    let mut game = Game::from_state(s, 1);
+    let names: Vec<String> = game.attack_blockers(0).into_iter().map(|a| a.0).collect();
+    assert_eq!(names, ["Astonish", "Gadget Show", "Fluorite"]);
+    assert!(game.legal_actions().contains(&Action::Attack(2)));
+    assert!(!game.legal_actions().contains(&Action::Attack(3)));
+    // At the end of the turn both are discarded.
+    game.step(&Action::EndTurn).unwrap();
+    assert!(
+        game.state.players[0]
+            .active
+            .as_ref()
+            .unwrap()
+            .tools
+            .is_empty()
+    );
+    assert_eq!(
+        discards(&game),
+        vec![(0, Some(fluorite()), 0), (0, Some(fluorite()), 0)]
+    );
 }

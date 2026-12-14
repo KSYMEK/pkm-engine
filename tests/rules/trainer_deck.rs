@@ -437,7 +437,7 @@ fn trolley_recycler_sacred_ash_and_enriching_energy() {
     s.players[1].active = Some(InPlay::new(genesect(), 0));
     let game = Game::from_state(s.clone(), 1);
     assert!(game.legal_actions().contains(&attach(enriching())));
-    s.players[1].active.as_mut().unwrap().tool = Some(print("TWM", "158"));
+    s.players[1].active.as_mut().unwrap().tools = vec![print("TWM", "158")];
     let game = Game::from_state(s, 1);
     assert!(!game.legal_actions().contains(&attach(enriching())));
 }

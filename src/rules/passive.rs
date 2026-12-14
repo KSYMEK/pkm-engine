@@ -131,7 +131,9 @@ pub(crate) fn types(state: &State, mon: &InPlay) -> &'static [EnergyType] {
         let given = match *p {
             Passive::IsTypes(t) => t,
             // "Has the Tool attached" is the Ability's own condition: Jamming Tower does not lift it.
-            Passive::IsTypesWithTool(name, t) if mon.tool.is_some_and(|c| card(c).name == name) => {
+            Passive::IsTypesWithTool(name, t)
+                if mon.tools.iter().any(|&c| card(c).name == name) =>
+            {
                 t
             }
             _ => continue,
@@ -319,18 +321,44 @@ pub(crate) fn stadium_passive(state: &State) -> Option<Passive> {
 }
 
 /// Do Pokémon Tools have their effects? Not under Jamming Tower (they stay attached). The one
-/// gate of every Tool hook: `tool_passive`, `damage::react`, and so the prize, HP, retreat and
+/// gate of every Tool hook: `tool_passives`, `damage::react`, and so the prize, HP, retreat and
 /// damage hooks that read a Tool.
 pub(crate) fn tools_work(state: &State) -> bool {
     stadium_passive(state) != Some(Passive::ToolsOff)
 }
 
-/// The passive of the Tool on `mon`, if its text is one (Hero's Cape) and Tools work.
-pub(crate) fn tool_passive(state: &State, mon: &InPlay) -> Option<Passive> {
-    match rule_effect(mon.tool?)?.trigger {
+/// The passives of the Tools on `mon`, in the order attached (entry `i` is `mon.tools[i]`'s):
+/// `None` for a Tool whose text is not one, for no Tool, and for every Tool when Tools don't
+/// work. Every Tool hook reads both, so two Tools add up (two Hero's Capes: +200 HP).
+pub(crate) fn tool_passives(state: &State, mon: &InPlay) -> [Option<Passive>; 2] {
+    let passive = |i: usize| match rule_effect(*mon.tools.get(i)?)?.trigger {
         Trigger::Passive(p) if tools_work(state) => Some(p),
         _ => None,
+    };
+    [passive(0), passive(1)]
+}
+
+/// How many Pokémon Tools the Pokémon at (`player`, `slot`) may have attached: 2 when its name
+/// contains the text of a working `TwoToolsNamed` Ability of a Pokémon of `player` in play (Rotom
+/// ex's Multi Adapter, on itself too), else 1. The one place that knows the limit: `AttachTool`,
+/// `Op::HeldToolToThis` and `effect::discard_extra_tools` ask it.
+pub(crate) fn tool_limit(state: &State, player: usize, slot: Slot) -> usize {
+    let pl = &state.players[player];
+    let Some(mon) = pl.slot(slot) else {
+        return 1;
+    };
+    for at in slots_of(state, player) {
+        let holder = pl.slot(at).expect("in play");
+        for &p in passives(holder) {
+            if let Passive::TwoToolsNamed(name) = p
+                && mon.top().name.contains(name)
+                && abilities_on(state, player, at)
+            {
+                return 2;
+            }
+        }
     }
+    1
 }
 
 /// Does a Confused Pokémon keep the condition when it evolves or devolves (Dizzying Valley)?
@@ -350,7 +378,7 @@ pub(crate) fn ace_spec_locked(state: &State, player: usize) -> bool {
     let bench = pl.bench.iter().enumerate();
     let bench = bench.map(|(i, m)| (Slot::Bench(i as u8), m));
     active.chain(bench).any(|(slot, m)| {
-        m.tool.is_some()
+        !m.tools.is_empty()
             && passives(m).contains(&Passive::OppNoAceSpec)
             && abilities_on(state, opp, slot)
     })
@@ -373,7 +401,9 @@ pub fn condition_immune(state: &State, player: usize, slot: Slot) -> bool {
 /// A working Tool that stops the holder's Special Conditions (Ancient Booster Energy Capsule on an
 /// Ancient Pokémon).
 fn tool_blocks_conditions(state: &State, mon: &InPlay) -> bool {
-    matches!(tool_passive(state, mon), Some(Passive::SubtypeHpNoConditions(sub, _)) if mon.top().has_subtype(sub))
+    tool_passives(state, mon).iter().any(
+        |p| matches!(p, Some(Passive::SubtypeHpNoConditions(sub, _)) if mon.top().has_subtype(sub)),
+    )
 }
 
 /// Can the Pokémon at (`player`, `slot`) not get `s`? `condition_immune`, or an `ImmuneTo(s)`
@@ -643,12 +673,16 @@ pub(crate) fn retreat_cost(state: &State, player: usize, slot: Slot) -> u8 {
     if mon.top().is_basic_pokemon() && any_in_play(state, player, Passive::NoRetreatForBasics) {
         return 0;
     }
-    let tool = tool_passive(state, mon);
+    let tools = tool_passives(state, mon);
+    let tool_less: u8 = tools
+        .iter()
+        .map(|p| match p {
+            Some(Passive::RetreatLess(n) | Passive::RetreatLessFreeAtHp(n, _)) => *n,
+            _ => 0,
+        })
+        .sum();
     if state.absent.retreat_sources {
-        return match tool {
-            Some(Passive::RetreatLess(n)) => mon.top().retreat.saturating_sub(n),
-            _ => mon.top().retreat,
-        };
+        return mon.top().retreat.saturating_sub(tool_less);
     }
     let is_active = slot == Slot::Active;
     let opp = 1 - player;
@@ -660,16 +694,19 @@ pub(crate) fn retreat_cost(state: &State, player: usize, slot: Slot) -> u8 {
             return 0;
         }
     }
-    if let Some(Passive::RetreatLessFreeAtHp(_, hp)) = tool
-        && max_hp(state, mon).saturating_sub(mon.damage) <= hp
-    {
-        return 0;
-    }
-    // Future Booster Energy Capsule: its holder has no Retreat Cost.
-    if let Some(Passive::NoRetreatMoreDamage(subtype, _)) = tool
-        && mon.top().has_subtype(subtype)
-    {
-        return 0;
+    for p in tools.into_iter().flatten() {
+        match p {
+            Passive::RetreatLessFreeAtHp(_, hp)
+                if max_hp(state, mon).saturating_sub(mon.damage) <= hp =>
+            {
+                return 0;
+            }
+            // Future Booster Energy Capsule: its holder has no Retreat Cost.
+            Passive::NoRetreatMoreDamage(subtype, _) if mon.top().has_subtype(subtype) => {
+                return 0;
+            }
+            _ => {}
+        }
     }
     // Archaludon: any working holder of the owner, the Energy must pay the type (Legacy does).
     for i in 0..=state.players[player].bench.len() {
@@ -697,17 +734,13 @@ pub(crate) fn retreat_cost(state: &State, player: usize, slot: Slot) -> u8 {
         return 0;
     }
     let mut more = 0u8;
-    let mut less = 0u8;
+    let mut less = tool_less;
     for kind in now(mon, state.turn) {
         if let MarkerKind::AttackAndRetreatCostMore(n) = kind
             && is_active
         {
             more += n;
         }
-    }
-    match tool {
-        Some(Passive::RetreatLess(n)) | Some(Passive::RetreatLessFreeAtHp(n, _)) => less += n,
-        _ => {}
     }
     if let Some(Passive::StadiumRetreatLess(f, n)) = stadium_passive(state)
         && fits_mon(state, f, mon)
@@ -717,10 +750,13 @@ pub(crate) fn retreat_cost(state: &State, player: usize, slot: Slot) -> u8 {
     if is_active {
         // Gravity Gemstone: both Active Pokémon, per working holder in the Active Spot.
         for p in 0..2 {
-            if let Some(active) = &state.players[p].active
-                && let Some(Passive::ActivesRetreatMore(n)) = tool_passive(state, active)
-            {
-                more += n;
+            let Some(active) = &state.players[p].active else {
+                continue;
+            };
+            for tool in tool_passives(state, active) {
+                if let Some(Passive::ActivesRetreatMore(n)) = tool {
+                    more += n;
+                }
             }
         }
         for (i, holder) in state.players[player].bench.iter().enumerate() {
@@ -825,11 +861,13 @@ pub fn max_hp(state: &State, mon: &InPlay) -> u16 {
     {
         hp = fossil;
     }
-    match tool_passive(state, mon) {
-        Some(Passive::ExtraHp(n)) => hp += n,
-        Some(Passive::SubtypeHpNoConditions(sub, n)) if mon.top().has_subtype(sub) => hp += n,
-        Some(Passive::NamedExtraHp(prefix, n)) if mon.top().name.starts_with(prefix) => hp += n,
-        _ => {}
+    for tool in tool_passives(state, mon) {
+        match tool {
+            Some(Passive::ExtraHp(n)) => hp += n,
+            Some(Passive::SubtypeHpNoConditions(sub, n)) if mon.top().has_subtype(sub) => hp += n,
+            Some(Passive::NamedExtraHp(prefix, n)) if mon.top().name.starts_with(prefix) => hp += n,
+            _ => {}
+        }
     }
     let hp_ability = |p: &Passive| {
         matches!(
@@ -1009,19 +1047,19 @@ pub(crate) fn bench_counters_blocked(state: &State, by: usize, player: usize, sl
 /// Step 4 of `damage::deal_attack_damage`, the only place for defender-side modifiers of attack
 /// damage `d` from player `attacker` to the Pokémon at (`player`, `slot`): its "takes more"
 /// markers, its other markers, its Abilities, the Bench shields of its owner's Pokémon, the
-/// Stadium, its Tool (a Berry, only while damage is still dealt), and last its Harden marker (on
+/// Stadium, its Tools (a Berry, only while damage is still dealt), and last its Harden marker (on
 /// the final damage).
 /// Reductions add up, any prevention gives 0 (then no Berry is used up). Returns the damage and
-/// whether the Tool was used up. Allocates only for a "doesn't stack" Ability (Aurorus).
+/// the Tools used up. Allocates only for a "doesn't stack" Ability (Aurorus) and a used Berry.
 pub(crate) fn damage_taken(
     state: &State,
     attacker: usize,
     player: usize,
     slot: Slot,
     d: u16,
-) -> (u16, bool) {
+) -> (u16, Vec<CardId>) {
     let Some(target) = state.players[player].slot(slot) else {
-        return (d, false);
+        return (d, Vec::new());
     };
     let defender = target.top_card();
     let mut d = d;
@@ -1039,12 +1077,12 @@ pub(crate) fn damage_taken(
             MarkerKind::TakesLessFrom(n, f) if attacker_fits(state, attacker, f) => {
                 d = d.saturating_sub(n);
             }
-            MarkerKind::PreventDamage(None) => return (0, false),
+            MarkerKind::PreventDamage(None) => return (0, Vec::new()),
             MarkerKind::PreventDamage(Some(f)) if attacker_fits(state, attacker, f) => {
-                return (0, false);
+                return (0, Vec::new());
             }
             MarkerKind::SafeFromEx if attacker_fits(state, attacker, Filter::PokemonEx) => {
-                return (0, false);
+                return (0, Vec::new());
             }
             MarkerKind::PreventDamageFromBurned
                 if state.players[attacker]
@@ -1052,14 +1090,14 @@ pub(crate) fn damage_taken(
                     .as_ref()
                     .is_some_and(|a| a.burned) =>
             {
-                return (0, false);
+                return (0, Vec::new());
             }
             MarkerKind::PreventDamageFromBasicNonColorless
                 if state.players[attacker].active.as_ref().is_some_and(|a| {
                     plays_as_basic(a) && types(state, a).iter().any(|&t| t != EnergyType::Colorless)
                 }) =>
             {
-                return (0, false);
+                return (0, Vec::new());
             }
             _ => {}
         }
@@ -1072,7 +1110,7 @@ pub(crate) fn damage_taken(
                 && fits_mon(state, to, target)
                 && attacker_fits(state, attacker, from)
             {
-                return (0, false);
+                return (0, Vec::new());
             }
         }
     }
@@ -1091,19 +1129,19 @@ pub(crate) fn damage_taken(
                 Passive::PreventDamageFrom(f) | Passive::PreventAllFrom(f)
                     if attacker_fits(state, attacker, f) =>
                 {
-                    return (0, false);
+                    return (0, Vec::new());
                 }
                 Passive::TakesLessFrom(f, n) if attacker_fits(state, attacker, f) => {
                     d = d.saturating_sub(n);
                 }
-                Passive::BenchNoDamage if matches!(slot, Slot::Bench(_)) => return (0, false),
+                Passive::BenchNoDamage if matches!(slot, Slot::Bench(_)) => return (0, Vec::new()),
                 _ => {}
             }
         }
     }
     let shadowy = |p| matches!(p, Passive::BenchNoDamageForType(_));
     if matches!(slot, Slot::Bench(_)) && typed_passives(state, target).any(shadowy) {
-        return (0, false);
+        return (0, Vec::new());
     }
     // Antique Armor Fossil: while Active, all of its owner's Pokémon take less.
     if let Some(active) = &state.players[player].active
@@ -1201,14 +1239,14 @@ pub(crate) fn damage_taken(
         }
     }
     if bulwark_stops(state, attacker, player) {
-        return (0, false);
+        return (0, Vec::new());
     }
     if matches!(slot, Slot::Bench(_))
         && (bench_safe(state, player, slot)
             || (fits(Filter::PokemonNoRuleBox, defender)
                 && any_in_play(state, player, Passive::BenchNoRuleBoxSafe)))
     {
-        return (0, false);
+        return (0, Vec::new());
     }
     match stadium_passive(state) {
         Some(Passive::StadiumTakesLess(f, n)) if fits_mon(state, f, target) => {
@@ -1218,37 +1256,44 @@ pub(crate) fn damage_taken(
             if fits(Filter::PokemonNoRuleBox, defender)
                 && attacker_fits(state, attacker, Filter::PokemonEx) =>
         {
-            return (0, false);
+            return (0, Vec::new());
         }
         _ => {}
     }
-    let mut used = false;
-    if d > 0
-        && let Some(Passive::TakesLessFromType(t, n)) = tool_passive(state, target)
-        && attacker_fits(state, attacker, Filter::PokemonOfType(t))
-    {
-        d = d.saturating_sub(n);
-        used = true;
+    // The Berries first: one that reduces damage is used up.
+    let tools = tool_passives(state, target);
+    let mut used = Vec::new();
+    for (i, tool) in tools.iter().enumerate() {
+        if d > 0
+            && let Some(Passive::TakesLessFromType(t, n)) = *tool
+            && attacker_fits(state, attacker, Filter::PokemonOfType(t))
+        {
+            d = d.saturating_sub(n);
+            used.push(target.tools[i]);
+        }
     }
-    if d > 0
-        && let Some(Passive::TakesLessFromAbility(n)) = tool_passive(state, target)
-        && attacker_fits(state, attacker, Filter::PokemonWithAbility)
-    {
-        d = d.saturating_sub(n);
-    }
-    if let Some(Passive::NonMegaTakesLessFromMega(n)) = tool_passive(state, target)
-        && !fits(MEGA_EX, defender)
-        && attacker_fits(state, attacker, MEGA_EX)
-    {
-        d = d.saturating_sub(n);
-    }
-    if let Some(Passive::TypeTakesLessFromTypes(own, from, n)) = tool_passive(state, target)
-        && types(state, target).contains(&own)
-        && from
-            .iter()
-            .any(|&t| attacker_fits(state, attacker, Filter::PokemonOfType(t)))
-    {
-        d = d.saturating_sub(n);
+    for tool in tools {
+        match tool {
+            Some(Passive::TakesLessFromAbility(n))
+                if attacker_fits(state, attacker, Filter::PokemonWithAbility) =>
+            {
+                d = d.saturating_sub(n);
+            }
+            Some(Passive::NonMegaTakesLessFromMega(n))
+                if !fits(MEGA_EX, defender) && attacker_fits(state, attacker, MEGA_EX) =>
+            {
+                d = d.saturating_sub(n);
+            }
+            Some(Passive::TypeTakesLessFromTypes(own, from, n))
+                if types(state, target).contains(&own)
+                    && from
+                        .iter()
+                        .any(|&t| attacker_fits(state, attacker, Filter::PokemonOfType(t))) =>
+            {
+                d = d.saturating_sub(n);
+            }
+            _ => {}
+        }
     }
     // Harden ("if that damage is N or less") compares the final damage, after every
     // modifier. A prevention, so no Berry is used up.
@@ -1256,7 +1301,7 @@ pub(crate) fn damage_taken(
         if let MarkerKind::PreventDamageUpTo(n) = kind
             && d <= n
         {
-            return (0, false);
+            return (0, Vec::new());
         }
     }
     // Drednaw ("if that damage is N or more") compares the final damage too.
@@ -1265,7 +1310,7 @@ pub(crate) fn damage_taken(
             if let Passive::PreventDamageAtLeast(n) = p
                 && d >= n
             {
-                return (0, false);
+                return (0, Vec::new());
             }
         }
     }
@@ -1477,33 +1522,37 @@ pub(crate) fn coin_prevents(state: &State, player: usize, slot: Slot) -> bool {
 /// Step 6: attack damage `d` that would Knock the Pokémon at (`player`, `slot`) Out. At full HP it
 /// keeps 10 HP instead, by its Ability (Sturdy) or else its Tool (Survival Brace). Otherwise
 /// Durable Body flips a coin (the holder's player flips; heads: 10 HP left). Only one of them
-/// applies, the full-HP ones first. Returns the damage and whether the Tool was used up.
+/// applies, the full-HP ones first. Returns the damage and the Tool used up.
 pub(crate) fn survives(
     state: &mut State,
     rng: &mut ChaCha8Rng,
     player: usize,
     slot: Slot,
     d: u16,
-) -> (u16, bool) {
+) -> (u16, Option<CardId>) {
     let Some(mon) = state.players[player].slot(slot) else {
-        return (d, false);
+        return (d, None);
     };
     let left = max_hp(state, mon).saturating_sub(mon.damage);
     if d == 0 || d < left {
-        return (d, false);
+        return (d, None);
     }
     if mon.damage == 0 {
         if has_passive(state, player, slot, Passive::SurvivesAtFullHp) {
-            return (left.saturating_sub(10), false);
+            return (left.saturating_sub(10), None);
         }
-        if tool_passive(state, mon) == Some(Passive::SurvivesAtFullHp) {
-            return (left.saturating_sub(10), true);
+        let tools = tool_passives(state, mon);
+        if let Some(i) = tools
+            .iter()
+            .position(|&p| p == Some(Passive::SurvivesAtFullHp))
+        {
+            return (left.saturating_sub(10), Some(mon.tools[i]));
         }
     }
     if has_passive(state, player, slot, Passive::SurvivesOnHeads) && flip_coin(state, rng, player) {
-        return (left.saturating_sub(10), false);
+        return (left.saturating_sub(10), None);
     }
-    (d, false)
+    (d, None)
 }
 
 /// Step 2: the extra damage the Active of player `owner` does to the opponent's Active
@@ -1524,33 +1573,30 @@ pub(crate) fn attack_bonus(state: &State, owner: usize, defender: &InPlay) -> u1
             }
         }
     }
-    if vs_ex
-        && let Some(Passive::ToolDealsMoreVsEx {
-            n: more,
-            no_rule_box,
-        }) = tool_passive(state, atk)
-        && (!no_rule_box || fits_mon(state, Filter::PokemonNoRuleBox, atk))
-    {
-        n += more;
-    }
-    if vs_ex
-        && let Some(Passive::NamedDealsMoreVsEx(name, more)) = tool_passive(state, atk)
-        && atk.top().name == name
-    {
-        n += more;
-    }
-    if let Some(Passive::NamedCostLessDealsMore(prefix, _, more)) = tool_passive(state, atk)
-        && atk.top().name.starts_with(prefix)
-    {
-        n += more;
+    for tool in tool_passives(state, atk) {
+        match tool {
+            Some(Passive::ToolDealsMoreVsEx {
+                n: more,
+                no_rule_box,
+            }) if vs_ex && (!no_rule_box || fits_mon(state, Filter::PokemonNoRuleBox, atk)) => {
+                n += more;
+            }
+            Some(Passive::NamedDealsMoreVsEx(name, more)) if vs_ex && atk.top().name == name => {
+                n += more;
+            }
+            Some(Passive::NamedCostLessDealsMore(prefix, _, more))
+                if atk.top().name.starts_with(prefix) =>
+            {
+                n += more;
+            }
+            Some(Passive::NoRetreatMoreDamage(subtype, more)) if atk.top().has_subtype(subtype) => {
+                n += more;
+            }
+            _ => {}
+        }
     }
     if let Some(Passive::StadiumNamedDealsMore(prefix, more)) = stadium_passive(state)
         && atk.top().name.starts_with(prefix)
-    {
-        n += more;
-    }
-    if let Some(Passive::NoRetreatMoreDamage(subtype, more)) = tool_passive(state, atk)
-        && atk.top().has_subtype(subtype)
     {
         n += more;
     }
@@ -1697,7 +1743,7 @@ pub(crate) fn opp_deals_less(state: &State, attacker: usize) -> u16 {
     let tooled = state.players[attacker]
         .active
         .as_ref()
-        .is_some_and(|m| m.tool.is_some());
+        .is_some_and(|m| !m.tools.is_empty());
     let pl = &state.players[opp];
     let mut less = 0;
     for at in slots_of(state, opp) {
@@ -1719,9 +1765,10 @@ pub(crate) fn opp_deals_less(state: &State, attacker: usize) -> u16 {
 
 /// Is an attack printed on `text_card` the attacker's own ("this Pokémon"), so that effects on its
 /// attacks change the cost: one of its own cards (its top card or, with Relicanth, a previous
-/// Evolution) or its Tool (Mega Rayquaza Cap). A Benched Pokémon's attack (Memory Helix) is not.
+/// Evolution) or one of its Tools (Mega Rayquaza Cap). A Benched Pokémon's attack (Memory Helix)
+/// is not.
 fn own_attack(attacker: &InPlay, text_card: CardId) -> bool {
-    attacker.cards.contains(&text_card) || attacker.tool == Some(text_card)
+    attacker.cards.contains(&text_card) || attacker.tools.contains(&text_card)
 }
 
 /// Cost of attack `index` of `text_card`, used by the Active Pokémon of `player`.
@@ -1778,19 +1825,23 @@ pub(crate) fn attack_cost(
         }
     }
     // Hop's Choice Band and Counter Gain: Colorless leaves the cost.
-    let less = match tool_passive(state, attacker) {
-        Some(Passive::NamedCostLessDealsMore(prefix, n, _))
-            if attacker.top().name.starts_with(prefix) =>
-        {
-            n
-        }
-        Some(Passive::CostLessIfMorePrizes(n))
-            if state.players[player].prizes.len() > state.players[1 - player].prizes.len() =>
-        {
-            n
-        }
-        _ => 0,
-    };
+    let tools = tool_passives(state, attacker);
+    let less: u8 = tools
+        .iter()
+        .map(|tool| match *tool {
+            Some(Passive::NamedCostLessDealsMore(prefix, n, _))
+                if attacker.top().name.starts_with(prefix) =>
+            {
+                n
+            }
+            Some(Passive::CostLessIfMorePrizes(n))
+                if state.players[player].prizes.len() > state.players[1 - player].prizes.len() =>
+            {
+                n
+            }
+            _ => 0,
+        })
+        .sum();
     for _ in 0..less {
         if let Some(pos) = cost.iter().position(|&e| e == EnergyType::Colorless) {
             cost.to_mut().remove(pos);
@@ -1798,7 +1849,7 @@ pub(crate) fn attack_cost(
     }
     // Sparkling Crystal: 1 symbol of any type leaves the cost, one whose removal lets the attached
     // Energy pay the rest if there is one (after Nighttime Mine; a cost of 0 stays 0).
-    if tool_passive(state, attacker) == Some(Passive::TeraCostsOneLess)
+    if tools.contains(&Some(Passive::TeraCostsOneLess))
         && attacker.top().has_subtype("Tera")
         && !cost.is_empty()
     {

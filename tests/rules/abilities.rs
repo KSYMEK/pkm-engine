@@ -1105,7 +1105,7 @@ fn inherited_attacks_use_the_attackers_cost_modifiers() {
     assert!(wild_kick_legal(hit, false));
     // Counter Gain, behind in Prize cards: the Colorless leaves the cost, no Energy needed.
     let mut held = evolved(&stack, &[]);
-    held.tool = Some(print("SSP", "169"));
+    held.tools = vec![print("SSP", "169")];
     assert!(!wild_kick_legal(held.clone(), false));
     assert!(wild_kick_legal(held, true));
 }

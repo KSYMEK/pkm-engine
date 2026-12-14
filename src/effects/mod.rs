@@ -148,8 +148,8 @@ pub enum Target {
     MyNamed(&'static str),
     /// The opponent's Benched Basic Pokémon (Lisia's Appeal).
     OppBenchBasic,
-    /// The owner's Pokémon (Active or Bench) with a Tool of exactly this name attached (Mega
-    /// Rayquaza Cap's Delta Gift).
+    /// The owner's Pokémon (Active or Bench) with a Tool of exactly this name attached, one of two
+    /// too (Mega Rayquaza Cap's Delta Gift).
     MyWithTool(&'static str),
     /// The owner's Pokémon (Active or Bench) of either type (`passive::types`; Steven's Metagross ex).
     MyAnyOfEither(EnergyType, EnergyType),
@@ -310,7 +310,8 @@ pub enum Count {
     Hand(Who),
     /// Cards passing the filter in a zone of `Who`.
     InZone(Who, Zone, Filter),
-    /// Pokémon Tools attached to the Pokémon of `Who` (counted even under Jamming Tower).
+    /// Pokémon Tools attached to the Pokémon of `Who`, two on one Pokémon count as two (counted
+    /// even under Jamming Tower).
     Tools(Who),
     /// Cards named like the played Trainer in the owner's discard pile, not counting the played one.
     OtherCopiesInDiscard,
@@ -875,7 +876,8 @@ pub enum Op {
         filter: Filter,
     },
     /// Choice: up to `max` Pokémon Tools of the Pokémon of `target` (`OppAny`, `Any`), one Pokémon
-    /// a pick, are discarded; `Done` any time. Ends when no Tool is left to pick.
+    /// a pick (then which Tool, `ChooseCard`, if it has two), are discarded; `Done` any time but
+    /// between those two. Ends when no Tool is left to pick.
     DiscardTools {
         max: u8,
         target: Target,
@@ -1077,8 +1079,8 @@ pub enum Op {
     /// Choice, a deck search: like `EvolveFromDeck(MyAny)`, only for a card passing the filter,
     /// with no turn or first-turn limit (Salvatore).
     EvolveFromDeckWith(Filter),
-    /// Puts `n` damage counters on the Attacking Pokémon; if any were placed, the Tool of the
-    /// owner's Active is discarded (Deluxe Bomb).
+    /// Puts `n` damage counters on the Attacking Pokémon; if any were placed, this Tool (the
+    /// frame's card) is discarded from the owner's Active (Deluxe Bomb).
     CountersOnAttackerThenDiscardTool(u8),
     /// The owner draws `me` cards and their opponent draws `opp` cards (Harlequin).
     DrawEach {
@@ -1152,7 +1154,8 @@ pub enum Op {
     /// their deck (the owner alone sees it) (Kofu).
     HandToDeckBottomOne,
     /// Choice (`PromptKind::DiscardEnergy`): 1 Pokémon of the opponent with a Tool or Special
-    /// Energy; its Tool is discarded, then 1 Special Energy of it (Ruffian).
+    /// Energy; its Tool is discarded (which one is a `ChooseCard` if it has two), then 1 Special
+    /// Energy of it (Ruffian).
     DiscardToolAndSpecialChosen,
     /// No choice: the opponent's Active gets both Special Conditions (Lilligant's Bemusing Aroma).
     InflictTwo(Special, Special),
@@ -1256,7 +1259,8 @@ pub enum Op {
     /// later (`State::poison_retreat_lock_turn`; Roxie's Performance).
     LockPoisonedRetreatNextTurn,
     /// The held cards (a Pokémon Tool found by a search) are attached to this Pokémon as its Tool;
-    /// one that already has a Tool discards them (Farfetch'd). A public Attach event each.
+    /// one that has as many Tools as `passive::tool_limit` discards them (Farfetch'd). A public
+    /// Attach event each.
     HeldToolToThis,
     /// Choice (`PromptKind::AttachFromHand`): a card of the owner's hand that evolves from this
     /// Pokémon is put onto it to evolve it (not "from the hand" for an Ability that triggers on
@@ -1550,6 +1554,10 @@ pub enum Op {
     /// Prize card of the owner face up (`deck::turn_prize_up`) and adds this much damage. No
     /// face-down Prize card: nothing is asked (Cresselia's Crescent Purge).
     MayPrizeUpBonus(u16),
+    /// Choice (`PromptKind::DiscardEnergy`, a Tool card): the owner discards Tools from their first
+    /// Pokémon, in slot order, with more than `passive::tool_limit` until each fits it (Rotom ex's
+    /// Multi Adapter going away; `effect::discard_extra_tools` opens the frame).
+    DiscardToolsToLimit,
 }
 
 /// What an effect decision asks for (`decision[2]` = kind + 1, see docs/interface.md). The order
@@ -1671,7 +1679,9 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         Op::SwapWithDiscard(_) => PromptKind::SwapPokemon,
         Op::SearchNamedLikeOpp => PromptKind::Search,
         Op::EnergyToHandFrom(..) => PromptKind::DiscardEnergy,
-        Op::DiscardToolSpecialOrStadium | Op::DiscardTools { .. } => PromptKind::DiscardEnergy,
+        Op::DiscardToolSpecialOrStadium | Op::DiscardTools { .. } | Op::DiscardToolsToLimit => {
+            PromptKind::DiscardEnergy
+        }
         Op::MayDiscardStadium
         | Op::MayHeldToHand(_)
         | Op::MayDiscardStadiumBonus(_)
@@ -2492,6 +2502,9 @@ pub enum Passive {
     /// Ability: the opponent's Pokémon in play and their attached cards can't be put into the
     /// opponent's hand (`passive::in_play_to_hand_locked`; Milotic's Mentally Calm).
     OppInPlayNoHand,
+    /// Ability: each Pokémon of its owner whose name contains the text may have up to 2 Pokémon
+    /// Tools attached (Rotom ex's Multi Adapter; `passive::tool_limit`).
+    TwoToolsNamed(&'static str),
 }
 
 #[derive(Debug)]

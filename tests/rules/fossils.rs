@@ -97,7 +97,7 @@ fn fossil_cannot_retreat_or_be_afflicted() {
 
     // Mind Bend (60) into a fossil with a Hero's Cape: no Confusion.
     let mut fossil = InPlay::new(cover(), 0);
-    fossil.tool = Some(print("TEF", "152"));
+    fossil.tools = vec![print("TEF", "152")];
     let attacker = with_energy(munkidori(), &[Psychic, Water]);
     let mut game = Game::from_state(setup(attacker, fossil), 1);
     game.step(&Action::Attack(0)).unwrap();

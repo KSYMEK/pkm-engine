@@ -49,8 +49,13 @@ fn end_of_turn_discards(state: &mut State) {
         let Some(mon) = state.players[cur].slot(slot) else {
             continue;
         };
-        if passive::tool_passive(state, mon) == Some(Passive::ToolAttackUntilEndOfTurn) {
-            discard_tool(state, cur, slot);
+        let tools = passive::tool_passives(state, mon);
+        let gone: Vec<CardId> = (0..mon.tools.len())
+            .filter(|&i| tools[i] == Some(Passive::ToolAttackUntilEndOfTurn))
+            .map(|i| mon.tools[i])
+            .collect();
+        for t in gone {
+            discard_tool(state, cur, slot, t);
         }
     }
     if let Some(n) = state.flags.discard_hand_at_end
@@ -388,7 +393,11 @@ pub(super) fn legal_actions(state: &State) -> Vec<Action> {
     };
     for c in unique_in_hand(state, tool) {
         for target in in_play_slots(state) {
-            if me.slot(target).is_some_and(|m| m.tool.is_none()) {
+            let room = me.slot(target).is_some_and(|m| {
+                m.tools.is_empty()
+                    || m.tools.len() < passive::tool_limit(state, state.current, target)
+            });
+            if room {
                 out.push(Action::AttachTool { card: c, target });
             }
         }
@@ -506,7 +515,7 @@ pub(super) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
         Action::AttachTool { card, target } => {
             remove_from_hand(state, cur, *card);
             if let Some(mon) = state.players[cur].slot_mut(*target) {
-                mon.tool = Some(*card);
+                mon.tools.push(*card);
             }
             push_event(state, public_event(EventKind::Attach, cur, Some(*card), 0));
         }

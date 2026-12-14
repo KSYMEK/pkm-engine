@@ -1309,7 +1309,7 @@ fn assassins_return_puts_crobat_in_hand() {
     let (dark, cape) = (energy(EnergyType::Darkness), print("TEF", "152"));
     let board = || {
         let mut attacker = evolved(&[zubat, golbat, crobat], &[dark, dark]);
-        attacker.tool = Some(cape);
+        attacker.tools = vec![cape];
         let mut s = setup(attacker, InPlay::new(kangaskhan(), 0));
         s.players[0].bench = vec![InPlay::new(froakie(), 0)];
         s
@@ -1342,7 +1342,7 @@ fn assassins_return_puts_crobat_in_hand() {
     game.step(&Action::Done).unwrap();
     let me = &game.state.players[0];
     let active = me.active.as_ref().unwrap();
-    assert_eq!((active.energy.len(), active.tool), (2, Some(cape)));
+    assert_eq!((active.energy.len(), active.tools.clone()), (2, vec![cape]));
     assert!(me.hand.is_empty() && me.discard.is_empty());
     assert_eq!(game.state.turn, 4);
 

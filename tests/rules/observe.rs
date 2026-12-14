@@ -285,7 +285,7 @@ fn hp_features_use_modified_hp() {
     // Charmander (80) with Hero's Cape (+100) and 30 damage.
     let mut s = observe_base(3);
     let mon = s.players[0].active.as_mut().unwrap();
-    mon.tool = Some(print("TEF", "152"));
+    mon.tools = vec![print("TEF", "152")];
     mon.damage = 30;
     let f = Game::from_state(s, 1).observe(0).pokemon_feats[0][0];
     assert_eq!(f[2], 180.0);

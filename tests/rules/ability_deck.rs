@@ -1332,14 +1332,14 @@ fn impromptu_carrier_attaches_a_tool_from_the_deck_to_itself() {
     assert!(in_main(&game));
     let me = &game.state.players[0];
     assert_eq!(me.bench[0].top_card(), farfetchd());
-    assert_eq!(me.bench[0].tool, Some(air_balloon()));
+    assert_eq!(me.bench[0].tools, vec![air_balloon()]);
     assert_eq!(sorted(me.deck.clone()), sorted(vec![water(), hero_cape()]));
 
     // Done at the offer: nothing happens.
     let mut game = Game::from_state(s.clone(), 1);
     game.step(&play).unwrap();
     game.step(&Action::Done).unwrap();
-    assert_eq!(game.state.players[0].bench[0].tool, None);
+    assert!(game.state.players[0].bench[0].tools.is_empty());
     assert_eq!(game.state.players[0].deck, s.players[0].deck);
 
     // No Tool in the deck: nothing is attached.
@@ -1350,7 +1350,7 @@ fn impromptu_carrier_attaches_a_tool_from_the_deck_to_itself() {
     assert_eq!(game.legal_actions(), vec![Action::Done]);
     game.step(&Action::Done).unwrap();
     assert!(in_main(&game));
-    assert_eq!(game.state.players[0].bench[0].tool, None);
+    assert!(game.state.players[0].bench[0].tools.is_empty());
 
     // An empty deck: no offer.
     s.players[0].deck.clear();
@@ -1504,7 +1504,7 @@ fn misty_psyduck() -> CardId {
 fn flustered_leap_discards_the_deck_bottom_and_puts_psyduck_on_top() {
     let cape = print("TEF", "152");
     let mut mon = in_play(misty_psyduck(), &[water()]);
-    mon.tool = Some(cape);
+    mon.tools = vec![cape];
     mon.damage = 20;
     let fire = energy(EnergyType::Fire);
     let board = |deck: Vec<CardId>, slot: Slot| {

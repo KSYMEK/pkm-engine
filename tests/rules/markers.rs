@@ -458,7 +458,7 @@ fn binding_mochi_adds_forty_while_poisoned() {
     // Charmander with Binding Mochi PRE 95 vs Mega Kangaskhan ex.
     for (poisoned, dealt) in [(true, 70), (false, 30)] {
         let mut attacker = with_energy(charmander(), &[Fire, Fire]);
-        attacker.tool = Some(print("PRE", "95"));
+        attacker.tools = vec![print("PRE", "95")];
         attacker.poisoned = poisoned;
         let s = setup(attacker, InPlay::new(kangaskhan(), 0));
         let mut game = Game::from_state(s, 1);
@@ -593,7 +593,7 @@ fn prevented_damage_to_the_active_draws_no_lucky_helmet() {
     // Elgyem TEF 73 (Lucky Helmet TWM 158) uses Hide on heads; Fezandipiti ex's Cruel Arrow
     // (100 to 1 of the opponent's Pokémon) at the Active does 0, so the Helmet draws nothing.
     let mut elgyem = with_energy(elgyem(), &[Psychic]);
-    elgyem.tool = Some(print("TWM", "158"));
+    elgyem.tools = vec![print("TWM", "158")];
     let s = setup(
         elgyem,
         with_energy(print("ASC", "142"), &[Water, Water, Water]),

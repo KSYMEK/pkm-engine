@@ -221,7 +221,7 @@ fn counters_until_remaining_hp() {
     assert_eq!(game.state.players[1].active.as_ref().unwrap().damage, 0);
     // Hero's Cape: 400 max HP.
     let mut holder = mon(kangaskhan());
-    holder.tool = Some(cape());
+    holder.tools = vec![cape()];
     let bench = vec![holder, mon(charmander())];
     let game = go(duel(print("SSP", "221"), &types, bench), 1);
     assert_eq!(counters(&game), vec![(1, Some(kangaskhan()), 300)]);

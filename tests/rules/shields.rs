@@ -65,7 +65,7 @@ fn arrow() -> InPlay {
 
 fn holding(card: CardId, tool: CardId) -> InPlay {
     let mut mon = InPlay::new(card, 0);
-    mon.tool = Some(tool);
+    mon.tools = vec![tool];
     mon
 }
 
@@ -105,7 +105,13 @@ fn damage_then_discard(game: &Game) -> Vec<(EventKind, Option<CardId>)> {
 }
 
 fn their_tool(game: &Game) -> Option<CardId> {
-    game.state.players[1].active.as_ref().unwrap().tool
+    game.state.players[1]
+        .active
+        .as_ref()
+        .unwrap()
+        .tools
+        .first()
+        .copied()
 }
 
 #[test]
@@ -668,7 +674,7 @@ fn damage_step_decisions_are_pinned() {
     game.step(&Action::Attack(0)).unwrap();
     game.step(&theirs(Slot::Bench(0))).unwrap();
     assert!(hits(&game, 1).is_empty());
-    assert_eq!(game.state.players[1].bench[0].tool, Some(colbur));
+    assert_eq!(game.state.players[1].bench[0].tools, vec![colbur]);
 
     // Sturdy and Survival Brace on one Pokémon: the Ability saves it, the Brace stays.
     let (crustle, brace) = (print("BLK", "52"), print("TWM", "164"));

@@ -38,10 +38,12 @@ fn prizes_for(state: &State, player: usize, slot: Slot, mon: &InPlay, legacy: bo
         return 0;
     }
     let mut fewer = usize::from(legacy);
-    if let Some(Passive::FewerPrizesNamed(prefix)) = passive::tool_passive(state, mon)
-        && mon.top().name.starts_with(prefix)
-    {
-        fewer += 1;
+    for tool in passive::tool_passives(state, mon) {
+        if let Some(Passive::FewerPrizesNamed(prefix)) = tool
+            && mon.top().name.starts_with(prefix)
+        {
+            fewer += 1;
+        }
     }
     let named = passive::passives(mon).iter().find_map(|p| match p {
         Passive::FewerPrizesWithInPlay(name) => Some(*name),
@@ -166,20 +168,24 @@ fn knocked_out_reactions(state: &State) -> Vec<(usize, Source, Option<Slot>)> {
             let fits = |retreat: Option<u8>| {
                 active && retreat.is_none_or(|n| passive::retreat_cost(state, owner, slot) == n)
             };
-            // Resolve order: the Tool's, its Abilities', then Diver's Catch.
+            // Resolve order: the Tools' (in the order attached), its Abilities', then Diver's Catch.
             let mut takers = Vec::new();
             // Jamming Tower: a Tool does not react.
-            let tool = mon.tool.filter(|_| passive::tools_work(state));
-            match tool.and_then(|t| Some((t, rule_effect(t)?.trigger))) {
-                Some((t, Trigger::OnKnockedOut { active_only })) if !active_only || active => {
-                    found.push((owner, Source::Trainer(t), None));
+            let tools = if passive::tools_work(state) {
+                &mon.tools[..]
+            } else {
+                &[]
+            };
+            for &t in tools {
+                match rule_effect(t).map(|e| e.trigger) {
+                    Some(Trigger::OnKnockedOut { active_only }) if !active_only || active => {
+                        found.push((owner, Source::Trainer(t), None));
+                    }
+                    Some(Trigger::OnKnockedOutCards(KoCards::Active(retreat))) if fits(retreat) => {
+                        takers.push(Source::Trainer(t));
+                    }
+                    _ => {}
                 }
-                Some((t, Trigger::OnKnockedOutCards(KoCards::Active(retreat))))
-                    if fits(retreat) =>
-                {
-                    takers.push(Source::Trainer(t));
-                }
-                _ => {}
             }
             if passive::abilities_on(state, owner, slot) {
                 let card = mon.top_card();
@@ -325,7 +331,7 @@ fn discard_knocked_out(
             None
         };
         all.extend(mon.energy);
-        all.extend(mon.tool);
+        all.extend(mon.tools);
         state.ko_this_turn[player] = true;
         state.ko_cards[player].push(top);
         push_event(

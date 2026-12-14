@@ -16,9 +16,15 @@ fn status_lists_missing_texts_by_cards_unlocked() {
     let text = status(&[]);
     let lines: Vec<&str> = text.lines().collect();
     let (summary, rows) = lines.split_last().unwrap();
-    assert!(summary.starts_with("implemented "), "{summary}");
-    assert!(summary.ends_with(" legal cards"), "{summary}");
-    assert!(!rows.is_empty());
+    // `implemented N / M legal cards`; rows only while a card is missing.
+    let (done, legal) = summary
+        .strip_prefix("implemented ")
+        .and_then(|r| r.strip_suffix(" legal cards"))
+        .and_then(|r| r.split_once(" / "))
+        .unwrap_or_else(|| panic!("{summary}"));
+    let (done, legal): (u32, u32) = (done.parse().unwrap(), legal.parse().unwrap());
+    assert!(done <= legal, "{summary}");
+    assert_eq!(rows.is_empty(), done == legal, "{summary}");
     let counts: Vec<u32> = rows
         .iter()
         .map(|r| r.split(" cards | ").next().unwrap().parse().unwrap())
@@ -103,16 +109,13 @@ fn status_counts_do_not_drop() {
 #[test]
 fn status_cards_lists_missing_texts_per_card() {
     let text = status(&["--cards"]);
+    // Empty once every legal card is implemented; each line still has this format.
     let lines: Vec<&str> = text.lines().collect();
-    assert!(!lines.is_empty());
     for line in &lines {
         let fields: Vec<&str> = line.split('\t').collect();
         assert_eq!(fields.len(), 3, "{line}");
         assert!(["attack", "ability", "rule"].contains(&fields[1]), "{line}");
     }
-    assert!(lines.contains(
-        &"Rotom ex\tability\tEach of your Pokémon that has \"Rotom\" in its name may have up to 2 Pokémon Tool cards attached. If this Ability goes away, discard Pokémon Tools from those Pokémon until only 1 remains on each."
-    ));
     assert!(!lines.iter().any(|l| l.starts_with("Ultra Ball\t")));
 }
 

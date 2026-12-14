@@ -311,7 +311,7 @@ fn badge() -> CardId {
 /// `card` holding Backtrack Badge, with `n` Water attached, against Mega Kangaskhan ex.
 fn badged(card: CardId, n: usize) -> State {
     let mut s = duel(card, &vec![Water; n]);
-    s.players[0].active.as_mut().unwrap().tool = Some(badge());
+    s.players[0].active.as_mut().unwrap().tools = vec![badge()];
     s
 }
 

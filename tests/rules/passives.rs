@@ -217,7 +217,7 @@ fn legendary_pyroduct_turns_off_evolution_abilities() {
 fn heros_cape_adds_hp() {
     let mut s = board(3, 0);
     let mut mon = InPlay::new(charmander(), 0);
-    mon.tool = Some(heros_cape());
+    mon.tools = vec![heros_cape()];
     mon.damage = 150;
     s.players[0].active = Some(mon);
     let game = Game::from_state(s, 1);
@@ -825,7 +825,7 @@ fn garbodor_cuts_twenty_from_an_opposing_active_with_a_tool() {
     // Player 0's Dragapult ex (Jet Headbutt 70) hits Charmander; `tool` is attached to the attacker.
     let dealt = |tool: bool, garbodors: Vec<(usize, Slot)>, stadium: Option<CardId>| {
         let mut attacker = with_energy(dragapult(), &[EnergyType::Water]);
-        attacker.tool = tool.then(heros_cape);
+        attacker.tools = tool.then(heros_cape).into_iter().collect();
         let mut s = setup(attacker, InPlay::new(charmander(), 0));
         for (owner, slot) in garbodors {
             match slot {
@@ -852,7 +852,7 @@ fn garbodor_cuts_twenty_from_an_opposing_active_with_a_tool() {
     assert_eq!(dealt(true, vec![(1, bench)], Some(pyroduct())), 70);
     // Never below 0: Mudbray's 10 disappears.
     let mut mudbray = with_energy(print("TEF", "91"), &[EnergyType::Fighting]);
-    mudbray.tool = Some(heros_cape());
+    mudbray.tools = vec![heros_cape()];
     let mut s = setup(mudbray, InPlay::new(charmander(), 0));
     s.players[1].bench = vec![InPlay::new(garbodor(), 0)];
     let mut game = Game::from_state(s, 1);
@@ -1253,7 +1253,7 @@ fn scovillain_ex_is_grass_and_fire_type_unless_its_ability_is_off() {
 fn iron_treads_is_fighting_and_metal_with_a_future_booster_capsule() {
     let bare = with_energy(iron_treads(), &[EnergyType::Metal; 2]);
     let mut capsule = bare.clone();
-    capsule.tool = Some(booster_capsule());
+    capsule.tools = vec![booster_capsule()];
     // 60 + 20 (the capsule), doubled by Weakness to Fighting.
     let s = setup(capsule.clone(), InPlay::new(pikachu_ex(), 0));
     assert_eq!(hit_for(s, 0), 160);

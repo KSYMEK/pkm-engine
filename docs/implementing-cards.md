@@ -146,7 +146,7 @@ Every rule has ONE function; a new card only adds a source to it, never a second
   `src/effects/mod.rs` plus its check in `src/rules/passive.rs`. Every defender-side modifier goes in
   `passive::damage_taken` (step 4, skipped as a whole by `Ignore::DefenderEffects`); "do N less"
   of the defending Active in `opp_deals_less` (step 2); full-HP survival in `survives` (step 6).
-  A Tool leaving play on its own: `effect::discard_tool`.
+  A Tool leaving play on its own: `effect::discard_tool` (it names the Tool).
   The new sources follow the same rule: `TeamPreventFrom` (Miraidon), `PreventDamageFromBurned` (Heatran),
   `TakesLessWithEnergy`, `TakesLessAtFullHp`, `TeamTakesLessWithEnergy`, `BenchTeamTakesLessNamed`,
   `BenchPreventsDamageFromFewEnergy`, Stone Palace and Ancient Bulwark are all arms of `damage_taken`.
@@ -166,6 +166,12 @@ Every rule has ONE function; a new card only adds a source to it, never a second
   `prizes` stays the one Prize zone, so every count of Prize cards is unchanged. `Game::set_hidden` refuses
   new Prize cards that don't end with the face-up ones; Redeemable Ticket (`Op::PrizesToDeckAndBack`) turns
   them all face down, and `Op::LookOppPrize` offers only the face-down ones.
+- Pokémon Tools: `InPlay::tools`, oldest first. How many a Pokémon may have: `passive::tool_limit` (2 for a Pokémon
+  named like a working `Passive::TwoToolsNamed` Ability of its owner, Rotom ex's Multi Adapter; else 1), asked by
+  `AttachTool` and `Op::HeldToolToThis`. When the limit drops (Rotom ex leaves play or loses its Ability),
+  `effect::discard_extra_tools`, called by `rules::advance` once no frame or decision is open (like a Bench over its
+  limit), opens a Multi Adapter frame where the owner discards Tools down to it (`Op::DiscardToolsToLimit`, kind 9).
+  Every Tool hook reads both Tools through `passive::tool_passives`; only the first is observed.
 - Texts of one shape: add a template arm in `src/templates/` first (the family file of the text's
   shape, section 2; `ability_template` for Ability texts); `status --cards` prints
   `card<TAB>kind<TAB>text` for every missing text, so you can see which shapes repeat.
@@ -247,7 +253,7 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   It is not an attack effect, so it stays through a move to the Bench and evolving (`InPlay::end_attack_effects`)
   and ends only with its turn or a devolve.
 - **Leaving play without a Knock Out.** `Op::DiscardPokemon`, `MarkerKind::DiscardAtEnd` (Jynx), a fossil
-  discarded by its owner and a Bench over its limit go through `effect::discard_in_play` (the Tool first, through
+  discarded by its owner and a Bench over its limit go through `effect::discard_in_play` (the Tools first, through
   `discard_tool`): no Prize card, no Knock Out effects. `MarkerKind::CountersAtEnd` (Glaceon) puts its
   counters in `marker::knock_out_at_end`; a Knock Out from them comes at the Checkup. Health and HP:
   `Passive::TeamHpPlus` and `HpWithEnergy` are arms of `max_hp`.
@@ -287,8 +293,9 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
 ## 10. Attacks, Retreat and Pokémon Checkup (one path each)
 
 - **Which attack.** In the Main phase `Attack(n)` indexes `attack::attack_list` (the Active's own attacks, then
-  the attack printed on a working Tool such as Mega Rayquaza Cap (`Passive::ToolAttack`; a Technical Machine,
-  `Passive::ToolAttackUntilEndOfTurn`; Core Memory only for its named holder, `Passive::ToolAttackFor`), then
+  the attacks printed on each working Tool such as Mega Rayquaza Cap (`Passive::ToolAttack`; a Technical Machine,
+  `Passive::ToolAttackUntilEndOfTurn`; Core Memory only for its named holder, `Passive::ToolAttackFor`; two copies of
+  one Tool give it once), then
   borrowed ones such as Relicanth's), not just the top card's list. An attack printed on a Tool needs its program like any other.
   Evolving is allowed only through `passive::evolve_window`; an Ability that evolves early is one arm of
   `passive::evolves_early` (Eevee's, Luxio's Fighting Roar). Evolving a Pokémon ex by name through an
@@ -387,11 +394,12 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   OPPONENT decides and only they see the `choices`. Test it with `observe(0)` vs `observe(1)`.
 - **Hand locks.** "Your opponent can't play Items or Tools from their hand" (Oceanic Curse) is
   `passive::hand_locked`, the one gate asked by `turn::can_play_trainer`, the fossil's `PlayBasic` and `AttachTool`.
-- **Tools.** Whether a Tool works: `passive::tool_passive(state, mon)` (off under Jamming Tower; an
-  ACE Nullifier still blocks because the Tool is attached). A Tool leaving play: `effect::discard_tool`.
+- **Tools.** Whether a Tool works: `passive::tool_passives(state, mon)`, one entry per Tool (off under Jamming
+  Tower; an ACE Nullifier still blocks because the Tool is attached). A Tool leaving play: `effect::discard_tool`.
+  An op that picks a Pokémon to take a Tool from asks which one (`ChooseCard`) when it has two.
   A Tool-hook test must also check it is off under Jamming Tower. An Ability's own "has X attached"
-  condition still holds under Jamming Tower (Iron Treads' Dual Core, like ACE Nullifier): it is the
-  Ability's condition, not the Tool's effect.
+  condition reads `mon.tools` and still holds under Jamming Tower (Iron Treads' Dual Core, like ACE
+  Nullifier): it is the Ability's condition, not the Tool's effect.
 - **Flipping an attack's coins again.** Backtrack Badge asks in `effect::offer_reflip`, right after a coin op of an
   attack frame (`attack_damage::frame_coins`, `FlipBranch`); `Yes` puts back the frame's `CoinStart` (pc, stopped,
   bonus, times, mode_end) and flips again, once per turn (`TurnFlags::coins_reflipped`, not observed).
@@ -627,5 +635,9 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   every Prize card, face-up ones too, into the deck, and the new ones are face down. Bother-Bot needs a face-down Prize
   card of the opponent; with an empty opponent's hand it only turns one up; the hand card switched in stays face up;
   Trainer shields (Cetitan ex, Fraxure) protect Pokémon in play, not Prize cards or the hand, so they don't stop it.
+- Rotom ex's Multi Adapter [C]: both Tools work and add up, two copies of one Tool too, but two copies of a
+  Technical Machine give its attack once. "For each Pokémon Tool attached" (Gadget Show) counts every Tool; Tool
+  Scrapper and Minccino may take both Tools of one Pokémon. When the Ability goes away, the owner chooses the Tool
+  to discard; a lower HP (Hero's Cape) then Knocks Out at once. Two `EndOfTurnActive` Tools on one Pokémon run once.
 - For a rules doubt, check the rules compendium at https://compendium.pokegym.net/ first, then ask the
   maintainers; never guess.

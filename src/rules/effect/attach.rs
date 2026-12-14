@@ -551,12 +551,13 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
         Op::HeldToolToThis => {
             let slot = this_slot(frame(state));
             for c in mem::take(&mut frame(state).held) {
+                let limit = passive::tool_limit(state, owner, slot);
                 let mon = state.players[owner].slot_mut(slot).expect("in play");
-                if mon.tool.is_some() {
+                if mon.tools.len() >= limit {
                     discard_card(state, owner, c);
                     continue;
                 }
-                mon.tool = Some(c);
+                mon.tools.push(c);
                 push_event(state, public_event(EventKind::Attach, owner, Some(c), 0));
             }
         }
@@ -568,9 +569,11 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
                 .map(|(side, slot)| (side_player(side, owner), slot))
                 .collect();
             for (p, s) in slots {
-                let tool = state.players[p].slot(s).and_then(|m| m.tool);
-                if let Some(t) = tool.filter(|&t| fits(filter, t)) {
-                    discard_tool(state, p, s);
+                let tools = state.players[p]
+                    .slot(s)
+                    .map_or(Vec::new(), |m| m.tools.clone());
+                for t in tools.into_iter().filter(|&t| fits(filter, t)) {
+                    discard_tool(state, p, s, t);
                     // `Cond::DiscardedTool` reads it.
                     frame(state).discarded = Some(t);
                 }

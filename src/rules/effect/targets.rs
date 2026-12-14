@@ -104,7 +104,7 @@ pub(super) fn target_slots(
                     passive::types(state, mon).contains(&a)
                         || passive::types(state, mon).contains(&b)
                 }
-                Target::MyWithTool(name) => mon.tool.is_some_and(|t| card(t).name == name),
+                Target::MyWithTool(name) => mon.tools.iter().any(|&t| card(t).name == name),
                 Target::MyBenchSubtype(subtype) | Target::MySubtype(subtype) => {
                     has_subtype(mon, subtype)
                 }

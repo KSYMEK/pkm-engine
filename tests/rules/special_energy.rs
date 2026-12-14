@@ -197,7 +197,7 @@ fn rocket_energy_attaches_only_to_team_rockets_pokemon() {
 fn rocket_energy_moved_to_another_pokemon_is_discarded() {
     // Their Handheld Fan moves one of my Honchkrow's Energy to my Benched Charmander.
     let mut defender = InPlay::new(kangaskhan(), 0);
-    defender.tool = Some(handheld_fan());
+    defender.tools = vec![handheld_fan()];
     let psychic = energy(EnergyType::Psychic);
     let dark = energy(EnergyType::Darkness);
     let mut s = setup(
@@ -545,7 +545,7 @@ fn legacy_cuts_one_prize_of_one_pokemon_only() {
     // the Active Spot comes first in slot order: it uses Legacy up, the Benched holder pays 1.
     let comfey = print("JTG", "68");
     let mut pearl = holder(comfey);
-    pearl.tool = Some(print("JTG", "151"));
+    pearl.tools = vec![print("JTG", "151")];
     let game = legacy_double_knock_out(vec![pearl.clone(), holder(charmander())], false);
     assert_eq!(prizes(&game), vec![(0, None, 1)]);
     assert_eq!(game.state.legacy_used, [false, true]);

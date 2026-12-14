@@ -399,7 +399,7 @@ fn tool_attaches_once_per_pokemon() {
     };
     game.step(&attach).unwrap();
     let mon = game.state.players[0].active.as_ref().unwrap();
-    assert_eq!(mon.tool, Some(helmet()));
+    assert_eq!(mon.tools, vec![helmet()]);
     assert_eq!(
         logged(&game, EventKind::Attach),
         vec![(0, Some(helmet()), 0)]
@@ -434,7 +434,7 @@ fn helmet_game(defender: InPlay) -> Game {
 #[test]
 fn lucky_helmet_draws_two_when_the_active_is_hit() {
     let mut defender = InPlay::new(kangaskhan(), 0);
-    defender.tool = Some(helmet());
+    defender.tools = vec![helmet()];
     let mut game = helmet_game(defender);
     game.step(&Action::Attack(0)).unwrap();
     let draws = logged(&game, EventKind::Draw);
@@ -447,7 +447,7 @@ fn lucky_helmet_draws_two_when_the_active_is_hit() {
 fn lucky_helmet_draws_even_if_knocked_out() {
     let mut defender = InPlay::new(froakie(), 0);
     defender.damage = 40;
-    defender.tool = Some(helmet());
+    defender.tools = vec![helmet()];
     let mut game = helmet_game(defender);
     game.step(&Action::Attack(0)).unwrap();
     let events = &game.state.events;
@@ -467,10 +467,10 @@ fn lucky_helmet_draws_even_if_knocked_out() {
 fn lucky_helmet_needs_attack_damage_on_the_active() {
     let attacker = in_play(fezandipiti(), &[energy(EnergyType::Water); 3]);
     let mut theirs = in_play(charmander(), &[]);
-    theirs.tool = Some(helmet());
+    theirs.tools = vec![helmet()];
     let mut s = setup(attacker, theirs);
     let mut bench = InPlay::new(charmander(), 0);
-    bench.tool = Some(helmet());
+    bench.tools = vec![helmet()];
     s.players[1].bench.push(bench);
     let mut game = Game::from_state(s, 1);
     game.step(&Action::Attack(0)).unwrap(); // Cruel Arrow: printed 0, 100 to a Benched Pokémon
@@ -500,7 +500,7 @@ fn lucky_helmet_ignores_confusion_damage() {
     let mut hits = 0;
     for seed in 0..20 {
         let mut attacker = in_play(charmander(), &[energy(EnergyType::Fire); 2]);
-        attacker.tool = Some(helmet());
+        attacker.tools = vec![helmet()];
         attacker.rotation = Some(Rotation::Confused);
         let s = setup(attacker, in_play(charmander(), &[]));
         let mut game = Game::from_state(s, seed);
@@ -522,7 +522,7 @@ fn lucky_helmet_ignores_damage_counters() {
     munki.energy.push(energy(EnergyType::Darkness));
     s.players[0].bench.push(munki);
     s.players[0].active.as_mut().unwrap().damage = 30;
-    s.players[1].active.as_mut().unwrap().tool = Some(helmet());
+    s.players[1].active.as_mut().unwrap().tools = vec![helmet()];
     let mut game = Game::from_state(s, 1);
     game.step(&Action::UseAbility {
         slot: Slot::Bench(0),
@@ -544,7 +544,7 @@ fn lucky_helmet_ignores_a_benched_holder_hit_by_counters() {
     );
     let mut s = setup(attacker, in_play(kangaskhan(), &[]));
     let mut bench = InPlay::new(charmander(), 0);
-    bench.tool = Some(helmet());
+    bench.tools = vec![helmet()];
     s.players[1].bench.push(bench);
     let mut game = Game::from_state(s, 1);
     game.step(&Action::Attack(1)).unwrap();
@@ -558,7 +558,7 @@ fn lucky_helmet_ignores_a_benched_holder_hit_by_counters() {
 fn a_copied_attack_triggers_lucky_helmet_once_before_the_knockout() {
     let mut defender = InPlay::new(froakie(), 0);
     defender.damage = 40;
-    defender.tool = Some(helmet());
+    defender.tools = vec![helmet()];
     let attacker = in_play(slowking(), &[energy(EnergyType::Psychic), water()]);
     let mut s = setup(attacker, defender);
     s.players[1].bench.push(InPlay::new(charmander(), 0));
@@ -587,7 +587,7 @@ fn a_tool_stays_attached_across_evolve_and_retreat() {
         in_play(slowpoke(), &[water(); 4]),
         in_play(charmander(), &[]),
     );
-    s.players[0].active.as_mut().unwrap().tool = Some(helmet());
+    s.players[0].active.as_mut().unwrap().tools = vec![helmet()];
     s.players[0].bench.push(InPlay::new(charmander(), 0));
     s.players[0].hand = vec![slowking()];
     let mut game = Game::from_state(s, 1);
@@ -598,15 +598,15 @@ fn a_tool_stays_attached_across_evolve_and_retreat() {
     game.step(&evolve).unwrap();
     let active = game.state.players[0].active.as_ref().unwrap();
     assert_eq!(
-        (active.cards.last(), active.tool),
-        (Some(&slowking()), Some(helmet()))
+        (active.cards.last(), active.tools.clone()),
+        (Some(&slowking()), vec![helmet()])
     );
     game.step(&Action::Retreat { to: 0 }).unwrap();
     let benched = game.state.players[0].bench.iter();
     assert!(
         benched
             .filter(|m| m.cards.last() == Some(&slowking()))
-            .all(|m| m.tool == Some(helmet()))
+            .all(|m| m.tools == [helmet()])
     );
     assert_eq!(game.state.players[0].bench.len(), 1);
 }
@@ -614,7 +614,7 @@ fn a_tool_stays_attached_across_evolve_and_retreat() {
 #[test]
 fn tuck_tail_returns_the_tool_to_the_hand() {
     let mut attacker = in_play(meowth(), &[water(); 3]);
-    attacker.tool = Some(helmet());
+    attacker.tools = vec![helmet()];
     let mut s = setup(attacker, in_play(charmander(), &[]));
     s.players[0].bench.push(InPlay::new(froakie(), 0));
     let mut game = Game::from_state(s, 1);

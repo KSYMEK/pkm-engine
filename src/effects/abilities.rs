@@ -3326,4 +3326,15 @@ pub(super) fn add_all(m: &mut Table) {
         "Your opponent's Pokémon in play and all attached cards can't be put into your opponent's hand.",
         ability(Trigger::Passive(Passive::OppInPlayNoHand), vec![]),
     );
+    // Rotom ex PFL 29: Multi Adapter (the hook is `passive::tool_limit`; the program runs when it
+    // goes away, from `effect::discard_extra_tools`)
+    add(
+        m,
+        "multi_adapter_lets_rotom_hold_two_tools",
+        "Each of your Pokémon that has \"Rotom\" in its name may have up to 2 Pokémon Tool cards attached. If this Ability goes away, discard Pokémon Tools from those Pokémon until only 1 remains on each.",
+        ability(
+            Trigger::Passive(Passive::TwoToolsNamed("Rotom")),
+            vec![Op::DiscardToolsToLimit],
+        ),
+    );
 }

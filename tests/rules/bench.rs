@@ -167,7 +167,7 @@ fn discarding_from_the_bench_is_not_a_knockout() {
     let mut s = zero_board(3, 0, 1);
     s.players[0].bench = charmanders(6);
     s.players[0].bench[1].energy = vec![energy(Water)];
-    s.players[0].bench[1].tool = Some(lucky_helmet());
+    s.players[0].bench[1].tools = vec![lucky_helmet()];
     s.players[0].hand = vec![ruins()];
     let mut game = Game::from_state(s, 1);
     game.step(&Action::PlayTrainer(ruins())).unwrap();

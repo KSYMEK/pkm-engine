@@ -8,9 +8,10 @@ use rand_chacha::ChaCha8Rng;
 use super::super::knockout::{check_prize_win, take_prizes};
 use super::{
     EffectFrame, attack_name, attacker_slot, bench, blocked, choose, close_frames, discard_card,
-    discard_tool, distinct, draw_cards, end_conditions_on_stage_change, fits, frame, heal, marker,
-    next_op, passive, public_event, push_event, reachable, removable_cards, shuffle_deck,
-    side_player, slot_actions, stadium_to_discard, swap_active, take, target_slots, this_slot,
+    discard_tool, discard_tools, distinct, draw_cards, end_conditions_on_stage_change, fits, frame,
+    heal, marker, next_op, over_tool_limit, passive, public_event, push_event, reachable,
+    removable_cards, shuffle_deck, side_player, slot_actions, stadium_to_discard, swap_active,
+    take, target_slots, this_slot,
 };
 use crate::actions::{Action, Side};
 use crate::cards::{CardId, card};
@@ -139,8 +140,13 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
                 None => Vec::new(),
             },
         },
-        // A Pokémon with a Tool, a pick at a time; `Done` any time, none left ends the op.
+        // A Pokémon with a Tool, a pick at a time (then which Tool, if it has two); `Done` before
+        // each pick, none left ends the op.
         Op::DiscardTools { max, target } if f.count < max => {
+            if let Some((p, s)) = f.target {
+                let tools = state.players[p].slot(s).map_or(&[][..], |m| &m.tools[..]);
+                return choose(distinct(tools, |_| true), false);
+            }
             // `Any` is both sides, mine first.
             let sides: &[Target] = match target {
                 Target::Any => &[Target::MyAny, Target::OppAny],
@@ -148,7 +154,7 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             };
             let mut slots = Vec::new();
             for &side in sides {
-                slots.extend(target_slots(state, f.owner, side, |m| m.tool.is_some()));
+                slots.extend(target_slots(state, f.owner, side, |m| !m.tools.is_empty()));
             }
             let mut out = slot_actions(reachable(state, f, slots));
             if !out.is_empty() {
@@ -159,7 +165,8 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         Op::DiscardTools { .. } => Vec::new(),
         // The opponent answers (`chooser`).
         Op::AskOppPrizes if f.count == 0 => vec![Action::Yes, Action::Done],
-        // A Pokémon of the opponent with a Tool or Special Energy, then one of its Special Energy.
+        // A Pokémon of the opponent with a Tool or Special Energy, then which Tool if it has two
+        // (`count` 0: no Tool discarded yet), then one of its Special Energy.
         Op::DiscardToolAndSpecialChosen => match f.target {
             None => {
                 let slots = target_slots(state, f.owner, Target::OppAny, |m| {
@@ -168,6 +175,7 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
                 slot_actions(reachable(state, f, slots))
             }
             Some((p, s)) => match state.players[p].slot(s) {
+                Some(mon) if f.count == 0 => choose(distinct(&mon.tools, |_| true), false),
                 Some(mon) => {
                     let special = |&c: &CardId| fits(Filter::SpecialEnergy, c);
                     choose(distinct(&mon.energy, |c| special(&c)), false)
@@ -203,6 +211,11 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             let slots = (0..me.bench.len()).map(|i| (Side::Mine, Slot::Bench(i as u8)));
             slot_actions(slots.collect())
         }
+        // The Tools of the first Pokémon over its Tool limit; none: the op is done.
+        Op::DiscardToolsToLimit => match over_tool_limit(state, f.owner).and_then(|s| me.slot(s)) {
+            Some(mon) => choose(distinct(&mon.tools, |_| true), false),
+            None => Vec::new(),
+        },
         _ => Vec::new(),
     }
 }
@@ -223,11 +236,11 @@ fn switch_in(state: &mut State, player: usize, i: u8) {
 }
 
 /// The one path for a Pokémon that leaves play to the discard pile without a Knock Out (no Prize
-/// card): its Tool first (`discard_tool`), then its stack and Energy, a Discard event each. An
+/// card): its Tools first (`discard_tool`), then its stack and Energy, a Discard event each. An
 /// empty Active Spot is filled by `resolve_knockouts` (Jynx, Evil Incineration, a fossil, a Bench
 /// over its limit).
 pub(crate) fn discard_in_play(state: &mut State, player: usize, slot: Slot) {
-    discard_tool(state, player, slot);
+    discard_tools(state, player, slot);
     let p = &mut state.players[player];
     let mon = match slot {
         Slot::Active => p.active.take(),
@@ -260,7 +273,7 @@ fn shuffle_rest_of_opp_bench(state: &mut State, rng: &mut ChaCha8Rng, owner: usi
         let deck = &mut state.players[opp].deck;
         deck.extend(mon.cards);
         deck.extend(mon.energy);
-        deck.extend(mon.tool);
+        deck.extend(mon.tools);
     }
     if !gone.is_empty() {
         shuffle_deck(state, rng, opp);
@@ -279,7 +292,7 @@ fn shuffle_this_into_deck(state: &mut State, rng: &mut ChaCha8Rng, owner: usize)
     let mon = mon.expect("this Pokémon is in play");
     me.deck.extend(mon.cards);
     me.deck.extend(mon.energy);
-    me.deck.extend(mon.tool);
+    me.deck.extend(mon.tools);
     shuffle_deck(state, rng, owner);
 }
 
@@ -288,7 +301,7 @@ fn shuffle_this_into_deck(state: &mut State, rng: &mut ChaCha8Rng, owner: usize)
 /// the owner knows it is. An empty Active Spot is filled when the effect is over.
 fn this_to_deck_top(state: &mut State, owner: usize) {
     let slot = this_slot(state.effects.last().expect("an effect is running"));
-    discard_tool(state, owner, slot);
+    discard_tools(state, owner, slot);
     let me = &mut state.players[owner];
     let mon = match slot {
         Slot::Active => me.active.take(),
@@ -556,7 +569,7 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
             let mon = me.active.take().expect("the attacker is Active");
             let mut cards = mon.cards;
             cards.extend(mon.energy);
-            cards.extend(mon.tool);
+            cards.extend(mon.tools);
             for c in cards {
                 state.players[owner].hand.push(c);
                 push_event(state, public_event(EventKind::ToHand, owner, Some(c), 0));
@@ -734,8 +747,24 @@ pub(super) fn apply(
             next_op(state);
         }
         (Op::DiscardTools { .. }, Action::ChooseSlot { side, slot }) => {
-            discard_tool(state, side_player(*side, owner), *slot);
+            let p = side_player(*side, owner);
+            match only_tool(state, p, *slot) {
+                Some(t) => {
+                    discard_tool(state, p, *slot, t);
+                    frame(state).count += 1;
+                }
+                // Two Tools: which one goes is the next choice.
+                None => frame(state).target = Some((p, *slot)),
+            }
+        }
+        (Op::DiscardTools { .. }, Action::ChooseCard(c)) => {
+            let (p, s) = frame(state).target.take().expect("a Pokémon was chosen");
+            discard_tool(state, p, s, *c);
             frame(state).count += 1;
+        }
+        (Op::DiscardToolsToLimit, Action::ChooseCard(c)) => {
+            let slot = over_tool_limit(state, owner).expect("a Pokémon is over its Tool limit");
+            discard_tool(state, owner, slot, *c);
         }
         (Op::KnockOutChosen(_), Action::ChooseSlot { side, slot }) => {
             // Like `Op::KnockOut`: damage equal to its max HP; the Knock Out resolves after the frame.
@@ -773,7 +802,7 @@ pub(super) fn apply(
             let deck = &mut state.players[player].deck;
             deck.extend(mon.cards);
             deck.extend(mon.energy);
-            deck.extend(mon.tool);
+            deck.extend(mon.tools);
             shuffle_deck(state, rng, player);
             next_op(state);
         }
@@ -786,7 +815,7 @@ pub(super) fn apply(
             let mon = mon.expect("the chosen Pokémon is in play");
             let mut cards = mon.cards;
             cards.extend(mon.energy);
-            cards.extend(mon.tool);
+            cards.extend(mon.tools);
             for c in cards {
                 state.players[owner].hand.push(c);
                 push_event(state, public_event(EventKind::ToHand, owner, Some(c), 0));
@@ -820,13 +849,20 @@ pub(super) fn apply(
         (Op::DiscardToolAndSpecialChosen, Action::ChooseSlot { side, slot }) => {
             let p = side_player(*side, owner);
             frame(state).target = Some((p, *slot));
-            // The Tool goes at once; a Special Energy is picked next (or nothing is left to do).
-            if state.players[p]
+            // One Tool goes at once (two: which one is the next choice); a Special Energy is picked
+            // next (or nothing is left to do).
+            let two = state.players[p]
                 .slot(*slot)
-                .is_some_and(|m| m.tool.is_some())
-            {
-                discard_tool(state, p, *slot);
+                .is_some_and(|m| m.tools.len() > 1);
+            if !two {
+                discard_tools(state, p, *slot);
+                frame(state).count = 1;
             }
+        }
+        (Op::DiscardToolAndSpecialChosen, Action::ChooseCard(c)) if frame(state).count == 0 => {
+            let (p, s) = frame(state).target.expect("a Pokémon was chosen");
+            discard_tool(state, p, s, *c);
+            frame(state).count = 1;
         }
         (Op::DiscardToolAndSpecialChosen, Action::ChooseCard(c)) => {
             let (p, s) = frame(state).target.expect("a Pokémon was chosen");
@@ -867,8 +903,8 @@ pub(super) fn apply(
                 Some((p, s)) => {
                     // A lower HP (Hero's Cape) knocks out at the end of the effect (`finish`).
                     let mon = state.players[p].slot_mut(s).expect("in play");
-                    if mon.tool == Some(*c) {
-                        discard_tool(state, p, s);
+                    if mon.tools.contains(c) {
+                        discard_tool(state, p, s, *c);
                     } else {
                         let pos = mon.energy.iter().position(|x| x == c);
                         mon.energy.remove(pos.expect("energy is attached"));
@@ -881,6 +917,14 @@ pub(super) fn apply(
         }
         (_, Action::Done) => next_op(state),
         (_, other) => unreachable!("{other:?} is not an option of {op:?}"),
+    }
+}
+
+/// The Tool of the Pokémon at (`player`, `slot`) when it has exactly one.
+fn only_tool(state: &State, player: usize, slot: Slot) -> Option<CardId> {
+    match state.players[player].slot(slot).map(|m| &m.tools[..]) {
+        Some(&[t]) => Some(t),
+        _ => None,
     }
 }
 

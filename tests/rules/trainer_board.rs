@@ -191,7 +191,7 @@ fn blowtorch_discards_a_tool_a_special_energy_or_the_stadium() {
     let mut s = trainer_base(3);
     s.players[0].hand = vec![blowtorch(), fire];
     let mut helmeted = InPlay::new(froakie(), 0);
-    helmeted.tool = Some(lucky_helmet());
+    helmeted.tools = vec![lucky_helmet()];
     s.players[1].bench = vec![helmeted, InPlay::new(froakie(), 0)];
     s.players[1].active.as_mut().unwrap().energy = vec![boomerang()];
     s.stadium = Some((academy(), 1));
@@ -212,7 +212,7 @@ fn blowtorch_discards_a_tool_a_special_energy_or_the_stadium() {
     assert_eq!(trainer_options(&game), (vec![lucky_helmet()], false));
     game.step(&Action::ChooseCard(lucky_helmet())).unwrap();
     assert!(in_main(&game));
-    assert_eq!(game.state.players[1].bench[0].tool, None);
+    assert!(game.state.players[1].bench[0].tools.is_empty());
     assert_eq!(game.state.players[1].discard, vec![lucky_helmet()]);
 
     // The Stadium: it goes to its owner's discard pile.
@@ -244,7 +244,7 @@ fn blowtorch_discards_a_tool_a_special_energy_or_the_stadium() {
     assert!(!can_play(&Game::from_state(no_fire, 1), blowtorch()));
     let mut nothing = s;
     nothing.stadium = None;
-    nothing.players[1].bench[0].tool = None;
+    nothing.players[1].bench[0].tools.clear();
     nothing.players[1].active.as_mut().unwrap().energy.clear();
     assert!(!can_play(&Game::from_state(nothing, 1), blowtorch()));
 }
@@ -256,7 +256,7 @@ fn blowtorch_removing_heros_cape_can_knock_out() {
     s.players[0].hand = vec![blowtorch(), fire];
     s.players[0].prizes = vec![water(); 6];
     let mut caped = InPlay::new(charmander(), 0);
-    caped.tool = Some(heros_cape());
+    caped.tools = vec![heros_cape()];
     caped.damage = 150; // 80 + 100 HP with the Cape
     s.players[1].active = Some(caped);
     s.players[1].bench = vec![InPlay::new(froakie(), 0)];
@@ -913,7 +913,7 @@ fn scoop_up_cyclone_returns_a_pokemon_and_everything_attached() {
     let mut stack = InPlay::new(charmeleon(), 0);
     stack.cards = vec![charmander(), charmeleon()];
     stack.energy = vec![wat, wat];
-    stack.tool = Some(tool);
+    stack.tools = vec![tool];
     stack.damage = 30;
     s.players[0].bench = vec![stack, InPlay::new(froakie(), 0)];
 
@@ -975,13 +975,13 @@ fn ruffian_discards_a_tool_and_a_special_energy() {
         let mut s = trainer_base(3);
         s.players[0].hand = vec![ruffian()];
         let mut loaded = InPlay::new(charmander(), 0);
-        loaded.tool = Some(helmet);
+        loaded.tools = vec![helmet];
         loaded.energy = vec![fire, jet];
         s.players[1].active = Some(loaded);
         let mut only_special = InPlay::new(froakie(), 0);
         only_special.energy = vec![jet];
         let mut only_tool = InPlay::new(froakie(), 0);
-        only_tool.tool = Some(helmet);
+        only_tool.tools = vec![helmet];
         s.players[1].bench = vec![
             InPlay::new(froakie(), 0),
             only_special,
@@ -1011,7 +1011,10 @@ fn ruffian_discards_a_tool_and_a_special_energy() {
     game.step(&Action::ChooseCard(jet)).unwrap();
     assert!(in_main(&game));
     let active = game.state.players[1].active.as_ref().unwrap();
-    assert_eq!((active.tool, active.energy.clone()), (None, vec![fire]));
+    assert_eq!(
+        (active.tools.clone(), active.energy.clone()),
+        (vec![], vec![fire])
+    );
     assert_eq!(game.state.players[1].discard, vec![helmet, jet]);
 
     // Only a Special Energy, or only a Tool: that one goes.
@@ -1025,7 +1028,7 @@ fn ruffian_discards_a_tool_and_a_special_energy() {
     play_trainer(&mut game, ruffian());
     game.step(&theirs(Slot::Bench(2))).unwrap();
     assert!(in_main(&game));
-    assert_eq!(game.state.players[1].bench[2].tool, None);
+    assert!(game.state.players[1].bench[2].tools.is_empty());
     assert_eq!(game.state.players[1].discard, vec![helmet]);
 
     // Nothing to take: the Supporter can't be played (a Stadium does not count).
@@ -1387,7 +1390,7 @@ fn ogres_mask_swaps_an_ogerpon_ex_with_one_from_the_discard_pile() {
     let mut active = in_play(teal_mask_ex(), &[water()]);
     active.damage = 50;
     active.poisoned = true;
-    active.tool = Some(print("TWM", "158"));
+    active.tools = vec![print("TWM", "158")];
     active.turn_played = 2;
     let mut s = trainer_base(3);
     s.players[0].active = Some(active);
@@ -1415,7 +1418,7 @@ fn ogres_mask_swaps_an_ogerpon_ex_with_one_from_the_discard_pile() {
     // Everything else stays on the new Pokémon.
     assert_eq!((new.damage, new.energy.clone()), (50, vec![water()]));
     assert!(new.poisoned);
-    assert_eq!(new.tool, Some(print("TWM", "158")));
+    assert_eq!(new.tools, vec![print("TWM", "158")]);
     assert_eq!(new.turn_played, 2);
     assert!(me.discard.contains(&teal_mask_ex()));
     assert!(!me.discard.contains(&hearthflame_ex()));
@@ -1449,7 +1452,7 @@ fn happy_return_puts_a_benched_pokemon_and_its_cards_into_the_hand() {
     let mut stack = InPlay::new(charmeleon(), 0);
     stack.cards = vec![charmander(), charmeleon()];
     stack.energy = vec![wat, fire];
-    stack.tool = Some(tool);
+    stack.tools = vec![tool];
     stack.damage = 30;
     s.players[0].bench = vec![stack, InPlay::new(froakie(), 0)];
 

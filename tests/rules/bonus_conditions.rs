@@ -1135,7 +1135,7 @@ fn retaliatory_claw_needs_50_or_less_hp_left() {
         let mut s = duel(print("MEP", "21"), &[Darkness, Darkness]);
         let weavile = s.players[0].active.as_mut().unwrap();
         weavile.damage = damage;
-        weavile.tool = Some(print("TEF", "152"));
+        weavile.tools = vec![print("TEF", "152")];
         hit(&s, 0)
     };
     assert_eq!(capped(100), Some(20));

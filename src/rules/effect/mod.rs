@@ -35,7 +35,7 @@ use super::turn::{
 };
 use super::{PRIZE_COUNT, bench, shuffle};
 use crate::actions::{Action, Side};
-use crate::cards::{CardId, EnergyType, Stage, Supertype, basics_of, card, provides};
+use crate::cards::{CardId, EnergyType, Stage, Supertype, basics_of, card, find_by_name, provides};
 use crate::effects::{
     EffectPrompt, Filter, MarkerKind, Op, Passive, PromptKind, Target, Trigger, Who, Zone,
     ability_effect, attack_effect_at, choice_kind, effect, rule_effect,
@@ -211,26 +211,76 @@ pub(super) fn fits(filter: Filter, c: CardId) -> bool {
     }
 }
 
-/// The one path for a Tool leaving play on its own: the Tool of the Pokémon at (`player`,
-/// `slot`) goes to its owner's discard pile, with a Discard event. No Tool: nothing happens.
-pub(crate) fn discard_tool(state: &mut State, player: usize, slot: Slot) {
-    let Some(t) = state.players[player]
-        .slot_mut(slot)
-        .and_then(|m| m.tool.take())
-    else {
+/// The one path for a Tool leaving play on its own: the Tool `tool` of the Pokémon at (`player`,
+/// `slot`) goes to its owner's discard pile, with a Discard event. Not attached there: nothing
+/// happens.
+pub(crate) fn discard_tool(state: &mut State, player: usize, slot: Slot, tool: CardId) {
+    let Some(mon) = state.players[player].slot_mut(slot) else {
         return;
     };
-    state.players[player].discard.push(t);
-    push_event(state, public_event(EventKind::Discard, player, Some(t), 0));
+    let Some(i) = mon.tools.iter().rposition(|&t| t == tool) else {
+        return;
+    };
+    mon.tools.remove(i);
+    state.players[player].discard.push(tool);
+    push_event(
+        state,
+        public_event(EventKind::Discard, player, Some(tool), 0),
+    );
 }
 
-/// The Tool and the Special Energy cards attached to `mon` (Blowtorch can discard them).
+/// Every Tool of the Pokémon at (`player`, `slot`) goes through `discard_tool`, oldest first.
+pub(crate) fn discard_tools(state: &mut State, player: usize, slot: Slot) {
+    let tools = match state.players[player].slot(slot) {
+        Some(mon) => mon.tools.clone(),
+        None => return,
+    };
+    for t in tools {
+        discard_tool(state, player, slot, t);
+    }
+}
+
+/// The first Pokémon of `player`, in slot order, with more Tools than `passive::tool_limit`.
+pub(crate) fn over_tool_limit(state: &State, player: usize) -> Option<Slot> {
+    let pl = &state.players[player];
+    let active = pl.active.iter().map(|m| (Slot::Active, m));
+    let bench = pl.bench.iter().enumerate();
+    let bench = bench.map(|(i, m)| (Slot::Bench(i as u8), m));
+    let over = |&(slot, m): &(Slot, &InPlay)| {
+        m.tools.len() > 1 && m.tools.len() > passive::tool_limit(state, player, slot)
+    };
+    active.chain(bench).find(over).map(|(slot, _)| slot)
+}
+
+/// "If this Ability goes away, discard Pokémon Tools ... until only 1 remains" (Rotom ex's Multi
+/// Adapter left play or lost its Ability): opens a frame of Multi Adapter (`DiscardToolsToLimit`)
+/// for each player with a Pokémon over its Tool limit, where its owner picks the Tools to discard;
+/// the current player answers first. Asked by `rules::advance` once no frame or decision is open,
+/// like a Bench over its limit; a lower HP (Hero's Cape) Knocks Out when the frame ends. True if a
+/// frame opened.
+pub(crate) fn discard_extra_tools(state: &mut State) -> bool {
+    if state.is_over() {
+        return false;
+    }
+    let mut opened = false;
+    for player in [1 - state.current, state.current] {
+        if let Some(slot) = over_tool_limit(state, player) {
+            let card = find_by_name("Rotom ex").expect("Rotom ex is a card");
+            let index = 0;
+            push_frame(state, player, Source::Ability { slot, card, index });
+            opened = true;
+        }
+    }
+    opened
+}
+
+/// The Tools and the Special Energy cards attached to `mon` (Blowtorch can discard them).
 fn removable_cards(mon: &InPlay) -> Vec<CardId> {
     let special = mon
         .energy
         .iter()
         .filter(|&&e| fits(Filter::SpecialEnergy, e));
-    mon.tool.into_iter().chain(special.copied()).collect()
+    mon.tools.iter().chain(special).copied().collect()
 }
 
 fn zone(state: &State, player: usize, z: Zone) -> &Vec<CardId> {
@@ -460,6 +510,7 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         | Op::MayDiscardStadiumBonus(_)
         | Op::MayShuffleThisIntoDeck
         | Op::DiscardBenchToLimit
+        | Op::DiscardToolsToLimit
         | Op::MarkChosen { .. }
         | Op::ShuffleOppBenchedIntoDeck
         | Op::ShuffleMyBenchedIntoDeck
@@ -675,8 +726,14 @@ pub fn effect_prompt(state: &State) -> Option<EffectPrompt> {
     let source = f.source.card();
     if f.offer || f.reflip.is_some() {
         // Backtrack Badge asks as itself, the Tool of the attacking Active.
-        let tool = state.players[f.owner].active.as_ref().and_then(|a| a.tool);
-        let badge = f.reflip.and(tool);
+        let badge = state.players[f.owner].active.as_ref().and_then(|a| {
+            let tools = passive::tool_passives(state, a);
+            let i = tools
+                .iter()
+                .position(|&p| p == Some(Passive::ReflipAttackCoins))?;
+            Some(a.tools[i])
+        });
+        let badge = f.reflip.and(badge);
         let kind = PromptKind::UseAbility;
         return Some(EffectPrompt {
             kind,
@@ -1365,7 +1422,7 @@ fn offer_reflip(state: &mut State, before: CoinStart) {
     let f = state.effects.last().expect("an effect is running");
     let owner = f.owner;
     let badge = state.players[owner].active.as_ref().is_some_and(|a| {
-        passive::tool_passive(state, a) == Some(Passive::ReflipAttackCoins)
+        passive::tool_passives(state, a).contains(&Some(Passive::ReflipAttackCoins))
             && passive::types(state, a).contains(&EnergyType::Colorless)
     });
     if !is_attack(f) || !badge || state.flags.coins_reflipped {
@@ -1453,22 +1510,28 @@ fn requires(source: &Source) -> u8 {
 }
 
 /// Pushes a new frame for `source` and runs it, past the `Require`s `can_start` checked.
-/// Powerglass: at the end of the current player's turn, the working Tool of their Active with an
-/// `EndOfTurnActive` program runs when it can start. True if it started.
+/// Powerglass: at the end of the current player's turn, the first working Tool of their Active
+/// with an `EndOfTurnActive` program that can start runs. True if one started.
 pub(crate) fn end_of_turn_tool(state: &mut State, rng: &mut ChaCha8Rng) -> bool {
+    // ponytail: two EndOfTurnActive Tools on one Pokémon run once; a per-Tool flag if it matters
     let owner = state.current;
-    let Some(tool) = state.players[owner].active.as_ref().and_then(|a| a.tool) else {
+    let Some(active) = state.players[owner].active.as_ref() else {
         return false;
     };
-    let Some(e) = rule_effect(tool).filter(|e| e.trigger == Trigger::EndOfTurnActive) else {
-        return false;
-    };
-    let source = Source::Trainer(tool);
-    if !passive::tools_work(state) || !can_start(state, owner, &source, &e.ops) {
+    if !passive::tools_work(state) {
         return false;
     }
-    start(state, rng, owner, source);
-    true
+    for &tool in &active.tools {
+        let Some(e) = rule_effect(tool).filter(|e| e.trigger == Trigger::EndOfTurnActive) else {
+            continue;
+        };
+        let source = Source::Trainer(tool);
+        if can_start(state, owner, &source, &e.ops) {
+            start(state, rng, owner, source);
+            return true;
+        }
+    }
+    false
 }
 
 pub(crate) fn start(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, source: Source) {
@@ -1598,6 +1661,7 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             | Op::SwitchMine(_)
             | Op::MaySwitchMine
             | Op::DiscardBenchToLimit
+            | Op::DiscardToolsToLimit
             | Op::LockOppAttack
             | Op::SwapWithDiscard(_)
             | Op::DiscardTools { .. }
@@ -1839,7 +1903,7 @@ mod tests {
     fn backtrack_badge_reflips_a_flip_branch() {
         let mut s = base();
         let mut kangaskhan = mon("MEG", "104");
-        kangaskhan.tool = Some(print("PBL", "74"));
+        kangaskhan.tools = vec![print("PBL", "74")];
         s.players[0].active = Some(kangaskhan);
         s.forced_coins = [true, false].into();
         let mut rng = ChaCha8Rng::seed_from_u64(0);

@@ -306,14 +306,14 @@ fn next_turn_markers_follow_the_damage_steps() {
     // dealt, so the Berry stays.
     let haban = print("PRE", "111");
     let mut holder = with_energy(metapod, &[Grass]);
-    holder.tool = Some(haban);
+    holder.tools = vec![haban];
     let mut game = attack(setup(holder, with_energy(dragapult(), &[Water])), 0);
     game.step(&Action::Attack(0)).unwrap();
     assert!(hits(&game, 0).is_empty());
     assert!(game.state.players[0].discard.is_empty());
     assert_eq!(
-        game.state.players[0].active.as_ref().unwrap().tool,
-        Some(haban)
+        game.state.players[0].active.as_ref().unwrap().tools,
+        vec![haban]
     );
 }
 
@@ -558,8 +558,8 @@ fn quaking_fist_trainer_coin() {
     };
     let tails = go(attach.clone(), false);
     assert_eq!(tails.state.players[1].discard, vec![cape]);
-    assert_eq!(active(&tails, 1).tool, None);
-    assert_eq!(active(&go(attach, true), 1).tool, Some(cape));
+    assert!(active(&tails, 1).tools.is_empty());
+    assert_eq!(active(&go(attach, true), 1).tools, vec![cape]);
     // A fossil, tails: not benched. Heads: benched.
     let tails = go(Action::PlayBasic(fossil), false);
     assert_eq!(tails.state.players[1].discard, vec![fossil]);
@@ -710,7 +710,7 @@ fn a_knock_out_by_critical_slash_or_shadowy_side_kick_shields_this_pokemon() {
     // It survives at full HP, or with Hero's Cape (the Knock Out counts the raised HP): no shield.
     assert!(markers_after(golisopod(), mon(froakie())).is_empty());
     let mut caped = hurt(froakie(), 30);
-    caped.tool = Some(print("TEF", "152"));
+    caped.tools = vec![print("TEF", "152")];
     assert!(markers_after(golisopod(), caped).is_empty());
     // Marshadow MEG 80 Shadowy Side Kick (60 for [F, F]) against a Charmander with 50 HP left.
     let marshadow = || with_energy(print("MEG", "80"), &[Fighting; 2]);
@@ -878,7 +878,7 @@ fn intense_kiss_discards_the_defending_pokemon_and_all_attached_cards_at_the_end
     let grimer = || with_energy(print("DRI", "123"), &[Darkness, Darkness]);
     let defender = || {
         let mut d = with_energy(dragapult(), &[Fire]);
-        d.tool = Some(hero_cape());
+        d.tools = vec![hero_cape()];
         d
     };
     for attacker in [jynx(), grimer()] {

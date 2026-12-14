@@ -187,7 +187,8 @@ fn fill_pokemon(
     for (i, c) in mon.cards.iter().rev().take(STACK - 1).enumerate() {
         obs.pokemon[side][slot][i] = token(*c);
     }
-    if let Some(tool) = mon.tool {
+    // ponytail: only the first Tool is observed; a second Tool column needs an encoding bump
+    if let Some(&tool) = mon.tools.first() {
         obs.pokemon[side][slot][STACK - 1] = token(tool);
     }
     let energy = &mut obs.energy[side][slot];

@@ -114,6 +114,10 @@ fn advance_steps(state: &mut State, rng: &mut ChaCha8Rng) {
                 continue;
             }
         }
+        // Rotom ex's Multi Adapter went away: discard Tools down to the limit.
+        if effect::discard_extra_tools(state) {
+            continue;
+        }
         if state.turn == 0 && state.step == TurnStep::Main {
             setup::finish(state);
             continue;

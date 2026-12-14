@@ -221,7 +221,7 @@ fn festival_lead_ends_without_a_second_chance() {
     // (f) Handheld Fan moves my only Energy to my Bench: no attack is legal, so no second
     // decision with only EndTurn; the turn passes once they placed the Energy.
     let mut fan = InPlay::new(kangaskhan(), 0);
-    fan.tool = Some(handheld_fan());
+    fan.tools = vec![handheld_fan()];
     let s = festival(in_play(dipplin(), &[grass()]), fan);
     let mut game = Game::from_state(s, 1);
     game.step(&Action::Attack(0)).unwrap();

@@ -92,24 +92,31 @@ pub fn programs_of(s: &State, a: &Action) -> Vec<String> {
                 .and_then(|(c, _)| rule_effect(c))
                 .map(|e| e.trigger)
                 == Some(Trigger::Passive(Passive::ToolsOff));
-            let tool = m.tool.filter(|&t| {
-                !tools_off
-                    && match rule_effect(t).map(|e| e.trigger) {
-                        Some(Trigger::Passive(
-                            Passive::ToolAttack | Passive::ToolAttackUntilEndOfTurn,
-                        )) => true,
-                        Some(Trigger::Passive(Passive::ToolAttackFor(name))) => {
-                            m.top().name == name
+            // Each Tool that gives its attack, two copies once.
+            let mut tools: Vec<_> = m
+                .tools
+                .iter()
+                .copied()
+                .filter(|&t| {
+                    !tools_off
+                        && match rule_effect(t).map(|e| e.trigger) {
+                            Some(Trigger::Passive(
+                                Passive::ToolAttack | Passive::ToolAttackUntilEndOfTurn,
+                            )) => true,
+                            Some(Trigger::Passive(Passive::ToolAttackFor(name))) => {
+                                m.top().name == name
+                            }
+                            _ => false,
                         }
-                        _ => false,
-                    }
-            });
+                })
+                .collect();
+            tools.dedup();
             let rest = m.cards.iter().rev().skip(1);
             let attack = m
                 .cards
                 .last()
                 .into_iter()
-                .chain(&tool)
+                .chain(&tools)
                 .chain(rest)
                 .flat_map(|&c| &card(c).attacks)
                 .nth(*i as usize);
