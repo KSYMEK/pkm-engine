@@ -876,6 +876,18 @@ fn komala_attaches_energy_to_active_larrys_pokemon() {
     assert!(!can_use(&Game::from_state(s.clone(), 1), Slot::Bench(0)));
     s.players[0].active = Some(InPlay::new(komala, 0));
     s.players[0].hand = vec![ultra_ball()];
+    assert!(!can_use(&Game::from_state(s.clone(), 1), Slot::Bench(0)));
+    // Team Rocket's Energy goes only onto a Team Rocket's Pokémon: not offered for Komala.
+    let rocket = print("DRI", "182");
+    s.players[0].hand = vec![rocket, en(Fire)];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    game.step(&mine(Slot::Active)).unwrap();
+    assert_eq!(options(&game), (vec![en(Fire)], false));
+    game.step(&Action::ChooseCard(en(Fire))).unwrap();
+    assert_eq!(game.state.players[0].hand, vec![rocket]);
+    // Only that Energy in the hand: no Energy can be attached, so not offered.
+    s.players[0].hand = vec![rocket];
     assert!(!can_use(&Game::from_state(s, 1), Slot::Bench(0)));
 }
 

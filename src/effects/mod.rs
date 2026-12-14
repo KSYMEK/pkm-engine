@@ -531,6 +531,9 @@ pub enum Cond {
     /// One of the owner's Benched Pokémon has an Energy that may go onto their Active
     /// (`energy::can_attach`: Team Rocket's Energy only onto a Team Rocket's Pokémon; N's Plan).
     BenchEnergyFitsActive,
+    /// The owner's hand has an Energy card that may go onto their Active (`energy::can_attach`;
+    /// Larry's Komala).
+    HandEnergyFitsActive,
 }
 
 /// Where found cards go. `Held` keeps them in the effect frame for a later operation.

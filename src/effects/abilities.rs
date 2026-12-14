@@ -2755,7 +2755,7 @@ pub(super) fn add_all(m: &mut Table) {
             vec![
                 Op::Require(Cond::ThisOnBench),
                 Op::Require(Cond::ActiveIs(Filter::NamePrefix("Larry's "))),
-                Op::Require(Cond::InZone(Zone::Hand, Filter::Energy)),
+                Op::Require(Cond::HandEnergyFitsActive),
                 Op::AttachFromHand {
                     max: 1,
                     min: 1,

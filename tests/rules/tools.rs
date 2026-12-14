@@ -1549,6 +1549,19 @@ fn heavy_baton_moves_up_to_three_basic_energy_to_the_bench() {
     let active = game.state.players[1].active.as_ref().unwrap();
     assert_eq!(active.energy, vec![water(); 2]);
 
+    // Team Rocket's Muk DRI 124 (Retreat Cost 4) with a Team Rocket's Energy: only the Basic
+    // Energy may move; the Team Rocket's Energy goes to the discard pile.
+    let rocket = print("DRI", "182");
+    let mut s = state(print("DRI", "124"), Slot::Active, None);
+    s.players[1].active.as_mut().unwrap().energy = vec![rocket, water()];
+    let mut game = attack_with(s, 0);
+    assert_eq!(trainer_options(&game), (vec![water()], false));
+    game.step(&Action::ChooseCard(water())).unwrap();
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert!(promotes_next(&game));
+    assert!(game.state.players[1].discard.contains(&rocket));
+    assert_eq!(game.state.players[1].bench[0].energy, vec![water()]);
+
     // `Done` after the first: one moves, the rest goes to the discard pile.
     let mut game = attack_with(state(snorlax(), Slot::Active, None), 0);
     game.step(&Action::ChooseCard(water())).unwrap();

@@ -7,7 +7,7 @@ use super::{
     PRIZE_COUNT, candy_slots, energy, evolve, evolves_onto, fits, has_energy, heal_slots, passive,
     players, recoverable, removable_cards, target_slots, zone,
 };
-use crate::cards::{EnergyType, Stage, card, provides};
+use crate::cards::{CardId, EnergyType, Stage, card, provides};
 use crate::effects::{Cond, Count, Filter, Target};
 use crate::state::{InPlay, PlayerState, Rotation, Slot, Source, Special, State};
 
@@ -214,6 +214,10 @@ pub(super) fn holds(state: &State, owner: usize, source: &Source, cond: Cond) ->
         Cond::BenchEnergyFitsActive => me.active.as_ref().is_some_and(|a| {
             let gives = |m: &InPlay| m.energy.iter().any(|&e| energy::can_attach(e, a));
             me.bench.iter().any(gives)
+        }),
+        Cond::HandEnergyFitsActive => me.active.as_ref().is_some_and(|a| {
+            let goes = |&c: &CardId| fits(Filter::Energy, c) && energy::can_attach(c, a);
+            me.hand.iter().any(goes)
         }),
         Cond::HasEvolved(f) => in_play(me).iter().any(|m| evolved_fits(state, f, m)),
         Cond::AttachedToActive => state
