@@ -8,10 +8,10 @@ use rand_chacha::ChaCha8Rng;
 use super::super::knockout::{check_prize_win, take_prizes};
 use super::{
     EffectFrame, attack_name, attacker_slot, bench, blocked, choose, close_frames, discard_card,
-    discard_tool, discard_tools, distinct, draw_cards, end_conditions_on_stage_change, fits, frame,
-    heal, marker, next_op, over_tool_limit, passive, public_event, push_event, reachable,
-    removable_cards, shuffle_deck, side_player, slot_actions, stadium_to_discard, swap_active,
-    take, target_slots, this_slot,
+    discard_tool, discard_tools, distinct, draw_cards, end_conditions_on_stage_change, energy,
+    fits, floor, frame, heal, marker, next_op, over_tool_limit, passive, public_event, push_event,
+    reachable, removable_cards, shuffle_deck, side_player, slot_actions, stadium_to_discard,
+    swap_active, take, target_slots, this_slot,
 };
 use crate::actions::{Action, Side};
 use crate::cards::{CardId, card};
@@ -96,8 +96,8 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
                 let benched = state.players[p].slot(s).expect("in play");
                 let active = state.players[p].active.as_ref().expect("switched in");
                 // Team Rocket's Energy goes only onto a Team Rocket's Pokémon.
-                let fits = |e| super::energy::can_attach(e, active);
-                choose(distinct(&benched.energy, fits), any)
+                let onto_active = |e| energy::can_attach(e, active);
+                choose(distinct(&benched.energy, onto_active), any)
             }
             Some(_) => Vec::new(),
         },
@@ -172,7 +172,7 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             }
             // "Up to": `Done` once the floor of its source is discarded (`floor`).
             let mut out = slot_actions(reachable(state, f, slots));
-            if !out.is_empty() && f.count >= super::floor(f, 0, max) {
+            if !out.is_empty() && f.count >= floor(f, 0, max) {
                 out.push(Action::Done);
             }
             out

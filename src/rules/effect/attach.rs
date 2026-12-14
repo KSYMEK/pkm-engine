@@ -34,17 +34,6 @@ fn fits_on(state: &State, p: usize, slot: Slot, e: CardId) -> bool {
         .is_some_and(|m| energy::can_attach(e, m))
 }
 
-/// The Pokémon of `slots` (sides as player `viewer` sees them) the Energy `e` may go onto.
-fn slots_for(
-    state: &State,
-    viewer: usize,
-    slots: Vec<(Side, Slot)>,
-    e: CardId,
-) -> Vec<(Side, Slot)> {
-    let fits = |&(side, s): &(Side, Slot)| fits_on(state, side_player(side, viewer), s, e);
-    slots.into_iter().filter(fits).collect()
-}
-
 /// The Pokémon of `slots` (sides as player `viewer` sees them) that one of `cards` may go onto.
 fn slots_taking(
     state: &State,
@@ -67,18 +56,23 @@ fn cards_for(
     slots: &[(Side, Slot)],
 ) -> Vec<CardId> {
     let goes = |&c: &CardId| {
-        let fits = |&(side, s): &(Side, Slot)| fits_on(state, side_player(side, viewer), s, c);
-        slots.iter().any(fits)
+        let onto = |&(side, s): &(Side, Slot)| fits_on(state, side_player(side, viewer), s, c);
+        slots.iter().any(onto)
     };
     cards.into_iter().filter(goes).collect()
 }
 
-/// The cards of `cards` that may go onto player `p`'s Pokémon at `slot`.
-fn cards_onto(state: &State, p: usize, slot: Slot, cards: Vec<CardId>) -> Vec<CardId> {
-    cards
-        .into_iter()
-        .filter(|&c| fits_on(state, p, slot, c))
-        .collect()
+/// The Energy passing `filter` on player `p`'s Pokémon at `from` that may move onto one of `dests`
+/// other than that Pokémon (sides as player `viewer` sees them).
+fn movable(
+    state: &State,
+    viewer: usize,
+    (p, from): (usize, Slot),
+    filter: Filter,
+    dests: &[(Side, Slot)],
+) -> Vec<CardId> {
+    let others: Vec<(Side, Slot)> = dests.iter().copied().filter(|&(_, d)| d != from).collect();
+    cards_for(state, viewer, energy_of(state, p, from, filter), &others)
 }
 
 /// The units the Energy `e` attached to player `p`'s Pokémon at `slot` provides
@@ -241,7 +235,7 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
                 _ if (target == Target::This || f.target.is_some()) && f.count < max => {
                     let (p, s) = f.target.unwrap_or((f.owner, this_slot(f)));
                     choose(
-                        cards_onto(state, p, s, found),
+                        cards_for(state, p, found, &[(Side::Mine, s)]),
                         f.count >= floor(f, min, max),
                     )
                 }
@@ -302,22 +296,20 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
                 Target::This => vec![(Side::Mine, this_slot(f))],
                 _ => target_slots(state, f.owner, to, |_| true),
             };
-            // The other Pokémon an Energy leaving `s` can go to, and the cards of `s` that can go.
-            let others = |s: Slot| -> Vec<(Side, Slot)> {
-                dests.iter().copied().filter(|&(_, d)| d != s).collect()
-            };
-            let movable = |p: usize, s: Slot| {
-                cards_for(state, f.owner, energy_of(state, p, s, filter), &others(s))
-            };
+            let cards = |p: usize, s: Slot| movable(state, f.owner, (p, s), filter, &dests);
             match (move_source(state, f, from), f.held.last()) {
                 (None, _) if matches!(from, Target::Attacker | Target::OppActive) => Vec::new(),
                 (None, _) => {
                     let mut slots = slots_with_energy(state, f.owner, from, filter);
-                    slots.retain(|&(side, s)| !movable(side_player(side, f.owner), s).is_empty());
+                    slots.retain(|&(side, s)| !cards(side_player(side, f.owner), s).is_empty());
                     slot_actions(slots)
                 }
-                (Some((p, s)), None) => choose(movable(p, s), false),
-                (Some((_, s)), Some(&e)) => slot_actions(slots_for(state, f.owner, others(s), e)),
+                (Some((p, s)), None) => choose(cards(p, s), false),
+                (Some((_, s)), Some(&e)) => {
+                    let mut slots = slots_taking(state, f.owner, dests, &[e]);
+                    slots.retain(|&(_, d)| d != s);
+                    slot_actions(slots)
+                }
             }
         }
         // An Energy card of this Pokémon, for the Pokémon a `Search` put onto the Bench; nothing
@@ -325,7 +317,7 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         Op::MoveEnergyThisToNew => match f.attached {
             Some((p, to)) if to != this_slot(f) => {
                 let cards = energy_of(state, f.owner, this_slot(f), Filter::Energy);
-                choose(cards_onto(state, p, to, cards), false)
+                choose(cards_for(state, p, cards, &[(Side::Mine, to)]), false)
             }
             _ => Vec::new(),
         },
@@ -356,16 +348,13 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             }
             let this = move_destination(f, op);
             let done = f.count >= floor(f, 0, max);
-            let movable = |p: usize, s: Slot| {
-                cards_onto(state, f.owner, this, energy_of(state, p, s, filter))
-            };
+            let cards =
+                |p: usize, s: Slot| movable(state, f.owner, (p, s), filter, &[(Side::Mine, this)]);
             match f.target {
-                Some((p, s)) => choose(movable(p, s), done),
+                Some((p, s)) => choose(cards(p, s), done),
                 None => {
                     let mut slots = slots_with_energy(state, f.owner, Target::MyAny, filter);
-                    slots.retain(|&(side, s)| {
-                        s != this && !movable(side_player(side, f.owner), s).is_empty()
-                    });
+                    slots.retain(|&(side, s)| !cards(side_player(side, f.owner), s).is_empty());
                     if slots.is_empty() {
                         return Vec::new();
                     }
@@ -386,7 +375,7 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
                     let slots = target_slots(state, f.owner, to, |_| true);
                     slot_actions(slots_taking(state, f.owner, slots, &cards))
                 }
-                Some((p, s)) => choose(cards_onto(state, p, s, cards), false),
+                Some((p, s)) => choose(cards_for(state, p, cards, &[(Side::Mine, s)]), false),
             }
         }
         Op::MoveEnergyToOne { .. } => Vec::new(),
@@ -397,17 +386,11 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             if f.count as usize >= matching_energy(state, f.owner, filter) {
                 return Vec::new();
             }
-            // The other Pokémon an Energy leaving `s` can go to, and the cards of `s` that can go.
-            let others = |s: Slot| -> Vec<(Side, Slot)> {
-                dests.iter().copied().filter(|&(_, d)| d != s).collect()
-            };
-            let movable = |p: usize, s: Slot| {
-                cards_for(state, f.owner, energy_of(state, p, s, filter), &others(s))
-            };
+            let cards = |p: usize, s: Slot| movable(state, f.owner, (p, s), filter, &dests);
             match (f.target, f.discarded) {
                 (None, _) => {
                     let mut slots = slots_with_energy(state, f.owner, Target::MyAny, filter);
-                    slots.retain(|&(side, s)| !movable(side_player(side, f.owner), s).is_empty());
+                    slots.retain(|&(side, s)| !cards(side_player(side, f.owner), s).is_empty());
                     if slots.is_empty() {
                         return Vec::new();
                     }
@@ -416,12 +399,14 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
                     out
                 }
                 (Some((p, s)), None) => {
-                    let mut out = choose(movable(p, s), false);
+                    let mut out = choose(cards(p, s), false);
                     out.push(Action::Done);
                     out
                 }
                 (Some((_, from)), Some(e)) => {
-                    slot_actions(slots_for(state, f.owner, others(from), e))
+                    let mut slots = slots_taking(state, f.owner, dests, &[e]);
+                    slots.retain(|&(_, d)| d != from);
+                    slot_actions(slots)
                 }
             }
         }
@@ -490,7 +475,7 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
                 &slots,
             );
             match f.discarded {
-                Some(c) => slot_actions(slots_for(state, f.owner, slots, c)),
+                Some(c) => slot_actions(slots_taking(state, f.owner, slots, &[c])),
                 None if f.held.is_empty() => Vec::new(),
                 None if takes_ko_cards(f) => choose(found, f.count >= floor(f, 0, max)),
                 None => choose_or_done(found, true),
@@ -506,7 +491,10 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
                     let slots = target_slots(state, f.owner, to, |_| true);
                     slot_actions(slots_taking(state, f.owner, slots, &cards))
                 }
-                Some((p, s)) => choose(cards_onto(state, p, s, cards), f.count >= floor(f, 0, max)),
+                Some((p, s)) => choose(
+                    cards_for(state, p, cards, &[(Side::Mine, s)]),
+                    f.count >= floor(f, 0, max),
+                ),
             }
         }
         Op::AttachFromDiscard {
@@ -522,7 +510,7 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
                     slot_actions(slots_taking(state, f.owner, slots, &found))
                 }
                 Some((p, s)) if f.count < max => choose(
-                    cards_onto(state, p, s, found),
+                    cards_for(state, p, found, &[(Side::Mine, s)]),
                     f.count >= floor(f, min, max),
                 ),
                 _ => Vec::new(),
@@ -542,7 +530,7 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
                 return Vec::new();
             }
             if let Some((p, s)) = f.target {
-                let found = cards_onto(state, p, s, found);
+                let found = cards_for(state, p, found, &[(Side::Mine, s)]);
                 return if z == Zone::Deck {
                     choose_or_done(found, true)
                 } else {
@@ -588,11 +576,11 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
                 return Vec::new();
             }
             if let Some(c) = f.discarded {
-                return slot_actions(slots_for(state, f.owner, slots, c));
+                return slot_actions(slots_taking(state, f.owner, slots, &[c]));
             }
             let cards = distinct(zone(state, f.owner, z), |c| fits(filter, c));
             let cards = match target {
-                Target::This => cards_onto(state, f.owner, this_slot(f), cards),
+                Target::This => cards_for(state, f.owner, cards, &[(Side::Mine, this_slot(f))]),
                 _ => cards_for(state, f.owner, cards, &slots),
             };
             if z == Zone::Deck {
@@ -613,7 +601,7 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
                 return Vec::new();
             }
             if let Some(c) = f.discarded {
-                return slot_actions(slots_for(state, f.owner, slots, c));
+                return slot_actions(slots_taking(state, f.owner, slots, &[c]));
             }
             let found = distinct(&opp.discard, |c| fits(Filter::Energy, c));
             let found = cards_for(state, f.owner, found, &slots);
@@ -630,7 +618,7 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
                 return Vec::new();
             }
             if let Some(c) = f.discarded {
-                return slot_actions(slots_for(state, opp, slots, c));
+                return slot_actions(slots_taking(state, opp, slots, &[c]));
             }
             let hand = &state.players[opp].hand;
             let found = cards_for(state, opp, distinct(hand, |c| fits(filter, c)), &slots);
