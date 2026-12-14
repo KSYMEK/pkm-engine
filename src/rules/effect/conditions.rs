@@ -83,6 +83,7 @@ pub(super) fn holds(state: &State, owner: usize, source: &Source, cond: Cond) ->
             .iter()
             .any(|&c| fits(f, c) && recoverable(z, c)),
         Cond::OppHasBench => !opp.bench.is_empty(),
+        Cond::OppHasFaceDownPrize => opp.face_down_prizes() > 0,
         Cond::MyHasBench => !me.bench.is_empty(),
         Cond::MyBenchSpace => me.bench.len() < passive::bench_limit(state, owner),
         Cond::MyTeraInPlay => passive::tera_in_play(state, owner),

@@ -55,6 +55,16 @@ fn opp_attacks(state: &State, owner: usize, filter: Filter) -> Vec<Action> {
 /// `Attack(i)` for each attack of card `c` the owner may use as their attack: implemented, not
 /// copying an attack itself, not locked (`locked_attack`).
 fn copyable_attacks(state: &State, owner: usize, c: CardId) -> Vec<Action> {
+    copyable_with(state, owner, c, program)
+}
+
+/// `copyable_attacks` with the program lookup passed in (tests leave a text without a program).
+fn copyable_with(
+    state: &State,
+    owner: usize,
+    c: CardId,
+    program: impl Fn(&Source) -> Option<&'static [Op]>,
+) -> Vec<Action> {
     let copies = |op: &Op| {
         matches!(
             op,
@@ -596,5 +606,30 @@ pub(super) fn prompt(f: &EffectFrame, op: Op) -> (u8, u8) {
         // The Pokémon, then the attack.
         Op::CopyOppAnyAttack => (f.target.is_some() as u8, 2),
         _ => (0, 1),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{blank_state, print};
+
+    /// A copied attack without a program is never offered (rule 6: no vanilla play).
+    #[test]
+    fn a_copied_attack_without_a_program_is_never_offered() {
+        let s = blank_state(3, 0);
+        // Cresselia SFA 21: Healing Pirouette and Crescent Purge.
+        let cresselia = print("SFA", "21");
+        let both = vec![Action::Attack(0), Action::Attack(1)];
+        assert_eq!(copyable_attacks(&s, 0, cresselia), both);
+        let second_missing = |source: &Source| match source {
+            Source::Attack { index: 1, .. } => None,
+            _ => program(source),
+        };
+        assert_eq!(
+            copyable_with(&s, 0, cresselia, second_missing),
+            vec![Action::Attack(0)]
+        );
+        assert!(copyable_with(&s, 0, cresselia, |_| None).is_empty());
     }
 }

@@ -37,6 +37,7 @@ mod observe;
 mod opp_hand;
 mod optional;
 mod passives;
+mod prizes;
 mod reactions;
 mod replay;
 mod retreat;

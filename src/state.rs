@@ -158,9 +158,23 @@ pub struct PlayerState {
     /// How many cards on top of the deck this player knows, in deck order (Academy at Night,
     /// Ciphermaniac's Codebreaking). The observation shows the top two (`deck_top`, `deck_top_2`).
     pub known_top: u8,
+    /// How many of the last Prize cards are face up: both players see them (Team Rocket's
+    /// Bother-Bot, Crescent Purge; `deck::turn_prize_up`), and they are taken first
+    /// (`knockout::take_prize`). Not observed.
+    pub prizes_up: u8,
 }
 
 impl PlayerState {
+    /// The face-up Prize cards (the last `prizes_up`), the most recently turned up first.
+    pub fn face_up_prizes(&self) -> &[CardId] {
+        &self.prizes[self.face_down_prizes()..]
+    }
+
+    /// How many Prize cards are face down (the first ones).
+    pub fn face_down_prizes(&self) -> usize {
+        self.prizes.len() - self.prizes_up as usize
+    }
+
     /// Takes the top card of the deck; the next known card, if any, is now on top.
     pub fn take_top(&mut self) -> Option<CardId> {
         let c = self.deck.pop();
@@ -596,7 +610,8 @@ pub struct State {
     pub absent: Absent,
     /// Replay only, never observed: results the next coin flips consume (true = heads).
     pub forced_coins: VecDeque<bool>,
-    /// Replay only, never observed: cards the next random picks from a hand take.
+    /// Replay only, never observed: cards the next random picks from a hand or from face-down
+    /// Prize cards (`deck::turn_prize_up`) take.
     pub forced_picks: VecDeque<CardId>,
 }
 

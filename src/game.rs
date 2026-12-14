@@ -127,7 +127,9 @@ impl Game {
 
     /// Replay: replaces `player`'s hand, prizes and deck (`deck_top_first`: first = next draw).
     /// The three zones together must hold exactly the cards they hold now; sizes may change.
-    /// On `Err` the state is unchanged. `known_top` is clamped to the new deck length.
+    /// The face-up Prize cards are public and stay: `prizes` must end with them, in their order
+    /// (`prizes_up` is kept). On `Err` the state is unchanged. `known_top` is clamped to the new
+    /// deck length.
     pub fn set_hidden(
         &mut self,
         player: usize,
@@ -161,6 +163,13 @@ impl Game {
                 "cards differ from hand+prizes+deck: missing {missing:?}, extra {extra:?}"
             ));
         }
+        let up = p.face_up_prizes();
+        if !prizes.ends_with(up) {
+            return Err(format!(
+                "the face-up Prize cards must stay the last Prize cards: {:?}",
+                up.iter().map(|&c| &card(c).name).collect::<Vec<_>>()
+            ));
+        }
         let p = &mut self.state.players[player];
         p.hand = hand.to_vec();
         p.prizes = prizes.to_vec();
@@ -174,8 +183,8 @@ impl Game {
         self.state.forced_coins.extend(results);
     }
 
-    /// Replay: the next random picks from a hand take these cards (a card not in the hand falls
-    /// back to the seeded pick).
+    /// Replay: the next random picks from a hand or from face-down Prize cards take these cards
+    /// (a card not there falls back to the seeded pick).
     pub fn force_random_cards(&mut self, cards: &[CardId]) {
         self.state.forced_picks.extend(cards);
     }
@@ -215,12 +224,14 @@ impl Game {
     }
 
     /// Search: deals again, from `seed`, what `player` cannot see. The opponent's hand, deck and
-    /// Prize cards are shuffled together, and so are `player`'s deck and Prize cards; every zone
-    /// keeps its size. Kept where they are: `player`'s hand, the top of their deck they know
-    /// (`known_top`), and what their open decision shows (their deck in a search, the top cards
-    /// they look at, the opponent's revealed hand), so that decision keeps its legal actions.
+    /// face-down Prize cards are shuffled together, and so are `player`'s deck and face-down Prize
+    /// cards; every zone keeps its size. Kept where they are: `player`'s hand, the top of their
+    /// deck they know (`known_top`), both players' face-up Prize cards, and what their open
+    /// decision shows (their deck in a search, the top cards they look at, the opponent's revealed
+    /// hand), so that decision keeps its legal actions.
     /// The opponent's face-down card (`rules::face_down`: the Pokémon Tyme names, known only by
-    /// its name) may change places with a card of that name among their hidden cards.
+    /// its name) may change places with a card of that name among their hidden cards (never a
+    /// face-up Prize card).
     /// The game's RNG is seeded again too: the coin flips and shuffles to come are not the real
     /// ones. Not in turn 0, whose setup is face down. On `Err` the state is unchanged.
     pub fn determinize(&mut self, player: usize, seed: u64) -> Result<(), String> {
@@ -249,6 +260,9 @@ impl Game {
         // only its order changes.
         let known = (me.known_top as usize).max(top).min(me.deck.len());
         let known_top = me.deck.split_off(me.deck.len() - known);
+        // Face-up Prize cards are public: only the face-down ones are dealt again.
+        let my_up = me.prizes.split_off(me.face_down_prizes());
+        let opp_up = opp.prizes.split_off(opp.face_down_prizes());
         if search {
             redeal(&mut rng, &mut [&mut me.deck]);
         } else {
@@ -263,7 +277,8 @@ impl Game {
                 &mut [&mut opp.hand, &mut opp.deck, &mut opp.prizes],
             );
         }
-        // It may be any of the same-name cards the opponent hides, itself included.
+        // It may be any of the same-name cards the opponent hides, itself included. Their face-up
+        // Prize cards are still split off here, so they never swap.
         if let Some((_, c)) = face_down {
             let name = &card(c).name;
             let mut same: Vec<&mut CardId> = (opp.hand.iter_mut())
@@ -281,6 +296,8 @@ impl Game {
                 mem::swap(&mut frame.held[0], same[k]);
             }
         }
+        me.prizes.extend(my_up);
+        opp.prizes.extend(opp_up);
         self.rng = rng;
         self.state.forced_coins.clear();
         self.state.forced_picks.clear();

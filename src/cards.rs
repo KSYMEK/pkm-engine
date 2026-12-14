@@ -535,7 +535,11 @@ mod tests {
         assert!(is_implemented(find_basic_energy(EnergyType::Water)));
         assert!(is_implemented(find_print("MEG", "131").unwrap())); // Ultra Ball has a program
         assert!(is_implemented(find_print("JTG", "98").unwrap())); // N's Zoroark ex: Night Joker
-        assert!(!is_implemented(find_print("DRI", "172").unwrap())); // Team Rocket's Bother-Bot has none
+        // A text without a program: the card is not implemented.
+        assert!(!implemented_with(
+            card(find_print("MEG", "131").unwrap()),
+            |_, _| None
+        ));
         assert!(is_implemented(find_print("TWM", "163").unwrap())); // Secret Box has one
         // Cinderace ex: the Tera and prize rules need no program; both attacks have one (Flare
         // Strike's attack lock since the turn markers).

@@ -5,10 +5,12 @@ use std::fs;
 
 use crate::common::{play_trainer, trainer_base, water};
 use pkm_engine::actions::Action;
+use pkm_engine::cards::EnergyType;
 use pkm_engine::deck::Deck;
 use pkm_engine::game::Game;
 use pkm_engine::observe::effect_prompt;
-use pkm_engine::testing::print;
+use pkm_engine::state::InPlay;
+use pkm_engine::testing::{blank_state, energy, print};
 use rand::{RngExt, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 
@@ -134,5 +136,79 @@ fn determinize_deals_tymes_face_down_pokemon_again_for_the_guesser() {
         owner.determinize(0, seed).unwrap();
         assert_eq!(held(&owner), vec![froakie_70]);
     }
+    assert_eq!(seen, BTreeSet::from([froakie_70, froakie_60]));
+}
+
+/// Face-up Prize cards are public: a new deal keeps them where they are (and how many there are)
+/// and deals only the face-down ones.
+#[test]
+fn determinize_keeps_face_up_prizes_in_place() {
+    let water = energy(EnergyType::Water);
+    let mut s = blank_state(3, 0);
+    for (p, pl) in s.players.iter_mut().enumerate() {
+        pl.active = Some(InPlay::new(print("ASC", "20"), 0));
+        pl.hand = vec![print("SCR", "39"), water];
+        pl.deck = vec![water; 10];
+        pl.deck.push(print("TWM", "130"));
+        // One face-up card, different for each player, last.
+        let up = [print("MEG", "131"), print("JTG", "156")][p];
+        pl.prizes = vec![water, print("SSP", "76"), print("ASC", "142"), up];
+        pl.prizes_up = 1;
+    }
+    let game = Game::from_state(s, 1);
+    // Hand, deck and face-down Prize cards together.
+    let pool = |g: &Game, q: usize| {
+        let pl = &g.state.players[q];
+        let down = &pl.prizes[..pl.face_down_prizes()];
+        sorted([&pl.hand[..], &pl.deck[..], down].concat())
+    };
+    for p in 0..2 {
+        for seed in 0..20 {
+            let mut copy = game.clone();
+            copy.determinize(p, seed).unwrap();
+            for q in 0..2 {
+                let (before, after) = (&game.state.players[q], &copy.state.players[q]);
+                assert_eq!(
+                    after.face_up_prizes(),
+                    before.face_up_prizes(),
+                    "{p} {seed} {q}"
+                );
+                assert_eq!(after.prizes_up, 1);
+                assert_eq!(after.prizes.len(), before.prizes.len());
+                assert_eq!(pool(&copy, q), pool(&game, q));
+            }
+            assert_eq!(copy.state.players[p].hand, game.state.players[p].hand);
+        }
+    }
+}
+
+/// Tyme's face-down Pokémon changes places only with hidden cards: a face-up Prize card of the
+/// same name stays where it is in every new deal.
+#[test]
+fn determinize_never_swaps_tymes_pokemon_with_a_face_up_prize() {
+    let (tyme, froakie_70, froakie_60, face_up) = (
+        print("SSP", "190"),
+        print("CRI", "20"),
+        print("TWM", "56"),
+        print("SCR", "39"),
+    );
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![tyme, froakie_70];
+    s.players[0].deck = vec![water(), water(), water()];
+    s.players[0].prizes = vec![water(), froakie_60, face_up];
+    s.players[0].prizes_up = 1;
+    let mut game = Game::from_state(s, 1);
+    play_trainer(&mut game, tyme);
+    game.step(&Action::ChooseCard(froakie_70)).unwrap();
+    assert_eq!(game.decision_player(), 1);
+    let mut seen = BTreeSet::new();
+    for seed in 0..20 {
+        let mut copy = game.clone();
+        copy.determinize(1, seed).unwrap();
+        assert_eq!(copy.state.players[0].face_up_prizes(), [face_up], "{seed}");
+        assert_eq!(copy.observe(1), game.observe(1));
+        seen.insert(copy.state.effects.last().unwrap().held[0]);
+    }
+    // The face-down Froakie Prize card may take its place; the face-up one never does.
     assert_eq!(seen, BTreeSet::from([froakie_70, froakie_60]));
 }

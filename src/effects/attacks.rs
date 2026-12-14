@@ -2306,6 +2306,13 @@ pub(super) fn add_all(m: &mut Table) {
         "Look at 1 of your opponent's face-down Prize cards.",
         attack(vec![Op::AttackDamage, Op::LookOppPrize]),
     );
+    // Cresselia: Crescent Purge
+    add(
+        m,
+        "crescent_purge_turns_up_a_prize_for_eighty_more",
+        "You may turn 1 of your face-down Prize cards face up. If you do, this attack does 80 more damage. (That Prize card remains face up for the rest of the game.)",
+        attack(vec![Op::MayPrizeUpBonus(80), Op::AttackDamage]),
+    );
     // Iron Valiant: Calculation
     add(
         m,

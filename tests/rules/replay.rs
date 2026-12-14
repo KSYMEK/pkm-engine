@@ -256,3 +256,35 @@ fn recorded_opening_is_dealt_with_mulligans_and_prizes() {
         assert_eq!(game.state.cards_of(p).len(), 60);
     }
 }
+
+#[test]
+fn set_hidden_keeps_face_up_prizes() {
+    let ultra = print("MEG", "131");
+    let mut s = azumarill_duel();
+    s.players[1].hand = vec![water()];
+    s.players[1].prizes = vec![water(), ultra];
+    s.players[1].prizes_up = 1;
+    s.players[1].deck = vec![water(); 3];
+    let mut game = Game::from_state(s, 1);
+    let before = game.state.clone();
+    // The face-up Ultra Ball must stay the last Prize card.
+    assert!(
+        game.set_hidden(1, &[ultra], &[water(), water()], &[water(); 3])
+            .is_err()
+    );
+    assert!(
+        game.set_hidden(1, &[water()], &[ultra, water()], &[water(); 3])
+            .is_err()
+    );
+    assert!(
+        game.set_hidden(1, &[water(), ultra], &[], &[water(); 4])
+            .is_err()
+    );
+    assert_eq!(game.state, before);
+    // Kept last, the other zones may change.
+    game.set_hidden(1, &[], &[water(), water(), ultra], &[water(); 3])
+        .unwrap();
+    assert_eq!(game.state.players[1].face_up_prizes(), [ultra]);
+    assert_eq!(game.state.players[1].prizes_up, 1);
+    assert_eq!(game.state.players[1].prizes.len(), 3);
+}

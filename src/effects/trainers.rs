@@ -1462,6 +1462,18 @@ pub(super) fn add_all(m: &mut Table) {
             Op::PrizesToDeckAndBack,
         ]),
     );
+    // Team Rocket's Bother-Bot
+    add(
+        m,
+        "bother_bot_turns_up_a_prize_and_may_switch_it_with_a_random_hand_card",
+        "Turn 1 of your opponent's face-down Prize cards face up and choose a random card from your opponent's hand. Your opponent reveals that card. You may have your opponent switch those cards. (That Prize card remains face up for the rest of the game.)",
+        play(vec![
+            Op::Require(Cond::OppHasFaceDownPrize),
+            Op::TurnOppPrizeUp,
+            Op::RevealRandomOppHand,
+            Op::MaySwapHeldWithOppPrize,
+        ]),
+    );
     // Accompanying Flute
     add(
         m,

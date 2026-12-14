@@ -1818,3 +1818,73 @@ fn zero_to_hero_search_is_private_until_palafin_ex_is_on_the_board() {
         assert_eq!(shown, vec![token(palafin_ex)]);
     }
 }
+
+/// Team Rocket's Bother-Bot and Cresselia's Crescent Purge: the Prize card turned up, the random
+/// hand card and the switch are public; the face-down Prize cards never show.
+#[test]
+fn prize_turned_up_and_bother_bot_reveals_are_public() {
+    let (bother_bot, cresselia, ultra) =
+        (print("DRI", "172"), print("SFA", "21"), print("MEG", "131"));
+    let prizes = vec![print("SSP", "76"), print("ASC", "142"), dragapult()];
+    let (reveal, to_hand) = (EventKind::Reveal as i32 + 1, EventKind::ToHand as i32 + 1);
+    // The Reveal and ToHand rows of `viewer`, with the side as player 0 sees it.
+    let rows = |game: &Game, viewer: usize| -> Vec<[i32; 4]> {
+        let side = |s: i32| if viewer == 0 { s } else { 1 - s };
+        let events = game.observe(viewer).events;
+        let shown = events.iter().filter(|r| r[0] == reveal || r[0] == to_hand);
+        shown.map(|r| [r[0], side(r[1]), r[2], r[3]]).collect()
+    };
+    // No face-down Prize card of `player` in any event or choice of either view.
+    let hidden = |game: &Game, player: usize| {
+        let p = &game.state.players[player];
+        let down: Vec<i32> = p.prizes[..p.face_down_prizes()]
+            .iter()
+            .map(|&c| token(c))
+            .collect();
+        for viewer in 0..2 {
+            let obs = game.observe(viewer);
+            let mut seen = obs.events.iter().map(|r| r[2]).chain(obs.choices);
+            assert!(!seen.any(|t| down.contains(&t)), "viewer {viewer}");
+        }
+    };
+
+    let mut s = observe_base(3);
+    s.players[0].hand = vec![bother_bot];
+    s.players[1].prizes = prizes.clone();
+    s.players[1].hand = vec![ultra];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(bother_bot)).unwrap();
+    hidden(&game, 1);
+    let p = game.state.players[1].face_up_prizes()[0];
+    assert_eq!(
+        rows(&game, 0),
+        vec![[reveal, 1, token(p), 0], [reveal, 1, token(ultra), 0]]
+    );
+    assert_eq!(rows(&game, 1), rows(&game, 0));
+    game.step(&Action::Yes).unwrap();
+    hidden(&game, 1);
+    assert_eq!(
+        rows(&game, 0),
+        vec![
+            [reveal, 1, token(p), 0],
+            [reveal, 1, token(ultra), 0],
+            [to_hand, 1, token(p), 0]
+        ]
+    );
+    assert_eq!(rows(&game, 1), rows(&game, 0));
+
+    let mut s = observe_base(3);
+    let mut attacker = InPlay::new(cresselia, 0);
+    attacker.energy = vec![energy(EnergyType::Psychic); 3];
+    s.players[0].active = Some(attacker);
+    s.players[0].prizes = prizes;
+    // Mega Kangaskhan ex survives the hit, so no Prize card is taken.
+    s.players[1].active = Some(InPlay::new(print("MEG", "104"), 0));
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(1)).unwrap();
+    game.step(&Action::Yes).unwrap();
+    hidden(&game, 0);
+    let p = game.state.players[0].face_up_prizes()[0];
+    assert_eq!(rows(&game, 0), vec![[reveal, 0, token(p), 0]]);
+    assert_eq!(rows(&game, 1), rows(&game, 0));
+}

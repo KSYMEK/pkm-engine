@@ -111,7 +111,7 @@ fn status_cards_lists_missing_texts_per_card() {
         assert!(["attack", "ability", "rule"].contains(&fields[1]), "{line}");
     }
     assert!(lines.contains(
-        &"Team Rocket's Bother-Bot\trule\tTurn 1 of your opponent's face-down Prize cards face up and choose a random card from your opponent's hand. Your opponent reveals that card. You may have your opponent switch those cards. (That Prize card remains face up for the rest of the game.)"
+        &"Rotom ex\tability\tEach of your Pokémon that has \"Rotom\" in its name may have up to 2 Pokémon Tool cards attached. If this Ability goes away, discard Pokémon Tools from those Pokémon until only 1 remains on each."
     ));
     assert!(!lines.iter().any(|l| l.starts_with("Ultra Ball\t")));
 }

@@ -161,6 +161,11 @@ Every rule has ONE function; a new card only adds a source to it, never a second
   step 2. A bonus never gets its own check in the damage path.
 - A reaction from ANY Pokémon in play (Spiteful Swirl) adds to the same `Source::Retaliate` queue that
   `damage::react` builds (`passive::team_dark_retaliate`), so one frame and one counters event cover all holders.
+- Prize cards face up: `deck::turn_prize_up`, taken first by `knockout::take_prize`, kept by `determinize`.
+  `PlayerState::prizes_up` counts the last Prize cards that are face up (`face_up_prizes`; not observed);
+  `prizes` stays the one Prize zone, so every count of Prize cards is unchanged. `Game::set_hidden` refuses
+  new Prize cards that don't end with the face-up ones; Redeemable Ticket (`Op::PrizesToDeckAndBack`) turns
+  them all face down, and `Op::LookOppPrize` offers only the face-down ones.
 - Texts of one shape: add a template arm in `src/templates/` first (the family file of the text's
   shape, section 2; `ability_template` for Ability texts); `status --cards` prints
   `card<TAB>kind<TAB>text` for every missing text, so you can see which shapes repeat.
@@ -514,7 +519,10 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
     cards back on top of a deck, the first one chosen on top; also Deduction Kit, Ciphermaniac, Raifort, Time Manipulation).
   - Attacks: `CopyOppAnyAttack` (never offers an attack that copies an attack), `CostIfDamaged`, `LockThisAttackUntilLeaves`.
   - Bonuses with a question: `MayDiscardStadiumBonus(n)` and `MayDiscardHandForBonus(n)` (Yes / Done; not asked when there is nothing
-    to discard).
+    to discard), `MayPrizeUpBonus(n)` (Crescent Purge; not asked without a face-down Prize card).
+  - Prize cards: `TurnOppPrizeUp` (through `deck::turn_prize_up`), `RevealRandomOppHand` (a random card of their hand, public, waits
+    in `held`) and `MaySwapHeldWithOppPrize` (Yes / Done; `Yes` switches that card with their newest face-up Prize card), with
+    `Cond::OppHasFaceDownPrize` first (Team Rocket's Bother-Bot).
 - **Targets added.** `MyBenchDamaged`, `MyBenchSubtype`, `MySubtype`, `OppAnyEx`, `OppWithSpecialEnergy`, `OppCounters(n)`,
   `OppActiveBasic`. Slots come from `targets::target_slots`, counts from `conditions::counted`; both read "Basic" through
   `targets::has_subtype` (the plays-as-basic rule), so a fossil is a Basic. `OppActiveBasic` is only for `KnockOut`, which checks
@@ -613,5 +621,11 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
 - Backtrack Badge: the Confusion coin and an `AttackFlip` marker's coin are not "coins for an attack"; flipping again
   starts the op over (a bonus counts from zero); `Done` keeps the Badge for later in the turn; ops that deal damage
   between coins (`DamageFlipEach`, `DamageToFlips`) never ask.
+- Face-up Prize cards (Team Rocket's Bother-Bot, Crescent Purge) [C]: face-down Prize cards look alike, so "turn 1 of
+  … face-down Prize cards face up" turns a random one, with no decision. A face-up card is taken first, with no
+  decision (in the game the player taking it chooses; it is almost always the one they want). Redeemable Ticket puts
+  every Prize card, face-up ones too, into the deck, and the new ones are face down. Bother-Bot needs a face-down Prize
+  card of the opponent; with an empty opponent's hand it only turns one up; the hand card switched in stays face up;
+  Trainer shields (Cetitan ex, Fraxure) protect Pokémon in play, not Prize cards or the hand, so they don't stop it.
 - For a rules doubt, check the rules compendium at https://compendium.pokegym.net/ first, then ask the
   maintainers; never guess.

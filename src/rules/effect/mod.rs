@@ -7,8 +7,9 @@
 //! `MayFor`, `EndTurn`, `WinGame`). The ops live in one file per family:
 //! - `conditions.rs`: `holds`, `count` and `counted`, the questions a program asks the board.
 //! - `targets.rs`: the helpers that pick and filter target Pokémon.
-//! - `deck.rs`: searching and looking at the deck, putting cards on it, milling.
-//! - `hand.rs`: drawing, and discarding from either hand.
+//! - `deck.rs`: searching and looking at the deck, putting cards on it, milling, and Prize cards
+//!   (turning them face up, looking at them, swapping them with the deck or a hand card).
+//! - `hand.rs`: drawing, discarding from either hand, and random cards of the opponent's hand.
 //! - `attach.rs`: attaching, moving, discarding and returning Energy.
 //! - `attack_damage.rs`: attack damage, bonuses, coin flips, damage to chosen Pokémon, copying attacks
 //!   and using another card's effect as an attack's.
@@ -497,7 +498,9 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         | Op::HeldBasicsToOppBench
         | Op::HeldBackInOrder(_)
         | Op::HeldOneToHand
-        | Op::MayHeldToHand(_) => deck::options(state, f, op),
+        | Op::MayHeldToHand(_)
+        | Op::MaySwapHeldWithOppPrize
+        | Op::MayPrizeUpBonus(_) => deck::options(state, f, op),
         Op::AttachFromHand { .. }
         | Op::MayDiscardEnergyFromMine(_)
         | Op::MayDiscardEnergyMineUpTo { .. }
@@ -1069,7 +1072,8 @@ fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
         | Op::RevealTopTimes { .. }
         | Op::RevealBottomTimes { .. }
         | Op::DiscardTopBothForBonus { .. }
-        | Op::DiscardIntoDeck(_) => deck::execute(state, rng, owner, op),
+        | Op::DiscardIntoDeck(_)
+        | Op::TurnOppPrizeUp => deck::execute(state, rng, owner, op),
         Op::ShuffleHandIntoDeck(_)
         | Op::Draw(..)
         | Op::DrawPer(_)
@@ -1090,7 +1094,8 @@ fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
         | Op::HandToDeckBottomRedraw
         | Op::DiscardHandAtEnd(_)
         | Op::OppHandDiscardAll(_)
-        | Op::DiscardOtherCopy => hand::execute(state, rng, owner, op),
+        | Op::DiscardOtherCopy
+        | Op::RevealRandomOppHand => hand::execute(state, rng, owner, op),
         Op::CountersEach { .. }
         | Op::Heal { .. }
         | Op::HealEach { .. }
@@ -1580,9 +1585,11 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             | Op::HeldBackInOrder(_)
             | Op::LookTopTakeOne(_)
             | Op::MayHeldToHand(_)
-            | Op::LookOppPrize,
+            | Op::LookOppPrize
+            | Op::MaySwapHeldWithOppPrize
+            | Op::MayPrizeUpBonus(_),
             _,
-        ) => deck::apply(state, owner, source, op, action),
+        ) => deck::apply(state, rng, owner, source, op, action),
         (
             Op::Gust
             | Op::GustBasic

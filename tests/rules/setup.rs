@@ -123,8 +123,9 @@ fn illegal_action_is_rejected_without_change() {
 }
 
 #[test]
-fn deck_with_unimplemented_card_is_rejected() {
-    let bad = Deck::parse(&fs::read_to_string("tests/fixtures/ns-zoroark.txt").unwrap()).unwrap();
+fn deck_with_a_problem_is_rejected() {
+    // 5 copies of Ultra Ball.
+    let bad = Deck::parse(&fs::read_to_string("tests/fixtures/bad-deck.txt").unwrap()).unwrap();
     let (a, _) = decks();
     let err = Game::new(&bad, &a, 0).unwrap_err();
     assert!(!err.problems[0].is_empty());

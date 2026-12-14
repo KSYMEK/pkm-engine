@@ -123,6 +123,12 @@ impl Deck {
 
     /// Empty result means the deck is legal and playable.
     pub fn problems(&self) -> Vec<DeckProblem> {
+        self.problems_with(is_implemented)
+    }
+
+    /// `problems` with the "every text has a program" check passed in (tests use made-up ones:
+    /// every legal card has its programs, and a card without them must still be refused).
+    fn problems_with(&self, implemented: impl Fn(CardId) -> bool) -> Vec<DeckProblem> {
         let mut out = Vec::new();
         if self.cards.len() != 60 {
             out.push(DeckProblem::WrongSize(self.cards.len()));
@@ -158,18 +164,11 @@ impl Deck {
             out.push(DeckProblem::NoBasicPokemon);
         }
 
-        let illegal = not_legal_names(&self.cards, |id| card(id).legal);
+        let illegal = names_failing(&self.cards, |id| card(id).legal);
         if !illegal.is_empty() {
             out.push(DeckProblem::NotLegal(illegal));
         }
-
-        let mut missing: Vec<String> = Vec::new();
-        for &id in &self.cards {
-            let name = &card(id).name;
-            if !is_implemented(id) && !missing.contains(name) {
-                missing.push(name.clone());
-            }
-        }
+        let missing = names_failing(&self.cards, implemented);
         if !missing.is_empty() {
             out.push(DeckProblem::NotImplemented(missing));
         }
@@ -177,12 +176,12 @@ impl Deck {
     }
 }
 
-/// Unique names (first-seen order) of cards for which `is_legal` is false.
-fn not_legal_names(cards: &[CardId], is_legal: impl Fn(CardId) -> bool) -> Vec<String> {
+/// Unique names (first-seen order) of cards for which `passes` is false.
+fn names_failing(cards: &[CardId], passes: impl Fn(CardId) -> bool) -> Vec<String> {
     let mut names: Vec<String> = Vec::new();
     for &id in cards {
         let name = &card(id).name;
-        if !is_legal(id) && !names.contains(name) {
+        if !passes(id) && !names.contains(name) {
             names.push(name.clone());
         }
     }
@@ -279,17 +278,13 @@ Total Cards: 60
     }
 
     #[test]
-    fn limitless_list_parses_and_reports_missing_cards() {
+    fn limitless_list_parses_and_is_playable() {
         let deck =
             Deck::parse(&fs::read_to_string("tests/fixtures/ns-zoroark.txt").unwrap()).unwrap();
         assert_eq!(deck.cards.len(), 60);
         let dark = find_basic_energy(EnergyType::Darkness);
         assert_eq!(deck.cards.iter().filter(|&&c| c == dark).count(), 8); // "Darkness Energy MEE 15" via name fallback
-        let problems = deck.problems();
-        assert!(matches!(&problems[..], [DeckProblem::NotImplemented(names)]
-                if names.contains(&"Team Rocket's Bother-Bot".to_string())
-                    && !names.contains(&"N's Zoroark ex".to_string())
-                    && !names.contains(&"Secret Box".to_string())));
+        assert_eq!(deck.problems(), vec![]);
     }
 
     #[test]
@@ -297,10 +292,23 @@ Total Cards: 60
         let charmander = find_print("ASC", "20").unwrap();
         let ids = vec![charmander; 2];
         assert_eq!(
-            not_legal_names(&ids, |_| false),
+            names_failing(&ids, |_| false),
             vec!["Charmander".to_string()]
         );
-        assert!(not_legal_names(&ids, |_| true).is_empty());
+        assert!(names_failing(&ids, |_| true).is_empty());
+    }
+
+    /// Rule 6: a deck with a card that has no program for every text is refused, with the names
+    /// of those cards (here a made-up check says Charmander has none).
+    #[test]
+    fn unimplemented_cards_are_reported_by_name() {
+        let deck = Deck::parse(&fs::read_to_string("decks/vanilla-fire.txt").unwrap()).unwrap();
+        let charmander = find_print("ASC", "20").unwrap();
+        assert_eq!(
+            deck.problems_with(|c| c != charmander),
+            vec![DeckProblem::NotImplemented(vec!["Charmander".to_string()])]
+        );
+        assert!(deck.problems_with(|_| true).is_empty());
     }
 
     #[test]

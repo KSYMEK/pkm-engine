@@ -345,7 +345,9 @@ fn discard_knocked_out(
     kept
 }
 
-/// The one path for taking a Prize card: the last one goes into the hand (no event).
+/// The one path for taking a Prize card: the last one goes into the hand, so a face-up one
+/// (`PlayerState::face_up_prizes`) comes first, with a public ToHand (no event for a face-down one).
+// ponytail: face-up Prize cards are taken first, no choice; a decision in take_prizes if it matters
 pub(crate) fn take_prize(state: &mut State, player: usize) {
     let p = &mut state.players[player];
     let prize = p
@@ -353,6 +355,13 @@ pub(crate) fn take_prize(state: &mut State, player: usize) {
         .pop()
         .expect("a player with no Prize cards has won");
     p.hand.push(prize);
+    if p.prizes_up > 0 {
+        p.prizes_up -= 1;
+        push_event(
+            state,
+            public_event(EventKind::ToHand, player, Some(prize), 0),
+        );
+    }
     state.prizes_taken_this_turn[player] += 1;
 }
 

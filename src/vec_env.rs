@@ -562,7 +562,7 @@ mod tests {
             deck("decks/vanilla-fire.txt"),
             deck("decks/vanilla-water.txt"),
         );
-        let bad = deck("tests/fixtures/ns-zoroark.txt");
+        let bad = deck("tests/fixtures/bad-deck.txt");
         let pairs = vec![(fire, water.clone()), (bad, water)];
         assert!(VecEnv::new(pairs, 1, 1, Opponent::SelfPlay, true).is_err());
     }
@@ -592,7 +592,7 @@ mod tests {
         let mut b = VecEnv::new(pair(), 2, 1, Opponent::SelfPlay, true).unwrap();
         let (mut ba, mut bb) = (a.reset(), b.reset());
         assert_eq!(ba, bb);
-        let bad = vec![(deck("tests/fixtures/ns-zoroark.txt"), water)];
+        let bad = vec![(deck("tests/fixtures/bad-deck.txt"), water)];
         assert!(a.set_decks(bad).is_err());
         for _ in 0..300 {
             let actions = first_legal(&ba, 2);

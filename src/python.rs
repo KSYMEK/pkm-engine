@@ -268,7 +268,7 @@ impl PyGame {
         self.game.force_coins(&results);
     }
 
-    /// Replay: the next random picks from a hand take these cards.
+    /// Replay: the next random picks from a hand or from face-down Prize cards take these cards.
     fn force_random_cards(&mut self, cards: Vec<i64>) -> PyResult<()> {
         self.game.force_random_cards(&card_ids(&cards)?);
         Ok(())

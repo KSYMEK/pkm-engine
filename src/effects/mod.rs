@@ -524,6 +524,9 @@ pub enum Cond {
     HeadsBetween(u8, u8),
     /// One of the opponent's Pokémon in play is evolved (Archeops's Ancient Wing).
     OppHasEvolved,
+    /// The opponent has a face-down Prize card (`PlayerState::face_down_prizes`; Team Rocket's
+    /// Bother-Bot).
+    OppHasFaceDownPrize,
 }
 
 /// Where found cards go. `Held` keeps them in the effect frame for a later operation.
@@ -1532,6 +1535,21 @@ pub enum Op {
         n: u8,
         filter: Filter,
     },
+    /// No choice: a random face-down Prize card of the opponent turns face up, a public Reveal
+    /// (`deck::turn_prize_up`; nothing when none is face down; Team Rocket's Bother-Bot).
+    TurnOppPrizeUp,
+    /// No choice: a random card of the opponent's hand is revealed (public) and waits in `held`;
+    /// nothing for an empty hand (Team Rocket's Bother-Bot).
+    RevealRandomOppHand,
+    /// Choice (`PromptKind::UseAbility`, Yes / Done), asked only while `held` has the card
+    /// `RevealRandomOppHand` took: `Yes` puts the opponent's newest face-up Prize card into their
+    /// hand (a public ToHand) and the held card face up in its place; `Done` puts the held card
+    /// back into their hand. `held` is empty after it (Team Rocket's Bother-Bot).
+    MaySwapHeldWithOppPrize,
+    /// Bonus op, choice (`PromptKind::UseAbility`, Yes / Done): `Yes` turns a random face-down
+    /// Prize card of the owner face up (`deck::turn_prize_up`) and adds this much damage. No
+    /// face-down Prize card: nothing is asked (Cresselia's Crescent Purge).
+    MayPrizeUpBonus(u16),
 }
 
 /// What an effect decision asks for (`decision[2]` = kind + 1, see docs/interface.md). The order
@@ -1657,7 +1675,9 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         Op::MayDiscardStadium
         | Op::MayHeldToHand(_)
         | Op::MayDiscardStadiumBonus(_)
-        | Op::MayDiscardHandForBonus(_) => PromptKind::UseAbility,
+        | Op::MayDiscardHandForBonus(_)
+        | Op::MaySwapHeldWithOppPrize
+        | Op::MayPrizeUpBonus(_) => PromptKind::UseAbility,
         Op::OppDiscards(_) | Op::OppDiscardsDownTo(_) => PromptKind::OppDiscardsFromHand,
         Op::DiscardDownTo(_) => PromptKind::DiscardFromHand,
         Op::FromOppHand { .. } | Op::UseOppSupporter => PromptKind::ChooseFromOppHand,
@@ -1866,7 +1886,9 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         | Op::FlipBonusByHeads { .. }
         | Op::FlipAfter(_)
         | Op::FlipAfterPer(_)
-        | Op::RevealBottomTimes { .. } => return None,
+        | Op::RevealBottomTimes { .. }
+        | Op::TurnOppPrizeUp
+        | Op::RevealRandomOppHand => return None,
     };
     Some(kind)
 }
@@ -2822,6 +2844,7 @@ mod tests {
                 | Op::TimesToBonus(_)
                 | Op::MayDiscardStadiumBonus(_)
                 | Op::MayDiscardHandForBonus(_)
+                | Op::MayPrizeUpBonus(_)
                 | Op::FlipCoins { .. }
                 | Op::FlipCoinsTimes(_)
                 | Op::FlipUntilTailsTimes

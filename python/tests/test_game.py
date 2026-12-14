@@ -102,7 +102,7 @@ def test_illegal_action_raises_and_keeps_state():
 
 def test_bad_deck_message():
     with pytest.raises(ValueError, match="deck A"):
-        pkm_engine.Game(open("tests/fixtures/ns-zoroark.txt", encoding="utf-8").read(), WATER)
+        pkm_engine.Game(open("tests/fixtures/bad-deck.txt", encoding="utf-8").read(), WATER)
 
 
 def test_clone_is_independent():

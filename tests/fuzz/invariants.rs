@@ -30,6 +30,12 @@ pub fn check_invariants(game: &Game, decks: &[Vec<CardId>; 2]) {
         assert_eq!(&got, expected, "card conservation, player {p}");
         let bench = s.players[p].bench.len();
         assert!(bench <= MAX_BENCH_SLOTS);
+        // The face-up Prize cards are the last ones: never more than there are.
+        let pl = &s.players[p];
+        assert!(
+            pl.prizes_up as usize <= pl.prizes.len(),
+            "face-up Prize cards, player {p}"
+        );
         // Only an open effect (Bench-filling Abilities) or a pending discard may exceed the limit.
         if s.effects.is_empty() && s.pending.is_empty() && !game.is_over() {
             assert!(

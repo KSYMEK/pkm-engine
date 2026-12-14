@@ -583,11 +583,15 @@ fn metronome_copies_opponent_attack() {
     );
     assert_eq!(game.state.turn, 4);
 
-    // Cresselia SFA 21: Crescent Purge has no program, so only Healing Pirouette is offered.
+    // Cresselia SFA 21: both attacks have a program, so both are offered (an attack without one
+    // never is: `copyable_with` in src/rules/effect/attack_damage.rs).
     let cresselia = print("SFA", "21");
     let mut game = Game::from_state(setup(attacker(), InPlay::new(cresselia, 0)), 1);
     game.step(&Action::Attack(0)).unwrap();
-    assert_eq!(game.legal_actions(), vec![Action::Attack(0)]);
+    assert_eq!(
+        game.legal_actions(),
+        vec![Action::Attack(0), Action::Attack(1)]
+    );
     game.step(&Action::Attack(0)).unwrap();
     assert!(logged(&game, EventKind::Damage).is_empty());
     assert_eq!(
