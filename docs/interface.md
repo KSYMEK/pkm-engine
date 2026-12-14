@@ -20,9 +20,12 @@ It describes encoding version 7 (`pkm_engine.ENCODING_VERSION == 7`).
 - Python exposes `ENCODING_VERSION` (7), `ACTION_SPACE_SIZE` (1951) and `NUM_CARD_TOKENS`.
 - Version 6 added the keys `deck_top` and `deck_top_2` at the end; no other key changed shape.
 - Version 7 added the key `prizes` at the end, index 4 of `pokemon` (the second Tool), columns
-  29–33 of `pokemon_feats` and 25–28 of `global`, and `Marker` values 10–12. Columns 19, 21, 22,
-  25, 27 and 28 of `pokemon_feats` keep their meaning but show more effects (below). Everything
-  else is where it was, so the action space, the events and the decision kinds did not change.
+  29–33 of `pokemon_feats` and 25–28 of `global`, and `Marker` values 10–12. Columns 19, 21, 22
+  and 25 of `pokemon_feats` show more effects (below); column 27 counts coins (it can be 2); and
+  column 28 lost the markers that now have a column of their own. So six kinds that had the
+  `Marker` value 9 now take the value of their column: `TakesLessFrom` 3; `SafeFromEx`,
+  `PreventDamageFromBasicNonColorless`, `PreventDamageFromBurned` and `TeamPreventFrom` 6;
+  `AttackFlipBoth` 8. The action space, the event kinds and the decision kinds did not change.
 - Every card has a stable `id` in `data/cards.json`. The file only grows: `scripts/fetch_cards.py`
   keeps the id of every card it already knows (matched by its gameplay fields), numbers new cards
   after the old ones (by release date, set and number), and keeps cards that left the format with
@@ -67,7 +70,7 @@ with a leading batch dimension. Values are raw (HP in points); scaling them is u
 | 10–17 | attached Energy by type: Grass, Fire, Water, Lightning, Psychic, Fighting, Darkness, Metal. These count Energy units, not cards: a unit that can pay several types counts in each of their columns (Legacy Energy adds 1 to every column, Team Rocket's Energy adds 2 Psychic and 2 Darkness, a Basic Grass Energy under Meganium's Wild Growth adds 2). Dragon and Colorless have no column. |
 | 18 | an Ability of this Pokémon was used this turn (always 0 in turn 0) |
 | 19–31 | turn markers and lasting team effects, [table below](#turn-markers) |
-| 32 | Poison: the damage counters it gets at the next Pokémon Checkup (1, or what an effect set: "put 8 damage counters instead of 1"); 0 when it is not Poisoned |
+| 32 | Poison: the damage counters Poison itself puts on it at the next Pokémon Checkup (1, or what an effect set: "put 8 damage counters instead of 1"); 0 when it is not Poisoned. Checkup extras for a Poisoned Pokémon (Pecharunt ex, Perilous Jungle) are not included |
 | 33 | Confusion: the damage counters it gets when its attack flips tails (3, or what an effect set); 0 when it is not Confused |
 
 ### Turn markers
@@ -76,9 +79,11 @@ Columns 19–31 of `pokemon_feats`. Both players see a marker from the moment it
 expires, also when it only takes effect in the next turn. A marker goes away when its Pokémon
 leaves the Active Spot or evolves. The value of a `Marker` event is the column minus 19 (0–12).
 
-Some columns also show an effect on a player's whole team that lasts into a later turn. It is
-not a marker (no `Marker` event): it shows on each Pokémon it covers, new ones too, from when it
-is set until its turn ends.
+Some columns also show an effect on a player's whole team that lasts into a later turn: it shows
+on each Pokémon it covers, new ones too, from when it is set until its turn ends. Most of these
+effects are not markers and have no `Marker` event (the team locks of columns 19 and 21, the team
+cuts of column 22). C.O.D.E.: Protect is a marker on the Active Pokémon (a `Marker` event for that
+Pokémon), and column 25 shows it on every Pokémon of that team it covers.
 
 | Column | Marker | Value |
 |---|---|---|

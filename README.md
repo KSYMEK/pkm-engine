@@ -113,8 +113,9 @@ for _ in range(200):
 ```
 
 The observation, the 1951 actions, rewards, self-play (`opponent="self"`) and seeding are specified
-in [`docs/interface.md`](docs/interface.md). The encoding is version 7 (`pkm_engine.ENCODING_VERSION`):
-it shows face-up Prize cards, a second Pokémon Tool and the lasting effects on a Pokémon or a player. With 1024 games and random legal actions
+in [`docs/interface.md`](docs/interface.md). The encoding is version 7
+(`pkm_engine.ENCODING_VERSION`): it shows face-up Prize cards, a second Pokémon Tool and the lasting
+effects on a Pokémon or a player. With 1024 games and random legal actions
 (`uv run --no-sync python python/bench_vecenv.py`) the environment runs at about 650,000 steps per
 second on the machine above. `cargo run --release --example bench_vecenv -- [envs] [steps]
 [deck_a deck_b]` measures the Rust side alone and prints a checksum of every batch, so a speed-up

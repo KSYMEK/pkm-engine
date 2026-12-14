@@ -154,7 +154,7 @@ Soft but small radii. Cards scale their radius with their height (5.5% outer, 3.
 
 ### Cards
 - Sleeve-coloured frame around the art; backs show a faint 135-degree hatch and an inset hairline frame; empty slots are debossed with a hairline border.
-- Evolved Pokemon show darker sleeve edges peeking behind. Attached Energy fan over the bottom-left, the Tool over the bottom-right.
+- Evolved Pokemon show darker sleeve edges peeking behind. Attached Energy fan over the bottom-left, the Tools over the bottom-right.
 
 ### Counters
 - HP chip: 4px radius, hairline border, translucent dark fill, current/max in tabular numerals with a 1px bar underline. Damage chip: pill in damage red. Energy count and pick count: dark pill with hairline. Numbers that changed play a 240ms drop-in.

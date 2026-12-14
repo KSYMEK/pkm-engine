@@ -1226,8 +1226,8 @@ pub enum Op {
     },
     /// No choice: during the opponent's next turn, each Trainer card they try to play from their
     /// hand (an Item, a Supporter, a Stadium, a Tool, a fossil) first costs a coin; tails, it is
-    /// discarded instead of used (`State::trainer_coin_turn`, `turn::trainer_coin_stops`; not
-    /// observed) (Seismitoad's Quaking Fist).
+    /// discarded instead of used (`State::trainer_coin_turn`, `turn::trainer_coin_stops`; `global`
+    /// 28) (Seismitoad's Quaking Fist).
     TrainerCoinNextTurn,
     /// Draw `n` cards. If any were drawn and a Stadium with `stadium` in its name is in play, the
     /// played Trainer card goes from the discard pile back to the hand (`to_deck` false) or into

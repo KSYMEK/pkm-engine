@@ -58,10 +58,11 @@ Success means:
 - **Card art:** comes from external image URLs (`images.pokemontcg.io`, `images.scrydex.com`). An
   offline fallback tile shows name, HP and type.
 - **Hidden information:** the opponent's hand is shown as card backs with a count. Prizes are shown
-  as counts and the deck as a count. Private events are hidden from the other player.
+  as counts, and a Prize card turned face up shows face up. The deck is shown as a count. Private
+  events are hidden from the other player.
 - **Engine limits:** a Bench holds up to 8 Pokémon. Each Pokémon can show attached Energy (Basic
-  and Special), a Tool, Special Conditions, damage, an evolution stack and markers. One Stadium can
-  be in play.
+  and Special), a Tool (two on a Rotom with Multi Adapter), Special Conditions, damage, an evolution
+  stack and markers. One Stadium can be in play.
 
 ## Brand Commitments
 - **Name:** "pkm-engine" (lowercase).

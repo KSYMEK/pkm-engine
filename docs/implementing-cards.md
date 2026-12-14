@@ -140,8 +140,9 @@ Every rule has ONE function; a new card only adds a source to it, never a second
   Resistance, then the defender's markers and shields). To your own Pokémon: `damage::deal_own_damage`.
 - Healing: `effect::heal`. Special Conditions: `effect::inflict`. A turn marker: `marker::place`
   (a new kind goes at the END of `MarkerKind`; add its column in `marker::column`: the existing
-  column with the same meaning, else column 28, "other markers", value 9. A new column changes the
-  observation and raises `ENCODING_VERSION`). A lasting effect on a whole team (`State` entries such
+  column with the same meaning, else column 28, "other markers", value 9. For a column that holds
+  an amount (22–24, 29–31), also add its arm to the value match in `observe::fill_pokemon`, or it
+  shows 1. A new column changes the observation and raises `ENCODING_VERSION`). A lasting effect on a whole team (`State` entries such
   as `team_takes_less`) shows the same way, in the column with its meaning, in `observe::fill_pokemon`.
 - Does an Ability work: `passive::abilities_on`. HP: `passive::max_hp` / `knocked_out` (a new HP
   source such as Hero's Cape or Gravity Mountain goes into `max_hp`). Bench size: `passive::bench_limit`.

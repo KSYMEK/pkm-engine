@@ -395,7 +395,7 @@ pub enum EventKind {
     /// Damage healed; player = the Pokémon's owner, card = the Pokémon, value = HP healed (> 0).
     Heal,
     /// A turn marker; player = the Pokémon's owner, card = the Pokémon, value = its kind
-    /// (`marker::column`, 0-9).
+    /// (`marker::column`, 0-12).
     Marker,
 }
 
