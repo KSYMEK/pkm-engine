@@ -2179,6 +2179,45 @@ pub enum Passive {
     /// Ability: when the opponent's Active Pokémon moves to the Bench during their turn, their new
     /// Active Pokémon is Burned (`turn::after_swap`; Magcargo).
     OppNewActiveBurned,
+    /// Ability: all of the owner's Pokémon in play get +n HP, once however many holders (Ludicolo's
+    /// Vibrant Dance; `passive::max_hp`).
+    TeamHpPlus(u16),
+    /// Ability: the owner's Pokémon with a unit of the type attached take `n` less attack damage,
+    /// after Weakness and Resistance; per working holder, or once with `stacks` false (Klinklang's
+    /// Gear Coating, Aurorus's Tundra Wall; `passive::damage_taken`).
+    TeamTakesLessWithEnergy(EnergyType, u16, bool),
+    /// Ability, only while Active: attacks of the opponent's Basic Pokémon cost `n` Colorless more
+    /// (Antique Root Fossil; `passive::attack_cost`).
+    OppBasicAttacksCostMore(u8),
+    /// Ability, only while Active: an Energy card its owner attaches from their hand heals `n`
+    /// damage from that Pokémon (Magearna's Auto Heal; `effect::attach_from_hand`).
+    HealOnHandAttach(u16),
+    /// Ability, only while Active: the effects of the opponent's Supporter cards do nothing to the
+    /// owner's Pokémon (Rhyperior's Wide Wall; `passive::trainer_effects_prevented`).
+    SupporterEffectsPrevented,
+    /// Ability, only while Active: when the opponent's Active moves to the Bench during their turn,
+    /// the new Active is Confused (Mismagius ex's Swirling Prose; `effect::active_benched`).
+    ConfuseOppNewActive,
+    /// Ability, only while Active: the opponent can't play cards from their hand that pass the
+    /// filter, except cards whose name starts with the text (Tyranitar: Items, Copperajah:
+    /// Stadiums, Team Rocket's Arbok: Pokémon with an Ability except Team Rocket's;
+    /// `passive::hand_locked`).
+    OppNoPlay {
+        filter: Filter,
+        except: Option<&'static str>,
+    },
+    /// Ability, only while Benched: Benched Stage 2 Pokémon of both players have no Abilities
+    /// (Gastrodon's Sticky Bind; `passive::abilities_on`).
+    BenchStage2NoAbilities,
+    /// Ability, only while Benched: the owner's Pokémon whose name starts with the text take `n`
+    /// less attack damage, once however many holders (Steven's Carbink; `passive::damage_taken`).
+    BenchTeamTakesLessNamed(&'static str, u16),
+    /// Ability, only while Benched: no attack damage reaches the owner's Pokémon from an attacker
+    /// with `n` or fewer units of Energy attached (Bastiodon; `passive::damage_taken`).
+    BenchPreventsDamageFromFewEnergy(u16),
+    /// Ability: this Pokémon's attacks cost Colorless less for each of the opponent's Benched
+    /// Pokémon (Incineroar ex; `passive::attack_cost`).
+    ColorlessLessPerOppBench,
 }
 
 #[derive(Debug)]

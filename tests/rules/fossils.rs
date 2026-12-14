@@ -252,3 +252,58 @@ fn fossil_quarry_puts_fossils_on_the_bench_as_basics() {
     assert_eq!(max_hp(&game.state, &bench[1]), 60);
     assert_eq!(logged(&game, EventKind::Bench).len(), 2);
 }
+
+/// Antique Root Fossil SCR 130: Primal Root.
+fn root() -> CardId {
+    print("SCR", "130")
+}
+
+#[test]
+fn root_fossil_makes_opponent_basic_attacks_cost_more() {
+    // Player 0 attacks with `attacker`; player 1 has `active` and `bench`.
+    let can_attack = |attacker: InPlay, active: InPlay, bench: Vec<InPlay>| {
+        let mut s = setup(attacker, active);
+        s.players[1].bench = bench;
+        Game::from_state(s, 1)
+            .legal_actions()
+            .contains(&Action::Attack(0))
+    };
+    let fossil = || InPlay::new(root(), 0);
+    let froakie_mon = || InPlay::new(froakie(), 0);
+    // Fire Claws costs 2 Energy: with the fossil Active it costs a Colorless more.
+    assert!(can_attack(
+        with_energy(charmander(), &[Fire; 2]),
+        froakie_mon(),
+        vec![]
+    ));
+    assert!(!can_attack(
+        with_energy(charmander(), &[Fire; 2]),
+        fossil(),
+        vec![]
+    ));
+    assert!(can_attack(
+        with_energy(charmander(), &[Fire; 3]),
+        fossil(),
+        vec![]
+    ));
+    // On the Bench it does nothing.
+    assert!(can_attack(
+        with_energy(charmander(), &[Fire; 2]),
+        froakie_mon(),
+        vec![fossil()]
+    ));
+    // An Evolution (Dragapult ex) is not a Basic Pokémon: no extra cost.
+    assert!(can_attack(
+        with_energy(dragapult(), &[Water]),
+        fossil(),
+        vec![]
+    ));
+    // Its Ability off (Watchtower: Colorless Pokémon have no Abilities): no extra cost.
+    let mut s = setup(with_energy(charmander(), &[Fire; 2]), fossil());
+    s.stadium = Some((print("DRI", "180"), 1));
+    assert!(
+        Game::from_state(s, 1)
+            .legal_actions()
+            .contains(&Action::Attack(0))
+    );
+}

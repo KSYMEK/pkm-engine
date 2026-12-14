@@ -39,6 +39,8 @@ struct CardPassives {
     fossil_hp: Option<u16>,
     /// Has Midnight Fluttering (`OppActiveNoAbilities`).
     flutter: bool,
+    /// A Stage 2 Pokémon: Sticky Bind turns its Abilities off on the Bench.
+    stage2: bool,
 }
 
 /// Built once from the card data and the effect table (indexed by `CardId`), so the hooks do no
@@ -60,6 +62,7 @@ static PASSIVES: LazyLock<Vec<CardPassives>> = LazyLock::new(|| {
                 ex_not_future: c.has_subtype("ex") && !c.has_subtype("Future"),
                 suppressor: passives.contains(&Passive::RuleBoxNoAbilities),
                 flutter: passives.contains(&Passive::OppActiveNoAbilities),
+                stage2: c.stage() == Some(Stage::Stage2),
                 fossil_hp: match rule_effect(c.id).map(|e| e.trigger) {
                     Some(Trigger::Passive(Passive::PlayAsBasic(hp))) => Some(hp),
                     _ => None,
@@ -191,13 +194,53 @@ pub(crate) fn rainbow_dna(state: &State, player: usize, slot: Slot, c: CardId) -
         })
 }
 
-/// Can `player` not play the card `c` from their hand: an Item (an Antique fossil too) or a
-/// Pokémon Tool while the opponent's Active has a working Oceanic Curse. The one gate:
-/// `turn::can_play_trainer`, the fossil's `PlayBasic` and `AttachTool` ask it.
+/// Can `player` not play the card `c` from their hand, by a working Ability of the opponent's
+/// Active: Oceanic Curse (an Item, a fossil too, or a Pokémon Tool), or an `OppNoPlay` Ability
+/// (Tyranitar: Items, Copperajah: Stadiums, Team Rocket's Arbok: Pokémon with an Ability, except
+/// Team Rocket's). The one gate: `turn::can_play_trainer`, `PlayBasic`, `Evolve`, `AttachTool` and
+/// Rare Candy ask it.
 pub(crate) fn hand_locked(state: &State, player: usize, c: CardId) -> bool {
+    let opp = 1 - player;
+    let Some(active) = &state.players[opp].active else {
+        return false;
+    };
+    if passives(active).is_empty() || !abilities_on(state, opp, Slot::Active) {
+        return false;
+    }
     let d = card(c);
-    (d.has_subtype("Item") || d.has_subtype("Pokémon Tool"))
-        && has_passive(state, 1 - player, Slot::Active, Passive::OppNoItemsOrTools)
+    passives(active).iter().any(|&p| match p {
+        Passive::OppNoItemsOrTools => d.has_subtype("Item") || d.has_subtype("Pokémon Tool"),
+        Passive::OppNoPlay { filter, except } => {
+            fits(filter, c) && except.is_none_or(|prefix| !d.name.starts_with(prefix))
+        }
+        _ => false,
+    })
+}
+
+/// Magearna's Auto Heal: how much damage an Energy card that `player` attaches from their hand
+/// heals from the Pokémon it goes to, from their working Active Pokémon.
+pub(crate) fn hand_attach_heal(state: &State, player: usize) -> u16 {
+    let Some(active) = &state.players[player].active else {
+        return 0;
+    };
+    if !abilities_on(state, player, Slot::Active) {
+        return 0;
+    }
+    passives(active)
+        .iter()
+        .map(|p| match p {
+            Passive::HealOnHandAttach(n) => *n,
+            _ => 0,
+        })
+        .sum()
+}
+
+/// The Active Pokémon (if any) and the Bench slots of `owner`.
+fn slots_of(state: &State, owner: usize) -> Vec<Slot> {
+    let pl = &state.players[owner];
+    let active = pl.active.as_ref().map(|_| Slot::Active);
+    let bench = (0..pl.bench.len()).map(|i| Slot::Bench(i as u8));
+    active.into_iter().chain(bench).collect()
 }
 
 /// The turn limit of evolving: not in a player's first turn (turns 1 and 2), unless `mon` has a
@@ -403,6 +446,19 @@ pub(crate) fn abilities_on(state: &State, owner: usize, slot: Slot) -> bool {
         && abilities_on(state, 1 - owner, Slot::Active)
     {
         return false;
+    }
+    // Sticky Bind: a Benched Stage 2 has no Abilities while a working holder is on either Bench.
+    // The holder is a Stage 1, so the recursion ends.
+    if me.stage2 && matches!(slot, Slot::Bench(_)) {
+        for p in 0..2 {
+            for (i, holder) in state.players[p].bench.iter().enumerate() {
+                if passives(holder).contains(&Passive::BenchStage2NoAbilities)
+                    && abilities_on(state, p, Slot::Bench(i as u8))
+                {
+                    return false;
+                }
+            }
+        }
     }
     if me.ex_not_future {
         for p in 0..2 {
@@ -718,6 +774,9 @@ pub fn max_hp(state: &State, mon: &InPlay) -> u16 {
             }
         }
     }
+    if let Some((owner, _)) = locate(state, mon) {
+        hp += team_hp_plus(state, owner);
+    }
     if !state.absent.type_hp_energy {
         for p in energy_passives(mon) {
             if let Passive::TypeExtraHp(t, n) = p
@@ -743,6 +802,21 @@ pub fn max_hp(state: &State, mon: &InPlay) -> u16 {
         hp += n;
     }
     hp
+}
+
+/// Vibrant Dance: the HP every Pokémon of `owner` gets, once however many working holders.
+fn team_hp_plus(state: &State, owner: usize) -> u16 {
+    for at in slots_of(state, owner) {
+        let holder = state.players[owner].slot(at).expect("in play");
+        for &p in passives(holder) {
+            if let Passive::TeamHpPlus(n) = p
+                && abilities_on(state, owner, at)
+            {
+                return n;
+            }
+        }
+    }
+    0
 }
 
 /// Its damage reached its HP. No Pokémon in play has 0 HP (fossils have 60, a Stage 2 under
@@ -845,7 +919,7 @@ pub(crate) fn bench_counters_blocked(state: &State, by: usize, player: usize, sl
 /// Stadium, its Tool (a Berry, only while damage is still dealt), and last its Harden marker (on
 /// the final damage).
 /// Reductions add up, any prevention gives 0 (then no Berry is used up). Returns the damage and
-/// whether the Tool was used up. Allocates nothing.
+/// whether the Tool was used up. Allocates only for a "doesn't stack" Ability (Aurorus).
 pub(crate) fn damage_taken(
     state: &State,
     attacker: usize,
@@ -937,6 +1011,37 @@ pub(crate) fn damage_taken(
             }
         }
     }
+    // Klinklang (per working holder) and Aurorus (once): the target has an Energy of the type.
+    let mut once: Vec<Passive> = Vec::new();
+    for at in slots_of(state, player) {
+        let holder = pl.slot(at).expect("in play");
+        for &p in passives(holder) {
+            if let Passive::TeamTakesLessWithEnergy(t, n, stacks) = p
+                && abilities_on(state, player, at)
+                && energy::count(state, player, target, Filter::EnergyOfType(t)) > 0
+                && (stacks || !once.contains(&p))
+            {
+                once.push(p);
+                d = d.saturating_sub(n);
+            }
+        }
+    }
+    // Stone Palace: once, whatever the number of working Benched holders.
+    let palace = slots_of(state, player)
+        .into_iter()
+        .filter(|at| matches!(at, Slot::Bench(_)))
+        .find_map(|at| {
+            let holder = pl.slot(at)?;
+            passives(holder).iter().find_map(|&p| match p {
+                Passive::BenchTeamTakesLessNamed(prefix, n)
+                    if target.top().name.starts_with(prefix) && abilities_on(state, player, at) =>
+                {
+                    Some(n)
+                }
+                _ => None,
+            })
+        });
+    d = d.saturating_sub(palace.unwrap_or(0));
     // Curly Wall: once, whatever the number of working holders with another copy in play.
     if plays_as_basic(target) && types(target).contains(&EnergyType::Colorless) {
         let wall = pl
@@ -974,6 +1079,9 @@ pub(crate) fn damage_taken(
         if turn == state.turn && fits_mon(f, target) {
             d = d.saturating_sub(n);
         }
+    }
+    if bulwark_stops(state, attacker, player) {
+        return (0, false);
     }
     if matches!(slot, Slot::Bench(_))
         && (bench_safe(state, player, slot)
@@ -1065,7 +1173,8 @@ pub(crate) fn effects_prevented(
 
 /// Do the working Abilities of the Pokémon at (`player`, `slot`) stop the effects of a Supporter
 /// (or an Item when `item`) the opponent plays from their hand? Cetitan ex, Fraxure, Antique
-/// Sail Fossil.
+/// Sail Fossil; for a Supporter also Rhyperior's Wide Wall on `player`'s Active, which covers
+/// every Pokémon of `player`.
 pub(crate) fn trainer_effects_prevented(
     state: &State,
     player: usize,
@@ -1073,6 +1182,16 @@ pub(crate) fn trainer_effects_prevented(
     supporter: bool,
     item: bool,
 ) -> bool {
+    if supporter
+        && has_passive(
+            state,
+            player,
+            Slot::Active,
+            Passive::SupporterEffectsPrevented,
+        )
+    {
+        return true;
+    }
     let Some(mon) = state.players[player].slot(slot) else {
         return false;
     };
@@ -1101,6 +1220,27 @@ pub(crate) fn evolve_counters(state: &State, player: usize) -> u16 {
         }
     }
     n
+}
+
+/// Bastiodon's Ancient Bulwark: does a working Benched holder of `player` stop the damage of an
+/// attack of player `attacker`'s Active that has few enough units of Energy attached?
+fn bulwark_stops(state: &State, attacker: usize, player: usize) -> bool {
+    let Some(atk) = &state.players[attacker].active else {
+        return false;
+    };
+    slots_of(state, player)
+        .into_iter()
+        .filter(|at| matches!(at, Slot::Bench(_)))
+        .any(|at| {
+            let holder = state.players[player].slot(at).expect("in play");
+            passives(holder).iter().any(|&p| match p {
+                Passive::BenchPreventsDamageFromFewEnergy(n) => {
+                    energy::count(state, attacker, atk, Filter::Energy) <= n
+                        && abilities_on(state, player, at)
+                }
+                _ => false,
+            })
+        })
 }
 
 /// Spiteful Swirl: how many damage counters the working `TeamDarkRetaliate` Abilities of
@@ -1416,6 +1556,18 @@ pub(crate) fn attack_cost(
             cost.to_mut().extend((0..n).map(|_| EnergyType::Colorless));
         }
     }
+    // Antique Root Fossil in the opponent's Active Spot: a Basic Pokémon pays more.
+    let opp = 1 - player;
+    if plays_as_basic(attacker)
+        && let Some(theirs) = &state.players[opp].active
+        && abilities_on(state, opp, Slot::Active)
+    {
+        for &p in passives(theirs) {
+            if let Passive::OppBasicAttacksCostMore(n) = p {
+                cost.to_mut().extend((0..n).map(|_| EnergyType::Colorless));
+            }
+        }
+    }
     // Nighttime Mine first, so that the Colorless it adds can be ignored too.
     if let Some(Passive::TeraAttacksCostMore(n)) = stadium_passive(state)
         && attacker.top().has_subtype("Tera")
@@ -1536,6 +1688,16 @@ fn ability_cost(
                     .count();
                 let mut cost = attack.cost.clone();
                 for _ in 0..kofus {
+                    if let Some(pos) = cost.iter().position(|&e| e == EnergyType::Colorless) {
+                        cost.remove(pos);
+                    }
+                }
+                return Cow::Owned(cost);
+            }
+            Passive::ColorlessLessPerOppBench => {
+                // Colorless leaves the cost, one per Pokémon on the opponent's Bench.
+                let mut cost = attack.cost.clone();
+                for _ in 0..state.players[1 - player].bench.len() {
                     if let Some(pos) = cost.iter().position(|&e| e == EnergyType::Colorless) {
                         cost.remove(pos);
                     }

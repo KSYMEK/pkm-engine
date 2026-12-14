@@ -278,6 +278,10 @@ fn candy_slots(state: &State, owner: usize, c: CardId) -> Vec<(Side, Slot)> {
     let Some(basic) = basics_of(c) else {
         return Vec::new();
     };
+    // Potent Glare: a Pokémon with an Ability can't be played from the hand, Rare Candy included.
+    if passive::hand_locked(state, owner, c) {
+        return Vec::new();
+    }
     target_slots(state, owner, Target::MyBasic, |m| {
         m.turn_played < state.turn && m.top().name == basic
     })
@@ -731,7 +735,8 @@ pub(super) fn open_to_hand_energy(
 /// at `slot`, as the turn's attachment or by an effect (public). A Pokémon that may not get
 /// Energy from the hand (`energy::hand_attach_blocked`) gets nothing and the card stays in the hand.
 /// Then the opponent's Gnawing Curse puts its damage counters on that Pokémon (not on a Benched
-/// one under Battle Cage); a Knock Out resolves after the action.
+/// one under Battle Cage), and the owner's Active Magearna heals it; a Knock Out resolves after
+/// the action.
 pub(crate) fn attach_from_hand(state: &mut State, player: usize, c: CardId, slot: Slot) {
     if energy::hand_attach_blocked(state, player, slot) {
         return;
@@ -743,6 +748,11 @@ pub(crate) fn attach_from_hand(state: &mut State, player: usize, c: CardId, slot
     let (opp, n) = (1 - player, passive::hand_attach_counters(state, player));
     if n > 0 && !counters_blocked_by(state, opp, true, player, slot) {
         put_counters(state, player, slot, n);
+    }
+    // Magearna's Auto Heal, after the counters.
+    let healed = passive::hand_attach_heal(state, player);
+    if healed > 0 {
+        heal(state, player, slot, healed);
     }
 }
 
@@ -756,19 +766,24 @@ pub(crate) fn counters_on_evolve(state: &mut State, player: usize, slot: Slot) {
 }
 
 /// `player`'s Active Pokémon moved to the Bench (now at `slot`) during their turn: the opponent's
-/// working Team Rocket's Dugtrio put their counters on it, and a working Magcargo Burns the new
-/// Active (each stopped by a shield like an Ability's effect; Battle Cage stops the counters). A
-/// Knock Out resolves after the action or frame.
+/// working Team Rocket's Dugtrio put their counters on it, a working Magcargo Burns the new
+/// Active and a working Active Mismagius ex Confuses it (each stopped by a shield like an
+/// Ability's effect; Battle Cage stops the counters). A Knock Out resolves after the action or
+/// frame.
 pub(crate) fn active_benched(state: &mut State, player: usize, slot: Slot) {
     let opp = 1 - player;
     let n = passive::benched_counters(state, opp);
     if n > 0 && !counters_blocked_by(state, opp, true, player, slot) {
         put_counters(state, player, slot, n);
     }
-    if passive::any_in_play(state, opp, Passive::OppNewActiveBurned)
-        && !shielded(state, opp, player, Slot::Active, true)
-    {
+    if shielded(state, opp, player, Slot::Active, true) {
+        return;
+    }
+    if passive::any_in_play(state, opp, Passive::OppNewActiveBurned) {
         board::inflict(state, player, Slot::Active, Special::Burned);
+    }
+    if passive::has_passive(state, opp, Slot::Active, Passive::ConfuseOppNewActive) {
+        board::inflict(state, player, Slot::Active, Special::Confused);
     }
 }
 

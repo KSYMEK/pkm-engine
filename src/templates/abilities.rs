@@ -7,6 +7,10 @@ use crate::state::Special::{Burned, Confused, Poisoned};
 /// The test of the "takes N less" Ability template (`tests/rules/shields.rs`).
 pub(super) const TAKES_LESS: &str = "takes_less_abilities_reduce_after_weakness";
 
+/// The test of the "Pokémon with a % Energy attached take # less" Ability templates
+/// (`tests/rules/shields.rs`).
+pub(super) const ENERGIZED_TAKES_LESS: &str = "energized_pokemon_take_less_after_weakness";
+
 /// The start of every damage-reaction Ability text (the Ability is on the Active Spot; it works
 /// even when it is Knocked Out).
 pub(super) const REACTION: &str = "If this Pokémon is in the Active Spot and is damaged by an attack from your opponent's Pokémon (even if this Pokémon is Knocked Out), ";

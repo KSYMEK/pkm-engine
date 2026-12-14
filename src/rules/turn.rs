@@ -269,7 +269,10 @@ fn can_play_trainer(state: &State, c: CardId) -> bool {
                     && state.stadium.is_none_or(|(s, _)| card(s).name != d.name)
             }
         };
-        halves && state.stadium_lock_turn[me] != state.turn && room
+        halves
+            && !passive::hand_locked(state, me, c)
+            && state.stadium_lock_turn[me] != state.turn
+            && room
     } else {
         false
     };
@@ -332,7 +335,10 @@ pub(super) fn legal_actions(state: &State) -> Vec<Action> {
 
     if me.bench.len() < passive::bench_limit(state, state.current) {
         // A Basic Pokémon, or a Pokémon whose Ability puts it onto the Bench (Talonflame ex).
-        let benchable = |c| card(c).is_basic_pokemon() || from_hand_ability(state, c).is_some();
+        let benchable = |c| {
+            (card(c).is_basic_pokemon() || from_hand_ability(state, c).is_some())
+                && !passive::hand_locked(state, state.current, c)
+        };
         for c in unique_in_hand(state, benchable) {
             out.push(Action::PlayBasic(c));
         }
@@ -390,6 +396,7 @@ pub(super) fn legal_actions(state: &State) -> Vec<Action> {
         for target in in_play_slots(state) {
             let mon = me.slot(target).expect("slot is in play");
             if state.evolve_lock_turn[state.current] != state.turn
+                && !passive::hand_locked(state, state.current, c)
                 && passive::evolve_window(state, mon)
                 && (evolves_onto(c, mon) || passive::rainbow_dna(state, state.current, target, c))
                 && passive::may_evolve_now(state, mon, c)

@@ -616,3 +616,122 @@ fn serperior_adds_twenty_for_every_pokemon() {
     );
     assert_eq!(dealt_with_bench(scyther, &[EnergyType::Grass], vec![]), 10);
 }
+
+/// Ludicolo JTG 37 (Stage 2, 140 HP): Vibrant Dance.
+fn ludicolo() -> CardId {
+    print("JTG", "37")
+}
+
+#[test]
+fn vibrant_dance_adds_40_hp_to_every_pokemon_once() {
+    // Max HP of player `player`'s Active Charmander (80), with `bench` on player 0's Bench.
+    let hp = |bench: Vec<InPlay>, stadium: Option<CardId>, player: usize| {
+        let mut s = board(3, 0);
+        s.players[0].bench = bench;
+        s.stadium = stadium.map(|c| (c, 1));
+        let game = Game::from_state(s, 1);
+        max_hp(
+            &game.state,
+            game.state.players[player].active.as_ref().unwrap(),
+        )
+    };
+    let one = || vec![InPlay::new(ludicolo(), 0)];
+    assert_eq!(hp(vec![], None, 0), 80);
+    assert_eq!(hp(one(), None, 0), 120);
+    // Another Ludicolo does not stack, and the opponent's Pokémon get nothing.
+    let two = vec![InPlay::new(ludicolo(), 0), InPlay::new(ludicolo(), 0)];
+    assert_eq!(hp(two, None, 0), 120);
+    assert_eq!(hp(one(), None, 1), 80);
+    // Its Ability off (Legendary Pyroduct switches off Evolution Pokémon): no bonus.
+    assert_eq!(hp(one(), Some(pyroduct()), 0), 80);
+    // The holder gets it too, and a damaged Pokémon is Knocked Out only past the new HP.
+    let mut s = board(3, 0);
+    s.players[0].active = Some(InPlay::new(ludicolo(), 0));
+    let game = Game::from_state(s, 1);
+    let mon = game.state.players[0].active.as_ref().unwrap();
+    assert_eq!(max_hp(&game.state, mon), 180);
+}
+
+/// Gastrodon SSP 107 (Stage 1): Sticky Bind.
+fn gastrodon() -> CardId {
+    print("SSP", "107")
+}
+
+#[test]
+fn sticky_bind_turns_off_benched_stage_2_abilities_of_both_players() {
+    // Benched Ludicolo's Vibrant Dance shows whether its Ability works.
+    let hp = |mine: Vec<InPlay>, theirs: Vec<InPlay>| {
+        let mut s = board(3, 0);
+        s.players[0].bench = mine;
+        s.players[1].bench = theirs;
+        let game = Game::from_state(s, 1);
+        max_hp(&game.state, game.state.players[0].active.as_ref().unwrap())
+    };
+    let ludicolo = || InPlay::new(ludicolo(), 0);
+    let gastrodon = || InPlay::new(gastrodon(), 0);
+    assert_eq!(hp(vec![ludicolo()], vec![]), 120);
+    // Mine on the Bench, or the opponent's: the benched Stage 2 loses its Ability.
+    assert_eq!(hp(vec![ludicolo(), gastrodon()], vec![]), 80);
+    assert_eq!(hp(vec![ludicolo()], vec![gastrodon()]), 80);
+    // Gastrodon in the Active Spot does nothing ("on your Bench").
+    let mut s = board(3, 1);
+    s.players[1].active = Some(gastrodon());
+    s.players[0].bench = vec![ludicolo()];
+    let game = Game::from_state(s, 1);
+    let mon = game.state.players[0].active.as_ref().unwrap();
+    assert_eq!(max_hp(&game.state, mon), 120);
+    // A Stage 2 in the Active Spot keeps it.
+    let mut s = board(3, 0);
+    s.players[0].active = Some(ludicolo());
+    s.players[1].bench = vec![gastrodon()];
+    let game = Game::from_state(s, 1);
+    let mon = game.state.players[0].active.as_ref().unwrap();
+    assert_eq!(max_hp(&game.state, mon), 180);
+    // A benched Stage 1 (Drakloak's Recon Directive) is not affected.
+    let mut s = board(3, 0);
+    s.players[0].bench = vec![InPlay::new(drakloak(), 0), gastrodon()];
+    let game = Game::from_state(s, 1);
+    let recon = Action::UseAbility {
+        slot: Slot::Bench(0),
+        index: 0,
+    };
+    assert!(game.legal_actions().contains(&recon));
+}
+
+/// Incineroar ex TEF 34 (Stage 2): Hustle Play; Blaze Blast costs [R, C, C, C, C].
+fn incineroar() -> CardId {
+    print("TEF", "34")
+}
+
+#[test]
+fn hustle_play_removes_colorless_per_opponent_benched_pokemon() {
+    let can_blast = |benched: usize, attached: &[EnergyType]| {
+        let mut s = setup(
+            with_energy(incineroar(), attached),
+            InPlay::new(dragapult(), 0),
+        );
+        s.players[1].bench = vec![InPlay::new(charmander(), 0); benched];
+        Game::from_state(s, 1)
+            .legal_actions()
+            .contains(&Action::Attack(0))
+    };
+    let fire3 = [EnergyType::Fire; 3];
+    assert!(!can_blast(0, &fire3));
+    assert!(!can_blast(1, &fire3));
+    assert!(can_blast(2, &fire3));
+    assert!(can_blast(5, &fire3));
+    // Only Colorless leaves the cost: the Fire symbol stays.
+    assert!(!can_blast(5, &[EnergyType::Water; 3]));
+    assert!(can_blast(4, &[EnergyType::Fire]));
+    // The opponent's own Bench is the one that counts, not mine.
+    let mut s = setup(
+        with_energy(incineroar(), &fire3),
+        InPlay::new(dragapult(), 0),
+    );
+    s.players[0].bench = vec![InPlay::new(charmander(), 0); 3];
+    assert!(
+        !Game::from_state(s, 1)
+            .legal_actions()
+            .contains(&Action::Attack(0))
+    );
+}

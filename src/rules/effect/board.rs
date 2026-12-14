@@ -292,7 +292,7 @@ fn knock_out_each_hp_at_most(state: &mut State, owner: usize, n: u16) {
 /// The one path for a Special Condition. Asleep, Confused and Paralyzed replace each other;
 /// Poisoned and Burned are independent and a second one changes nothing. A Condition event (who
 /// = the Pokémon's owner) only when the Pokémon did not have that condition yet.
-pub(super) fn inflict(state: &mut State, player: usize, slot: Slot, s: Special) {
+pub(crate) fn inflict(state: &mut State, player: usize, slot: Slot, s: Special) {
     // Only the Active Spot has Special Conditions (a Benched Attacking Pokémon: nothing).
     if slot != Slot::Active || passive::immune_to(state, player, slot, s) {
         return;

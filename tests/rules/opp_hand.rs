@@ -637,3 +637,110 @@ fn gothitelle_reshuffles_the_opponents_hand_and_draws_three() {
     game.step(&use_ability(Slot::Active)).unwrap();
     assert_eq!(game.state.players[1].hand.len(), 3);
 }
+
+/// Tyranitar JTG 95 (Stage 2): Daunting Gaze.
+fn tyranitar() -> CardId {
+    print("JTG", "95")
+}
+
+/// Team Rocket's Arbok DRI 113 (Stage 1): Potent Glare.
+fn arbok() -> CardId {
+    print("DRI", "113")
+}
+
+#[test]
+fn daunting_gaze_stops_items_from_the_hand() {
+    let (ultra_ball, boss, helmet, cover, lively) = (
+        ultra_ball(),
+        print("MEG", "114"),
+        print("TWM", "158"),
+        print("SCR", "129"),
+        print("SSP", "180"),
+    );
+    let board = |active: CardId, bench: Vec<InPlay>| {
+        let mut s = ability_base();
+        s.players[0].hand = vec![ultra_ball, boss, helmet, cover, lively, water(), water()];
+        s.players[1].active = Some(InPlay::new(active, 0));
+        s.players[1].bench = bench;
+        Game::from_state(s, 1)
+    };
+    let playable = |game: &Game| {
+        let acts = game.legal_actions();
+        [
+            acts.contains(&Action::PlayTrainer(ultra_ball)),
+            acts.contains(&Action::PlayBasic(cover)),
+            acts.contains(&Action::PlayTrainer(boss)),
+            acts.contains(&Action::PlayTrainer(lively)),
+            acts.contains(&Action::AttachTool {
+                card: helmet,
+                target: Slot::Active,
+            }),
+        ]
+    };
+    let bench = || vec![InPlay::new(froakie(), 0)];
+    assert_eq!(playable(&board(charmander(), bench())), [true; 5]);
+    // Tyranitar in the Active Spot: no Item, fossils included; Supporter, Stadium and Tool yes.
+    assert_eq!(
+        playable(&board(tyranitar(), bench())),
+        [false, false, true, true, true]
+    );
+    // On the Bench, or with its Ability off (Pyroduct switches off Evolution Pokémon): no lock.
+    let game = board(charmander(), vec![InPlay::new(tyranitar(), 0)]);
+    assert_eq!(playable(&game), [true; 5]);
+    let mut game = board(tyranitar(), bench());
+    game.state.stadium = Some((print("DLR", "94"), 1));
+    assert!(playable(&game)[0]);
+    // Their own Tyranitar does not stop them.
+    let mut s = ability_base();
+    s.players[0].active = Some(InPlay::new(tyranitar(), 0));
+    s.players[0].hand = vec![ultra_ball, water(), water()];
+    let game = Game::from_state(s, 1);
+    assert!(
+        game.legal_actions()
+            .contains(&Action::PlayTrainer(ultra_ball))
+    );
+}
+
+#[test]
+fn potent_glare_stops_pokemon_with_abilities_except_team_rockets() {
+    // Meowth ex POR 62 (Basic, Ability), Froakie (no Ability), Drakloak TWM 129 (Stage 1, Ability)
+    // onto Dreepy TWM 128, Team Rocket's Mewtwo ex DRI 81 (Basic, Ability, Team Rocket's), Torracat
+    // TEF 33 (Stage 1, no Ability) onto Litten TEF 32.
+    let (meowth, drakloak, mewtwo, torracat) = (
+        print("POR", "62"),
+        print("TWM", "129"),
+        print("DRI", "81"),
+        print("TEF", "33"),
+    );
+    let (dreepy, litten) = (print("TWM", "128"), print("TEF", "32"));
+    let board = |active: CardId| {
+        let mut s = ability_base();
+        s.players[0].hand = vec![meowth, froakie(), drakloak, mewtwo, torracat];
+        s.players[0].bench = vec![InPlay::new(dreepy, 0), InPlay::new(litten, 0)];
+        s.players[1].active = Some(InPlay::new(active, 0));
+        Game::from_state(s, 1)
+    };
+    let offered = |game: &Game| {
+        let acts = game.legal_actions();
+        [
+            acts.contains(&Action::PlayBasic(meowth)),
+            acts.contains(&Action::PlayBasic(froakie())),
+            acts.contains(&Action::Evolve {
+                card: drakloak,
+                target: Slot::Bench(0),
+            }),
+            acts.contains(&Action::PlayBasic(mewtwo)),
+            acts.contains(&Action::Evolve {
+                card: torracat,
+                target: Slot::Bench(1),
+            }),
+        ]
+    };
+    assert_eq!(offered(&board(charmander())), [true; 5]);
+    // Arbok in the Active Spot: nothing with an Ability, except Team Rocket's Mewtwo ex.
+    assert_eq!(offered(&board(arbok())), [false, true, false, true, true]);
+    // On the Bench it does nothing.
+    let mut game = board(charmander());
+    game.state.players[1].bench = vec![InPlay::new(arbok(), 0)];
+    assert_eq!(offered(&game), [true; 5]);
+}

@@ -9,7 +9,9 @@
 use crate::cards::EnergyType;
 use crate::effects::{Cond, Count, Filter, MarkerKind, Op, Passive, Target, Trigger, When};
 
-use abilities::{ACT_MAY, EVOLVE_ONCE, EVOLVE_WHEN, REACTION, REACTION_ANY, TAKES_LESS};
+use abilities::{
+    ACT_MAY, ENERGIZED_TAKES_LESS, EVOLVE_ONCE, EVOLVE_WHEN, REACTION, REACTION_ANY, TAKES_LESS,
+};
 
 mod abilities;
 mod board;
@@ -194,6 +196,22 @@ pub(crate) fn ability_template(key: &str, p: &[u16]) -> Option<(&'static str, Tr
             "This Pokémon takes # less damage from attacks (after applying Weakness and Resistance).",
             [n],
         ) => (TAKES_LESS, Trigger::Passive(Passive::TakesLess(*n)), vec![]),
+        (
+            "All of your Pokémon that have any % Energy attached take # less damage from attacks from your opponent's Pokémon (after applying Weakness and Resistance).",
+            [t, n],
+        ) => (
+            ENERGIZED_TAKES_LESS,
+            Trigger::Passive(Passive::TeamTakesLessWithEnergy(energy_type(t)?, *n, true)),
+            vec![],
+        ),
+        (
+            "All of your Pokémon that have any % Energy attached take # less damage from attacks from your opponent's Pokémon (after applying Weakness and Resistance). The effect of @ doesn't stack.",
+            [t, n],
+        ) => (
+            ENERGIZED_TAKES_LESS,
+            Trigger::Passive(Passive::TeamTakesLessWithEnergy(energy_type(t)?, *n, false)),
+            vec![],
+        ),
         (
             "As long as this Pokémon is in the Active Spot, attacks used by your opponent's Active Pokémon do # less damage (before applying Weakness and Resistance).",
             [n],
@@ -382,6 +400,10 @@ mod tests {
                         assert_eq!(aimed, Target::Attacker, "{what}");
                     }
                     Trigger::Passive(Passive::TakesLess(n) | Passive::OppActiveDealsLess(n)) => {
+                        assert!(ops.is_empty(), "{what}");
+                        assert!(n > 0 && n % 10 == 0, "{what}");
+                    }
+                    Trigger::Passive(Passive::TeamTakesLessWithEnergy(_, n, _)) => {
                         assert!(ops.is_empty(), "{what}");
                         assert!(n > 0 && n % 10 == 0, "{what}");
                     }

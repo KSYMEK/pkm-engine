@@ -3258,3 +3258,120 @@ fn meowscarada_switches_itself_in_from_the_bench() {
     s.players[0].active = Some(InPlay::new(meowscarada, 0));
     assert!(!can_use(&Game::from_state(s, 1), Slot::Active));
 }
+
+/// Magearna JTG 107 (Basic Metal, 90 HP): Auto Heal.
+fn magearna() -> CardId {
+    print("JTG", "107")
+}
+
+#[test]
+fn auto_heal_heals_90_when_attaching_energy_from_hand() {
+    let fire = energy(EnergyType::Fire);
+    // Player 0's Active is `active`, the Bench holds a Charmander with 50 damage.
+    let board = |active: CardId, bench: Vec<InPlay>| {
+        let mut s = ability_base();
+        s.players[0].active = Some(InPlay::new(active, 0));
+        s.players[0].bench = bench;
+        s.players[0].hand = vec![fire];
+        Game::from_state(s, 1)
+    };
+    let hurt = |damage: u16| {
+        let mut mon = InPlay::new(charmander(), 0);
+        mon.damage = damage;
+        mon
+    };
+    let attach = |slot: Slot| Action::AttachEnergy {
+        card: fire,
+        target: slot,
+    };
+    // Magearna in the Active Spot: the Pokémon the Energy goes to heals 90 (only what is there).
+    let mut game = board(magearna(), vec![hurt(50)]);
+    game.step(&attach(Slot::Bench(0))).unwrap();
+    assert_eq!(damage_on(&game, 0, Slot::Bench(0)), 0);
+    assert_eq!(
+        logged(&game, EventKind::Heal),
+        vec![(0, Some(charmander()), 50)]
+    );
+    let mut game = board(magearna(), vec![hurt(120)]);
+    game.step(&attach(Slot::Bench(0))).unwrap();
+    assert_eq!(damage_on(&game, 0, Slot::Bench(0)), 30);
+    // It heals itself too.
+    let mut s = ability_base();
+    let mut mon = InPlay::new(magearna(), 0);
+    mon.damage = 40;
+    s.players[0].active = Some(mon);
+    s.players[0].hand = vec![fire];
+    let mut game = Game::from_state(s, 1);
+    game.step(&attach(Slot::Active)).unwrap();
+    assert_eq!(damage_on(&game, 0, Slot::Active), 0);
+    // Magearna on the Bench: nothing is healed.
+    let mut game = board(charmander(), vec![hurt(50), InPlay::new(magearna(), 0)]);
+    game.step(&attach(Slot::Bench(0))).unwrap();
+    assert_eq!(damage_on(&game, 0, Slot::Bench(0)), 50);
+    assert!(logged(&game, EventKind::Heal).is_empty());
+    // Only the Active Magearna of its owner: the opponent's does not heal my Pokémon.
+    let mut s = ability_base();
+    s.players[1].active = Some(InPlay::new(magearna(), 0));
+    s.players[0].bench = vec![hurt(50)];
+    s.players[0].hand = vec![fire];
+    let mut game = Game::from_state(s, 1);
+    game.step(&attach(Slot::Bench(0))).unwrap();
+    assert_eq!(damage_on(&game, 0, Slot::Bench(0)), 50);
+}
+
+/// Mismagius ex PFL 36 (Stage 1, Psychic): Swirling Prose.
+fn mismagius_ex() -> CardId {
+    print("PFL", "36")
+}
+
+#[test]
+fn swirling_prose_confuses_a_new_active_after_a_switch_in_their_turn() {
+    let (switch, boss) = (print("MEG", "130"), print("MEG", "114"));
+    // Player 0 (to act) holds Switch and Boss's Orders; their Bench has a Froakie, so has player 1's.
+    let board = |theirs: Vec<InPlay>, opp_active: CardId| {
+        let mut s = ability_base();
+        s.players[0].hand = vec![switch, boss];
+        s.players[0].bench = vec![InPlay::new(froakie(), 0)];
+        s.players[1].active = Some(InPlay::new(opp_active, 0));
+        s.players[1].bench = theirs;
+        Game::from_state(s, 1)
+    };
+    let confused = |game: &Game, p: usize| {
+        game.state.players[p].active.as_ref().unwrap().rotation == Some(Rotation::Confused)
+    };
+    // Their Switch in their turn: the new Active is Confused; the logs show it.
+    let mut game = board(vec![], mismagius_ex());
+    game.step(&Action::PlayTrainer(switch)).unwrap();
+    game.step(&mine_slot(Slot::Bench(0))).unwrap();
+    assert_eq!(
+        game.state.players[0].active.as_ref().unwrap().top_card(),
+        froakie()
+    );
+    assert!(confused(&game, 0));
+    assert_eq!(logged(&game, EventKind::Condition).len(), 1);
+    // Mismagius ex on the Bench: nothing.
+    let mut game = board(vec![InPlay::new(mismagius_ex(), 0)], charmander());
+    game.step(&Action::PlayTrainer(switch)).unwrap();
+    game.step(&mine_slot(Slot::Bench(0))).unwrap();
+    assert!(!confused(&game, 0));
+    // Its own owner's Boss's Orders moves the opponent's Active in the owner's turn: no Confusion.
+    let mut s = ability_base();
+    s.players[0].active = Some(InPlay::new(mismagius_ex(), 0));
+    s.players[0].hand = vec![boss];
+    s.players[1].bench = vec![InPlay::new(froakie(), 0)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(boss)).unwrap();
+    game.step(&choose_slot(Side::Theirs, Slot::Bench(0)))
+        .unwrap();
+    assert_eq!(
+        game.state.players[1].active.as_ref().unwrap().top_card(),
+        froakie()
+    );
+    assert!(!confused(&game, 1));
+    // Its Ability off (Legendary Pyroduct switches off Evolution Pokémon): no Confusion.
+    let mut game = board(vec![], mismagius_ex());
+    game.state.stadium = Some((print("DLR", "94"), 1));
+    game.step(&Action::PlayTrainer(switch)).unwrap();
+    game.step(&mine_slot(Slot::Bench(0))).unwrap();
+    assert!(!confused(&game, 0));
+}

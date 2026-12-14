@@ -2834,4 +2834,115 @@ pub(super) fn add_all(m: &mut Table) {
             vec![],
         ),
     );
+    // Ludicolo JTG 37: Vibrant Dance (the hook is `passive::max_hp`)
+    add(
+        m,
+        "vibrant_dance_adds_40_hp_to_every_pokemon_once",
+        "All of your Pokémon in play get +40 HP. The effect of Vibrant Dance doesn't stack.",
+        ability(Trigger::Passive(Passive::TeamHpPlus(40)), vec![]),
+    );
+    // Antique Root Fossil: Primal Root (the hook is `passive::attack_cost`)
+    add(
+        m,
+        "root_fossil_makes_opponent_basic_attacks_cost_more",
+        "As long as this Pokémon is in the Active Spot, attacks used by your opponent's Basic Pokémon cost Colorless more.",
+        ability(
+            Trigger::Passive(Passive::OppBasicAttacksCostMore(1)),
+            vec![],
+        ),
+    );
+    // Magearna: Auto Heal (the hook is `effect::attach_from_hand`)
+    add(
+        m,
+        "auto_heal_heals_90_when_attaching_energy_from_hand",
+        "As long as this Pokémon is in the Active Spot, whenever you attach an Energy card from your hand to 1 of your Pokémon, heal 90 damage from that Pokémon.",
+        ability(Trigger::Passive(Passive::HealOnHandAttach(90)), vec![]),
+    );
+    // Rhyperior: Wide Wall (the hook is `passive::trainer_effects_prevented`)
+    add(
+        m,
+        "wide_wall_stops_supporter_effects_on_its_owners_pokemon",
+        "As long as this Pokémon is in the Active Spot, whenever your opponent plays a Supporter card from their hand, prevent all effects of that card done to all of your Pokémon.",
+        ability(Trigger::Passive(Passive::SupporterEffectsPrevented), vec![]),
+    );
+    // Mismagius ex: Swirling Prose (the hook is `effect::active_benched`)
+    add(
+        m,
+        "swirling_prose_confuses_a_new_active_after_a_switch_in_their_turn",
+        "As long as this Pokémon is in the Active Spot, whenever your opponent's Active Pokémon moves to the Bench during their turn, their new Active Pokémon is now Confused.",
+        ability(Trigger::Passive(Passive::ConfuseOppNewActive), vec![]),
+    );
+    // Tyranitar: Daunting Gaze (the hook is `passive::hand_locked`)
+    add(
+        m,
+        "daunting_gaze_stops_items_from_the_hand",
+        "As long as this Pokémon is in the Active Spot, your opponent can't play any Item cards from their hand.",
+        ability(
+            Trigger::Passive(Passive::OppNoPlay {
+                filter: Filter::Item,
+                except: None,
+            }),
+            vec![],
+        ),
+    );
+    // Team Rocket's Arbok: Potent Glare (the hook is `passive::hand_locked`)
+    add(
+        m,
+        "potent_glare_stops_pokemon_with_abilities_except_team_rockets",
+        "As long as this Pokémon is in the Active Spot, your opponent can't play any Pokémon that has an Ability from their hand, except for Team Rocket's Pokémon.",
+        ability(
+            Trigger::Passive(Passive::OppNoPlay {
+                filter: Filter::PokemonWithAbility,
+                except: Some(TR),
+            }),
+            vec![],
+        ),
+    );
+    // Copperajah: Massive Body (the hook is `passive::hand_locked`)
+    add(
+        m,
+        "massive_body_stops_stadiums_from_the_hand",
+        "As long as this Pokémon is in the Active Spot, your opponent can't play any Stadium cards from their hand.",
+        ability(
+            Trigger::Passive(Passive::OppNoPlay {
+                filter: Filter::Stadium,
+                except: None,
+            }),
+            vec![],
+        ),
+    );
+    // Gastrodon: Sticky Bind (the hook is `passive::abilities_on`)
+    add(
+        m,
+        "sticky_bind_turns_off_benched_stage_2_abilities_of_both_players",
+        "As long as this Pokémon is on your Bench, Benched Stage 2 Pokémon (both yours and your opponent's) have no Abilities.",
+        ability(Trigger::Passive(Passive::BenchStage2NoAbilities), vec![]),
+    );
+    // Steven's Carbink: Stone Palace (the hook is `passive::damage_taken`)
+    add(
+        m,
+        "stone_palace_cuts_30_for_stevens_pokemon_once",
+        "As long as this Pokémon is on your Bench, all of your Steven's Pokémon take 30 less damage from attacks from your opponent's Pokémon (after applying Weakness and Resistance). The effect of Stone Palace doesn't stack.",
+        ability(
+            Trigger::Passive(Passive::BenchTeamTakesLessNamed("Steven's ", 30)),
+            vec![],
+        ),
+    );
+    // Bastiodon: Ancient Bulwark (the hook is `passive::damage_taken`)
+    add(
+        m,
+        "ancient_bulwark_stops_damage_from_attackers_with_few_energy",
+        "As long as this Pokémon is on your Bench, prevent all damage done to each of your Pokémon by attacks from your opponent's Pokémon that have 2 or less Energy attached.",
+        ability(
+            Trigger::Passive(Passive::BenchPreventsDamageFromFewEnergy(2)),
+            vec![],
+        ),
+    );
+    // Incineroar ex: Hustle Play (the hook is `passive::attack_cost`)
+    add(
+        m,
+        "hustle_play_removes_colorless_per_opponent_benched_pokemon",
+        "Attacks used by this Pokémon cost Colorless less for each of your opponent's Benched Pokémon.",
+        ability(Trigger::Passive(Passive::ColorlessLessPerOppBench), vec![]),
+    );
 }

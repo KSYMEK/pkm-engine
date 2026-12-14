@@ -389,6 +389,25 @@ fn ignore_defender_effects_skips_every_defender_source() {
     let mut game = Game::from_state(s, 1);
     game.step(&Action::Attack(1)).unwrap();
     assert_eq!(hits(&game, 1), vec![(Some(charmander()), 150)]);
+    // Klinklang's Gear Coating, Steven's Carbink's Stone Palace, Bastiodon's Ancient Bulwark.
+    let mut s = setup(drill(), with_energy(charmander(), &[Metal]));
+    s.players[1].bench = vec![InPlay::new(print("BLK", "63"), 0)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(charmander()), 150)]);
+    let stevens = print("DRI", "145");
+    let mut s = setup(drill(), InPlay::new(stevens, 0));
+    s.players[1].bench = vec![InPlay::new(print("DRI", "86"), 0)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(stevens), 150)]);
+    // Donphan SSP 103 Knock Flat (40) has 1 Energy attached.
+    let flat = with_energy(print("SSP", "103"), &[EnergyType::Fighting]);
+    let mut s = setup(flat, InPlay::new(charmander(), 0));
+    s.players[1].bench = vec![InPlay::new(print("PBL", "62"), 0)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(charmander()), 40)]);
     // Markers: `damage_mods_ignore_resistance_weakness_or_defender_effects` (markers.rs).
     // Tool: Thick Scale (Dragon takes 50 less from Grass, Fire, Water, Lightning): Ledian Swift (70).
     let ledian = with_energy(print("PR-SV", "133"), &[Water; 2]);
@@ -1212,4 +1231,210 @@ fn snow_camouflage_stops_the_effects_of_their_items_and_supporters() {
         let game = gust_card(catcher(), InPlay::new(card, 0), true, false);
         assert!(in_main(&game));
     }
+}
+
+/// Klinklang BLK 63 Gear Coating (Metal, 20 less, stacks) and Aurorus POR 24 Tundra Wall (Water,
+/// 50 less, doesn't stack).
+fn klinklang() -> CardId {
+    print("BLK", "63")
+}
+
+fn aurorus() -> CardId {
+    print("POR", "24")
+}
+
+#[test]
+fn energized_pokemon_take_less_after_weakness() {
+    // Jet Headbutt (70) into player 1's `defender`, with `bench` and `stadium` (Pyroduct).
+    let dealt = |defender: InPlay, bench: Vec<InPlay>, stadium: Option<(CardId, usize)>| {
+        let mut s = setup(jet(), defender);
+        s.players[1].bench = bench;
+        s.stadium = stadium;
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Attack(0)).unwrap();
+        hits(&game, 1).iter().map(|h| h.1).sum::<i16>()
+    };
+    let metal = || with_energy(charmander(), &[Metal]);
+    let wet = || with_energy(charmander(), &[Water]);
+    let holder = |c: CardId| InPlay::new(c, 0);
+    // Klinklang: only a Pokémon with a Metal Energy, 20 less per holder.
+    assert_eq!(dealt(metal(), vec![], None), 70);
+    assert_eq!(dealt(metal(), vec![holder(klinklang())], None), 50);
+    assert_eq!(
+        dealt(
+            metal(),
+            vec![holder(klinklang()), holder(klinklang())],
+            None
+        ),
+        30
+    );
+    assert_eq!(dealt(wet(), vec![holder(klinklang())], None), 70);
+    assert_eq!(
+        dealt(
+            InPlay::new(charmander(), 0),
+            vec![holder(klinklang())],
+            None
+        ),
+        70
+    );
+    // The holder itself, in the Active Spot, with a Metal Energy.
+    assert_eq!(dealt(with_energy(klinklang(), &[Metal]), vec![], None), 50);
+    // Aurorus: 50 less for a Water Energy, and two Aurorus are still 50.
+    assert_eq!(dealt(wet(), vec![holder(aurorus())], None), 20);
+    assert_eq!(
+        dealt(wet(), vec![holder(aurorus()), holder(aurorus())], None),
+        20
+    );
+    assert_eq!(dealt(metal(), vec![holder(aurorus())], None), 70);
+    // Both on one Pokémon with both Energy: 70 - 20 - 50.
+    let both = with_energy(charmander(), &[Metal, Water]);
+    assert_eq!(
+        dealt(both, vec![holder(klinklang()), holder(aurorus())], None),
+        0
+    );
+    // The opponent's holder does not help, and Legendary Pyroduct switches the Ability off.
+    let mut s = setup(jet(), wet());
+    s.players[0].bench = vec![holder(aurorus())];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(charmander()), 70)]);
+    let lab = Some((print("DLR", "94"), 0));
+    assert_eq!(dealt(metal(), vec![holder(klinklang())], lab), 70);
+}
+
+/// Steven's Carbink DRI 86 (Basic): Stone Palace; Steven's Metagross ex DRI 145 is a big Steven's Pokémon.
+fn carbink() -> CardId {
+    print("DRI", "86")
+}
+
+#[test]
+fn stone_palace_cuts_30_for_stevens_pokemon_once() {
+    let dealt = |defender: CardId, bench: Vec<InPlay>| {
+        let mut s = setup(jet(), InPlay::new(defender, 0));
+        s.players[1].bench = bench;
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Attack(0)).unwrap();
+        hits(&game, 1).iter().map(|h| h.1).sum::<i16>()
+    };
+    let metagross = print("DRI", "145");
+    let holder = || InPlay::new(carbink(), 0);
+    assert_eq!(dealt(metagross, vec![]), 70);
+    assert_eq!(dealt(metagross, vec![holder()]), 40);
+    // A second Stone Palace does not stack.
+    assert_eq!(dealt(metagross, vec![holder(), holder()]), 40);
+    // Only Steven's Pokémon, and only from the Bench.
+    assert_eq!(dealt(charmander(), vec![holder()]), 70);
+    let mut s = setup(jet(), InPlay::new(metagross, 0));
+    s.players[1].bench = vec![InPlay::new(charmander(), 0)];
+    s.players[1].active = Some(InPlay::new(carbink(), 0));
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(carbink()), 70)]);
+    // The attacker's own Carbink does not protect the defender.
+    let mut s = setup(jet(), InPlay::new(metagross, 0));
+    s.players[0].bench = vec![holder()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(metagross), 70)]);
+}
+
+/// Bastiodon PBL 62 (Stage 2): Ancient Bulwark.
+fn bastiodon() -> CardId {
+    print("PBL", "62")
+}
+
+#[test]
+fn ancient_bulwark_stops_damage_from_attackers_with_few_energy() {
+    // Player 0's Dragapult ex has `attached` Energy and uses Jet Headbutt (70) into Charmander.
+    let dealt = |attached: usize, bench: Vec<InPlay>| {
+        let mut s = setup(
+            with_energy(dragapult(), &vec![Water; attached]),
+            InPlay::new(charmander(), 0),
+        );
+        s.players[1].bench = bench;
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Attack(0)).unwrap();
+        hits(&game, 1).iter().map(|h| h.1).sum::<i16>()
+    };
+    let holder = || InPlay::new(bastiodon(), 0);
+    assert_eq!(dealt(1, vec![]), 70);
+    assert_eq!(dealt(1, vec![holder()]), 0);
+    assert_eq!(dealt(2, vec![holder()]), 0);
+    assert_eq!(dealt(3, vec![holder()]), 70);
+    // Bastiodon in the Active Spot is not "on your Bench": it protects nobody.
+    let mut s = setup(
+        with_energy(dragapult(), &[Water]),
+        InPlay::new(bastiodon(), 0),
+    );
+    s.players[1].bench = vec![InPlay::new(charmander(), 0)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(bastiodon()), 70)]);
+    // Its own Ability off (Legendary Pyroduct): the hit lands.
+    let mut s = setup(
+        with_energy(dragapult(), &[Water]),
+        InPlay::new(charmander(), 0),
+    );
+    s.players[1].bench = vec![holder()];
+    s.stadium = Some((print("DLR", "94"), 0));
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(charmander()), 70)]);
+}
+
+/// Rhyperior SCR 76 (Stage 2): Wide Wall.
+fn rhyperior() -> CardId {
+    print("SCR", "76")
+}
+
+#[test]
+fn wide_wall_stops_supporter_effects_on_its_owners_pokemon() {
+    let (boss, lisia, catcher) = (
+        print("MEG", "114"),
+        print("SSP", "179"),
+        print("TEF", "157"),
+    );
+    // Player 0 holds the cards; player 1 has `active` and a Benched Froakie.
+    let board = |active: CardId, bench: CardId| {
+        let mut s = trainer_base(3);
+        s.players[0].hand = vec![boss, lisia, catcher];
+        s.players[1].active = Some(InPlay::new(active, 0));
+        s.players[1].bench = vec![InPlay::new(bench, 0)];
+        Game::from_state(s, 1)
+    };
+    let their_active = |game: &Game| game.state.players[1].active.as_ref().unwrap().top_card();
+    // Without Rhyperior Boss's Orders gusts.
+    let mut game = board(charmander(), froakie());
+    game.step(&Action::PlayTrainer(boss)).unwrap();
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    assert_eq!(their_active(&game), froakie());
+    // Rhyperior in the Active Spot: the card can be played, its effect does nothing.
+    for supporter in [boss, lisia] {
+        let mut game = board(rhyperior(), froakie());
+        assert!(can_play(&game, supporter));
+        game.step(&Action::PlayTrainer(supporter)).unwrap();
+        assert!(in_main(&game));
+        assert_eq!(their_active(&game), rhyperior());
+        assert_eq!(game.state.players[1].bench[0].top_card(), froakie());
+        assert!(logged(&game, EventKind::Switch).is_empty());
+    }
+    // An Item is not stopped (Prime Catcher still gusts).
+    let mut game = board(rhyperior(), froakie());
+    game.step(&Action::PlayTrainer(catcher)).unwrap();
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    assert_eq!(their_active(&game), froakie());
+    // Rhyperior on the Bench: no shield (the Ability works in the Active Spot only).
+    let mut game = board(charmander(), rhyperior());
+    game.step(&Action::PlayTrainer(boss)).unwrap();
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    assert_eq!(their_active(&game), rhyperior());
+    // The owner's own Supporter is not stopped: Rhyperior is mine, I gust.
+    let mut s = trainer_base(3);
+    s.players[0].active = Some(InPlay::new(rhyperior(), 0));
+    s.players[0].hand = vec![boss];
+    s.players[1].bench = vec![InPlay::new(froakie(), 0)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(boss)).unwrap();
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    assert_eq!(their_active(&game), froakie());
 }

@@ -1045,3 +1045,40 @@ fn crushing_press_may_discard_a_stadium_for_140_more_damage() {
     assert_eq!(game.state.turn, 4);
     assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 140)]);
 }
+
+/// Copperajah SFA 42 (Stage 1): Massive Body.
+fn copperajah() -> CardId {
+    print("SFA", "42")
+}
+
+#[test]
+fn massive_body_stops_stadiums_from_the_hand() {
+    let (poffin, lively) = (poffin(), lively_stadium());
+    let board = |active: CardId, bench: Vec<InPlay>| {
+        let mut s = trainer_base(3);
+        s.players[0].hand = vec![lively, poffin];
+        s.players[1].active = Some(InPlay::new(active, 0));
+        s.players[1].bench = bench;
+        Game::from_state(s, 1)
+    };
+    // Without Copperajah both can be played.
+    let game = board(charmander(), vec![]);
+    assert!(can_play(&game, lively));
+    assert!(can_play(&game, poffin));
+    // Copperajah in the Active Spot: no Stadium, the Item is fine.
+    let game = board(copperajah(), vec![]);
+    assert!(!can_play(&game, lively));
+    assert!(can_play(&game, poffin));
+    // On the Bench: nothing.
+    let game = board(charmander(), vec![InPlay::new(copperajah(), 0)]);
+    assert!(can_play(&game, lively));
+    // Its Ability off (Pyroduct switches off Evolution Pokémon): the Stadium can be played.
+    let mut game = board(copperajah(), vec![]);
+    game.state.stadium = Some((print("DLR", "94"), 1));
+    assert!(can_play(&game, lively));
+    // Their own Copperajah does not stop them.
+    let mut s = trainer_base(3);
+    s.players[0].active = Some(InPlay::new(copperajah(), 0));
+    s.players[0].hand = vec![lively];
+    assert!(can_play(&Game::from_state(s, 1), lively));
+}
