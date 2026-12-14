@@ -1618,6 +1618,10 @@ pub enum Op {
     /// Choice (`PromptKind::ChooseNextEffect`): the next of several effects that wait at the same
     /// time. Only in the program of a `Source::Rule` frame (`RuleStep`).
     ChooseNextEffect,
+    /// Choice (`PromptKind::TakePrize`): the owner takes the next of the Prize cards they are
+    /// taking, a face-up one or a face-down one (`knockout::prize_options`). Only in the program
+    /// of a `RuleStep::TakePrize` frame.
+    TakePrize,
 }
 
 /// What an effect decision asks for (`decision[2]` = kind + 1, see docs/interface.md). The order
@@ -1674,6 +1678,10 @@ pub enum PromptKind {
     /// the Ability; no `Done`), or the owner's `OnMove` Abilities (`ChooseCard` of the Pokémon,
     /// or `Done` to use none). `count` 0, `max` 1. Public.
     ChooseNextEffect,
+    /// The player taking Prize cards, while they have a face-up Prize card and any other, picks
+    /// each one: `ChooseCard` of a face-up card, or `Done` for a face-down one (which one stays
+    /// hidden). `count` taken so far / `max` to take. Public.
+    TakePrize,
 }
 
 /// The open effect decision: its kind, how many choices this step already took, the most it
@@ -1693,6 +1701,7 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
     let kind = match op {
         Op::LockOppAttack => PromptKind::LockOppAttack,
         Op::ChooseNextEffect => PromptKind::ChooseNextEffect,
+        Op::TakePrize => PromptKind::TakePrize,
         Op::DiscardUpTo { .. } => PromptKind::DiscardFromHand,
         Op::DiscardFromHand { .. } => PromptKind::DiscardFromHand,
         Op::Search { .. } => PromptKind::Search,

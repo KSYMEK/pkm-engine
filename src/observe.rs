@@ -548,6 +548,7 @@ const _: () = assert!(
         && PromptKind::OppDiscardsFromHand as usize == 23
         && PromptKind::LockOppAttack as usize == 24
         && PromptKind::ChooseNextEffect as usize == 25
+        && PromptKind::TakePrize as usize == 26
 );
 
 #[cfg(test)]

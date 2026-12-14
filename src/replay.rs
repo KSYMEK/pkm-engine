@@ -211,6 +211,7 @@ fn prompt_text(state: &State, prompt: &EffectPrompt) -> String {
         PromptKind::OppDiscardsFromHand => "discard cards from your hand",
         PromptKind::LockOppAttack => "choose an attack to lock",
         PromptKind::ChooseNextEffect => "choose which effect resolves next",
+        PromptKind::TakePrize => "take a Prize card",
     };
     if prompt.max > 1 {
         format!("{name}: {ask} ({}/{})", prompt.count, prompt.max)

@@ -220,8 +220,9 @@ fn crescent_purge_does_not_ask_without_a_face_down_prize() {
 }
 
 #[test]
-fn face_up_prizes_are_taken_first() {
-    // Dragapult ex Jet Headbutt (70) Knocks Out a Froakie (60 HP) twice.
+fn a_face_up_prize_card_is_taken_when_picked() {
+    // Dragapult ex Jet Headbutt (70) Knocks Out a Froakie (60 HP) twice; I pick the face-up
+    // Prize card first.
     let mut s = setup(
         with_energy(dragapult(), &[Water]),
         InPlay::new(froakie(), 0),
@@ -231,6 +232,7 @@ fn face_up_prizes_are_taken_first() {
     s.players[0].prizes_up = 1;
     let mut game = Game::from_state(s, 1);
     game.step(&Action::Attack(0)).unwrap();
+    game.step(&Action::ChooseCard(ultra_ball())).unwrap();
     let me = &game.state.players[0];
     assert!(me.hand.contains(&ultra_ball()));
     assert_eq!(me.prizes, vec![water(), water()]);

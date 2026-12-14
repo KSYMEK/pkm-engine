@@ -173,8 +173,8 @@ Every rule has ONE function; a new card only adds a source to it, never a second
   step 2. A bonus never gets its own check in the damage path.
 - A reaction from ANY Pokémon in play (Spiteful Swirl) adds to the same `Source::Retaliate` queue that
   `damage::react` builds (`passive::team_dark_retaliate`), so one frame and one counters event cover all holders.
-- Prize cards face up: `deck::turn_prize_up`, taken first by `knockout::take_prize` (the oldest turned up
-  first), kept by `determinize`. `PlayerState::prizes_up` counts the last Prize cards that are face up
+- Prize cards face up: `deck::turn_prize_up`, picked by the taker in `knockout::take_prizes` (a
+  `RuleStep::TakePrize` frame), kept by `determinize`. `PlayerState::prizes_up` counts the last Prize cards that are face up
   (`face_up_prizes`; the observation key `prizes`); `prizes` stays the one Prize zone, so every count of Prize cards is unchanged.
   `Game::set_hidden` refuses new Prize cards that don't end with the face-up ones; Redeemable Ticket
   (`Op::PrizesToDeckAndBack`) turns them all face down, and `Op::LookOppPrize` offers only the face-down ones.
@@ -737,13 +737,14 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   are flipped again (ruling 2416), so `DamageFlipEach` and `DamageToFlips` flip every coin before dealing damage and
   the Badge asks in between (Tauros's Target Together keeps its chosen Pokémon).
 - Face-up Prize cards (Team Rocket's Bother-Bot, Crescent Purge) [C]: face-down Prize cards look alike, so "turn 1 of
-  … face-down Prize cards face up" turns a random one, with no decision. A face-up card is taken first, with no
-  decision, and of several the oldest turned up first (in the game the player taking it chooses; it is almost
-  always the one they want). Redeemable Ticket puts every Prize card, face-up ones too, into the deck, and the new
-  ones are face down. Bother-Bot needs a face-down Prize card or a hand card of the opponent (ruling 2167); with only
-  one of them it switches nothing: it only turns a Prize card up, or only reveals the hand card; the hand card
-  switched in stays face up; Trainer shields (Cetitan ex, Fraxure) protect Pokémon in play, not Prize cards or the
-  hand, so they don't stop it.
+  … face-down Prize cards face up" turns a random one, with no decision. While the taker has a face-up Prize card
+  and any other, they pick each Prize card they take, one at a time (`PromptKind::TakePrize`): a face-up one, or
+  `Done` for a face-down one, which one staying hidden (https://compendium.pokegym.net/ruling/809/). Knock Outs and
+  effects (Celebration, Lt. Surge's Bargain) alike. Redeemable Ticket puts every Prize card, face-up ones too, into
+  the deck, and the new ones are face down. Bother-Bot needs a face-down Prize card or a hand card of the opponent
+  (ruling 2167); with only one of them it switches nothing: it only turns a Prize card up, or only reveals the hand
+  card; the hand card switched in stays face up; Trainer shields (Cetitan ex, Fraxure) protect Pokémon in play, not
+  Prize cards or the hand, so they don't stop it.
 - Rotom ex's Multi Adapter [C]: both Tools work and add up, two copies of one Tool too, but two copies of a
   Technical Machine give its attack once. "For each Pokémon Tool attached" (Gadget Show) counts every Tool; Tool
   Scrapper and Minccino may take both Tools of one Pokémon; Ruffian and Blowtorch discard both Tools of the chosen

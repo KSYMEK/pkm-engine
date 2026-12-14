@@ -269,9 +269,13 @@ pub(crate) fn settle(state: &mut State, rng: &mut ChaCha8Rng) {
     if !(state.ko_pending || took) || !state.effects.is_empty() || state.is_over() {
         return;
     }
+    // A taker who picks their Prize cards (`take_prizes`) does it in a frame: the rest waits for it.
     for taker in [state.current, 1 - state.current] {
         let n = mem::take(&mut state.ko_prizes[taker]);
         take_prizes(state, taker, n as usize);
+        if !state.effects.is_empty() {
+            return;
+        }
     }
     for taker in [state.current, 1 - state.current] {
         if mem::take(&mut state.coin_prizes[taker])
@@ -279,6 +283,9 @@ pub(crate) fn settle(state: &mut State, rng: &mut ChaCha8Rng) {
             && flip_coin(state, rng, taker)
         {
             take_prizes(state, taker, 1);
+            if !state.effects.is_empty() {
+                return;
+            }
         }
     }
     state.ko_pending = false;
@@ -360,17 +367,14 @@ fn discard_knocked_out(
     kept
 }
 
-/// The one path for taking a Prize card: the last one goes into the hand, so a face-up one
-/// (`PlayerState::face_up_prizes`) comes first, with a public ToHand (no event for a face-down one).
-// ponytail: face-up Prize cards are taken first, no choice; a decision in take_prizes if it matters
-pub(crate) fn take_prize(state: &mut State, player: usize) {
+/// The one path for taking a Prize card: the one at `i` goes into the hand; a face-up one
+/// (`PlayerState::face_up_prizes`) with a public ToHand (no event for a face-down one).
+fn take_prize(state: &mut State, player: usize, i: usize) {
     let p = &mut state.players[player];
-    let prize = p
-        .prizes
-        .pop()
-        .expect("a player with no Prize cards has won");
+    let up = i >= p.face_down_prizes();
+    let prize = p.prizes.remove(i);
     p.hand.push(prize);
-    if p.prizes_up > 0 {
+    if up {
         p.prizes_up -= 1;
         push_event(
             state,
@@ -380,21 +384,80 @@ pub(crate) fn take_prize(state: &mut State, player: usize) {
     state.prizes_taken_this_turn[player] += 1;
 }
 
-/// The one path for `taker` taking up to `n` Prize cards (as many as remain) with one public
-/// Prizes event of value n, for Knock Outs and for effects. The win waits for the win check
-/// (`settle`).
+/// The choices for the next Prize card `player` takes: each face-up one (one per card), and
+/// `Done` for a face-down one. None when there is nothing to choose (no face-up card, or only
+/// copies of one face-up card): then it is the last one.
+pub(crate) fn prize_options(state: &State, player: usize) -> Vec<Action> {
+    let p = &state.players[player];
+    let mut out = Vec::new();
+    for &c in p.face_up_prizes() {
+        if !out.contains(&Action::ChooseCard(c)) {
+            out.push(Action::ChooseCard(c));
+        }
+    }
+    if p.face_down_prizes() > 0 {
+        out.push(Action::Done);
+    }
+    if out.len() < 2 {
+        out.clear();
+    }
+    out
+}
+
+/// The one path for `taker` taking up to `n` Prize cards (as many as remain), for Knock Outs and
+/// for effects, with one public Prizes event of value n. While they have a face-up Prize card and
+/// any other, they pick each one in a frame (`RuleStep::TakePrize`, `apply_take_prize`) pushed
+/// here. The win waits for the win check (`settle`).
 pub(crate) fn take_prizes(state: &mut State, taker: usize, n: usize) {
     let n = n.min(state.players[taker].prizes.len());
+    if n == 0 {
+        return;
+    }
+    if let Some(&Action::ChooseCard(c)) = prize_options(state, taker).first() {
+        push_frame(state, taker, Source::Rule(c, RuleStep::TakePrize));
+        state.effects.last_mut().expect("pushed").times = Some(n as u16);
+        return;
+    }
     for _ in 0..n {
-        take_prize(state, taker);
+        let last = state.players[taker].prizes.len() - 1;
+        take_prize(state, taker, last);
     }
-    if n > 0 {
-        push_event(
-            state,
-            public_event(EventKind::Prizes, taker, None, n as i16),
-        );
-        state.took_prizes[taker] = true;
+    prizes_taken(state, taker, n);
+}
+
+/// `taker` took `n` Prize cards: the public Prizes event; the win check counts them.
+fn prizes_taken(state: &mut State, taker: usize, n: usize) {
+    push_event(
+        state,
+        public_event(EventKind::Prizes, taker, None, n as i16),
+    );
+    state.took_prizes[taker] = true;
+}
+
+/// Answer to a `RuleStep::TakePrize` frame (`count` taken of `times`): the picked Prize card
+/// (`Done`: the last face-down one), then the rest at once when there is nothing left to choose.
+/// True once all are taken.
+pub(crate) fn apply_take_prize(state: &mut State, action: &Action) -> bool {
+    let f = state.effects.last().expect("a TakePrize frame");
+    let (owner, n, mut taken) = (f.owner, f.times.unwrap_or(1) as usize, f.count as usize);
+    let p = &state.players[owner];
+    let i = match *action {
+        Action::ChooseCard(c) => p.prizes.iter().rposition(|&x| x == c),
+        _ => p.face_down_prizes().checked_sub(1),
+    };
+    take_prize(state, owner, i.expect("an offered Prize card"));
+    taken += 1;
+    while taken < n && prize_options(state, owner).is_empty() {
+        let last = state.players[owner].prizes.len() - 1;
+        take_prize(state, owner, last);
+        taken += 1;
     }
+    if taken < n {
+        state.effects.last_mut().expect("the frame").count = taken as u8;
+        return false;
+    }
+    prizes_taken(state, owner, n);
+    true
 }
 
 /// The one win check, once everything has resolved (`settle`). Each player counts their win

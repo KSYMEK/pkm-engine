@@ -1478,3 +1478,61 @@ fn tri_kinesis_knocks_out_one_of_their_pokemon_on_three_heads() {
     assert_eq!(kos(&game), 0);
     assert_eq!(game.state.turn, 4);
 }
+
+#[test]
+fn the_taker_picks_a_face_up_or_a_face_down_prize_card() {
+    // One of my Prize cards is face up (Team Rocket's Bother-Bot turned it up), five are face
+    // down: my Knock Out's Prize card is a face-up or a face-down one, my choice.
+    let up = print("MEG", "131");
+    let board = || {
+        let mut s = duel(with_energy(dragapult(), &[Water]), mon(froakie()));
+        s.players[0].prizes = vec![water(); 5];
+        s.players[0].prizes.push(up);
+        s.players[0].prizes_up = 1;
+        s
+    };
+    let mut game = attack(board(), 0);
+    assert_eq!(game.state.decision_player(), 0);
+    let prompt = effect_prompt(&game.state).map(|q| q.kind);
+    assert_eq!(prompt, Some(PromptKind::TakePrize));
+    assert_eq!(
+        game.legal_actions(),
+        vec![Action::ChooseCard(up), Action::Done]
+    );
+    // A face-down one: the face-up card stays.
+    game.step(&Action::Done).unwrap();
+    let me = &game.state.players[0];
+    assert_eq!((me.face_up_prizes(), me.prizes.len()), (&[up][..], 5));
+    assert_eq!(me.hand, vec![water()]);
+    assert_eq!(logged(&game, EventKind::Prizes), vec![(0, None, 1)]);
+    // The face-up one.
+    let mut game = attack(board(), 0);
+    game.step(&Action::ChooseCard(up)).unwrap();
+    let me = &game.state.players[0];
+    assert_eq!((me.prizes_up, me.prizes.clone()), (0, vec![water(); 5]));
+    assert_eq!(me.hand, vec![up]);
+
+    // An effect's Prize cards too (Gholdengo's Celebration takes 2), one at a time; then the
+    // effect goes on (the hand, with both, is shuffled into the deck).
+    let mut s = duel(
+        with_energy(print("30C", "108"), &[Metal]),
+        mon(kangaskhan()),
+    );
+    s.players[0].hand = vec![water(); 30];
+    s.players[0].prizes = vec![water(); 5];
+    s.players[0].prizes.push(up);
+    s.players[0].prizes_up = 1;
+    let mut game = attack(s, 0);
+    let prompt = effect_prompt(&game.state).map(|q| (q.kind, q.count, q.max));
+    assert_eq!(prompt, Some((PromptKind::TakePrize, 0, 2)));
+    game.step(&Action::Done).unwrap();
+    let prompt = effect_prompt(&game.state).map(|q| (q.kind, q.count, q.max));
+    assert_eq!(prompt, Some((PromptKind::TakePrize, 1, 2)));
+    game.step(&Action::ChooseCard(up)).unwrap();
+    let me = &game.state.players[0];
+    assert_eq!((me.prizes_up, me.prizes.len(), me.hand.len()), (0, 4, 0));
+    assert!(me.deck.contains(&up));
+    assert_eq!(logged(&game, EventKind::Prizes), vec![(0, None, 2)]);
+    assert_eq!(logged(&game, EventKind::Shuffle), vec![(0, None, 0)]);
+    assert_eq!(game.state.current, 1);
+}

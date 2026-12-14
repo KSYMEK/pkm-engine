@@ -25,7 +25,9 @@ use super::attack::{end_attack, log_attack};
 use super::checkup::flip_coin;
 use super::damage::{attack_name, deal_attack_damage, deal_own_damage, shielded};
 use super::energy;
-use super::knockout::{apply_next_reaction, next_reactions, resolve_knockouts};
+use super::knockout::{
+    apply_next_reaction, apply_take_prize, next_reactions, prize_options, resolve_knockouts,
+};
 use super::marker;
 use super::passive;
 use super::setup::{draw, remove_from_hand};
@@ -86,6 +88,9 @@ static RETALIATE: [Op; 1] = [Op::Retaliate];
 /// The program of a `Source::Rule` frame that orders effects waiting at the same time.
 static CHOOSE_NEXT: [Op; 1] = [Op::ChooseNextEffect];
 
+/// The program of a `RuleStep::TakePrize` frame.
+static TAKE_PRIZE: [Op; 1] = [Op::TakePrize];
+
 /// The program of an attack without text: just its printed damage.
 static VANILLA_ATTACK: [Op; 1] = [Op::AttackDamage];
 
@@ -94,6 +99,7 @@ static VANILLA_ATTACK: [Op; 1] = [Op::AttackDamage];
 pub(crate) fn program(source: &Source) -> Option<&'static [Op]> {
     match source {
         Source::Retaliate(..) => return Some(&RETALIATE),
+        Source::Rule(_, RuleStep::TakePrize) => return Some(&TAKE_PRIZE),
         Source::Rule(..) => return Some(&CHOOSE_NEXT),
         _ => {}
     }
@@ -571,6 +577,7 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             choose(cards, true)
         }
         Op::ChooseNextEffect => next_reactions(state),
+        Op::TakePrize => prize_options(state, f.owner),
         Op::LockOppAttack
         | Op::Gust
         | Op::GustBasic
@@ -918,6 +925,7 @@ pub fn effect_prompt(state: &State) -> Option<EffectPrompt> {
         | Op::EvolveAgainFromDeck
         | Op::Devolve(_)
         | Op::DevolveChosenToHand(_) => evolve::prompt(state, f, op),
+        Op::TakePrize => (f.count, f.times.unwrap_or(1) as u8),
         _ => (0, 1),
     };
     Some(EffectPrompt {
@@ -1769,6 +1777,11 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
     match (op, action) {
         // The chosen Knock Out reaction moves above this frame, which asks again after it.
         (Op::ChooseNextEffect, _) => apply_next_reaction(state, action),
+        (Op::TakePrize, _) => {
+            if apply_take_prize(state, action) {
+                next_op(state);
+            }
+        }
         (
             Op::DiscardFromHand { .. }
             | Op::DiscardUpTo { .. }

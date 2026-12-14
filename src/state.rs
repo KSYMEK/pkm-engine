@@ -185,8 +185,8 @@ pub struct PlayerState {
     /// Ciphermaniac's Codebreaking). The observation shows the top two (`deck_top`, `deck_top_2`).
     pub known_top: u8,
     /// How many of the last Prize cards are face up: both players see them (Team Rocket's
-    /// Bother-Bot, Crescent Purge; `deck::turn_prize_up`), and they are taken first
-    /// (`knockout::take_prize`). Observed in `prizes`.
+    /// Bother-Bot, Crescent Purge; `deck::turn_prize_up`); the taker picks them or a face-down one
+    /// (`knockout::take_prizes`). Observed in `prizes`.
     pub prizes_up: u8,
 }
 
@@ -327,6 +327,9 @@ pub enum RuleStep {
     /// The current player picks which of their `OnMove` Abilities is used next, or none
     /// (`turn::move_offers`).
     NextOnMove,
+    /// The owner takes Prize cards one at a time, a face-up one or a face-down one
+    /// (`knockout::take_prizes`).
+    TakePrize,
 }
 
 impl Source {

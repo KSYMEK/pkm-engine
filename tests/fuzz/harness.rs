@@ -13,7 +13,7 @@ use pkm_engine::effects::{
 };
 use pkm_engine::game::Game;
 use pkm_engine::observe::effect_prompt;
-use pkm_engine::state::{Event, EventKind, GameResult, Source, State};
+use pkm_engine::state::{Event, EventKind, GameResult, RuleStep, Source, State};
 use pkm_engine::testing::print;
 use pkm_engine::{MAX_TURNS, max_hp};
 use rand::{RngExt, SeedableRng};
@@ -263,6 +263,7 @@ pub fn current_op(s: &State) -> Option<Op> {
         Source::Ability { card, index, .. } => ability_effect(card, index),
         Source::Trainer(c) => card(c).rules.iter().find_map(|r| effect(r)),
         Source::Retaliate(..) => return Some(Op::Retaliate),
+        Source::Rule(_, RuleStep::TakePrize) => return Some(Op::TakePrize),
         Source::Rule(..) => return Some(Op::ChooseNextEffect),
     };
     effect.and_then(|e| e.ops.get(f.pc as usize).copied())

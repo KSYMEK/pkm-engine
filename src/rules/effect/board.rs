@@ -5,7 +5,7 @@ use std::mem;
 
 use rand_chacha::ChaCha8Rng;
 
-use super::super::knockout::take_prizes;
+use super::super::knockout::{prize_options, take_prizes};
 use super::{
     EffectFrame, attack_name, attacker_slot, bench, blocked, choose, discard_card, discard_tool,
     discard_tools, distinct, draw_cards, end_conditions_on_stage_change, energy, fits, floor,
@@ -438,8 +438,12 @@ fn marker_turn(state: &State, when: When) -> u16 {
 pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
     match op {
         // Up to `n` Prize cards (one public Prizes event, like a Knock Out); the last one wins
-        // once the effect is over (`knockout::settle`).
+        // once the effect is over (`knockout::settle`). When the owner picks them, they do it in
+        // a frame above this one, which moves on first (like `use_effect`).
         Op::TakePrizes(n) => {
+            if !prize_options(state, owner).is_empty() {
+                next_op(state);
+            }
             take_prizes(state, owner, n as usize);
         }
         Op::Mark { target, kind, when } => {
@@ -861,10 +865,11 @@ pub(super) fn apply(
             next_op(state);
         }
         (Op::AskOppPrizes, Action::Yes) => {
+            // First, as a player who picks their Prize card does it in a frame above this one.
+            next_op(state);
             for p in [owner, 1 - owner] {
                 take_prizes(state, p, 1);
             }
-            next_op(state);
         }
         (Op::AskOppPrizes, Action::Done) => {
             draw_cards(state, owner, 4);

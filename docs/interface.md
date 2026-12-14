@@ -25,7 +25,7 @@ It describes encoding version 7 (`pkm_engine.ENCODING_VERSION == 7`).
   column 28 lost the markers that now have a column of their own. So six kinds that had the
   `Marker` value 9 now take the value of their column: `TakesLessFrom` 3; `SafeFromEx`,
   `PreventDamageFromBasicNonColorless`, `PreventDamageFromBurned` and `TeamPreventFrom` 6;
-  `AttackFlipBoth` 8. It also added the effect decision kind 26 (`ChooseNextEffect`). The action
+  `AttackFlipBoth` 8. It also added the effect decision kinds 26 (`ChooseNextEffect`) and 27 (`TakePrize`). The action
   space and the event kinds did not change.
 - Every card has a stable `id` in `data/cards.json`. The file only grows: `scripts/fetch_cards.py`
   keeps the id of every card it already knows (matched by its gameplay fields), numbers new cards
@@ -183,7 +183,7 @@ kinds are only added at the end.
 | 17 | Counters | the target's player | the target | damage counters in HP: +10 per counter (Phantom Dive); a move of counters (Adrena-Brain) gives two rows, the source with -10·n and the target with +10·n. Pokémon Checkup logs its damage here too, in this order: each Active's extras in one row (Pecharunt ex, Magmortar, Perilous Jungle), Freezing Shroud, then after the checkup coins 10 for Poison and 20 for Burn |
 | 18 | Condition | the target's player | the target | 0 Poisoned, 1 Burned, 2 Asleep, 3 Confused, 4 Paralyzed |
 | 19 | ItemLock | the locked player | 0 | the turn in which they can't play Item cards |
-| 20 | ToHand | the card's player | the card | 0; only for cards from public places: the discard pile (Night Stretcher), revealed cards (Crispin), a Pokémon in play (Tuck Tail: all of its cards), a face-up Prize card (taken first, or switched by Team Rocket's Bother-Bot) |
+| 20 | ToHand | the card's player | the card | 0; only for cards from public places: the discard pile (Night Stretcher), revealed cards (Crispin), a Pokémon in play (Tuck Tail: all of its cards), a face-up Prize card (taken, or switched by Team Rocket's Bother-Bot) |
 | 21 | UseStadium | the player | the Stadium | 0 |
 | 22 | Heal | the healed Pokémon's player | the Pokémon | HP healed (> 0; no event when nothing is healed) |
 | 23 | Marker | the marked Pokémon's player | the Pokémon | marker column minus 19 (0–12, see [Turn markers](#turn-markers)) |
@@ -244,6 +244,7 @@ the kind. The order of `PromptKind` is part of the format.
 | 24 | OppDiscardsFromHand | **the opponent decides** (they are the decision player and their `global[2]` is 1): `ChooseCard` from their own hand, with the candidates only in their `choices`: Xerosic's Machinations, Hand Trimmer, "Your opponent discards N cards", Team Rocket's Porygon. With a smaller hand they discard all of it | discarded / required ("until they have N": discarded + excess) |
 | 25 | LockOppAttack | Torment (Team Rocket's Murkrow, Pangoro, Klefki): the attacker's player decides, answering with `Attack(i)` (93–96) for attack i of the top card of the opponent's Active Pokémon; that attack is locked during their next turn. Public | 0 / 1 |
 | 26 | ChooseNextEffect | which of several effects waiting at the same time resolves next: Knock Out reactions of either player (Heavy Baton, Photon Cord, Diver's Catch, Maractus), **the current player decides** with `ChooseCard` of the Tool or of the Pokémon with the Ability, no `Done` (not asked when they all come from cards of one name); several "when this Pokémon moves" Abilities triggered by one move (Buzzing Boost, Fall Back to Reload), the owner decides with `ChooseCard` of the Pokémon, or `Done` to use none. The decision's source card is one of the waiting effects. Public | 0 / 1 |
+| 27 | TakePrize | the player taking Prize cards (a Knock Out or an effect), while they have a face-up Prize card and any other, picks each one: `ChooseCard` of a face-up card, or `Done` for a face-down one (which one stays hidden). The decision's source card is a face-up Prize card. Public | taken / to take |
 
 ## Hidden information
 
