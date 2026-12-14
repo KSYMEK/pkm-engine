@@ -1245,7 +1245,6 @@ pub(super) fn add_all(m: &mut Table) {
             Op::AttackDamage,
             Op::StopUnless(Cond::InZone(Zone::Discard, Filter::PokemonOrBasicEnergy)),
             search(Zone::Discard, Filter::PokemonOrBasicEnergy, 3, Dest::Held),
-            Op::StopUnless(Cond::HoldsCards),
             Op::HeldIntoDeck,
             Op::ShuffleDeck,
         ]),

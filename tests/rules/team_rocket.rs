@@ -546,6 +546,17 @@ fn rocket_and_supporter_searches() {
     let reveals = logged(&game, EventKind::Reveal);
     assert!(reveals.iter().any(|e| e.1 == Some(ariana())));
     assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    // Every card looked at is taken: nothing goes back, so the deck is not shuffled (rulebook
+    // update of February 2026).
+    let mut all_taken = s.clone();
+    all_taken.players[0].deck = vec![ariana(), boss()];
+    let mut game = Game::from_state(all_taken, 1);
+    game.step(&Action::PlayTrainer(roto_stick())).unwrap();
+    game.step(&Action::ChooseCard(ariana())).unwrap();
+    game.step(&Action::ChooseCard(boss())).unwrap();
+    assert!(in_main(&game));
+    assert!(game.state.players[0].deck.is_empty());
+    assert!(logged(&game, EventKind::Shuffle).is_empty());
     // Miracle Headset: from the discard pile, a pick is required first.
     s.players[0].discard = vec![ariana(), boss(), charmander()];
     let mut game = Game::from_state(s.clone(), 1);

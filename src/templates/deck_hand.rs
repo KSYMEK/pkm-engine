@@ -448,12 +448,8 @@ pub(super) fn template(key: &str, p: &[u16]) -> Option<(&'static str, Vec<Op>)> 
             let found = Cond::InZone(Zone::Discard, filter);
             let take = search(Zone::Discard, filter, small(n)?, Dest::Held);
             let ops = [Op::AttackDamage, Op::StopUnless(found), take];
-            // None taken: no shuffle.
-            let back = [
-                Op::StopUnless(Cond::HoldsCards),
-                Op::HeldIntoDeck,
-                Op::ShuffleDeck,
-            ];
+            // None taken: `HeldIntoDeck` skips the shuffle.
+            let back = [Op::HeldIntoDeck, Op::ShuffleDeck];
             (
                 "scoop_water_shuffles_basic_water_energy_from_the_discard_pile",
                 [&ops[..], &back[..]].concat(),

@@ -211,7 +211,6 @@ pub(super) fn holds(state: &State, owner: usize, source: &Source, cond: Cond) ->
             .iter()
             .any(|m| evolved_fits(state, Filter::Pokemon, m)),
         Cond::DiscardedTool => state.effects.last().is_some_and(|f| f.discarded.is_some()),
-        Cond::HoldsCards => state.effects.last().is_some_and(|f| !f.held.is_empty()),
         Cond::BenchEnergyFitsActive => me.active.as_ref().is_some_and(|a| {
             let fits = |m: &InPlay| m.energy.iter().any(|&e| energy::can_attach(e, a));
             me.bench.iter().any(fits)

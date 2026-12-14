@@ -6,7 +6,7 @@ use rand::RngExt;
 use rand_chacha::ChaCha8Rng;
 
 use super::{
-    EffectFrame, choose, choose_or_done, discard_card, distinct, fits, floor, frame, next_op,
+    EffectFrame, choose, choose_or_done, discard_card, distinct, fits, floor, frame, next_op, ops,
     passive, provides, public_event, push_event, put_on_bench, recoverable, reveals, search_floor,
     shuffle, shuffle_deck, take, this_slot, top_cards, zone,
 };
@@ -49,6 +49,26 @@ fn fits_here(state: &State, f: &EffectFrame, filter: Filter, c: CardId) -> bool 
 pub(super) fn may_put(f: &EffectFrame, dest: Dest, c: CardId) -> bool {
     !matches!(dest, Dest::Bench | Dest::OppBench | Dest::SwapThis)
         || passive::may_enter_play(c, Some(f.source))
+}
+
+/// `HeldIntoDeck` put no card back: the `ShuffleDeck` right after it does not run, as a deck is
+/// not shuffled when 0 cards were shuffled in (rulebook update of February 2026). Not after a
+/// search of the deck: its "Then, shuffle your deck" always shuffles.
+fn skip_empty_shuffle(state: &mut State) {
+    let f = frame(state);
+    let (prog, pc) = (ops(&f.source), f.pc as usize);
+    let searched = prog[..pc].iter().any(|o| {
+        matches!(
+            o,
+            Op::Search {
+                zone: Zone::Deck,
+                ..
+            }
+        )
+    });
+    if !searched && prog.get(pc + 1) == Some(&Op::ShuffleDeck) {
+        f.pc += 1;
+    }
 }
 
 /// Options of a deck choice op right now.
@@ -305,8 +325,12 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
         }
         Op::HeldIntoDeck => {
             let held = mem::take(&mut frame(state).held);
-            state.players[owner].deck.extend(held);
-            state.players[owner].forget_top();
+            if held.is_empty() {
+                skip_empty_shuffle(state);
+            } else {
+                state.players[owner].deck.extend(held);
+                state.players[owner].forget_top();
+            }
         }
         Op::HeldToDeckTop => {
             // Pick order: the last card picked ends on top (the deck's last card).
@@ -346,16 +370,21 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
             }
             // The cards passing the filter are discarded; the others go back and are shuffled.
             let mut times = 0;
+            let mut back = false;
             for c in looked {
                 if fits(filter, c) {
                     times += 1;
                     discard_card(state, owner, c);
                 } else {
                     state.players[owner].deck.push(c);
+                    back = true;
                 }
             }
             frame(state).times = Some(times);
-            shuffle_deck(state, rng, owner);
+            // No card went back: no shuffle (rulebook update of February 2026).
+            if back {
+                shuffle_deck(state, rng, owner);
+            }
         }
         Op::LookOppTop(n) => {
             let opp = 1 - owner;
@@ -373,8 +402,11 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
             let f = frame(state);
             let held = mem::take(&mut f.held);
             f.held_owner = owner;
-            state.players[opp].deck.extend(held);
-            shuffle_deck(state, rng, opp);
+            // No card goes back: no shuffle (rulebook update of February 2026).
+            if !held.is_empty() {
+                state.players[opp].deck.extend(held);
+                shuffle_deck(state, rng, opp);
+            }
         }
         Op::TurnOppPrizeUp => {
             turn_prize_up(state, rng, 1 - owner);

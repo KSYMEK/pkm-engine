@@ -63,6 +63,16 @@ fn lillies_draws_eight_with_six_prizes() {
         assert_eq!(p.deck.len(), 12 - drawn);
         assert_eq!(p.discard, vec![lillie()]);
     }
+    // Nothing else in the hand: no card goes into the deck, so it is not shuffled (rulebook
+    // update of February 2026); the cards are still drawn.
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![lillie()];
+    s.players[0].prizes = vec![water(); 5];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(lillie())).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].hand.len(), 6);
+    assert!(logged(&game, EventKind::Shuffle).is_empty());
 }
 
 #[test]

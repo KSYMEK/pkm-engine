@@ -698,6 +698,10 @@ mod tests {
             for seed in 0..6 {
                 let mut g = Game::new(&a, &b, seed).unwrap();
                 for _ in 0..rng.random_range(0..200) {
+                    // A game may end during the warm-up (its seed decides how).
+                    if g.is_over() {
+                        break;
+                    }
                     let legal = g.legal_actions();
                     g.step(&legal[rng.random_range(0..legal.len())]).unwrap();
                 }

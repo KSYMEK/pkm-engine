@@ -145,9 +145,12 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
     match op {
         Op::ShuffleHandIntoDeck(who) => {
             for p in players(who, owner) {
+                // An empty hand puts no card in: no shuffle (rulebook update of February 2026).
                 let pl = &mut state.players[p];
-                pl.deck.append(&mut pl.hand);
-                shuffle_deck(state, rng, p);
+                if !pl.hand.is_empty() {
+                    pl.deck.append(&mut pl.hand);
+                    shuffle_deck(state, rng, p);
+                }
             }
         }
         Op::Draw(who, n) => {

@@ -528,9 +528,6 @@ pub enum Cond {
     /// The opponent has a face-down Prize card (`PlayerState::face_down_prizes`; Team Rocket's
     /// Bother-Bot).
     OppHasFaceDownPrize,
-    /// The frame holds cards (`EffectFrame.held`): a "shuffle into your deck" that took none does
-    /// not shuffle the deck (rulebook update of February 2026; Wooper's Scoop Water).
-    HoldsCards,
     /// One of the owner's Benched Pokémon has an Energy that may go onto their Active
     /// (`energy::can_attach`: Team Rocket's Energy only onto a Team Rocket's Pokémon; N's Plan).
     BenchEnergyFitsActive,
@@ -623,7 +620,8 @@ pub enum Op {
     },
     /// The held cards are shuffled and go under the deck.
     HeldToDeckBottom,
-    /// The held cards go back into the deck (a `ShuffleDeck` follows).
+    /// The held cards go back into the deck (a `ShuffleDeck` follows). With none, that
+    /// `ShuffleDeck` is skipped unless the program searched the deck (`deck::skip_empty_shuffle`).
     HeldIntoDeck,
     /// Up to one deck card per filter, into the hand.
     SearchEach(&'static [Filter]),

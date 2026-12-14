@@ -584,8 +584,10 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   the printed floor (`min`: "up to" is 0, "a" or "N" is that number) and `effect::floor` raises it: the one place
   for this rule. Text without "up to" or "may" takes as many as it can (`search_all`; "to each of your Benched
   Pokémon" is `AttachToEach` with `min` = `targets`: Mud Stock). "Choose 1 or both" (`Op::ChooseOneOrBoth`: Great
-  Haul Net, Pyro Dance, Buddy Boost) never chooses neither. A "shuffle into your deck" that took no card does not
-  shuffle the deck (`StopUnless(Cond::HoldsCards)` before `HeldIntoDeck`).
+  Haul Net, Pyro Dance, Buddy Boost) never chooses neither. A deck is not shuffled when 0 cards were shuffled in:
+  `HeldIntoDeck` with no card skips the `ShuffleDeck` after it (not after a search of the deck), and
+  `ShuffleHandIntoDeck` with an empty hand, `HeldIntoOppDeck` and `RevealTopTimes` with nothing going back don't
+  shuffle.
 - "Discard / move / shuffle / put into the hand N Energy" with a fixed N, or one per heads, is paid like a Retreat
   Cost (Rulings Compendium #652, #1673, #2340): each card counts its units (`energy::card_units`), one Team
   Rocket's Energy (or Neo Upper Energy on a Stage 2) pays 2 of the N and the effect ends there; a one-unit card
