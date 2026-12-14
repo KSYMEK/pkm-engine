@@ -297,4 +297,21 @@ pub(super) fn add_all(m: &mut Table) {
             Op::DrawUntilCount(PSYCHIC_IN_PLAY),
         ]),
     );
+    // Fossil Quarry
+    add(
+        m,
+        "fossil_quarry_benches_up_to_two_antique_items",
+        "Once during each player's turn, that player may search their deck for up to 2 Item cards that have \"Antique\" in their name and put them onto their Bench. Then, that player shuffles their deck.",
+        stadium_action(vec![
+            Op::Require(Cond::DeckNotEmpty),
+            Op::Require(Cond::MyBenchSpace),
+            search(
+                Zone::Deck,
+                Filter::AllOf(&[Filter::Item, Filter::NamePrefix("Antique ")]),
+                2,
+                Dest::Bench,
+            ),
+            Op::ShuffleDeck,
+        ]),
+    );
 }

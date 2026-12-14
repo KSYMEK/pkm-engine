@@ -689,3 +689,130 @@ fn iris_fighting_spirit_discards_then_draws_to_six() {
     s.players[0].hand = vec![iris_fighting_spirit()];
     assert!(!can_play(&Game::from_state(s, 1), iris_fighting_spirit()));
 }
+
+fn picnicker() -> CardId {
+    print("PR-SV", "114")
+}
+
+fn drasna() -> CardId {
+    print("SSP", "173")
+}
+
+fn billy_and_onare() -> CardId {
+    print("JTG", "142")
+}
+
+fn emcees_hype() -> CardId {
+    print("DRI", "163")
+}
+
+fn awakening_drum() -> CardId {
+    print("TEF", "141")
+}
+
+fn jett() -> CardId {
+    print("PBL", "79")
+}
+
+#[test]
+fn picnicker_draws_four_or_two_by_the_coin() {
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![picnicker(), charmander()];
+    let play = Action::PlayTrainer(picnicker());
+    for (heads, hand) in [(true, 5), (false, 3)] {
+        let mut game = Game::from_state(s.clone(), coin_seed(&s, &play, heads));
+        game.step(&play).unwrap();
+        assert!(in_main(&game));
+        assert_eq!(game.state.players[0].hand.len(), hand);
+        assert_eq!(game.state.players[0].deck.len(), 10 - (hand - 1));
+        assert_eq!(logged(&game, EventKind::CoinFlip).len(), 1);
+    }
+    // A Supporter can't be played on the first turn.
+    s.turn = 1;
+    assert!(!can_play(&Game::from_state(s, 1), picnicker()));
+}
+
+#[test]
+fn drasna_shuffles_the_hand_then_draws_eight_or_three() {
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![drasna(), charmander(), froakie()];
+    let play = Action::PlayTrainer(drasna());
+    for (heads, hand) in [(true, 8), (false, 3)] {
+        let mut game = Game::from_state(s.clone(), coin_seed(&s, &play, heads));
+        game.step(&play).unwrap();
+        assert!(in_main(&game));
+        assert_eq!(game.state.players[0].hand.len(), hand);
+        // 10 + 2 cards in the deck, minus the draws.
+        assert_eq!(game.state.players[0].deck.len(), 12 - hand);
+        assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    }
+    s.turn = 1;
+    assert!(!can_play(&Game::from_state(s, 1), drasna()));
+}
+
+#[test]
+fn billy_and_onare_draws_two_more_with_ten_cards() {
+    for (others, hand) in [(7, 9), (8, 12)] {
+        let mut s = trainer_base(3);
+        let mut cards = vec![billy_and_onare()];
+        cards.extend(vec![charmander(); others]);
+        s.players[0].hand = cards;
+        let mut game = Game::from_state(s, 1);
+        play_trainer(&mut game, billy_and_onare());
+        assert!(in_main(&game));
+        assert_eq!(game.state.players[0].hand.len(), hand);
+    }
+}
+
+#[test]
+fn emcees_hype_draws_four_when_they_have_three_prizes() {
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![emcees_hype()];
+    for (prizes, hand) in [(4, 2), (3, 4)] {
+        s.players[1].prizes = vec![water(); prizes];
+        let mut game = Game::from_state(s.clone(), 1);
+        play_trainer(&mut game, emcees_hype());
+        assert!(in_main(&game));
+        assert_eq!(game.state.players[0].hand.len(), hand);
+    }
+}
+
+#[test]
+fn awakening_drum_draws_per_ancient_pokemon() {
+    let koraidon = print("PR-SV", "91");
+    let flutter_mane = print("PR-SV", "97");
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![awakening_drum()];
+    s.players[0].active = Some(InPlay::new(koraidon, 0));
+    s.players[0].bench = vec![InPlay::new(flutter_mane, 0), InPlay::new(froakie(), 0)];
+    let mut game = Game::from_state(s.clone(), 1);
+    play_trainer(&mut game, awakening_drum());
+    assert_eq!(game.state.players[0].hand.len(), 2);
+
+    // No Ancient Pokémon: nothing is drawn.
+    s.players[0].active = Some(InPlay::new(charmander(), 0));
+    s.players[0].bench = vec![];
+    let mut game = Game::from_state(s, 1);
+    play_trainer(&mut game, awakening_drum());
+    assert!(game.state.players[0].hand.is_empty());
+}
+
+#[test]
+fn jett_draws_per_opponents_mega_pokemon() {
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![jett()];
+    s.players[1].active = Some(InPlay::new(print("MEG", "22"), 0));
+    s.players[1].bench = vec![
+        InPlay::new(print("MEG", "36"), 0),
+        InPlay::new(froakie(), 0),
+    ];
+    let mut game = Game::from_state(s.clone(), 1);
+    play_trainer(&mut game, jett());
+    assert_eq!(game.state.players[0].hand.len(), 2);
+
+    s.players[1].active = Some(InPlay::new(charmander(), 0));
+    s.players[1].bench = vec![];
+    let mut game = Game::from_state(s, 1);
+    play_trainer(&mut game, jett());
+    assert!(game.state.players[0].hand.is_empty());
+}

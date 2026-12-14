@@ -764,3 +764,73 @@ fn great_haul_net_shuffles_water_back() {
     let game = make(vec![fire, charmander()]);
     assert!(!can_play(&game, great_haul_net()));
 }
+
+fn deduction_kit() -> CardId {
+    print("SSP", "171")
+}
+
+fn hole_digging_shovel() -> CardId {
+    print("POR", "74")
+}
+
+#[test]
+fn deduction_kit_orders_the_top_three_or_puts_them_under() {
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![deduction_kit()];
+    s.players[0].deck = vec![water(), water(), charmander(), froakie(), water()];
+    // Mode 0: put them back.
+    let mut game = Game::from_state(s.clone(), 1);
+    play_trainer(&mut game, deduction_kit());
+    assert_eq!(
+        game.legal_actions(),
+        vec![Action::ChooseNumber(0), Action::ChooseNumber(1)]
+    );
+    game.step(&Action::ChooseNumber(0)).unwrap();
+    // The looked-at cards go back on top in their order.
+    assert!(in_main(&game));
+    let deck = &game.state.players[0].deck;
+    assert_eq!(deck.len(), 5);
+    assert_eq!(
+        (deck[4], deck[3], deck[2]),
+        (water(), froakie(), charmander())
+    );
+
+    // Mode 1: shuffled under the deck.
+    let mut game = Game::from_state(s.clone(), 1);
+    play_trainer(&mut game, deduction_kit());
+    game.step(&Action::ChooseNumber(1)).unwrap();
+    assert!(in_main(&game));
+    let deck = &game.state.players[0].deck;
+    assert_eq!(deck.len(), 5);
+    assert_eq!(
+        sorted(deck[..3].to_vec()),
+        sorted(vec![charmander(), froakie(), water()])
+    );
+
+    // An empty deck: it can't be played.
+    s.players[0].deck = vec![];
+    assert!(!can_play(&Game::from_state(s, 1), deduction_kit()));
+}
+
+#[test]
+fn hole_digging_shovel_discards_the_top_two() {
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![hole_digging_shovel()];
+    s.players[0].deck = vec![water(), froakie(), charmander()];
+    let mut game = Game::from_state(s.clone(), 1);
+    play_trainer(&mut game, hole_digging_shovel());
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].deck, vec![water()]);
+    assert_eq!(
+        game.state.players[0].discard,
+        vec![hole_digging_shovel(), charmander(), froakie()]
+    );
+    assert_eq!(logged(&game, EventKind::Discard).len(), 2);
+
+    // One card left: only that one goes.
+    s.players[0].deck = vec![froakie()];
+    let mut game = Game::from_state(s, 1);
+    play_trainer(&mut game, hole_digging_shovel());
+    assert!(game.state.players[0].deck.is_empty());
+    assert_eq!(logged(&game, EventKind::Discard).len(), 1);
+}

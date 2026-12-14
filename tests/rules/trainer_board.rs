@@ -1320,3 +1320,26 @@ fn iron_defender_shields_metal_next_turn() {
     let both = vec![jasmines_gaze(), iron_defender()];
     assert_eq!(jet_headbutt_on(mawile(), both.clone(), &both, 0), 10);
 }
+
+#[test]
+fn repel_lets_the_opponent_choose_the_new_active() {
+    let repel = print("MEG", "126");
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![repel];
+    s.players[1].bench = vec![InPlay::new(froakie(), 0), InPlay::new(kangaskhan(), 0)];
+    let mut game = Game::from_state(s.clone(), 1);
+    play_trainer(&mut game, repel);
+    // The opponent answers.
+    assert_eq!(game.decision_player(), 1);
+    let pick = |i| choose_slot(Side::Mine, Slot::Bench(i));
+    assert_eq!(game.legal_actions(), vec![pick(0), pick(1)]);
+    game.step(&pick(1)).unwrap();
+    assert!(in_main(&game));
+    let opp = &game.state.players[1];
+    assert_eq!(opp.active.as_ref().unwrap().top_card(), kangaskhan());
+    assert_eq!(opp.bench[1].top_card(), charmander());
+
+    // No Benched Pokémon to switch in: it can't be played.
+    s.players[1].bench = vec![];
+    assert!(!can_play(&Game::from_state(s, 1), repel));
+}

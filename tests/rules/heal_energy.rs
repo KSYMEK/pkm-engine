@@ -8,7 +8,7 @@ use pkm_engine::effects::PromptKind;
 use pkm_engine::game::Game;
 use pkm_engine::observe::effect_prompt;
 use pkm_engine::state::{EventKind, InPlay, Rotation, Slot, State};
-use pkm_engine::testing::{energy, logged, options, print};
+use pkm_engine::testing::{energy, in_main, logged, options, print};
 
 fn trevenant() -> CardId {
     print("TWM", "13")
@@ -554,4 +554,77 @@ fn legendary_trench_doubles_healing() {
         game.step(&choose_slot(Side::Mine, Slot::Active)).unwrap();
         assert_eq!(damage_of(&game, 0, Slot::Active), left);
     }
+}
+
+fn damaged(card: CardId, damage: u16) -> InPlay {
+    let mut mon = InPlay::new(card, 0);
+    mon.damage = damage;
+    mon
+}
+
+#[test]
+fn potion_heals_30_from_a_chosen_pokemon() {
+    let potion = print("CRZ", "139");
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![potion];
+    s.players[0].active = Some(damaged(charmander(), 50));
+    s.players[0].bench = vec![damaged(froakie(), 40), InPlay::new(froakie(), 0)];
+    let mut game = Game::from_state(s.clone(), 1);
+    play_trainer(&mut game, potion);
+    // Only damaged Pokémon are offered.
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine(Slot::Active), mine(Slot::Bench(0))]
+    );
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].bench[0].damage, 10);
+    assert_eq!(game.state.players[0].active.as_ref().unwrap().damage, 50);
+    assert_eq!(logged(&game, EventKind::Heal).len(), 1);
+
+    // Nothing damaged: it can't be played.
+    s.players[0].active = Some(InPlay::new(charmander(), 0));
+    s.players[0].bench = vec![];
+    assert!(!can_play(&Game::from_state(s, 1), potion));
+}
+
+#[test]
+fn dragon_elixir_heals_60_from_an_active_dragon() {
+    let elixir = print("SSP", "172");
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![elixir];
+    s.players[0].active = Some(damaged(dragapult(), 100));
+    let mut game = Game::from_state(s.clone(), 1);
+    play_trainer(&mut game, elixir);
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].active.as_ref().unwrap().damage, 40);
+
+    // A damaged non-Dragon Active, or an undamaged Dragon: not playable.
+    s.players[0].active = Some(damaged(charmander(), 50));
+    assert!(!can_play(&Game::from_state(s.clone(), 1), elixir));
+    s.players[0].active = Some(InPlay::new(dragapult(), 0));
+    s.players[0].bench = vec![damaged(dragapult(), 50)];
+    assert!(!can_play(&Game::from_state(s, 1), elixir));
+}
+
+#[test]
+fn arvens_sandwich_heals_100_from_an_arvens_pokemon() {
+    let sandwich = print("DRI", "161");
+    let toedscool = print("DRI", "109");
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![sandwich];
+    s.players[0].active = Some(damaged(toedscool, 60));
+    let mut game = Game::from_state(s.clone(), 1);
+    play_trainer(&mut game, sandwich);
+    assert_eq!(game.state.players[0].active.as_ref().unwrap().damage, 0);
+
+    // Any other Active heals 30.
+    s.players[0].active = Some(damaged(charmander(), 70));
+    let mut game = Game::from_state(s.clone(), 1);
+    play_trainer(&mut game, sandwich);
+    assert_eq!(game.state.players[0].active.as_ref().unwrap().damage, 40);
+
+    // An undamaged Active: not playable.
+    s.players[0].active = Some(InPlay::new(toedscool, 0));
+    assert!(!can_play(&Game::from_state(s, 1), sandwich));
 }

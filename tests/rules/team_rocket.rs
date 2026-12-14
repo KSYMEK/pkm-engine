@@ -9,9 +9,13 @@ use pkm_engine::encode::action_name;
 use pkm_engine::game::Game;
 use pkm_engine::observe::effect_prompt;
 use pkm_engine::state::{EventKind, InPlay, Rotation, Slot, State};
-use pkm_engine::testing::{blank_state, energy, in_main, in_play, logged, options, print};
+use pkm_engine::testing::{
+    blank_state, coin_seed, energy, in_main, in_play, logged, options, print,
+};
 
-use crate::common::{dragapult, froakie, hits, kangaskhan, setup, sorted, with_energy};
+use crate::common::{
+    dragapult, froakie, hits, kangaskhan, setup, sorted, trainer_base, with_energy,
+};
 
 fn murkrow() -> CardId {
     print("DRI", "127")
@@ -622,4 +626,30 @@ fn wicked_impact_counts_a_team_rocket_supporter() {
     assert_eq!(dealt(Some(archer())), 220);
     // Another Supporter does not count.
     assert_eq!(dealt(Some(boss())), 120);
+}
+
+#[test]
+fn team_rockets_great_ball_finds_an_evolution_or_a_basic_by_the_coin() {
+    let ball = print("DRI", "175");
+    let (houndour, houndoom) = (print("DRI", "37"), print("DRI", "38"));
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![ball];
+    s.players[0].deck = vec![houndour, houndoom, froakie(), print("PFL", "12")];
+    let play = Action::PlayTrainer(ball);
+    for (heads, found) in [(true, houndoom), (false, houndour)] {
+        let mut game = Game::from_state(s.clone(), coin_seed(&s, &play, heads));
+        game.step(&play).unwrap();
+        // Only the matching Team Rocket's Pokémon is offered.
+        assert_eq!(options(&game).0, vec![found]);
+        game.step(&Action::ChooseCard(found)).unwrap();
+        assert!(in_main(&game));
+        assert_eq!(game.state.players[0].hand, vec![found]);
+        assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    }
+
+    // Nothing of Team Rocket's in the deck: nothing is found.
+    s.players[0].deck = vec![froakie()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&play).unwrap();
+    assert!(game.state.players[0].hand.is_empty());
 }

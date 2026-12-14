@@ -857,3 +857,36 @@ fn mystery_garden_draws_to_psychic_count() {
     let game = make(vec![judge()]);
     assert!(!game.legal_actions().contains(&Action::UseStadium));
 }
+
+fn fossil_quarry() -> CardId {
+    print("PBL", "76")
+}
+
+#[test]
+fn fossil_quarry_benches_up_to_two_antique_items() {
+    let (cover, jaw) = (print("SCR", "129"), print("POR", "68"));
+    let mut s = trainer_base(3);
+    s.stadium = Some((fossil_quarry(), 1));
+    s.players[0].deck = vec![cover, charmander(), jaw, water()];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::UseStadium).unwrap();
+    // Only the Antique Items, and Done (the deck is hidden).
+    assert_eq!(trainer_options(&game), (sorted(vec![cover, jaw]), true));
+    game.step(&Action::ChooseCard(cover)).unwrap();
+    game.step(&Action::ChooseCard(jaw)).unwrap();
+    assert!(in_main(&game));
+    let bench = &game.state.players[0].bench;
+    assert_eq!((bench[0].top_card(), bench[1].top_card()), (cover, jaw));
+    assert_eq!(max_hp(&game.state, &bench[0]), 60);
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    // Once per turn.
+    assert!(!game.legal_actions().contains(&Action::UseStadium));
+
+    // A full Bench: not offered.
+    s.players[0].bench = vec![InPlay::new(charmander(), 0); 5];
+    assert!(
+        !Game::from_state(s, 1)
+            .legal_actions()
+            .contains(&Action::UseStadium)
+    );
+}

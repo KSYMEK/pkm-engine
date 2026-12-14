@@ -1652,4 +1652,270 @@ pub(super) fn add_all(m: &mut Table) {
         "During your opponent's next turn, all of your Pokémon take 30 less damage from attacks from your opponent's Pokémon (after applying Weakness and Resistance). (This includes new Pokémon that come into play.)",
         play(vec![Op::TeamTakesLessNextTurn(Filter::Pokemon, 30)]),
     );
+    // Picnicker
+    add(
+        m,
+        "picnicker_draws_four_or_two_by_the_coin",
+        "Flip a coin. If heads, draw 4 cards. If tails, draw 2 cards.",
+        play(vec![
+            Op::FlipBranch { heads: 1, tails: 1 },
+            Op::Draw(Who::Me, 4),
+            Op::Draw(Who::Me, 2),
+        ]),
+    );
+    // Poké Ball
+    add(
+        m,
+        "poke_ball_searches_only_on_heads",
+        "Flip a coin. If heads, search your deck for a Pokémon, reveal it, and put it into your hand. Then, shuffle your deck.",
+        play(vec![
+            Op::FlipOrStop,
+            search(Zone::Deck, Filter::Pokemon, 1, Dest::Hand),
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Potion
+    add(
+        m,
+        "potion_heals_30_from_a_chosen_pokemon",
+        "Heal 30 damage from 1 of your Pokémon.",
+        play(vec![
+            Op::Require(Cond::HasHealTarget(Target::MyAny, false)),
+            Op::HealChosen {
+                amount: 30,
+                target: Target::MyAny,
+                recover: false,
+                energy_to_hand: false,
+            },
+        ]),
+    );
+    // Awakening Drum
+    add(
+        m,
+        "awakening_drum_draws_per_ancient_pokemon",
+        "Draw a card for each of your Ancient Pokémon in play.",
+        play(vec![Op::DrawPer(Count::Pokemon(
+            Target::MyAny,
+            Filter::HasSubtype("Ancient"),
+        ))]),
+    );
+    // Master Ball
+    add(
+        m,
+        "master_ball_searches_any_pokemon",
+        "Search your deck for a Pokémon, reveal it, and put it into your hand. Then, shuffle your deck.",
+        play(vec![
+            search(Zone::Deck, Filter::Pokemon, 1, Dest::Hand),
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Hyper Aroma
+    add(
+        m,
+        "hyper_aroma_takes_up_to_three_stage_one_pokemon",
+        "Search your deck for up to 3 Stage 1 Pokémon, reveal them, and put them into your hand. Then, shuffle your deck.",
+        play(vec![
+            search(Zone::Deck, Filter::Stage1, 3, Dest::Hand),
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Cassiopeia
+    add(
+        m,
+        "cassiopeia_needs_to_be_the_last_card_and_takes_two",
+        "You can use this card only when it is the last card in your hand. Search your deck for up to 2 cards and put them into your hand. Then, shuffle your deck.",
+        play(vec![
+            Op::Require(Cond::CountAtMost(Count::Hand(Who::Me), 1)),
+            search(Zone::Deck, Filter::Any, 2, Dest::Hand),
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Deduction Kit
+    add(
+        m,
+        "deduction_kit_orders_the_top_three_or_puts_them_under",
+        "Look at the top 3 cards of your deck and put them back in any order, or shuffle them and put them on the bottom of your deck.",
+        play(vec![
+            Op::Require(Cond::DeckNotEmpty),
+            Op::LookTop(3),
+            Op::ChooseMode(2),
+            Op::HeldToDeckTop,
+            Op::HeldToDeckBottom,
+        ]),
+    );
+    // Dragon Elixir
+    add(
+        m,
+        "dragon_elixir_heals_60_from_an_active_dragon",
+        "Heal 60 damage from your Active Dragon Pokémon.",
+        play(vec![
+            Op::Require(Cond::ActiveOfType(EnergyType::Dragon)),
+            Op::Require(Cond::HasHealTarget(Target::MyActive, false)),
+            Op::Heal {
+                amount: 60,
+                target: Target::MyActive,
+            },
+        ]),
+    );
+    // Drasna
+    add(
+        m,
+        "drasna_shuffles_the_hand_then_draws_eight_or_three",
+        "Shuffle your hand into your deck. Then, flip a coin. If heads, draw 8 cards. If tails, draw 3 cards.",
+        play(vec![
+            Op::ShuffleHandIntoDeck(Who::Me),
+            Op::FlipBranch { heads: 1, tails: 1 },
+            Op::Draw(Who::Me, 8),
+            Op::Draw(Who::Me, 3),
+        ]),
+    );
+    // Energy Search Pro
+    add(
+        m,
+        "energy_search_pro_takes_one_energy_of_each_type",
+        "Search your deck for any number of Basic Energy cards of different types, reveal them, and put them into your hand. Then, shuffle your deck.",
+        play(vec![
+            Op::Search {
+                zone: Zone::Deck,
+                filter: Filter::BasicEnergy,
+                max: 8,
+                dest: Dest::Held,
+                distinct_types: true,
+                up_to: true,
+            },
+            Op::HeldAllToHand,
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Treasure Tracker
+    add(
+        m,
+        "treasure_tracker_takes_up_to_five_tools",
+        "Search your deck for up to 5 Pokémon Tool cards, reveal them, and put them into your hand. Then, shuffle your deck.",
+        play(vec![
+            search(Zone::Deck, Filter::Tool, 5, Dest::Hand),
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Billy & O'Nare
+    add(
+        m,
+        "billy_and_onare_draws_two_more_with_ten_cards",
+        "Draw 2 cards. Then, if you have 10 or more cards in your hand, draw 2 more cards.",
+        play(vec![
+            Op::Draw(Who::Me, 2),
+            Op::StopUnless(Cond::CountAtLeast(Count::Hand(Who::Me), 10)),
+            Op::Draw(Who::Me, 2),
+        ]),
+    );
+    // Arven's Sandwich
+    add(
+        m,
+        "arvens_sandwich_heals_100_from_an_arvens_pokemon",
+        "Heal 30 damage from your Active Pokémon. If that Pokémon is an Arven's Pokémon, heal 100 damage from it instead.",
+        play(vec![
+            Op::Require(Cond::HasHealTarget(Target::MyActive, false)),
+            Op::Heal {
+                amount: 30,
+                target: Target::MyActive,
+            },
+            Op::StopUnless(Cond::ActiveIs(Filter::NamePrefix("Arven's "))),
+            Op::Heal {
+                amount: 70,
+                target: Target::MyActive,
+            },
+        ]),
+    );
+    // Emcee's Hype
+    add(
+        m,
+        "emcees_hype_draws_four_when_they_have_three_prizes",
+        "Draw 2 cards. If your opponent has 3 or fewer Prize cards remaining, draw 2 more cards.",
+        play(vec![
+            Op::Draw(Who::Me, 2),
+            Op::StopUnless(Cond::OppPrizesAtMost(3)),
+            Op::Draw(Who::Me, 2),
+        ]),
+    );
+    // Team Rocket's Great Ball
+    add(
+        m,
+        "team_rockets_great_ball_finds_an_evolution_or_a_basic_by_the_coin",
+        "Flip a coin. If heads, search your deck for an Evolution Team Rocket's Pokémon, reveal it, and put it into your hand. If tails, search your deck for a Basic Team Rocket's Pokémon, reveal it, and put it into your hand. Then, shuffle your deck.",
+        play(vec![
+            Op::FlipBranch { heads: 1, tails: 1 },
+            search(
+                Zone::Deck,
+                Filter::AllOf(&[Filter::Evolution, Filter::NamePrefix(TR)]),
+                1,
+                Dest::Hand,
+            ),
+            search(
+                Zone::Deck,
+                Filter::AllOf(&[Filter::BasicPokemon, Filter::NamePrefix(TR)]),
+                1,
+                Dest::Hand,
+            ),
+            Op::ShuffleDeck,
+        ]),
+    );
+    // TM Machine
+    add(
+        m,
+        "tm_machine_takes_only_technical_machines",
+        "Search your deck for up to 3 Pokémon Tool cards that have \"Technical Machine\" in their name, reveal them, and put them into your hand. Then, shuffle your deck.",
+        play(vec![
+            search(
+                Zone::Deck,
+                Filter::AllOf(&[Filter::Tool, Filter::NamePrefix("Technical Machine")]),
+                3,
+                Dest::Hand,
+            ),
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Repel
+    add(
+        m,
+        "repel_lets_the_opponent_choose_the_new_active",
+        "Switch out your opponent's Active Pokémon to the Bench. (Your opponent chooses the new Active Pokémon.)",
+        play(vec![
+            Op::Require(Cond::OppHasBench),
+            Op::OppChoosesNewActive,
+        ]),
+    );
+    // Hole-Digging Shovel
+    add(
+        m,
+        "hole_digging_shovel_discards_the_top_two",
+        "Discard the top 2 cards of your deck.",
+        play(vec![Op::DiscardDeckTop, Op::DiscardDeckTop]),
+    );
+    // Jett
+    add(
+        m,
+        "jett_draws_per_opponents_mega_pokemon",
+        "Draw a card for each of your opponent's Mega Evolution Pokémon ex in play.",
+        play(vec![Op::DrawPer(Count::Pokemon(
+            Target::OppAny,
+            Filter::HasSubtype("MEGA"),
+        ))]),
+    );
+    // Misty's Vitality
+    add(
+        m,
+        "misty_vitality_attaches_water_energy_and_ends_the_turn",
+        "Search your deck for up to 4 Basic Water Energy cards and attach them to 1 of your Pokémon. Then, shuffle your deck. Your turn ends.",
+        play(vec![
+            search(
+                Zone::Deck,
+                Filter::BasicEnergyOfType(EnergyType::Water),
+                4,
+                Dest::Held,
+            ),
+            Op::HeldAttachTo(Target::MyAny),
+            Op::ShuffleDeck,
+            Op::EndTurn,
+        ]),
+    );
 }

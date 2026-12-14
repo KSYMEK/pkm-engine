@@ -7,7 +7,7 @@ use pkm_engine::deck::Deck;
 use pkm_engine::game::Game;
 use pkm_engine::observe::token;
 use pkm_engine::state::{EventKind, InPlay, Slot};
-use pkm_engine::testing::{energy, finish_setup, in_main, logged, print};
+use pkm_engine::testing::{coin_seed, energy, finish_setup, in_main, logged, print};
 use std::fs;
 
 use crate::common::{
@@ -1303,4 +1303,209 @@ fn grimsleys_move_benches_darkness_from_top_seven() {
     let mut second = trainer_base(4);
     second.players[0].hand = vec![grimsleys_move()];
     assert!(can_play(&Game::from_state(second, 1), grimsleys_move()));
+}
+
+fn poke_ball() -> CardId {
+    print("CRZ", "137")
+}
+
+fn master_ball() -> CardId {
+    print("TEF", "153")
+}
+
+fn hyper_aroma() -> CardId {
+    print("TWM", "152")
+}
+
+fn cassiopeia() -> CardId {
+    print("SFA", "56")
+}
+
+fn energy_search_pro() -> CardId {
+    print("SSP", "176")
+}
+
+fn treasure_tracker() -> CardId {
+    print("PRE", "131")
+}
+
+fn tm_machine() -> CardId {
+    print("DRI", "181")
+}
+
+#[test]
+fn poke_ball_searches_only_on_heads() {
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![poke_ball()];
+    s.players[0].deck = vec![water(), charmander(), froakie()];
+    let play = Action::PlayTrainer(poke_ball());
+    let mut game = Game::from_state(s.clone(), coin_seed(&s, &play, true));
+    game.step(&play).unwrap();
+    assert_eq!(
+        trainer_options(&game),
+        (sorted(vec![charmander(), froakie()]), true)
+    );
+    game.step(&Action::ChooseCard(froakie())).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].hand, vec![froakie()]);
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+
+    // Tails: no search and no shuffle.
+    let mut game = Game::from_state(s.clone(), coin_seed(&s, &play, false));
+    game.step(&play).unwrap();
+    assert!(in_main(&game));
+    assert!(game.state.players[0].hand.is_empty());
+    assert_eq!(game.state.players[0].deck.len(), 3);
+    assert!(logged(&game, EventKind::Shuffle).is_empty());
+}
+
+#[test]
+fn master_ball_searches_any_pokemon() {
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![master_ball()];
+    s.players[0].deck = vec![water(), charmander(), froakie(), water()];
+    let mut game = Game::from_state(s.clone(), 1);
+    play_trainer(&mut game, master_ball());
+    assert_eq!(
+        trainer_options(&game),
+        (sorted(vec![charmander(), froakie()]), true)
+    );
+    game.step(&Action::ChooseCard(charmander())).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].hand, vec![charmander()]);
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+
+    // No Pokémon in the deck: nothing is found.
+    s.players[0].deck = vec![water(); 3];
+    let mut game = Game::from_state(s, 1);
+    play_trainer(&mut game, master_ball());
+    assert!(game.state.players[0].hand.is_empty());
+}
+
+#[test]
+fn hyper_aroma_takes_up_to_three_stage_one_pokemon() {
+    let rapidash = print("TEF", "27");
+    let magcargo = print("TEF", "29");
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![hyper_aroma()];
+    s.players[0].deck = vec![
+        charmeleon(),
+        rapidash,
+        magcargo,
+        charmeleon(),
+        charmander(),
+        blaziken(),
+        water(),
+    ];
+    let mut game = Game::from_state(s, 1);
+    play_trainer(&mut game, hyper_aroma());
+    assert_eq!(
+        trainer_options(&game),
+        (sorted(vec![charmeleon(), rapidash, magcargo]), true)
+    );
+    for c in [rapidash, magcargo, charmeleon()] {
+        game.step(&Action::ChooseCard(c)).unwrap();
+    }
+    // Three found: the search is over, the fourth Stage 1 stays.
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].hand.len(), 3);
+    assert!(game.state.players[0].deck.contains(&charmeleon()));
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+}
+
+#[test]
+fn cassiopeia_needs_to_be_the_last_card_and_takes_two() {
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![cassiopeia()];
+    s.players[0].deck = vec![charmander(), froakie(), water()];
+    let mut game = Game::from_state(s.clone(), 1);
+    play_trainer(&mut game, cassiopeia());
+    game.step(&Action::ChooseCard(charmander())).unwrap();
+    game.step(&Action::ChooseCard(froakie())).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(
+        sorted(game.state.players[0].hand.clone()),
+        sorted(vec![charmander(), froakie()])
+    );
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+
+    s.players[0].hand = vec![cassiopeia(), charmander()];
+    assert!(!can_play(&Game::from_state(s, 1), cassiopeia()));
+}
+
+#[test]
+fn energy_search_pro_takes_one_energy_of_each_type() {
+    let (fire, grass) = (energy(EnergyType::Fire), energy(EnergyType::Grass));
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![energy_search_pro()];
+    s.players[0].deck = vec![water(), water(), fire, fire, grass, charmander()];
+    let mut game = Game::from_state(s.clone(), 1);
+    play_trainer(&mut game, energy_search_pro());
+    assert_eq!(
+        trainer_options(&game),
+        (sorted(vec![water(), fire, grass]), true)
+    );
+    game.step(&Action::ChooseCard(water())).unwrap();
+    // A second Water is no longer offered.
+    assert_eq!(trainer_options(&game), (sorted(vec![fire, grass]), true));
+    game.step(&Action::ChooseCard(fire)).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(
+        sorted(game.state.players[0].hand.clone()),
+        sorted(vec![water(), fire])
+    );
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+
+    // No Basic Energy in the deck: nothing is found.
+    s.players[0].deck = vec![charmander()];
+    let mut game = Game::from_state(s, 1);
+    play_trainer(&mut game, energy_search_pro());
+    game.step(&Action::Done).unwrap();
+    assert!(in_main(&game));
+    assert!(game.state.players[0].hand.is_empty());
+}
+
+#[test]
+fn treasure_tracker_takes_up_to_five_tools() {
+    let (board, helmet) = (print("TEF", "159"), print("TWM", "158"));
+    let (cape, balloon, tm) = (print("TEF", "152"), print("BLK", "79"), print("SSP", "188"));
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![treasure_tracker()];
+    s.players[0].deck = vec![board, board, helmet, cape, balloon, tm, water()];
+    let mut game = Game::from_state(s, 1);
+    play_trainer(&mut game, treasure_tracker());
+    assert_eq!(
+        trainer_options(&game),
+        (sorted(vec![board, helmet, cape, balloon, tm]), true)
+    );
+    for c in [board, board, helmet, cape, balloon] {
+        game.step(&Action::ChooseCard(c)).unwrap();
+    }
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].hand.len(), 5);
+    assert!(game.state.players[0].deck.contains(&tm));
+}
+
+#[test]
+fn tm_machine_takes_only_technical_machines() {
+    let tm = print("SSP", "188");
+    let board = print("TEF", "159");
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![tm_machine()];
+    s.players[0].deck = vec![board, tm, water()];
+    let mut game = Game::from_state(s.clone(), 1);
+    play_trainer(&mut game, tm_machine());
+    assert_eq!(trainer_options(&game), (vec![tm], true));
+    game.step(&Action::ChooseCard(tm)).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].hand, vec![tm]);
+
+    s.players[0].deck = vec![board];
+    let mut game = Game::from_state(s, 1);
+    play_trainer(&mut game, tm_machine());
+    game.step(&Action::Done).unwrap();
+    assert!(in_main(&game));
+    assert!(game.state.players[0].hand.is_empty());
 }

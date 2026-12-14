@@ -237,3 +237,18 @@ fn watchtower_turns_off_fossil_abilities() {
     let watchtower = print("DRI", "180");
     assert_eq!(hit(Some((watchtower, 0))), vec![(Some(charmander()), 100)]);
 }
+
+#[test]
+fn fossil_quarry_puts_fossils_on_the_bench_as_basics() {
+    let mut s = setup(InPlay::new(charmander(), 0), InPlay::new(froakie(), 0));
+    s.stadium = Some((print("PBL", "76"), 1));
+    s.players[0].deck = vec![cover(), skull(), plume()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::UseStadium).unwrap();
+    game.step(&Action::ChooseCard(cover())).unwrap();
+    game.step(&Action::ChooseCard(skull())).unwrap();
+    let bench = &game.state.players[0].bench;
+    assert_eq!(bench.len(), 2);
+    assert_eq!(max_hp(&game.state, &bench[1]), 60);
+    assert_eq!(logged(&game, EventKind::Bench).len(), 2);
+}

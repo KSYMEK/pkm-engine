@@ -495,3 +495,34 @@ fn energy_coin_needs_two_heads() {
         assert!(logged(&game, EventKind::Shuffle).is_empty());
     }
 }
+
+#[test]
+fn misty_vitality_attaches_water_energy_and_ends_the_turn() {
+    let misty = print("PBL", "80");
+    let fire = energy(EnergyType::Fire);
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![misty];
+    s.players[0].bench = vec![InPlay::new(froakie(), 0)];
+    s.players[0].deck = vec![water(), water(), fire, water(), water(), water()];
+    let mut game = Game::from_state(s.clone(), 1);
+    play_trainer(&mut game, misty);
+    assert_eq!(trainer_options(&game), (vec![water()], true));
+    for _ in 0..4 {
+        game.step(&Action::ChooseCard(water())).unwrap();
+    }
+    // All of them go on 1 Pokémon of my choice.
+    assert_eq!(game.legal_actions().len(), 2);
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert_eq!(game.state.players[0].bench[0].energy, vec![water(); 4]);
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    // The turn ended.
+    assert_eq!(game.state.turn, 4);
+
+    // No Water Energy in the deck: still the turn ends.
+    s.players[0].deck = vec![fire];
+    let mut game = Game::from_state(s, 1);
+    play_trainer(&mut game, misty);
+    game.step(&Action::Done).unwrap();
+    assert!(game.state.players[0].bench[0].energy.is_empty());
+    assert_eq!(game.state.turn, 4);
+}
