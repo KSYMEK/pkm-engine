@@ -247,6 +247,8 @@ pub(super) fn holds(state: &State, owner: usize, source: &Source, cond: Cond) ->
         Cond::WentSecond => state.first_player != owner,
         Cond::NotMyFirstTurn => state.turn != if state.first_player == owner { 1 } else { 2 },
         // What the attack's hit was, recorded when it was dealt (`damage::deal_attack_damage`).
+        // Latent: any of the owner's Pokémon, not the holder. The same while an attack damages one
+        // Active Pokémon of theirs (`hit_in_active`), which every current attack does.
         Cond::HitForWeakness => in_play(me).iter().any(|m| m.hit_in_active && m.hit_weak),
         Cond::HitForAtLeast(n) => in_play(me)
             .iter()

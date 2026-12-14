@@ -120,7 +120,10 @@ pub(crate) fn put_on_bench(state: &mut State, player: usize, mon: InPlay) -> boo
         mon.damage += 20;
         let mon = state.players[player].bench.last().expect("just pushed");
         survived = !passive::knocked_out(state, mon);
-        resolve_knockouts(state);
+        // Only for a Knock Out: the process clears what an attack's hits recorded so far.
+        if !survived {
+            resolve_knockouts(state);
+        }
     }
     survived
 }

@@ -362,6 +362,8 @@ pub(super) fn add_all(m: &mut Table) {
         ability(
             Trigger::OnDamagedActive,
             vec![
+                // Latent: the Active, not the holder. They differ only when a Mega Evolution
+                // Pokémon ex's attack switches out the Defending Pokémon after its hit.
                 Op::StopUnless(Cond::ActiveIs(Filter::NotSubtype("MEGA"))),
                 Op::StopUnless(Cond::HitForAtLeast(240)),
                 Op::StopUnless(Cond::AttackerFits(Filter::AllOf(&[
