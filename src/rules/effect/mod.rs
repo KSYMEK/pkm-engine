@@ -378,41 +378,40 @@ fn hand_targets_closed(state: &State, owner: usize, source: &Source, target: Tar
     }
 }
 
-/// True when every leading `Require` holds.
+/// True when every leading `Require` holds. An Ability that another effect stops from doing
+/// anything can't be used either (it would change nothing, and could be used again and again); a
+/// Trainer such an effect stops is played and does nothing.
 pub(crate) fn can_start(state: &State, owner: usize, source: &Source, ops: &[Op]) -> bool {
-    // An Ability whose gust reaches no Benched Pokémon would change nothing, so it can't be
-    // used (Florges, Ledian). A Trainer's gust is played and does nothing.
+    let ability = matches!(source, Source::Ability { .. });
+    // A gust that reaches no Benched Pokémon (Florges, Ledian).
     let reaches_none = |op: Op| {
         let slots = target_slots(state, owner, board::gust_target(op), |_| true);
         let blocked = |s| source_blocked(state, owner, source, false, 1 - owner, s);
         slots.iter().all(|&(_, s)| blocked(s))
     };
     let gust = |op: &Op| matches!(op, Op::Gust | Op::GustBasic | Op::GustHpAtMost(_));
-    if matches!(source, Source::Ability { .. })
-        && ops.iter().any(|&op| gust(&op) && reaches_none(op))
-    {
+    if ability && ops.iter().any(|&op| gust(&op) && reaches_none(op)) {
         return false;
     }
     for op in ops {
         match op {
             Op::Require(cond) if !holds(state, owner, source, *cond) => return false,
             Op::Require(_) | Op::FirstTurnSupporter => {}
-            // Glimmora's marker: an Ability that attaches from the hand can't start when every
-            // Pokémon it could attach to is stopped (it would be offered again and again).
+            // Glimmora's marker: every Pokémon it could attach to from the hand is stopped.
             Op::AttachFromHand { target, .. }
             | Op::AttachAny {
                 zone: Zone::Hand,
                 target,
                 ..
-            } if !matches!(source, Source::Attack { .. })
-                && hand_targets_closed(state, owner, source, *target) =>
-            {
+            } if ability && hand_targets_closed(state, owner, source, *target) => {
                 return false;
             }
-            // Patrat: an effect that only moves damage counters can't start.
-            Op::MoveCounters { .. } if passive::counters_cant_move(state) => return false,
-            // Milotic: nor one that starts by putting cards from play into a locked hand.
-            op if to_locked_hand(state, owner, *op) => return false,
+            // Patrat: it only moves damage counters.
+            Op::MoveCounters { .. } if ability && passive::counters_cant_move(state) => {
+                return false;
+            }
+            // Milotic: it starts by putting cards from play into a locked hand.
+            op if ability && to_locked_hand(state, owner, *op) => return false,
             _ => break,
         }
     }
@@ -420,7 +419,7 @@ pub(crate) fn can_start(state: &State, owner: usize, source: &Source, ops: &[Op]
 }
 
 /// Would `op` put cards from play into a hand Milotic locks (`passive::in_play_to_hand_locked`)?
-/// For `can_start` and `MayFor`; the ops check the lock themselves too.
+/// For `can_start` (Abilities) and `MayFor` (with no bonus); the ops check the lock themselves too.
 // ponytail: only the ops a program starts with or a `MayFor` covers today; `DevolveToHand`,
 // `HealChosen { energy_to_hand }`, `MayHeldToHand` and the `My*` targets of `EnergyToHandFrom` /
 // `DevolveChosenToHand` are gated only in their own op. Add an arm when a program needs one.
@@ -633,9 +632,10 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             })
             .map(Action::ChooseNumber)
             .collect(),
-        // "You may ...", not when an op it covers would put cards into a hand Milotic locks (no
-        // free bonus, no cost paid for nothing); `run` then skips the covered ops.
-        Op::MayFor { ops: n, .. }
+        // "You may ...", not when it has no bonus and an op it covers would put cards into a hand
+        // Milotic locks: `Yes` would change nothing (Crobat ex keeps its cards), so `run` skips
+        // the covered ops. With a bonus it is asked: `Yes` gives the damage, the cards stay.
+        Op::MayFor { bonus: 0, ops: n }
             if ops(&f.source)
                 .get(f.pc as usize + 1..=f.pc as usize + n as usize)
                 .is_some_and(|covered| {

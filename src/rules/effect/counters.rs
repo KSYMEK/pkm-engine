@@ -4,8 +4,8 @@ use std::mem;
 
 use super::{
     EffectFrame, attacker_slot, count, counters_blocked, discard_card, discard_tool, frame, heal,
-    heal_slots, log_counters, next_op, passive, public_event, push_event, put_counters, reachable,
-    reachable_counters, side_player, slot_actions, target_slots, this_slot,
+    heal_slots, log_counters, next_op, ops, passive, public_event, push_event, put_counters,
+    reachable, reachable_counters, side_player, slot_actions, target_slots, this_slot,
 };
 use crate::actions::{Action, MAX_NUMBER, Side};
 use crate::effects::{Count, Op, Target};
@@ -80,13 +80,16 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             slots.retain(|&(side, slot)| !f.chosen.contains(&(side_player(side, f.owner), slot)));
             slot_actions(slots)
         }
-        // No counters (a count of 0): nothing to put, like `execute`.
+        // No counters (a count of 0): nothing to put, like `execute`. Cursed Blast Knocks Out its
+        // own Pokémon either way, so it may pick a Pokémon the counters can't reach (they then
+        // land nowhere).
         Op::CountersOn { n, per, target } if counters_of(state, f.owner, n, per) > 0 => {
-            slot_actions(reachable_counters(
-                state,
-                f,
-                target_slots(state, f.owner, target, |_| true),
-            ))
+            let slots = target_slots(state, f.owner, target, |_| true);
+            if ops(&f.source).contains(&Op::KnockOut(Target::This)) {
+                slot_actions(slots)
+            } else {
+                slot_actions(reachable_counters(state, f, slots))
+            }
         }
         _ => Vec::new(),
     }
@@ -409,8 +412,11 @@ pub(super) fn apply(state: &mut State, owner: usize, op: Op, action: &Action) {
             next_op(state);
         }
         (Op::CountersOn { n, per, .. }, Action::ChooseSlot { side, slot }) => {
-            let counters = counters_of(state, owner, n, per);
-            put_counters(state, side_player(*side, owner), *slot, counters);
+            let (counters, p) = (counters_of(state, owner, n, per), side_player(*side, owner));
+            let f = state.effects.last().expect("an effect is running");
+            if !counters_blocked(state, f, p, *slot) {
+                put_counters(state, p, *slot, counters);
+            }
             next_op(state);
         }
         (Op::MultiplyCounters { factor, .. }, Action::ChooseSlot { side, slot }) => {

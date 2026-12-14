@@ -612,6 +612,42 @@ fn cursed_blast_self_ko_can_end_the_game() {
     assert_eq!(game.result(), Some(GameResult::Win(1)));
 }
 
+/// Cursed Blast may target a Pokémon its counters can't reach (Banette's Hide 'n' Sneak, a Benched
+/// Pokémon under Battle Cage): no counters, but the Ability is used and Dusknoir is Knocked Out
+/// (rulings 2264 and 2425).
+#[test]
+fn cursed_blast_may_target_a_pokemon_its_counters_cant_reach() {
+    let banette = print("PBL", "34");
+    let battle_cage = print("PFL", "85");
+    for (benched, stadium) in [(banette, None), (charmander(), Some((battle_cage, 1)))] {
+        let mut s = ability_base();
+        s.players[0].active = Some(InPlay::new(dusknoir(), 0));
+        s.players[0].bench.push(InPlay::new(charmander(), 0));
+        s.players[1].active = Some(InPlay::new(kangaskhan(), 0));
+        s.players[1].bench = vec![InPlay::new(benched, 0)];
+        s.stadium = stadium;
+        for pl in &mut s.players {
+            pl.prizes = vec![water(); 6];
+        }
+        let mut game = Game::from_state(s, 1);
+        game.step(&use_ability(Slot::Active)).unwrap();
+        assert_eq!(
+            game.legal_actions(),
+            vec![
+                choose_slot(Side::Theirs, Slot::Active),
+                choose_slot(Side::Theirs, Slot::Bench(0))
+            ]
+        );
+        game.step(&choose_slot(Side::Theirs, Slot::Bench(0)))
+            .unwrap();
+        assert!(logged(&game, EventKind::Counters).is_empty());
+        assert_eq!(game.state.players[1].bench[0].damage, 0);
+        assert!(game.state.players[0].discard.contains(&dusknoir()));
+        assert_eq!(game.state.players[1].prizes.len(), 5);
+        assert_eq!(game.legal_actions(), vec![mine_slot(Slot::Bench(0))]);
+    }
+}
+
 #[test]
 fn damp_blocks_self_ko_abilities_on_both_sides() {
     let with_psyduck = |player: usize| {
@@ -3551,20 +3587,13 @@ fn milotic() -> InPlay {
 
 #[test]
 fn mentally_calm_keeps_the_opponents_pokemon_out_of_their_hand() {
-    // Scoop Up Cyclone: not playable against their Milotic; mine does not stop me.
+    // Scoop Up Cyclone: my own Milotic does not stop me.
     let cyclone = print("TWM", "162");
     let mut s = ability_base();
     s.players[0].hand = vec![cyclone];
     s.players[0].bench = vec![milotic()];
     assert!(
-        Game::from_state(s.clone(), 1)
-            .legal_actions()
-            .contains(&Action::PlayTrainer(cyclone))
-    );
-    s.players[0].bench.clear();
-    s.players[1].bench = vec![milotic()];
-    assert!(
-        !Game::from_state(s, 1)
+        Game::from_state(s, 1)
             .legal_actions()
             .contains(&Action::PlayTrainer(cyclone))
     );
@@ -3595,19 +3624,6 @@ fn mentally_calm_keeps_the_opponents_pokemon_out_of_their_hand() {
     let me = &game.state.players[0];
     assert_eq!(me.active.as_ref().unwrap().energy, dark2.to_vec());
     assert!(me.discard.is_empty() && me.hand.is_empty());
-
-    // Mega Greninja ex's Ninja Spinner: the Water can't go to the hand, so no bonus is offered.
-    let greninja = in_play(print("CRI", "22"), &[water(); 2]);
-    let mut s = setup(greninja, InPlay::new(kangaskhan(), 0));
-    s.players[1].bench = vec![milotic()];
-    let mut game = Game::from_state(s, 1);
-    game.step(&Action::Attack(0)).unwrap();
-    assert_eq!(game.state.turn, 4);
-    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 120)]);
-    assert_eq!(
-        game.state.players[0].active.as_ref().unwrap().energy,
-        vec![water(); 2]
-    );
 
     // My Milotic stops my Claydol's Devolution Ray: Drakloak stays evolved, the damage stays.
     let fighting = energy(EnergyType::Fighting);
@@ -3685,22 +3701,18 @@ fn mentally_calm_keeps_energy_and_evolution_cards_out_of_the_hand() {
     assert!(game.state.players[0].hand.is_empty());
     assert!(logged(&game, EventKind::ToHand).is_empty());
 
-    // Strange Timepiece: not playable on my Swoobat against their Milotic; mine does not stop it.
+    // Strange Timepiece on my Swoobat: my own Milotic does not stop it.
     let (timepiece, woobat, swoobat) =
         (print("MEG", "128"), print("WHT", "36"), print("WHT", "37"));
     let mut s = ability_base();
     s.players[0].active = Some(evolved(&[woobat, swoobat], &[]));
     s.players[0].hand = vec![timepiece];
     s.players[0].bench = vec![milotic()];
-    let playable = |s: &State| {
-        Game::from_state(s.clone(), 1)
+    assert!(
+        Game::from_state(s, 1)
             .legal_actions()
             .contains(&Action::PlayTrainer(timepiece))
-    };
-    assert!(playable(&s));
-    s.players[0].bench.clear();
-    s.players[1].bench = vec![milotic()];
-    assert!(!playable(&s));
+    );
 
     // Dustox's Boisterous Wind: my own Milotic leaves the coin, but nothing moves on heads.
     let mut s = ability_base();
@@ -3714,20 +3726,6 @@ fn mentally_calm_keeps_energy_and_evolution_cards_out_of_the_hand() {
     let theirs = &game.state.players[1];
     assert_eq!(theirs.active.as_ref().unwrap().energy, vec![water()]);
     assert!(theirs.hand.is_empty());
-
-    // Zarude's Jungle Whip (put all its Energy into the hand for 80 more): not offered, 80.
-    let grass = [EnergyType::Grass; 3];
-    let mut s = setup(
-        with_energy(print("SSP", "11"), &grass),
-        InPlay::new(kangaskhan(), 0),
-    );
-    s.players[1].bench = vec![milotic()];
-    let mut game = Game::from_state(s, 1);
-    game.step(&Action::Attack(1)).unwrap();
-    assert_eq!(game.state.turn, 4);
-    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 80)]);
-    let zarude = game.state.players[0].active.as_ref().unwrap();
-    assert_eq!(zarude.energy.len(), 3);
 
     // Swoobat's Happy Return: no Benched Pokémon to choose; Froakie stays.
     let mut s = setup(
@@ -3755,23 +3753,6 @@ fn mentally_calm_keeps_energy_and_evolution_cards_out_of_the_hand() {
     assert!(me.hand.is_empty());
     assert!(logged(&game, EventKind::ToHand).is_empty());
 
-    // Chill Teaser Toy (their Energy into their hand) can't be played next to my Milotic.
-    let mut s = blank_state(2, 0);
-    s.players[0].active = Some(InPlay::new(charmander(), 0));
-    s.players[0].hand = vec![chill_teaser_toy()];
-    s.players[1].active = Some(in_play(charmander(), &[water()]));
-    for pl in &mut s.players {
-        pl.deck = vec![water(); 10];
-    }
-    let toy = Action::PlayTrainer(chill_teaser_toy());
-    assert!(
-        Game::from_state(s.clone(), 1)
-            .legal_actions()
-            .contains(&toy)
-    );
-    s.players[0].bench = vec![milotic()];
-    assert!(!Game::from_state(s, 1).legal_actions().contains(&toy));
-
     // Espathra's Mystical Eyes next to my Milotic: nothing to choose, Drakloak stays evolved.
     let espathra = with_energy(print("SSP", "95"), &[EnergyType::Psychic]);
     let (dreepy, drakloak) = (print("TWM", "128"), drakloak());
@@ -3785,4 +3766,73 @@ fn mentally_calm_keeps_energy_and_evolution_cards_out_of_the_hand() {
         theirs.active.as_ref().unwrap().cards,
         vec![dreepy, drakloak]
     );
+}
+
+/// A Trainer that Mentally Calm blocks is still played: it is discarded and nothing moves
+/// (rulings 906 and 2129). An attack's "you may" for more damage is still asked, and `Yes` gives
+/// the damage while the Energy stays (ruling 2370).
+#[test]
+fn a_card_mentally_calm_blocks_is_played_and_does_nothing() {
+    let played = |s: State, c: CardId| {
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::PlayTrainer(c)).unwrap();
+        assert!(in_main(&game));
+        assert_eq!(game.state.players[0].discard, vec![c]);
+        assert!(game.state.players[0].hand.is_empty());
+        assert!(logged(&game, EventKind::ToHand).is_empty());
+        game
+    };
+    // Scoop Up Cyclone against their Milotic: my Active stays.
+    let cyclone = print("TWM", "162");
+    let mut s = ability_base();
+    s.players[0].hand = vec![cyclone];
+    s.players[1].bench = vec![milotic()];
+    let game = played(s, cyclone);
+    let active = game.state.players[0].active.as_ref().unwrap();
+    assert_eq!(active.top_card(), charmander());
+
+    // Strange Timepiece on my Swoobat against their Milotic: Swoobat stays evolved.
+    let (timepiece, woobat, swoobat) =
+        (print("MEG", "128"), print("WHT", "36"), print("WHT", "37"));
+    let mut s = ability_base();
+    s.players[0].active = Some(evolved(&[woobat, swoobat], &[]));
+    s.players[0].hand = vec![timepiece];
+    s.players[1].bench = vec![milotic()];
+    let game = played(s, timepiece);
+    let active = game.state.players[0].active.as_ref().unwrap();
+    assert_eq!(active.cards, vec![woobat, swoobat]);
+
+    // Chill Teaser Toy next to my Milotic: their Energy stays.
+    let mut s = blank_state(2, 0);
+    s.players[0].active = Some(InPlay::new(charmander(), 0));
+    s.players[0].bench = vec![milotic()];
+    s.players[0].hand = vec![chill_teaser_toy()];
+    s.players[1].active = Some(in_play(charmander(), &[water()]));
+    for pl in &mut s.players {
+        pl.deck = vec![water(); 10];
+    }
+    let game = played(s, chill_teaser_toy());
+    let theirs = &game.state.players[1];
+    assert_eq!(theirs.active.as_ref().unwrap().energy, vec![water()]);
+    assert!(theirs.hand.is_empty());
+
+    // Mega Greninja ex's Ninja Spinner (120, a Water Energy into the hand for 80 more) and
+    // Zarude's Jungle Whip (80, all its Energy into the hand for 80 more): `Yes` gives the damage,
+    // and the Energy stays.
+    let greninja = in_play(print("CRI", "22"), &[water(); 2]);
+    let zarude = with_energy(print("SSP", "11"), &[EnergyType::Grass; 3]);
+    for (attacker, index, damage) in [(greninja, 0, 200), (zarude, 1, 160)] {
+        let energy = attacker.energy.clone();
+        let mut s = setup(attacker, InPlay::new(kangaskhan(), 0));
+        s.players[1].bench = vec![milotic()];
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Attack(index)).unwrap();
+        assert_eq!(game.legal_actions(), vec![Action::Yes, Action::Done]);
+        game.step(&Action::Yes).unwrap();
+        assert_eq!(game.state.turn, 4);
+        assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), damage)]);
+        let me = &game.state.players[0];
+        assert_eq!(me.active.as_ref().unwrap().energy, energy);
+        assert!(me.hand.is_empty());
+    }
 }

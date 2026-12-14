@@ -288,8 +288,8 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   Whether a Pokémon may get Energy from the hand at all is `energy::hand_attach_blocked`
   (`MarkerKind::NoEnergyFromHand`, Glimmora), which `attach_from_hand` itself enforces (the card stays in the
   hand). The offers (the turn's attachment in `turn.rs`, `AttachFromHand` / `AttachAny` from the hand,
-  `can_start`) go through it and `open_to_hand_energy`, so an Ability or Trainer whose every target is
-  stopped is not offered.
+  `can_start`) go through it and `open_to_hand_energy`, so an Ability whose every target is stopped is not
+  offered; a Trainer is played and does nothing.
 - **Attaching and sweeping.** Whether a card may be attached from the hand: `energy::can_attach`. Energy
   that sits on the wrong Pokémon (Team Rocket's Energy moved by a fan) is discarded by `energy::sweep` at the
   end of every `apply` and `advance`; Ignition goes in `energy::end_of_turn`, before Pokémon Checkup.
@@ -446,16 +446,19 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   public Prizes event of value `n`), and the shared win check `knockout::check_prize_win` (`board::end_if_won` only clears the frames
   of a finished game; `AskOppPrizes` and Wonder Kiss's coin Prize, `knockout::coin_prizes`, use the same
   path).
-- **Moving damage counters.** `Op::MoveCounters` does nothing, and a card whose only effect it is cannot be
-  played, while an Ability with `Passive::CountersCantMove` (Patrat) is in play; the check is
-  `passive::counters_cant_move`, called from the counters executor and from playability.
+- **Moving damage counters.** `Op::MoveCounters` does nothing while an Ability with
+  `Passive::CountersCantMove` (Patrat) is in play: an Ability whose only effect it is is not offered, a Trainer
+  is played and does nothing. The check is `passive::counters_cant_move`, called from the counters executor and
+  from `can_start`.
 - **From play into the hand.** `passive::in_play_to_hand_locked(state, player)` (Milotic's
   `Passive::OppInPlayNoHand`) is the one check of every path that puts a Pokémon in play or its attached
   cards into its owner's hand: Scoop Up, `ReturnThisToHand`, devolving into the hand, Energy to the hand
   (`EnergyToHand`, `EnergyThisTo(Hand)`, `EnergyToHandFrom`, `OppEnergyToHand`, Wally's Compassion), Diver's
   Catch and Infinite Shadow. `effect::to_locked_hand` (the ops a program starts with or a `MayFor`
-  covers today) stops an effect that starts with such an op (like Patrat), and a `MayFor` covering one is
-  not asked and skips its ops (Crobat ex keeps its cards; no free bonus). Nitro Fire and Boomerang Energy
+  covers today): an Ability that starts with such an op is not offered (like Patrat), a Trainer is played and
+  does nothing (Scoop Up Cyclone, Strange Timepiece, Chill Teaser Toy; ruling 2129). A `MayFor` with no bonus
+  covering one is not asked and skips its ops (Crobat ex keeps its cards); one with a bonus is asked, and `Yes`
+  gives the damage while the cards stay (Ninja Spinner, ruling 2370). Nitro Fire and Boomerang Energy
   come back from the discard pile, so they are not stopped.
 - **Entering play.** `passive::may_enter_play(card, by)` is the one check of every way a card is put into
   play: setup and the mulligan (`setup::is_basic`), `PlayBasic`, evolving (`turn::evolves_onto`, the Evolve
@@ -593,7 +596,8 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   then Diver's Catch with what is left; Diver's Catch asks once per Knocked Out Water Pokémon, however many
   Huntail are in play.
 - Cursed Blast is a Knock Out by an effect, not by attack damage: normal Prize cards, no Briar, Unown or "was hit
-  by an attack" effects. The Pokémon is Knocked Out even when the counters can't be placed (Battle Cage).
+  by an attack" effects. The Pokémon is Knocked Out even when the counters can't be placed, and a Pokémon they
+  can't reach (Battle Cage on the Bench, Hide 'n' Sneak) may be chosen (rulings 2264, 2425).
 - "This turn" attack bonuses (Gladion's Final Battle, Premium Power Pro) apply only to the Active Spot, before
   Weakness, stack per card, and end with the turn. Gladion's Final Battle needs it to be the only card in hand.
 - Briar gives the extra Prize only when the opponent has exactly 2 Prize cards left and a Tera Pokémon's attack
@@ -611,10 +615,12 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   during their turn" (Team Rocket's Dugtrio, each one; Magcargo) also counts a move made by their attack.
 - Nighttime Mine makes every Tera Pokémon's attacks cost 1 Colorless more; Enamorus's Incarnate Solidarity then
   removes all Colorless from its cost.
-- Patrat stops moving damage counters (not placing them); a card that only moves counters is not playable.
+- Patrat stops moving damage counters (not placing them); a Trainer that only moves counters is played and does
+  nothing, an Ability that only moves them is not offered.
 - Cursed Roots stops every Energy card attached from the hand to the marked Pokémon, the turn's attachment and an
-  effect's alike. An Ability or Trainer that attaches from the hand is not offered when every Pokémon it could
-  attach to is stopped (Emboar's Inferno Fandango alone in play is not offered again and again).
+  effect's alike. A Trainer that attaches from the hand is played and does nothing when every Pokémon it could
+  attach to is stopped (ruling 906: a card blocked by another effect is played and fizzles). An Ability with no
+  cost is not offered then (Emboar's Inferno Fandango alone in play is not offered again and again).
 - Sand Stream puts its counters at Pokémon Checkup, after Froslass's Freezing Shroud and before Poison and Burn,
   on each of the opponent's Pokémon that plays as Basic, only while Team Rocket's Tyranitar is Active with a
   working Ability. They are an Ability's counters: Battle Cage stops them on the Bench.
