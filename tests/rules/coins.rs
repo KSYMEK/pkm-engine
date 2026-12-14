@@ -583,6 +583,36 @@ fn hyper_whirlpool_discards_an_energy_per_heads() {
 }
 
 #[test]
+fn hyper_whirlpool_counts_team_rockets_energy_as_two() {
+    // Two heads: "discard an Energy" twice is paid like a Retreat Cost. Team Rocket's Energy
+    // provides 2, so it covers both heads and the Darkness Energy stays.
+    let rocket = print("DRI", "182");
+    let dark = energy(Darkness);
+    let mut s = duel(print("PRE", "82"), &[Water; 3]);
+    let mewtwo = print("DRI", "81");
+    s.players[1].active = Some(with_energy(mewtwo, &[]));
+    s.players[1].active.as_mut().unwrap().energy = vec![rocket, dark];
+    let seed = (0..64)
+        .find(|&sd| heads(&run(&s, 0, sd).1) == 2)
+        .expect("a seed with two heads");
+    let mut game = Game::from_state(s.clone(), seed);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&Action::ChooseCard(rocket)).unwrap();
+    assert!(game.state.effects.is_empty());
+    assert_eq!(
+        game.state.players[1].active.as_ref().unwrap().energy,
+        vec![dark]
+    );
+    assert_eq!(game.state.players[1].discard, vec![rocket]);
+
+    // A one-unit card first: the second heads still asks for a card.
+    let mut game = Game::from_state(s, seed);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&Action::ChooseCard(dark)).unwrap();
+    assert_eq!(game.legal_actions(), vec![Action::ChooseCard(rocket)]);
+}
+
+#[test]
 fn hyper_whirlpool_discards_nothing_from_a_shielded_defender() {
     // The Energy discard is an effect of the attack: a PreventEffects marker stops it (and the
     // decision is never asked), the 140 damage still lands.

@@ -26,6 +26,15 @@ fn energy_of(state: &State, p: usize, slot: Slot, filter: Filter) -> Vec<CardId>
     }
 }
 
+/// The units the Energy `e` attached to player `p`'s Pokémon at `slot` provides
+/// (`energy::card_units`). "Discard / move / shuffle N Energy" is paid like a Retreat Cost: a card
+/// that provides 2 pays 2 of the N, and one more card may overpay (Rulings Compendium #652, #1673,
+/// #2340).
+fn units_of(state: &State, p: usize, slot: Slot, e: CardId) -> u8 {
+    let mon = state.players[p].slot(slot).expect("in play");
+    energy::card_units(state, p, mon, e).1
+}
+
 /// Where `MoveEnergyAnyToThis` (this Pokémon) and `MoveEnergyToActive` (the owner's Active, also
 /// for an Ability of a Benched Pokémon) move the Energy.
 fn move_destination(f: &EffectFrame, op: Op) -> Slot {
@@ -220,8 +229,8 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             false,
         ),
         Op::MayShuffleEnergyThis(n) => {
-            let attached = me.active.as_ref().map_or(0, |a| a.energy.len());
-            if attached >= n as usize {
+            let units = |a: &InPlay| energy::units(state, f.owner, a).len();
+            if me.active.as_ref().map_or(0, units) >= n as usize {
                 vec![Action::Yes, Action::Done]
             } else {
                 Vec::new()
@@ -703,6 +712,7 @@ pub(super) fn apply(
         (Op::DiscardEnergyFrom(t, _) | Op::DiscardEnergyFromTimes(t, _), Action::ChooseCard(e)) => {
             let f = state.effects.last().expect("an effect is running");
             let (p, s) = energy_owner(state, f, t).expect("a target was chosen");
+            let units = units_of(state, p, s, *e);
             let mon = state.players[p].slot_mut(s).expect("target is in play");
             let pos = mon
                 .energy
@@ -712,7 +722,9 @@ pub(super) fn apply(
             mon.energy.remove(pos);
             state.players[p].discard.push(*e);
             push_event(state, public_event(EventKind::Discard, p, Some(*e), 0));
-            frame(state).count += 1;
+            // Units: one heads of `DiscardEnergyFromTimes` per unit.
+            let f = frame(state);
+            f.count = f.count.saturating_add(units);
         }
         (Op::EnergyToHandFrom(t, _), Action::ChooseCard(e)) => {
             let f = state.effects.last().expect("an effect is running");
@@ -772,9 +784,12 @@ pub(super) fn apply(
             frame(state).count += 1;
         }
         (Op::DiscardEnergyThis { .. }, Action::ChooseCard(e)) => {
-            // The attacker's own Energy: Boomerang Energy comes back after the attack.
+            // The attacker's own Energy: Boomerang Energy comes back after the attack. The count
+            // is in units.
+            let units = units_of(state, owner, Slot::Active, *e);
             discard_attacker_energy(state, owner, *e);
-            frame(state).count += 1;
+            let f = frame(state);
+            f.count = f.count.saturating_add(units);
         }
         (Op::EnergyToHand(_), Action::ChooseCard(e)) => {
             let me = &mut state.players[owner];
@@ -803,7 +818,10 @@ pub(super) fn apply(
                 .expect("energy is attached");
             let c = active.energy.remove(pos);
             frame(state).held.push(c);
-            if frame(state).held.len() == n as usize {
+            // Paid in units: the held cards are counted on the Pokémon they left.
+            let held = &state.effects.last().expect("an effect is running").held;
+            let units = |&h: &CardId| units_of(state, owner, Slot::Active, h) as usize;
+            if held.iter().map(units).sum::<usize>() >= n as usize {
                 let held = mem::take(&mut frame(state).held);
                 state.players[owner].deck.extend(held);
                 shuffle_deck(state, rng, owner);
@@ -894,13 +912,16 @@ pub(super) fn apply(
         (Op::MoveEnergyToOne { .. }, Action::ChooseCard(e)) => {
             let (_, to) = frame(state).target.expect("a Pokémon was chosen");
             let from = this_slot(frame(state));
+            let units = units_of(state, owner, from, *e);
             let mon = state.players[owner].slot_mut(from).expect("in play");
             let pos = mon.energy.iter().position(|x| x == e);
             mon.energy.remove(pos.expect("energy is attached"));
             let dest = state.players[owner].slot_mut(to).expect("in play");
             dest.energy.push(*e);
             push_event(state, public_event(EventKind::Attach, owner, Some(*e), 0));
-            frame(state).count += 1;
+            // Units, counted on the Pokémon the card left.
+            let f = frame(state);
+            f.count = f.count.saturating_add(units);
         }
         (Op::HeldAttachToOne { .. }, Action::ChooseSlot { side, slot }) => {
             frame(state).target = Some((side_player(*side, owner), *slot));

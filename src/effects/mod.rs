@@ -819,7 +819,8 @@ pub enum Op {
     /// Heal this Pokémon by the damage the attack just dealt to the opponent's Active.
     HealDealt,
     /// Choice: discard `count` Energy passing the filter from this Pokémon, one at a time
-    /// (fewer when it has fewer). Goes through `discard_attacker_energy`.
+    /// (fewer when it has fewer). Paid in units like a Retreat Cost: a card that provides 2 pays
+    /// 2 of the `count` (`attach::units_of`). Goes through `discard_attacker_energy`.
     DiscardEnergyThis {
         count: u8,
         filter: Filter,
@@ -834,8 +835,9 @@ pub enum Op {
         to: Target,
         filter: Filter,
     },
-    /// Choice Yes / Done: shuffle the first `n` Energy attached to this Pokémon into the deck.
-    /// Done, or fewer than `n` attached, stops the rest of the attack.
+    /// Choice Yes / Done, then the Energy cards one at a time: shuffle `n` Energy attached to this
+    /// Pokémon into the deck, paid in units (`DiscardEnergyThis`). Done, or fewer than `n` units
+    /// attached, stops the rest of the attack.
     MayShuffleEnergyThis(u8),
     /// Choice `AttackWith { bench, index }`: use an attack of one of the owner's Benched Pokémon
     /// named with this prefix as this attack, without paying its cost. Attacks that copy a Benched
@@ -1229,9 +1231,10 @@ pub enum Op {
         factor: u8,
         target: Target,
     },
-    /// Choice (`PromptKind::MoveEnergy`): 1 Pokémon of `to` (`MyBench`), then up to `n` Energy
-    /// cards of this Pokémon move to it, one at a time, no `Done` (all of them when it has `n`
-    /// or fewer). Nothing is asked when this Pokémon has no Energy (Yanmega ex's Jet Cyclone).
+    /// Choice (`PromptKind::MoveEnergy`): 1 Pokémon of `to` (`MyBench`), then `n` Energy of this
+    /// Pokémon move to it, one card at a time, no `Done` (all of them when it has `n` or fewer),
+    /// paid in units (`DiscardEnergyThis`). Nothing is asked when this Pokémon has no Energy
+    /// (Yanmega ex's Jet Cyclone).
     MoveEnergyToOne {
         n: u8,
         to: Target,
@@ -1324,9 +1327,9 @@ pub enum Op {
     /// Haughty Order).
     CopyHeldAttack,
     /// Choice (`PromptKind::DiscardEnergy`): an Energy card passing the filter from `target` (the
-    /// opponent's Active, this Pokémon or the Attacker: no Pokémon choice), once for each of
-    /// the frame's `times` (none when it is unset); it stops when no Energy is left (Lugia ex's
-    /// Hyper Whirlpool).
+    /// opponent's Active, this Pokémon or the Attacker: no Pokémon choice), until the cards'
+    /// units reach the frame's `times` (none when it is unset; `DiscardEnergyThis`); it stops
+    /// when no Energy is left (Lugia ex's Hyper Whirlpool).
     DiscardEnergyFromTimes(Target, Filter),
     /// No choice: the top card of the opponent's deck goes to their discard pile for each of the
     /// frame's `times` (Team Rocket's Diglett, Tyrantrum).

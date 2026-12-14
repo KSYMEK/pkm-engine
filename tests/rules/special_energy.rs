@@ -220,6 +220,36 @@ fn rocket_energy_moved_to_another_pokemon_is_discarded() {
 }
 
 #[test]
+fn one_ignition_energy_pays_a_discard_of_two_energy() {
+    // Camerupt (Stage 1) Power Stomp [R, C, C, C]: "Discard 2 Energy from this Pokémon." Ignition
+    // Energy provides 3 on an Evolution, so discarding it alone pays the 2 (like a Retreat Cost).
+    let fire = energy(EnergyType::Fire);
+    let camerupt = [print("ASC", "27"), print("ASC", "28")];
+    let board = || {
+        let attacker = evolved(&camerupt, &[fire, ignition()]);
+        setup(attacker, InPlay::new(kangaskhan(), 0))
+    };
+    let mut game = Game::from_state(board(), 1);
+    game.step(&Action::Attack(1)).unwrap();
+    game.step(&Action::ChooseCard(ignition())).unwrap();
+    assert!(game.state.effects.is_empty());
+    let me = &game.state.players[0];
+    assert_eq!(me.active.as_ref().unwrap().energy, vec![fire]);
+    assert_eq!(me.discard, vec![ignition()]);
+
+    // A one-unit card first: a second card is still asked, and Ignition Energy may overpay.
+    let mut game = Game::from_state(board(), 1);
+    game.step(&Action::Attack(1)).unwrap();
+    game.step(&Action::ChooseCard(fire)).unwrap();
+    assert_eq!(game.legal_actions(), vec![Action::ChooseCard(ignition())]);
+    game.step(&Action::ChooseCard(ignition())).unwrap();
+    assert!(game.state.effects.is_empty());
+    let me = &game.state.players[0];
+    assert!(me.active.as_ref().unwrap().energy.is_empty());
+    assert_eq!(me.discard, vec![fire, ignition()]);
+}
+
+#[test]
 fn ignition_energy_triples_on_evolutions_and_leaves_at_end_of_turn() {
     let attacks = |mon: InPlay, i: u8| {
         let game = Game::from_state(setup(mon, InPlay::new(kangaskhan(), 0)), 1);

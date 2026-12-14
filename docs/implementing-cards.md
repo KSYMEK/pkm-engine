@@ -580,6 +580,10 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   `targets`: Mud Stock). "Choose 1 or both" (`Op::ChooseOneOrBoth`: Great Haul Net, Pyro Dance, Buddy Boost) never
   chooses neither. A "shuffle into your deck" that took no card does not shuffle the deck
   (`StopUnless(Cond::HoldsCards)` before `HeldIntoDeck`).
+- "Discard / move / shuffle N Energy" with a fixed N, or one per heads, is paid like a Retreat Cost (Rulings
+  Compendium #652, #1673, #2340): each card counts its units (`energy::card_units`), one Team Rocket's Energy pays 2
+  of the N and the effect ends there; a one-unit card first leaves room for one more card, which may overpay.
+  "Up to N" and "for each card discarded" count cards.
 - Harden is checked on the final damage, then Drednaw's "N or more", last. Retaliate counters land after the attack. Recoil ("also does N
   damage to itself") comes AFTER the damage to the opponent; KOs resolve together.
 - "Search your deck for … and attach them to your Benched Pokémon in any way you like. Then, shuffle your deck."
