@@ -19,6 +19,8 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             f,
             target_slots(state, f.owner, t, |_| true),
         )),
+        // Any number from 0 to `max`.
+        Op::PlaceOwnCountersForDamage(max) => (0..=max).map(Action::ChooseNumber).collect(),
         Op::Heal { target, .. } if f.count == 0 => {
             slot_actions(target_slots(state, f.owner, target, |m| m.damage > 0))
         }
@@ -381,6 +383,15 @@ pub(super) fn apply(state: &mut State, owner: usize, op: Op, action: &Action) {
             state.players[p].slot_mut(*slot).expect("in play").damage += 10;
             log_counters(state, p, *slot, 10);
             frame(state).count += 1;
+        }
+        (Op::PlaceOwnCountersForDamage(_), Action::ChooseNumber(n)) => {
+            // On this Pokémon, by the one counters path; the printed damage multiplies by `n`.
+            let slot = this_slot(frame(state));
+            if *n > 0 {
+                put_counters(state, owner, slot, *n as u16);
+            }
+            frame(state).times = Some(*n as u16);
+            next_op(state);
         }
         (Op::CountersOn { n, per, .. }, Action::ChooseSlot { side, slot }) => {
             let counters = counters_of(state, owner, n, per);

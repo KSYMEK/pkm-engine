@@ -1147,3 +1147,232 @@ fn searching_eyes_shows_the_chosen_prize_card_to_its_owner_only() {
     assert_eq!(game.state.turn, 4);
     assert!(reveals(&game.observe(0).events).is_empty());
 }
+
+/// Tokens of the Reveal events in an observation (what the observer sees of looked-at cards).
+fn seen_reveals(rows: &[[i32; 4]; 32]) -> Vec<i32> {
+    let reveal = EventKind::Reveal as i32 + 1;
+    let mut tokens: Vec<i32> = rows
+        .iter()
+        .filter(|r| r[0] == reveal)
+        .map(|r| r[2])
+        .collect();
+    tokens.sort();
+    tokens
+}
+
+/// `card` with these Energy attached, as player 0's Active.
+fn attacker_with(card: CardId, attached: &[EnergyType]) -> InPlay {
+    let mut mon = InPlay::new(card, 0);
+    mon.energy = attached.iter().map(|&t| energy(t)).collect();
+    mon
+}
+
+fn sorted_tokens(cards: &[CardId]) -> Vec<i32> {
+    let mut tokens: Vec<i32> = cards.iter().map(|&c| token(c)).collect();
+    tokens.sort();
+    tokens
+}
+
+#[test]
+fn calculation_puts_the_top_four_back_in_any_order() {
+    // Iron Valiant TEF 80: look at the top 4 cards of your deck, put them back in any order.
+    let valiant = print("TEF", "80");
+    let [fire, grass, psychic, dark] = [
+        EnergyType::Fire,
+        EnergyType::Grass,
+        EnergyType::Psychic,
+        EnergyType::Darkness,
+    ]
+    .map(energy);
+    let water = energy(EnergyType::Water);
+    let mut s = observe_base(3);
+    s.players[0].active = Some(attacker_with(valiant, &[EnergyType::Psychic]));
+    s.players[0].deck = vec![water, fire, grass, psychic, dark];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+
+    // Only the owner sees the four cards and the choices (kind LookTop).
+    let four = [fire, grass, psychic, dark];
+    let (mine, theirs) = (game.observe(0), game.observe(1));
+    assert_eq!(seen_reveals(&mine.events), sorted_tokens(&four));
+    assert!(seen_reveals(&theirs.events).is_empty());
+    assert_eq!(mine.decision[2], PromptKind::LookTop as i32 + 1);
+    assert_eq!(theirs.decision, mine.decision);
+    let mut offered = mine.choices[..4].to_vec();
+    offered.sort();
+    assert_eq!(offered, sorted_tokens(&four));
+    assert_eq!(theirs.choices, [0; 64]);
+    let mut options = four.to_vec();
+    options.sort();
+    let expected: Vec<Action> = options.iter().map(|&c| Action::ChooseCard(c)).collect();
+    assert_eq!(game.legal_actions(), expected);
+
+    // The first card chosen ends on top; the last one is placed without a question.
+    game.step(&Action::ChooseCard(grass)).unwrap();
+    assert_eq!(game.legal_actions().len(), 3);
+    game.step(&Action::ChooseCard(dark)).unwrap();
+    assert_eq!(game.legal_actions().len(), 2);
+    game.step(&Action::ChooseCard(fire)).unwrap();
+    assert_eq!(game.state.turn, 4);
+    assert_eq!(
+        game.state.players[0].deck,
+        vec![water, psychic, fire, dark, grass]
+    );
+    assert!(game.state.effects.is_empty());
+    let (mine, theirs) = (game.observe(0), game.observe(1));
+    assert_eq!(mine.deck_top, token(grass));
+    assert_eq!(mine.deck_top_2, token(dark));
+    assert_eq!(theirs.deck_top, 0);
+
+    // Two cards: one question. One card: none. An empty deck: nothing to look at.
+    let mut two = s.clone();
+    two.players[0].deck = vec![fire, grass];
+    let mut game = Game::from_state(two, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.legal_actions().len(), 2);
+    game.step(&Action::ChooseCard(fire)).unwrap();
+    assert_eq!(game.state.players[0].deck, vec![grass, fire]);
+    assert_eq!(game.state.turn, 4);
+
+    let mut one = s.clone();
+    one.players[0].deck = vec![fire];
+    let mut game = Game::from_state(one, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.state.turn, 4);
+    assert_eq!(game.state.players[0].deck, vec![fire]);
+
+    let mut none = s;
+    none.players[0].deck.clear();
+    let mut game = Game::from_state(none, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.state.turn, 4);
+    assert!(game.state.players[0].deck.is_empty());
+}
+
+#[test]
+fn look_at_opponents_top_cards_and_put_them_back_in_any_order() {
+    // Gothorita WHT 42 and Team Rocket's Dottler DRI 88: the same text, the opponent's deck.
+    let [fire, grass, psychic, dark, metal] = [
+        EnergyType::Fire,
+        EnergyType::Grass,
+        EnergyType::Psychic,
+        EnergyType::Darkness,
+        EnergyType::Metal,
+    ]
+    .map(energy);
+    let water = energy(EnergyType::Water);
+    for (attacker, paid) in [
+        (print("WHT", "42"), EnergyType::Psychic),
+        (print("DRI", "88"), EnergyType::Water),
+    ] {
+        let mut s = observe_base(3);
+        s.players[0].active = Some(attacker_with(attacker, &[paid]));
+        s.players[1].deck = vec![water, fire, grass, psychic, dark, metal];
+        s.players[1].known_top = 2;
+        let mine_before = s.players[0].deck.clone();
+        let mut game = Game::from_state(s.clone(), 1);
+        game.step(&Action::Attack(0)).unwrap();
+
+        // Only the attacker sees the cards and the choices.
+        let five = [fire, grass, psychic, dark, metal];
+        let (mine, theirs) = (game.observe(0), game.observe(1));
+        assert_eq!(seen_reveals(&mine.events), sorted_tokens(&five));
+        assert!(seen_reveals(&theirs.events).is_empty());
+        assert_eq!(mine.decision[2], PromptKind::LookTop as i32 + 1);
+        let mut offered = mine.choices[..5].to_vec();
+        offered.sort();
+        assert_eq!(offered, sorted_tokens(&five));
+        assert_eq!(theirs.choices, [0; 64]);
+
+        // The attacker orders them: dark ends on top, then metal, fire, grass; psychic is last.
+        for c in [dark, metal, fire, grass] {
+            game.step(&Action::ChooseCard(c)).unwrap();
+        }
+        assert_eq!(game.state.turn, 4);
+        // Their next turn began with a draw: dark, the card put on top first.
+        assert_eq!(game.state.players[1].hand, vec![dark]);
+        assert_eq!(
+            game.state.players[1].deck,
+            vec![water, psychic, grass, fire, metal]
+        );
+        assert_eq!(game.state.players[0].deck, mine_before);
+        // The opponent knows nothing about the new order.
+        assert_eq!(game.observe(1).deck_top, 0);
+        assert!(game.state.effects.is_empty());
+    }
+
+    // Fewer than 5 cards: all of them are looked at; none: nothing is asked.
+    let mut s = observe_base(3);
+    s.players[0].active = Some(attacker_with(print("WHT", "42"), &[EnergyType::Psychic]));
+    s.players[1].deck = vec![fire, grass];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&Action::ChooseCard(fire)).unwrap();
+    // The card put on top first is the one they draw.
+    assert_eq!(game.state.players[1].hand, vec![fire]);
+    assert_eq!(game.state.players[1].deck, vec![grass]);
+    assert_eq!(game.state.turn, 4);
+
+    s.players[1].deck.clear();
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.state.turn, 4);
+}
+
+#[test]
+fn mischievous_tentacles_looks_at_the_top_card_and_may_shuffle_their_deck() {
+    // Inkay SFA 33: look at the top card of the opponent's deck; you may have them shuffle.
+    let inkay = print("SFA", "33");
+    let [fire, grass] = [EnergyType::Fire, EnergyType::Grass].map(energy);
+    let water = energy(EnergyType::Water);
+    let mut s = observe_base(3);
+    s.players[0].active = Some(attacker_with(inkay, &[EnergyType::Water]));
+    s.players[1].deck = vec![water, fire, grass, water, fire, grass, water];
+    s.players[1].deck.push(grass);
+
+    // Only the attacker sees the card.
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.legal_actions(), vec![Action::Yes, Action::Done]);
+    assert_eq!(seen_reveals(&game.observe(0).events), vec![token(grass)]);
+    assert!(seen_reveals(&game.observe(1).events).is_empty());
+
+    // Done: the card stays on top (they draw it next turn), and nothing was shuffled.
+    game.step(&Action::Done).unwrap();
+    assert_eq!(game.state.players[1].hand, vec![grass]);
+    assert_eq!(game.state.players[1].deck, s.players[1].deck[..7]);
+    assert!(
+        !game
+            .state
+            .events
+            .iter()
+            .any(|e| e.kind == EventKind::Shuffle)
+    );
+    assert_eq!(game.state.turn, 4);
+
+    // Yes: their deck is shuffled (the same cards, a Shuffle event for them).
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&Action::Yes).unwrap();
+    assert_eq!(game.state.turn, 4);
+    let mut after = game.state.players[1].deck.clone();
+    after.extend(game.state.players[1].hand.clone());
+    after.sort();
+    let mut before = s.players[1].deck.clone();
+    before.sort();
+    assert_eq!(after, before);
+    assert!(
+        game.state
+            .events
+            .iter()
+            .any(|e| e.kind == EventKind::Shuffle && e.player == 1)
+    );
+    assert!(game.state.effects.is_empty());
+    assert_eq!(game.observe(1).deck_top, 0);
+
+    // Their deck is empty: nothing to look at, no question.
+    s.players[1].deck.clear();
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.state.turn, 4);
+}

@@ -70,6 +70,17 @@ fn look_for_pokemon(n: u8, dest: Dest) -> Vec<Op> {
 pub(super) fn template(key: &str, p: &[u16]) -> Option<(&'static str, Vec<Op>)> {
     let dmg = Op::AttackDamage;
     let found = match (key, p) {
+        (
+            "Look at the top # cards of your opponent's deck and put them back in any order.",
+            [n],
+        ) => (
+            "look_at_opponents_top_cards_and_put_them_back_in_any_order",
+            vec![
+                dmg,
+                Op::LookOppTop(small(n)?),
+                Op::HeldBackInOrder(Who::Opp),
+            ],
+        ),
         ("Draw a card.", []) => ("draw_attacks_draw", vec![dmg, Op::Draw(Who::Me, 1)]),
         ("Draw # cards.", [n]) => ("draw_attacks_draw", vec![dmg, Op::Draw(Who::Me, small(n)?)]),
         ("You may draw cards until you have # cards in your hand.", [n]) => {

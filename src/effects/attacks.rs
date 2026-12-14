@@ -2248,4 +2248,105 @@ pub(super) fn add_all(m: &mut Table) {
         "Look at 1 of your opponent's face-down Prize cards.",
         attack(vec![Op::AttackDamage, Op::LookOppPrize]),
     );
+    // Iron Valiant: Calculation
+    add(
+        m,
+        "calculation_puts_the_top_four_back_in_any_order",
+        "Look at the top 4 cards of your deck and put them back in any order.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::StopUnless(Cond::DeckNotEmpty),
+            Op::LookTop(4),
+            Op::HeldBackInOrder(Who::Me),
+        ]),
+    );
+    // Inkay: Mischievous Tentacles
+    add(
+        m,
+        "mischievous_tentacles_looks_at_the_top_card_and_may_shuffle_their_deck",
+        "Look at the top card of your opponent's deck. You may have your opponent shuffle their deck.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::StopUnless(Cond::CountAtLeast(
+                Count::InZone(Who::Opp, Zone::Deck, Filter::Any),
+                1,
+            )),
+            Op::LookOppTop(1),
+            // Yes shuffles it into their deck; Done skips that, and the card goes back on top.
+            Op::MayFor { bonus: 0, ops: 1 },
+            Op::HeldIntoOppDeck,
+            Op::HeldBackInOrder(Who::Opp),
+        ]),
+    );
+    // Kilowattrel: Storm Bolt
+    add(
+        m,
+        "storm_bolt_moves_all_energy_to_the_bench_in_any_way",
+        "Move all Energy from this Pokémon to your Benched Pokémon in any way you like.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::StopUnless(Cond::HasTarget(Target::MyBench)),
+            Op::MoveEnergySpreadToBench,
+        ]),
+    );
+    // Flutter Mane: Perplexing Transfer
+    add(
+        m,
+        "perplexing_transfer_moves_all_counters_from_a_benched_ancient_pokemon",
+        "Move all damage counters from 1 of your Benched Ancient Pokémon to your opponent's Active Pokémon.",
+        attack(vec![
+            Op::AttackDamage,
+            // `max: u8::MAX` without `repeat` moves all of them.
+            Op::MoveCounters {
+                max: u8::MAX,
+                from: Target::MyBenchSubtype("Ancient"),
+                to: Target::OppActive,
+                repeat: false,
+            },
+        ]),
+    );
+    // Swoobat: Happy Return
+    add(
+        m,
+        "happy_return_puts_a_benched_pokemon_and_its_cards_into_the_hand",
+        "Put 1 of your Benched Pokémon and all attached cards into your hand.",
+        attack(vec![Op::AttackDamage, Op::ScoopUpBench]),
+    );
+    // Walking Wake: Undulating Slice
+    add(
+        m,
+        "undulating_slice_places_chosen_counters_and_hits_for_each",
+        "Put up to 9 damage counters on this Pokémon. This attack does 20 damage for each damage counter you placed in this way.",
+        attack(vec![Op::PlaceOwnCountersForDamage(9), Op::AttackDamage]),
+    );
+    // Doublade: Weaponized Swords
+    add(
+        m,
+        "weaponized_swords_counts_revealed_honedge_doublade_and_aegislash",
+        "Reveal any number of Honedge, Doublade, and Aegislash from your hand, and this attack does 60 damage for each card you revealed in this way.",
+        attack(vec![
+            Op::RevealFromHand {
+                filter: Filter::AnyOf(&[
+                    Filter::NamePrefix("Honedge"),
+                    Filter::NamePrefix("Doublade"),
+                    Filter::NamePrefix("Aegislash"),
+                ]),
+                distinct_types: false,
+            },
+            Op::AttackDamage,
+        ]),
+    );
+    // Kecleon: Colorful Whip
+    add(
+        m,
+        "colorful_whip_counts_the_different_types_of_revealed_pokemon",
+        "Reveal any number of Pokémon from your hand, and this attack does 30 damage for each different type of Pokémon you revealed in this way.",
+        attack(vec![
+            Op::RevealFromHand {
+                filter: Filter::Pokemon,
+                distinct_types: true,
+            },
+            Op::AttackDamage,
+        ]),
+    );
 }

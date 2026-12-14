@@ -11,7 +11,7 @@ use super::{
 };
 use crate::actions::Action;
 use crate::cards::{CardId, card};
-use crate::effects::{Dest, Filter, Op, Zone};
+use crate::effects::{Dest, Filter, Op, Who, Zone};
 use crate::state::{EventKind, InPlay, Source, State, private_event};
 
 /// `SearchTimes` as the `Search` it stands for: up to the frame's `times` cards from the deck
@@ -92,6 +92,8 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         Op::LookOppPrize if f.count == 0 => (0..state.players[1 - f.owner].prizes.len() as u8)
             .map(Action::ChooseNumber)
             .collect(),
+        // The last card (or none) is placed without a question (`put_back_rest`).
+        Op::HeldBackInOrder(_) if f.held.len() > 1 => choose(distinct(&f.held, |_| true), false),
         Op::HeldOneToHand if f.count == 0 => choose(distinct(&f.held, |_| true), false),
         // The held cards are the opponent's, revealed (public): any Basic that fits their Bench.
         Op::HeldToDeckTopChosen if f.held.len() >= 2 => choose(distinct(&f.held, |_| true), false),
@@ -211,6 +213,17 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
             f.held.extend(looked);
             f.held_owner = opp;
         }
+        Op::LookOppTop(n) => {
+            let opp = 1 - owner;
+            let looked = state.players[opp].take_top_n(n as usize);
+            // Only the owner sees the cards looked at.
+            for &c in &looked {
+                push_event(state, private_event(owner, c));
+            }
+            let f = frame(state);
+            f.held.extend(looked);
+            f.held_owner = opp;
+        }
         Op::HeldIntoOppDeck => {
             let opp = 1 - owner;
             let f = frame(state);
@@ -255,6 +268,39 @@ fn mill_opp(state: &mut State, owner: usize, n: u16) {
         };
         state.players[opp].discard.push(c);
         push_event(state, public_event(EventKind::Discard, opp, Some(c), 0));
+    }
+}
+
+/// The held card `c` goes back on `who`'s deck, below the cards this op already put back (the
+/// first one put back is the top card). The owner knows the order of their own deck; the
+/// opponent's deck top is unknown to them again.
+fn put_back(state: &mut State, who: Who, c: CardId) {
+    let f = frame(state);
+    let (owner, placed) = (f.owner, f.count as usize);
+    f.count += 1;
+    if f.held.is_empty() {
+        f.held_owner = owner;
+    }
+    match who {
+        Who::Me => {
+            let me = &mut state.players[owner];
+            me.deck.insert(me.deck.len() - placed, c);
+            me.known_top = me.known_top.saturating_add(1);
+            push_event(state, private_event(owner, c));
+        }
+        Who::Opp => {
+            let opp = &mut state.players[1 - owner];
+            opp.deck.insert(opp.deck.len() - placed, c);
+            opp.forget_top();
+        }
+        Who::Both => unreachable!("held cards go back on one deck"),
+    }
+}
+
+/// `HeldBackInOrder` with at most one card left: it goes back without a question.
+pub(super) fn put_back_rest(state: &mut State, who: Who) {
+    for c in mem::take(&mut frame(state).held) {
+        put_back(state, who, c);
     }
 }
 
@@ -334,6 +380,12 @@ pub(super) fn apply(state: &mut State, owner: usize, source: Source, op: Op, act
                     "HeldSearch puts cards in the hand, on the Bench, on this Pokémon or in the discard pile"
                 ),
             }
+        }
+        (Op::HeldBackInOrder(who), Action::ChooseCard(c)) => {
+            let f = frame(state);
+            let pos = f.held.iter().position(|&x| x == *c).expect("card is held");
+            let card = f.held.remove(pos);
+            put_back(state, who, card);
         }
         (Op::HeldBasicsToOppBench, Action::ChooseCard(c)) => {
             let f = frame(state);

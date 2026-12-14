@@ -6,9 +6,9 @@ use rand::RngExt;
 use rand_chacha::ChaCha8Rng;
 
 use super::{
-    EffectFrame, choose, count, discard_card, distinct, draw_cards, fits, flip_coin, frame, holds,
-    next_op, passive, players, private_event, public_event, push_event, put_on_bench,
-    remove_from_hand, shuffle, shuffle_deck,
+    EffectFrame, choose, choose_or_done, count, discard_card, distinct, draw_cards, fits,
+    flip_coin, frame, holds, next_op, passive, players, private_event, public_event, push_event,
+    put_on_bench, remove_from_hand, shuffle, shuffle_deck,
 };
 use crate::actions::Action;
 use crate::cards::{CardId, card};
@@ -49,6 +49,18 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
     match op {
         Op::DiscardUpTo { max, min, filter } if f.count < max => {
             choose(distinct(&me.hand, |c| fits(filter, c)), f.count >= min)
+        }
+        // Any number of cards passing the filter (a type once with `distinct_types`). `Done` is
+        // always there: an empty answer is a decision too, so it tells the opponent nothing.
+        Op::RevealFromHand {
+            filter,
+            distinct_types,
+        } if !me.hand.is_empty() => {
+            let new_type = |c: CardId| !f.held.iter().any(|&h| card(h).types == card(c).types);
+            let found = distinct(&me.hand, |c| {
+                fits(filter, c) && (!distinct_types || new_type(c))
+            });
+            choose_or_done(found, true)
         }
         Op::DiscardFromHand { count, filter } if f.count < count => {
             choose(distinct(&me.hand, |c| fits(filter, c)), false)
@@ -281,6 +293,16 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
     }
 }
 
+/// `RevealFromHand` is over: the revealed cards go back to the hand and the frame's `times` is
+/// their number.
+pub(super) fn finish_reveal(state: &mut State) {
+    let f = frame(state);
+    let owner = f.owner;
+    let revealed = mem::take(&mut f.held);
+    f.times = Some(revealed.len() as u16);
+    state.players[owner].hand.extend(revealed);
+}
+
 /// An answer to a hand choice op.
 pub(super) fn apply(state: &mut State, owner: usize, op: Op, action: &Action) {
     match (op, action) {
@@ -289,6 +311,16 @@ pub(super) fn apply(state: &mut State, owner: usize, op: Op, action: &Action) {
             state.players[owner].discard.push(*c);
             push_event(state, public_event(EventKind::Discard, owner, Some(*c), 0));
             frame(state).count += 1;
+        }
+        (Op::RevealFromHand { .. }, Action::ChooseCard(c)) => {
+            // Public; the card waits in `held` until the op ends (it can't be chosen twice).
+            remove_from_hand(state, owner, *c);
+            push_event(state, public_event(EventKind::Reveal, owner, Some(*c), 0));
+            frame(state).held.push(*c);
+        }
+        (Op::RevealFromHand { .. }, Action::Done) => {
+            finish_reveal(state);
+            next_op(state);
         }
         (Op::OppDiscards(_) | Op::OppDiscardsDownTo(_), Action::ChooseCard(c)) => {
             remove_from_hand(state, 1 - owner, *c);

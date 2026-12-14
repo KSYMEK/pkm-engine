@@ -718,3 +718,81 @@ fn nine_tailed_transfer_moves_all_counters_from_a_benched_pokemon() {
     let game = go(s, 0);
     assert_eq!(game.state.turn, 4);
 }
+
+#[test]
+fn perplexing_transfer_moves_all_counters_from_a_benched_ancient_pokemon() {
+    // Flutter Mane SSP 96 (Perplexing Transfer): Walking Wake TWM 63 is Ancient, Charmander is not.
+    let (wake, mane) = (print("TWM", "63"), print("SSP", "96"));
+    let mut ours = duel(mane, &[Water, Water], vec![]);
+    ours.players[0].bench = vec![
+        damaged(wake, 50),
+        damaged(charmander(), 30),
+        mon(wake),
+        damaged(mane, 20),
+    ];
+    let mut game = go(ours.clone(), 0);
+    // Only the damaged Ancient Pokémon on the Bench: not Charmander, not the undamaged one.
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine(Slot::Bench(0)), mine(Slot::Bench(3))]
+    );
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    game.step(&theirs(Slot::Active)).unwrap();
+    // All of them move: no choice of an amount.
+    assert_eq!(game.legal_actions(), vec![Action::ChooseNumber(5)]);
+    game.step(&Action::ChooseNumber(5)).unwrap();
+    assert_eq!(damage_on(&game, 0, Slot::Bench(0)), 0);
+    assert_eq!(damage_on(&game, 0, Slot::Bench(1)), 30);
+    assert_eq!(damage_on(&game, 0, Slot::Bench(3)), 20);
+    assert_eq!(damage_on(&game, 1, Slot::Active), 50);
+    assert_eq!(counters(&game).len(), 2);
+    assert_eq!(game.state.turn, 4);
+
+    // No damaged Ancient Pokémon on the Bench: nothing is asked and nothing moves.
+    ours.players[0].bench = vec![damaged(charmander(), 30), mon(wake)];
+    let game = go(ours, 0);
+    assert_eq!(game.state.turn, 4);
+    assert_eq!(damage_on(&game, 1, Slot::Active), 0);
+    assert_eq!(damage_on(&game, 0, Slot::Bench(0)), 30);
+}
+
+#[test]
+fn undulating_slice_places_chosen_counters_and_hits_for_each() {
+    // Walking Wake TWM 63 (Undulating Slice, 20 for each counter placed on itself), against
+    // Dragapult ex (320 HP, no Weakness).
+    let wake = print("TWM", "63");
+    let s = setup(with_energy(wake, &[Water, Water, Water]), mon(dragapult()));
+    let mut game = go(s.clone(), 1);
+    // Any number from 0 to 9 (a "choose 1" of numbers).
+    assert_eq!(
+        effect_prompt(&game.state).unwrap().kind,
+        PromptKind::ChooseMode
+    );
+    assert_eq!(
+        game.legal_actions(),
+        (0..=9).map(Action::ChooseNumber).collect::<Vec<_>>()
+    );
+    game.step(&Action::ChooseNumber(4)).unwrap();
+    assert_eq!(damage_on(&game, 0, Slot::Active), 40);
+    assert_eq!(counters(&game), vec![(0, Some(wake), 40)]);
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 80)]);
+    assert_eq!(game.state.turn, 4);
+
+    // None: no counters and no damage.
+    let mut game = go(s.clone(), 1);
+    game.step(&Action::ChooseNumber(0)).unwrap();
+    assert_eq!(damage_on(&game, 0, Slot::Active), 0);
+    assert_eq!(damage_on(&game, 1, Slot::Active), 0);
+    assert!(counters(&game).is_empty());
+    assert_eq!(game.state.turn, 4);
+
+    // Counters that Knock Out the attacker count too: the Knock Out comes after the attack.
+    let mut hurt = s;
+    hurt.players[0].active.as_mut().unwrap().damage = 50;
+    hurt.players[0].bench = vec![mon(charmander())];
+    let mut game = go(hurt, 1);
+    game.step(&Action::ChooseNumber(9)).unwrap();
+    assert_eq!(damage_on(&game, 1, Slot::Active), 180);
+    assert_eq!(game.state.players[1].prizes.len(), 5);
+    assert!(game.state.players[0].discard.contains(&wake));
+}

@@ -157,8 +157,13 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         },
         Op::MayDiscardStadium if state.stadium.is_some() => vec![Action::Yes, Action::Done],
         Op::MayShuffleThisIntoDeck if f.count == 0 => vec![Action::Yes, Action::Done],
-        Op::ScoopUpChosen if f.count == 0 => {
-            slot_actions(target_slots(state, f.owner, Target::MyAny, |_| true))
+        Op::ScoopUpChosen | Op::ScoopUpBench if f.count == 0 => {
+            let target = if op == Op::ScoopUpBench {
+                Target::MyBench
+            } else {
+                Target::MyAny
+            };
+            slot_actions(target_slots(state, f.owner, target, |_| true))
         }
         // The Active's Special Conditions: 0 Poisoned, 1 Burned, 2 Asleep / Confused / Paralyzed.
         Op::RecoverOne if f.count == 0 => match me.active.as_ref() {
@@ -642,7 +647,7 @@ pub(super) fn apply(
             shuffle_deck(state, rng, opp);
             next_op(state);
         }
-        (Op::ScoopUpChosen, Action::ChooseSlot { slot, .. }) => {
+        (Op::ScoopUpChosen | Op::ScoopUpBench, Action::ChooseSlot { slot, .. }) => {
             let me = &mut state.players[owner];
             let mon = match slot {
                 Slot::Active => me.active.take(),

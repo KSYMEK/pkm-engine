@@ -307,3 +307,89 @@ fn discard_any_number_from_hand() {
     let game = go(duel(print("PBL", "29"), &[Psychic]), 0);
     assert_eq!(game.state.turn, 4);
 }
+
+#[test]
+fn weaponized_swords_counts_revealed_honedge_doublade_and_aegislash() {
+    // Doublade POR 57 (60 for each card revealed), against Dragapult ex.
+    let (honedge, doublade, aegislash) =
+        (print("POR", "56"), print("POR", "57"), print("POR", "58"));
+    let mut s = duel(doublade, &[Water, Water]);
+    s.players[0].hand = vec![honedge, honedge, doublade, aegislash, charmander(), water()];
+    let mut game = go(s.clone(), 0);
+    // Only the three names, once each; `Done` always.
+    let mut names = vec![honedge, doublade, aegislash];
+    names.sort();
+    assert_eq!(trainer_options(&game), (names, true));
+    assert_eq!(
+        effect_prompt(&game.state).unwrap().kind,
+        PromptKind::DiscardFromHand
+    );
+    // The opponent learns nothing from the open decision.
+    assert_eq!(game.observe(1).choices, [0; 64]);
+    game.step(&Action::ChooseCard(honedge)).unwrap();
+    // The second Honedge is still offered; revealed cards are public.
+    assert!(trainer_options(&game).0.contains(&honedge));
+    game.step(&Action::ChooseCard(honedge)).unwrap();
+    assert!(!trainer_options(&game).0.contains(&honedge));
+    game.step(&Action::ChooseCard(aegislash)).unwrap();
+    assert_eq!(logged(&game, EventKind::Reveal).len(), 3);
+    game.step(&Action::Done).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 180)]);
+    // The cards go back to the hand.
+    let hand = sorted(game.state.players[0].hand.clone());
+    assert_eq!(hand, sorted(s.players[0].hand.clone()));
+    assert_eq!(game.state.turn, 4);
+
+    // Nothing revealed: no damage. A hand without them still asks (only `Done`), so the open
+    // decision does not tell the opponent what is in the hand.
+    let mut game = go(s.clone(), 0);
+    game.step(&Action::Done).unwrap();
+    assert!(hits(&game, 1).is_empty());
+    s.players[0].hand = vec![charmander(), water()];
+    let mut game = go(s.clone(), 0);
+    assert_eq!(trainer_options(&game), (Vec::new(), true));
+    game.step(&Action::Done).unwrap();
+    assert!(hits(&game, 1).is_empty());
+    assert_eq!(game.state.turn, 4);
+    // An empty hand: nothing to ask.
+    s.players[0].hand.clear();
+    let game = go(s, 0);
+    assert_eq!(game.state.turn, 4);
+    assert!(hits(&game, 1).is_empty());
+}
+
+#[test]
+fn colorful_whip_counts_the_different_types_of_revealed_pokemon() {
+    // Kecleon DLR 83 (30 for each different type revealed), against Dragapult ex.
+    let (kecleon, ball) = (print("DLR", "83"), print("MEG", "131"));
+    let (froak, charmeleon) = (froakie(), print("PFL", "12"));
+    let mut s = duel(kecleon, &[Water, Water]);
+    s.players[0].hand = vec![charmander(), charmeleon, froak, dragapult(), water(), ball];
+    let mut game = go(s.clone(), 0);
+    // Pokémon only; Charmander and Charmeleon share a type, so both are offered at first.
+    let mut pokemon = vec![charmander(), charmeleon, froak, dragapult()];
+    pokemon.sort();
+    assert_eq!(trainer_options(&game), (pokemon, true));
+    game.step(&Action::ChooseCard(charmander())).unwrap();
+    // A second Fire Pokémon is not offered any more.
+    assert!(!trainer_options(&game).0.contains(&charmeleon));
+    assert!(!trainer_options(&game).0.contains(&charmander()));
+    game.step(&Action::ChooseCard(froak)).unwrap();
+    game.step(&Action::ChooseCard(dragapult())).unwrap();
+    // Nothing else is left to reveal: only `Done`.
+    assert_eq!(trainer_options(&game), (Vec::new(), true));
+    game.step(&Action::Done).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 90)]);
+    assert_eq!(
+        sorted(game.state.players[0].hand.clone()),
+        sorted(s.players[0].hand.clone())
+    );
+    assert_eq!(game.state.turn, 4);
+
+    // No Pokémon in hand: no damage.
+    s.players[0].hand = vec![water(), ball];
+    let mut game = go(s, 0);
+    game.step(&Action::Done).unwrap();
+    assert!(hits(&game, 1).is_empty());
+    assert_eq!(game.state.turn, 4);
+}

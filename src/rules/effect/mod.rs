@@ -402,6 +402,7 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         | Op::SwitchHealEx(_)
         | Op::SwitchMoveEnergy(_)
         | Op::ScoopUpChosen
+        | Op::ScoopUpBench
         | Op::RecoverOne
         | Op::AskOppPrizes
         | Op::DiscardToolAndSpecialChosen => board::options(state, f, op),
@@ -414,6 +415,7 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         | Op::OppDiscardsDownTo(_)
         | Op::DiscardDownTo(_)
         | Op::FromOppHand { .. }
+        | Op::RevealFromHand { .. }
         | Op::DrawUntil { .. } => hand::options(state, f, op),
         Op::HeldSearch { .. }
         | Op::Search { .. }
@@ -424,6 +426,7 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         | Op::LookOppPrize
         | Op::HeldBasicsToOppBench
         | Op::HeldToDeckTopChosen
+        | Op::HeldBackInOrder(_)
         | Op::HeldOneToHand
         | Op::MayHeldToHand(_) => deck::options(state, f, op),
         Op::AttachFromHand { .. }
@@ -437,6 +440,7 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         | Op::MoveEnergyAnyToThis(_)
         | Op::MoveEnergyToActive(_)
         | Op::MoveEnergyToOne { .. }
+        | Op::MoveEnergySpreadToBench
         | Op::HeldAttachTo(_)
         | Op::DiscardEnergyFrom(..)
         | Op::DiscardEnergyFromTimes(..)
@@ -456,7 +460,8 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         | Op::MoveCounters { .. }
         | Op::CountersOn { .. }
         | Op::MultiplyCounters { .. }
-        | Op::CountersOnChosen { .. } => counters::options(state, f, op),
+        | Op::CountersOnChosen { .. }
+        | Op::PlaceOwnCountersForDamage(_) => counters::options(state, f, op),
         Op::DamageTo { .. }
         | Op::MayDiscardEnergyForBonus { .. }
         | Op::CopyBenchAttack(_)
@@ -884,6 +889,7 @@ fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
         | Op::HeldToDeckTop
         | Op::PrizesToDeckAndBack
         | Op::RevealOppTop(_)
+        | Op::LookOppTop(_)
         | Op::HeldIntoOppDeck
         | Op::DiscardIntoDeck(_) => deck::execute(state, rng, owner, op),
         Op::ShuffleHandIntoDeck(_)
@@ -1100,6 +1106,12 @@ pub(crate) fn run(state: &mut State, rng: &mut ChaCha8Rng) {
                 // Nothing left to discard: the cards discarded so far are the count.
                 let f = frame(state);
                 f.times = Some(f.count as u16);
+            } else if let Op::RevealFromHand { .. } = op {
+                // An empty hand: nothing revealed (the cards revealed so far go back).
+                hand::finish_reveal(state);
+            } else if let Op::HeldBackInOrder(who) = op {
+                // The last held card (or none) goes back without a question.
+                deck::put_back_rest(state, who);
             } else if let Op::ChooseMode(n) = op {
                 // No mode can do anything: none runs.
                 frame(state).pc += n;
@@ -1349,6 +1361,7 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             | Op::HandToDeckTop
             | Op::SwitchHandWithTop
             | Op::HandToDeckBottomOne
+            | Op::RevealFromHand { .. }
             | Op::DrawUntil { .. },
             _,
         ) => hand::apply(state, owner, op, action),
@@ -1361,6 +1374,7 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             | Op::HeldToDeckTopChosen
             | Op::HeldBasicsToOppBench
             | Op::SearchNamedLikeOpp
+            | Op::HeldBackInOrder(_)
             | Op::LookTopTakeOne(_)
             | Op::MayHeldToHand(_)
             | Op::LookOppPrize,
@@ -1387,6 +1401,7 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             | Op::SwitchHealEx(_)
             | Op::SwitchMoveEnergy(_)
             | Op::ScoopUpChosen
+            | Op::ScoopUpBench
             | Op::RecoverOne
             | Op::AskOppPrizes
             | Op::DiscardToolAndSpecialChosen,
@@ -1407,6 +1422,7 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             | Op::MoveEnergyAnyToThis(_)
             | Op::MoveEnergyToActive(_)
             | Op::MoveEnergyToOne { .. }
+            | Op::MoveEnergySpreadToBench
             | Op::HeldAttachAny { .. }
             | Op::HeldAttachToOne { .. }
             | Op::MayDiscardEnergyFromMine(_)
@@ -1426,7 +1442,8 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             | Op::PlaceCounters(..)
             | Op::CountersOn { .. }
             | Op::MultiplyCounters { .. }
-            | Op::CountersOnChosen { .. },
+            | Op::CountersOnChosen { .. }
+            | Op::PlaceOwnCountersForDamage(_),
             _,
         ) => counters::apply(state, owner, op, action),
         (

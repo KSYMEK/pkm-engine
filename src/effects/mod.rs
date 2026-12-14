@@ -1284,6 +1284,35 @@ pub enum Op {
     /// Choice (`PromptKind::ChooseMode`, answered `ChooseNumber(i)`): which of the opponent's
     /// face-down Prize cards to look at; only the owner sees it (Team Rocket's Blipbug).
     LookOppPrize,
+    /// No choice: the top `n` cards of the OPPONENT's deck go into the frame's `held` (their
+    /// cards meanwhile); only the owner sees them (a private Reveal each) (Gothorita, Inkay).
+    LookOppTop(u8),
+    /// Choice (`PromptKind::LookTop`): the held cards go back on top of `Who`'s deck, one card at
+    /// a time; the first one chosen ends on top. The last card is placed without a question.
+    /// Cards put on the owner's own deck are known to the owner (Iron Valiant); on the
+    /// opponent's deck nobody knows them (`forget_top`) (Gothorita).
+    HeldBackInOrder(Who),
+    /// Choice (`PromptKind::MoveEnergy`): the Energy of this Pokémon move to the owner's Benched
+    /// Pokémon one card at a time, in the order they are attached; the owner picks the Pokémon
+    /// for each. Nothing is asked without Energy or a Benched Pokémon (Kilowattrel's Storm Bolt).
+    MoveEnergySpreadToBench,
+    /// Choice (`PromptKind::Heal`): like `ScoopUpChosen`, but only a Benched Pokémon (Swoobat).
+    ScoopUpBench,
+    /// Choice (`PromptKind::ChooseMode`, answered `ChooseNumber(i)`): how many damage counters
+    /// from 0 to `max` to put on this Pokémon (one Counters event). The frame's `times` is that
+    /// number, so a printed "20x" damage multiplies by it. A bonus op (before `AttackDamage`)
+    /// (Walking Wake's Undulating Slice).
+    PlaceOwnCountersForDamage(u8),
+    /// Choice (`PromptKind::DiscardFromHand`): any number of hand cards passing `filter`, one at a
+    /// time, `Done` any time (it is also offered when nothing passes, so the open decision does not
+    /// tell the opponent what the hand holds). Each is revealed (a public Reveal) and waits in
+    /// `held`; when it ends the cards return to the hand and the frame's `times` is their
+    /// number. With `distinct_types` a card whose Pokémon type was already revealed is not
+    /// offered. A bonus op (before `AttackDamage`) (Doublade, Kecleon).
+    RevealFromHand {
+        filter: Filter,
+        distinct_types: bool,
+    },
 }
 
 /// What an effect decision asks for (`decision[2]` = kind + 1, see docs/interface.md). The order
@@ -1463,6 +1492,11 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         Op::KnockOutChosen(_) | Op::ShuffleOppIntoDeck(_) => PromptKind::Heal,
         Op::CopyOppAnyAttack => PromptKind::Heal,
         Op::LookOppPrize => PromptKind::ChooseMode,
+        Op::HeldBackInOrder(_) => PromptKind::LookTop,
+        Op::MoveEnergySpreadToBench => PromptKind::MoveEnergy,
+        Op::ScoopUpBench => PromptKind::Heal,
+        Op::PlaceOwnCountersForDamage(_) => PromptKind::ChooseMode,
+        Op::RevealFromHand { .. } => PromptKind::DiscardFromHand,
         Op::Require(_)
         | Op::FirstTurnSupporter
         | Op::ShuffleDeck
@@ -1556,6 +1590,7 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         | Op::HandsBottomThenCoinDraw
         | Op::PrizesToDeckAndBack
         | Op::RevealOppTop(_)
+        | Op::LookOppTop(_)
         | Op::HeldIntoOppDeck
         | Op::HeldToDiscard
         | Op::DrawUntilCount(_)
@@ -2399,6 +2434,8 @@ mod tests {
                 | Op::MayDiscardEnergyThis { .. }
                 | Op::DiscardTopTimes(..)
                 | Op::DiscardUpTo { .. }
+                | Op::RevealFromHand { .. }
+                | Op::PlaceOwnCountersForDamage(_)
                 | Op::MayDiscardEnergyForBonus { .. }
                 | Op::AddDamage(_)
                 | Op::FlipCoins { .. }

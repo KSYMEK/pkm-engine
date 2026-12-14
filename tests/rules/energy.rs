@@ -8,7 +8,8 @@ use pkm_engine::state::{Decision, EventKind, InPlay, Slot, State};
 use pkm_engine::testing::{energy, in_main, in_play, logged, options, print};
 
 use crate::common::{
-    charmander, evolved, fezandipiti, froakie, hits, kangaskhan, mine, setup, sorted, theirs, water,
+    charmander, dragapult, evolved, fezandipiti, froakie, hits, kangaskhan, mine, setup, sorted,
+    theirs, water,
 };
 
 fn prism() -> CardId {
@@ -356,4 +357,54 @@ fn backfire_puts_two_fire_energy_into_the_hand() {
     );
     assert_eq!(logged(&game, EventKind::ToHand).len(), 2);
     assert_eq!((game.state.turn, game.state.current), (4, 1));
+}
+
+#[test]
+fn storm_bolt_moves_all_energy_to_the_bench_in_any_way() {
+    // Kilowattrel SSP 67 (Storm Bolt, 160): move all Energy from this Pokémon to the Bench.
+    let kilowattrel = print("SSP", "67");
+    let (lightning, fire) = (energy(EnergyType::Lightning), energy(EnergyType::Fire));
+    let mut s = setup(
+        in_play(kilowattrel, &[lightning, lightning, fire]),
+        InPlay::new(dragapult(), 0),
+    );
+    s.players[0].bench = vec![InPlay::new(charmander(), 0), InPlay::new(froakie(), 0)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 160)]);
+
+    // One Energy at a time, in the order they are attached: each goes to a Benched Pokémon.
+    let options = vec![mine(Slot::Bench(0)), mine(Slot::Bench(1))];
+    assert_eq!(game.legal_actions(), options);
+    game.step(&mine(Slot::Bench(1))).unwrap();
+    assert_eq!(game.legal_actions(), options);
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    game.step(&mine(Slot::Bench(1))).unwrap();
+    assert!(
+        game.state.players[0]
+            .active
+            .as_ref()
+            .unwrap()
+            .energy
+            .is_empty()
+    );
+    assert_eq!(game.state.players[0].bench[0].energy, vec![lightning]);
+    assert_eq!(game.state.players[0].bench[1].energy, vec![lightning, fire]);
+    assert_eq!(logged(&game, EventKind::Attach).len(), 3);
+    assert!(logged(&game, EventKind::Attach).iter().all(|a| a.0 == 0));
+    assert_eq!(game.state.turn, 4);
+    assert!(game.state.effects.is_empty());
+
+    // No Benched Pokémon: the damage is dealt and the Energy stays.
+    let mut s = setup(
+        in_play(kilowattrel, &[lightning, lightning, fire]),
+        InPlay::new(dragapult(), 0),
+    );
+    s.players[0].bench.clear();
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 160)]);
+    assert_eq!(game.state.turn, 4);
+    let energy_left = game.state.players[0].active.as_ref().unwrap().energy.len();
+    assert_eq!(energy_left, 3);
 }

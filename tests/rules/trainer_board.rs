@@ -1438,3 +1438,43 @@ fn ogres_mask_swaps_an_ogerpon_ex_with_one_from_the_discard_pile() {
     none.players[0].bench = vec![InPlay::new(charmander(), 0)];
     assert!(!can_play(&Game::from_state(none, 1), ogres_mask()));
 }
+
+#[test]
+fn happy_return_puts_a_benched_pokemon_and_its_cards_into_the_hand() {
+    // Swoobat WHT 37 (Happy Return): a Benched Pokémon only, never the Active.
+    let (wat, fire) = (water(), energy(EnergyType::Fire));
+    let tool = print("TWM", "158");
+    let mut s = trainer_base(3);
+    s.players[0].active = Some(with_energy(print("WHT", "37"), &[EnergyType::Water]));
+    let mut stack = InPlay::new(charmeleon(), 0);
+    stack.cards = vec![charmander(), charmeleon()];
+    stack.energy = vec![wat, fire];
+    stack.tool = Some(tool);
+    stack.damage = 30;
+    s.players[0].bench = vec![stack, InPlay::new(froakie(), 0)];
+
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(effect_prompt(&game.state).unwrap().kind, PromptKind::Heal);
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine(Slot::Bench(0)), mine(Slot::Bench(1))]
+    );
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    // The whole stack, the Energy and the Tool go to the hand; Swoobat stays.
+    assert_eq!(game.state.turn, 4);
+    let p = &game.state.players[0];
+    let back = vec![charmander(), charmeleon(), wat, fire, tool];
+    assert_eq!(sorted(p.hand.clone()), sorted(back));
+    assert_eq!(p.bench.len(), 1);
+    assert_eq!(p.bench[0].top_card(), froakie());
+    assert_eq!(p.active.as_ref().unwrap().top_card(), print("WHT", "37"));
+    assert_eq!(logged(&game, EventKind::ToHand).len(), 5);
+
+    // An empty Bench: nothing to choose, nothing happens.
+    s.players[0].bench.clear();
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.state.turn, 4);
+    assert!(game.state.players[0].hand.is_empty());
+}
