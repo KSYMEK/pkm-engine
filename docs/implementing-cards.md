@@ -206,9 +206,9 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   its Tools (Berries), a pinned Special Energy, team effects (`State::team_takes_less`: Iron Defender,
   Jasmine's Gaze; entries are (turn, filter, amount)), the Stadium and Bench shields all live
   there, so an attack that "isn't affected by any effects on your opponent's Active" skips every one.
-  Effects that change Weakness or Resistance are not "any effects" (ruling 876): `passive::weakness` reads its
-  markers for every attack. A new defender-side source is an arm in `damage_taken`, plus one case in
-  `ignore_defender_effects_skips_every_defender_source`.
+  Effects that change Weakness or Resistance are not "any effects" (rulings 876 and 1020): `passive::weakness`
+  reads its markers (`WeaknessIs`, `NoWeakness`) for every attack. A new defender-side source is an arm in
+  `damage_taken`, plus one case in `ignore_defender_effects_skips_every_defender_source`.
 - **Shields.** An op asks `blocked` / `reachable` (`src/rules/effect/targets.rs`) whether its effect
   reaches a Pokémon; `blocked` picks the check from the frame's source. Attack and Ability effects:
   `damage::shielded` (Mist Energy, Bench shields, `PreventEffectsAndAbilities`, and
@@ -337,7 +337,8 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   (`InPlay::tried_turn`); there is no Checkup between attacks.
 - **Moving to the Active Spot.** `InPlay.to_active_turn` is set only in `turn::swap_active` and
   `knockout::apply_promote` (retreat, Switch effects, gusts and promotions all go through them), and cleared only
-  by `turn::evolve` (the move was the old card's); never write it elsewhere. `Cond::ThisMovedToActiveThisTurn` reads it. Both call `turn::after_swap`, the one hook of a move:
+  by `turn::evolve` (the move was the old card's); never write it elsewhere. `Cond::ThisMovedToActiveThisTurn`
+  reads it. Both call `turn::after_swap`, the one hook of a move:
   during the mover's turn it runs the opponent's "your opponent's Active Pokémon moves to the Bench" Abilities
   (Team Rocket's Dugtrio, Magcargo) at once and notes each `Trigger::OnMove` Ability the move triggers
   (`InPlay::move_offer`). `turn::offer_on_move`, called from `rules::advance` once no frame or decision is
@@ -349,7 +350,8 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   Retreat Cost" wins, Toedscruel/Zoroark/Ariados/Gravity Gemstone/Magnetic Metal Energy/Archaludon included. Attacks
   that read a Retreat Cost call it too.
 - **Attack costs.** Effects on the cost of a Pokémon's attacks change any attack it uses: its own, one printed on a
-  Tool (Mega Rayquaza Cap) and one borrowed from the Bench (Memory Helix) alike (ruling 1799). Sparkling Crystal's 1-Energy discount is applied last in `attack_cost`. Abilities that change a cost
+  Tool (Mega Rayquaza Cap) and one borrowed from the Bench (Memory Helix) alike (ruling 1799). Sparkling
+  Crystal's 1-Energy discount is applied last in `attack_cost`. Abilities that change a cost
   (`OppBasicAttacksCostMore`, `ColorlessLessPerOppBench`, `IgnoreColorlessIfOppHand`) are arms of `attack_cost`;
   the ones for one named attack (`AttackCostWithTera`, `NoCostIfSameHand`) are in `passive::ability_cost`.
 - **Self-Knock Out Abilities.** Whether Dusclops / Dusknoir may use their Ability is decided once, in
@@ -384,7 +386,7 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   (Dizzying Valley) is read by `passive::keeps_confusion` in `turn::end_conditions_on_stage_change`.
 - **Weakness and lasting markers.** `MarkerKind::WeaknessIs(t)` (Pikachu's Overwriting Bolt, one marker per turn) replaces the
   printed Weakness in `passive::weakness`; like `NoWeakness`, it changes Weakness, so `Ignore::DefenderEffects` keeps
-  it (ruling 1020). A marker
+  it (stated once, in the **Defender step** of section 8). A marker
   with `marker::FOREVER` as its turn (Blaze Blitz's `Op::LockThisAttackUntilLeaves`) applies every turn and ends only
   with `InPlay::end_attack_effects` (the Pokémon left the Active Spot or evolved).
 - **Team attack locks and hand-attach markers.** (`Passive::CantAttackWithoutOppEx` and `AttacksOnFirstTurn` are
@@ -733,7 +735,8 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
 - Rotom ex's Multi Adapter [C]: both Tools work and add up, two copies of one Tool too, but two copies of a
   Technical Machine give its attack once. "For each Pokémon Tool attached" (Gadget Show) counts every Tool; Tool
   Scrapper and Minccino may take both Tools of one Pokémon; Ruffian and Blowtorch discard both Tools of the chosen
-  Pokémon, with no Tool choice ("a Pokémon Tool" is every Tool attached, ruling 277).
+  Pokémon, with no Tool choice ("a Pokémon Tool" is every Tool attached, ruling 277: an attack ruling; Trainers
+  read the phrase the same way).
   Every damage-reducing Berry is used while the damage is still above 0, but only the first Survival Brace. When
   the Ability goes away, the owner chooses the Tool to discard; a lower HP (Hero's Cape) then Knocks Out at once.
   When Rotom ex itself is Knocked Out, that discard comes after its owner promotes a new Active Pokémon [C].
