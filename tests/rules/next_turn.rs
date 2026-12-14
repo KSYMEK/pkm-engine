@@ -7,7 +7,7 @@ use pkm_engine::cards::EnergyType::{
     Darkness, Fighting, Fire, Grass, Lightning, Metal, Psychic, Water,
 };
 use pkm_engine::cards::{CardId, EnergyType};
-use pkm_engine::effects::MarkerKind;
+use pkm_engine::effects::{Filter, MarkerKind};
 use pkm_engine::game::Game;
 use pkm_engine::state::{EventKind, InPlay, Marker, Slot, State};
 use pkm_engine::testing::{blank_state, coin_seed, energy, in_main, logged, print};
@@ -802,4 +802,61 @@ fn slumbering_smack_puts_both_to_sleep_and_boosts_my_next_turn() {
         .collect();
     assert_eq!(conditions, vec![0]);
     assert_eq!(kinds(&game, 0), vec![MarkerKind::DealsMore(100)]);
+}
+
+#[test]
+fn ancient_pokemon_cant_damage_iron_moth_next_turn() {
+    // Iron Moth SFA 9 Anachronism Repulsor (index 1): 120, then no damage from Ancient attackers.
+    let moth = print("SFA", "9");
+    let tusk = print("TEF", "97");
+    let repulse = |their: InPlay| {
+        let s = setup(with_energy(moth, &[Fire, Fire, Fire]), their);
+        attack(s, 1)
+    };
+    // Great Tusk (Ancient) Giant Tusk (index 1, 160) does nothing to it.
+    let mut game = repulse(with_energy(tusk, &[Fighting; 4]));
+    assert_eq!(hits(&game, 1), vec![(Some(tusk), 120)]);
+    assert_eq!(
+        kinds(&game, 0),
+        vec![MarkerKind::PreventDamage(Some(Filter::HasSubtype(
+            "Ancient"
+        )))]
+    );
+    game.step(&Action::Attack(1)).unwrap();
+    assert!(hits(&game, 0).is_empty());
+    assert_eq!(game.state.turn, 5);
+    assert!(kinds(&game, 0).is_empty());
+    // A Pokémon that is not Ancient (Dragapult ex) still hits for 70.
+    let mut game = repulse(with_energy(dragapult(), &[Water]));
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(hits(&game, 0), vec![(Some(moth), 70)]);
+}
+
+#[test]
+fn watchog_focus_energy_makes_hyper_fang_240_next_turn() {
+    // Watchog WHT 73: Focus Energy (index 0) now, Hyper Fang (index 1, 80, a coin) next turn.
+    let watchog = print("WHT", "73");
+    let s = setup(with_energy(watchog, &[Water, Water]), mon(dragapult()));
+    let mut game = attack(s.clone(), 0);
+    assert!(hits(&game, 1).is_empty());
+    assert_eq!(feat(&game, 0, 24), 160.0);
+    end_turn(&mut game);
+    assert_eq!(game.state.turn, 5);
+    let seed = coin_seed(&game.state, &Action::Attack(1), true);
+    let mut heads = Game::from_state(game.state.clone(), seed);
+    heads.step(&Action::Attack(1)).unwrap();
+    assert_eq!(hits(&heads, 1), vec![(Some(dragapult()), 240)]);
+    // Tails: the attack does nothing, the marker is spent with the turn.
+    let seed = coin_seed(&game.state, &Action::Attack(1), false);
+    let mut tails = Game::from_state(game.state.clone(), seed);
+    tails.step(&Action::Attack(1)).unwrap();
+    assert!(hits(&tails, 1).is_empty());
+    assert_eq!(feat(&tails, 0, 24), 0.0);
+    // Without Focus Energy Hyper Fang does its printed 80.
+    let mut plain = s;
+    plain.turn = 5;
+    let seed = coin_seed(&plain, &Action::Attack(1), true);
+    let mut game = Game::from_state(plain, seed);
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 80)]);
 }

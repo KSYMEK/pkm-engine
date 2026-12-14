@@ -1525,3 +1525,130 @@ fn delibird_finds_an_energy_in_the_top_six() {
         index: 0
     }));
 }
+
+/// Morpeko's Select a Snack: the owner alone sees the top 3 cards and which one goes to the hand;
+/// the other two are discarded in public.
+#[test]
+fn select_a_snack_choice_is_private_and_the_rest_is_discarded() {
+    let morpeko = print("30C", "61");
+    let (fire, water, grass) = (
+        energy(EnergyType::Fire),
+        energy(EnergyType::Water),
+        energy(EnergyType::Grass),
+    );
+    let rows = |rows: &[[i32; 4]; 32], kind: EventKind| -> Vec<i32> {
+        rows.iter()
+            .filter(|r| r[0] == kind as i32 + 1)
+            .map(|r| r[2])
+            .collect()
+    };
+    let mut s = observe_base(3);
+    s.players[0].active = Some(InPlay::new(morpeko, 0));
+    s.players[0].active.as_mut().unwrap().energy = vec![energy(EnergyType::Lightning)];
+    // Bottom..top: the three on top are Fire, Water, Grass.
+    s.players[0].deck = vec![froakie(), grass, water, fire];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    let (mine, theirs) = (game.observe(0), game.observe(1));
+    let mut seen = vec![token(fire), token(water), token(grass)];
+    seen.sort();
+    let mut looked = rows(&mine.events, EventKind::Reveal);
+    looked.sort();
+    assert_eq!(looked, seen);
+    assert!(rows(&theirs.events, EventKind::Reveal).is_empty());
+    // The three cards are the owner's choices (one each, no `Done`); the opponent sees none.
+    let mut offered = mine.choices[..3].to_vec();
+    offered.sort();
+    assert_eq!(offered, seen);
+    assert_eq!(mine.choices[3], 0);
+    assert_eq!(theirs.choices, [0; 64]);
+    game.step(&Action::ChooseCard(water)).unwrap();
+    let me = &game.state.players[0];
+    assert_eq!(me.hand, vec![water]);
+    assert_eq!(me.deck, vec![froakie()]);
+    assert_eq!(me.discard.len(), 2);
+    // Both players see the two discarded cards and never the one in the hand.
+    for player in [0, 1] {
+        let mut gone = rows(&game.observe(player).events, EventKind::Discard);
+        gone.sort();
+        let mut want = vec![token(fire), token(grass)];
+        want.sort();
+        assert_eq!(gone, want);
+    }
+
+    // Fewer than 3 cards: the whole deck is looked at and the card taken.
+    let mut one = s.clone();
+    one.players[0].deck = vec![fire, water];
+    let mut game = Game::from_state(one, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&Action::ChooseCard(fire)).unwrap();
+    assert_eq!(game.state.players[0].hand, vec![fire]);
+    assert_eq!(game.state.players[0].discard, vec![water]);
+    assert!(game.state.players[0].deck.is_empty());
+    assert_eq!(game.state.turn, 4);
+
+    // An empty deck: nothing to look at, nothing happens.
+    let mut empty = s;
+    empty.players[0].deck.clear();
+    let mut game = Game::from_state(empty, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert!(game.state.players[0].hand.is_empty());
+    assert!(game.state.players[0].discard.is_empty());
+    assert_eq!(game.state.turn, 4);
+}
+
+/// Rabsca ex's Upside-Down Draw: the 3 cards from the bottom of the deck are private to their owner.
+#[test]
+fn upside_down_draw_takes_the_bottom_cards_privately() {
+    let rabsca = print("DRI", "25");
+    let (fire, water) = (energy(EnergyType::Fire), energy(EnergyType::Water));
+    let reveal = EventKind::Reveal as i32 + 1;
+    let reveals = |rows: &[[i32; 4]; 32]| -> Vec<i32> {
+        rows.iter()
+            .filter(|r| r[0] == reveal)
+            .map(|r| r[2])
+            .collect()
+    };
+    let mut s = observe_base(3);
+    s.players[0].active = Some(InPlay::new(rabsca, 0));
+    s.players[0].active.as_mut().unwrap().energy = vec![energy(EnergyType::Grass)];
+    // Bottom..top: Fire, Water, Froakie are the bottom 3.
+    s.players[0].deck = vec![fire, water, froakie(), charmander(), charmeleon()];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    let me = &game.state.players[0];
+    assert_eq!(
+        sorted_cards(&me.hand),
+        sorted_cards(&[fire, water, froakie()])
+    );
+    assert_eq!(me.deck, vec![charmander(), charmeleon()]);
+    assert_eq!(game.state.turn, 4);
+    let (mine, theirs) = (game.observe(0), game.observe(1));
+    let mut seen = vec![token(fire), token(water), token(froakie())];
+    seen.sort();
+    let mut mine_reveals = reveals(&mine.events);
+    mine_reveals.sort();
+    assert_eq!(mine_reveals, seen);
+    assert!(reveals(&theirs.events).is_empty());
+    assert_eq!(theirs.choices, [0; 64]);
+
+    // A deck of 2 cards: both come; an empty deck: nothing.
+    let mut two = s.clone();
+    two.players[0].deck = vec![fire, water];
+    let mut game = Game::from_state(two, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.state.players[0].hand.len(), 2);
+    assert!(game.state.players[0].deck.is_empty());
+    let mut none = s;
+    none.players[0].deck.clear();
+    let mut game = Game::from_state(none, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert!(game.state.players[0].hand.is_empty());
+    assert_eq!(game.state.turn, 4);
+}
+
+fn sorted_cards(cards: &[CardId]) -> Vec<CardId> {
+    let mut v = cards.to_vec();
+    v.sort();
+    v
+}

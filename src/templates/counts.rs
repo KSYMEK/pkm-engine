@@ -42,6 +42,8 @@ const COINS: &str = "coin_per_count_attacks";
 
 const DISCARD_ALL: &str = "discard_all_of_a_type_for_damage";
 
+const DISCARD_UP_TO: &str = "discard_up_to_energy_from_this_pokemon_counts_for_damage";
+
 const DISCARD_BACK: &str = "discard_pile_energy_counts_then_goes_back";
 
 /// Attack: `n` more damage when `cond` holds.
@@ -653,6 +655,16 @@ pub(super) fn template(key: &str, p: &[u16]) -> Option<(&'static str, Vec<Op>)> 
                 times: true,
             };
             (DISCARD_ALL, vec![discard, Op::AttackDamage])
+        }
+        (
+            "Discard up to # % Energy from this Pokémon. This attack does # damage for each card you discarded in this way.",
+            [n, t, _],
+        ) => {
+            let discard = Op::MayDiscardEnergyThis {
+                max: small(n)?,
+                filter: Filter::EnergyOfType(energy_type(t)?),
+            };
+            (DISCARD_UP_TO, vec![discard, Op::AttackDamage])
         }
         (
             "Discard any amount of Basic Energy from this Pokémon, and this attack does # damage for each card you discarded in this way.",

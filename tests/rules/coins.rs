@@ -732,3 +732,92 @@ fn bench_manipulation_does_eighty_for_each_tails_of_their_bench_coins() {
     assert!(flips.is_empty());
     assert!(hits(&game, 1).is_empty());
 }
+
+/// The first seed below 64 whose coins for attack `attack` of `s` are all heads (`want`) or not.
+fn seed_with(s: &State, attack: u8, all_heads: bool) -> u64 {
+    (0..64)
+        .find(|&seed| {
+            let flips = run(s, attack, seed).1;
+            (flips.iter().all(|&f| f == 1)) == all_heads
+        })
+        .expect("a seed below 64 has this result")
+}
+
+#[test]
+fn bellyful_of_milk_heals_all_damage_from_one_pokemon_on_two_heads() {
+    // Miltank MEG 106 Bellyful of Milk (index 0): 2 coins, both heads: heal all from 1 of mine.
+    let mut s = duel(print("MEG", "106"), &[Water, Water]);
+    s.players[0].active.as_mut().unwrap().damage = 50;
+    let mut bench = InPlay::new(charmander(), 0);
+    bench.damage = 30;
+    s.players[0].bench = vec![bench, InPlay::new(froakie(), 0)];
+    let (game, flips) = run(&s, 0, seed_with(&s, 0, true));
+    assert_eq!(flips, vec![1, 1]);
+    // Only damaged Pokémon can be chosen.
+    let mut want = vec![mine(Slot::Active), mine(Slot::Bench(0))];
+    want.sort_by_key(|a| format!("{a:?}"));
+    let mut got = game.legal_actions();
+    got.sort_by_key(|a| format!("{a:?}"));
+    assert_eq!(got, want);
+    let mut game = game;
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert_eq!(damage_on(&game, 0, Slot::Bench(0)), 0);
+    assert_eq!(damage_on(&game, 0, Slot::Active), 50);
+    assert_eq!(game.state.turn, 4);
+
+    // Not both heads: nothing is healed and nothing is asked.
+    let (game, flips) = run(&s, 0, seed_with(&s, 0, false));
+    assert!(!flips.iter().all(|&f| f == 1));
+    assert_eq!(damage_on(&game, 0, Slot::Active), 50);
+    assert_eq!(damage_on(&game, 0, Slot::Bench(0)), 30);
+    assert_eq!(game.state.turn, 4);
+
+    // Both heads but no damage anywhere: nothing to choose.
+    let mut clean = s.clone();
+    clean.players[0].active.as_mut().unwrap().damage = 0;
+    clean.players[0].bench[0].damage = 0;
+    let (game, flips) = run(&clean, 0, seed_with(&clean, 0, true));
+    assert_eq!(flips, vec![1, 1]);
+    assert_eq!(game.state.turn, 4);
+}
+
+#[test]
+fn challenging_delivery_puts_a_pokemon_on_the_bench_on_two_heads() {
+    // Bombirdier PBL 71 Challenging Delivery (index 0): both heads, any Pokémon from the deck
+    // onto the Bench, then shuffle.
+    let stage1 = print("PFL", "12");
+    let mut s = duel(print("PBL", "71"), &[Water, Water]);
+    s.players[0].deck = vec![water(), stage1, froakie(), water()];
+    let (game, flips) = run(&s, 0, seed_with(&s, 0, true));
+    assert_eq!(flips, vec![1, 1]);
+    // A Stage 1 is allowed too (the text says "a Pokémon"), energy is not.
+    // A deck search may always come up empty: `Done` is offered.
+    let mut want: Vec<Action> = sorted(vec![stage1, froakie()])
+        .into_iter()
+        .map(Action::ChooseCard)
+        .collect();
+    want.push(Action::Done);
+    assert_eq!(game.legal_actions(), want);
+    let mut game = game;
+    game.step(&Action::ChooseCard(stage1)).unwrap();
+    assert_eq!(game.state.players[0].bench.len(), 1);
+    assert_eq!(game.state.players[0].bench[0].top_card(), stage1);
+    assert_eq!(game.state.players[0].deck.len(), 3);
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    assert_eq!(game.state.turn, 4);
+
+    // Not both heads: the deck stays as it was, no shuffle.
+    let (game, _) = run(&s, 0, seed_with(&s, 0, false));
+    assert!(game.state.players[0].bench.is_empty());
+    assert_eq!(game.state.players[0].deck, s.players[0].deck);
+    assert!(logged(&game, EventKind::Shuffle).is_empty());
+    assert_eq!(game.state.turn, 4);
+
+    // A full Bench: nothing to choose.
+    let mut full = s.clone();
+    full.players[0].bench = vec![InPlay::new(charmander(), 0); 5];
+    let (game, flips) = run(&full, 0, seed_with(&full, 0, true));
+    assert_eq!(flips, vec![1, 1]);
+    assert_eq!(game.state.players[0].bench.len(), 5);
+    assert_eq!(game.state.turn, 4);
+}

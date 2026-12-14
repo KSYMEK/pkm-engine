@@ -45,6 +45,19 @@ fn reveal_pick(filter: Filter, dest: Dest) -> Vec<Op> {
 /// The tests of the "You may ..." templates (`tests/rules/optional.rs`).
 const DISCARD_ANY: &str = "discard_any_number_from_hand";
 
+const DISCARD_FOR_DAMAGE: &str = "discard_up_to_energy_from_hand_counts_for_damage";
+
+/// Attack: discard up to `max` cards passing `filter` from the hand; the printed damage counts
+/// once per card discarded.
+fn discards_for_damage(max: u8, filter: Filter) -> Vec<Op> {
+    let discard = Op::DiscardUpTo {
+        max,
+        min: 0,
+        filter,
+    };
+    vec![discard, Op::AttackDamage]
+}
+
 /// The tests of the compositions of existing operations (`tests/rules/composed_attacks.rs`).
 const COMPOSED_SEARCH: &str = "composed_search_and_recovery_attacks";
 
@@ -337,6 +350,20 @@ pub(super) fn template(key: &str, p: &[u16]) -> Option<(&'static str, Vec<Op>)> 
             };
             (DISCARD_ANY, vec![discard, Op::AttackDamage])
         }
+        (
+            "Discard up to # Basic % Energy cards from your hand, and this attack does # damage for each card you discarded in this way.",
+            [n, t, _],
+        ) => {
+            let filter = Filter::BasicEnergyOfType(energy_type(t)?);
+            (DISCARD_FOR_DAMAGE, discards_for_damage(small(n)?, filter))
+        }
+        (
+            "Discard up to # Energy cards from your hand, and this attack does # damage for each card you discarded in this way.",
+            [n, _],
+        ) => (
+            DISCARD_FOR_DAMAGE,
+            discards_for_damage(small(n)?, Filter::Energy),
+        ),
         ("Each player draws # cards.", [n]) => {
             (COMPOSED, then(vec![Op::Draw(Who::Both, small(n)?)]))
         }

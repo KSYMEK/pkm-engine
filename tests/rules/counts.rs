@@ -2,7 +2,9 @@
 
 use crate::common::*;
 use pkm_engine::actions::Action;
-use pkm_engine::cards::EnergyType::{Darkness, Fighting, Fire, Grass, Lightning, Psychic, Water};
+use pkm_engine::cards::EnergyType::{
+    Darkness, Fighting, Fire, Grass, Lightning, Metal, Psychic, Water,
+};
 use pkm_engine::cards::{CardId, EnergyType};
 use pkm_engine::effects::PromptKind;
 use pkm_engine::game::Game;
@@ -527,4 +529,65 @@ fn voltaic_hammer_discards_any_basic_energy_for_damage() {
 fn hit_of(game: &Game) -> Option<i16> {
     let hits = logged(game, EventKind::Damage);
     hits.iter().find(|d| d.0 == 1).map(|d| d.2)
+}
+
+#[test]
+fn discard_up_to_energy_from_this_pokemon_counts_for_damage() {
+    // Scizor ex TEF 111 Cross Breaker (index 1): up to 2 Metal Energy, 120 for each.
+    let mut s = duel(print("TEF", "111"), &[Metal, Metal, Metal, Fire]);
+    let game = attack(&s, 1);
+    // Only Metal Energy is offered; `Done` always.
+    assert_eq!(options(&game), (vec![energy(Metal)], true));
+    assert_eq!(
+        effect_prompt(&game.state).map(|p| (p.kind, p.count)),
+        Some((PromptKind::DiscardEnergy, 0))
+    );
+    let mut game = attack(&s, 1);
+    game.step(&Action::ChooseCard(energy(Metal))).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 120)]);
+    assert_eq!(game.state.players[0].discard, vec![energy(Metal)]);
+    // The limit of 2 ends the question by itself: 240.
+    let mut game = attack(&s, 1);
+    game.step(&Action::ChooseCard(energy(Metal))).unwrap();
+    game.step(&Action::ChooseCard(energy(Metal))).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 240)]);
+    let left = game.state.players[0]
+        .active
+        .as_ref()
+        .unwrap()
+        .energy
+        .clone();
+    assert_eq!(left, vec![energy(Metal), energy(Fire)]);
+    assert_eq!(game.state.turn, 4);
+    // `Done` at once: nothing is discarded, no damage.
+    let mut game = attack(&s, 1);
+    game.step(&Action::Done).unwrap();
+    assert_eq!(hit_of(&game), None);
+    assert!(game.state.players[0].discard.is_empty());
+    assert_eq!(game.state.turn, 4);
+
+    // Ethan's Magcargo DRI 36 Lava Burst (index 0): up to 5 Fire Energy, 70 for each.
+    s = duel(print("DRI", "36"), &[Fire, Fire, Fire, Fire, Water]);
+    let mut game = attack(&s, 0);
+    assert_eq!(options(&game), (vec![energy(Fire)], true));
+    for _ in 0..3 {
+        game.step(&Action::ChooseCard(energy(Fire))).unwrap();
+    }
+    game.step(&Action::Done).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 210)]);
+    let left = game.state.players[0]
+        .active
+        .as_ref()
+        .unwrap()
+        .energy
+        .clone();
+    assert_eq!(left, vec![energy(Fire), energy(Water)]);
+    // Every Fire Energy goes (4 x 70); the Water stays and nothing more is asked.
+    let mut game = attack(&s, 0);
+    for _ in 0..4 {
+        game.step(&Action::ChooseCard(energy(Fire))).unwrap();
+    }
+    assert_eq!(hit_of(&game), Some(280));
+    assert_eq!(game.state.turn, 4);
 }

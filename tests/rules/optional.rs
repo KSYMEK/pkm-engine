@@ -554,3 +554,64 @@ fn discard_a_basic_energy_from_hand_or_the_attack_does_nothing() {
     assert!(hits(&game, 1).is_empty());
     assert_eq!(game.state.turn, 4);
 }
+
+#[test]
+fn discard_up_to_energy_from_hand_counts_for_damage() {
+    // Skarmory PBL 60 Steel Cutter (index 0): up to 2 Basic Metal Energy cards, 40 each.
+    let (metal, spiky) = (energy(Metal), print("JTG", "159"));
+    let mut s = duel(print("PBL", "60"), &[Metal]);
+    s.players[0].hand = vec![metal, metal, energy(Water), spiky];
+    let mut game = go(s.clone(), 0);
+    // Only a Basic Metal Energy card is offered; `Done` always.
+    assert_eq!(
+        game.legal_actions(),
+        vec![Action::ChooseCard(metal), Action::Done]
+    );
+    assert_eq!(
+        effect_prompt(&game.state).map(|p| (p.kind, p.count, p.max)),
+        Some((PromptKind::DiscardFromHand, 0, 2))
+    );
+    game.step(&Action::ChooseCard(metal)).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 40)]);
+    assert_eq!(game.state.players[0].discard, vec![metal]);
+    assert_eq!(
+        game.state.players[0].hand,
+        vec![metal, energy(Water), spiky]
+    );
+    assert_eq!(game.state.turn, 4);
+    // Two cards reach the limit: no `Done` needed, 80 damage.
+    let mut game = go(s.clone(), 0);
+    game.step(&Action::ChooseCard(metal)).unwrap();
+    game.step(&Action::ChooseCard(metal)).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 80)]);
+    assert_eq!(game.state.turn, 4);
+    // `Done` at once: nothing is discarded and no damage is dealt.
+    let mut game = go(s.clone(), 0);
+    game.step(&Action::Done).unwrap();
+    assert!(hits(&game, 1).is_empty());
+    assert_eq!(game.state.players[0].hand.len(), 4);
+    assert_eq!(game.state.turn, 4);
+    // No Basic Metal Energy in the hand: nothing is asked, no damage.
+    s.players[0].hand = vec![energy(Water), spiky];
+    let game = go(s, 0);
+    assert!(hits(&game, 1).is_empty());
+    assert_eq!(game.state.turn, 4);
+
+    // Mawile POR 32 Double Eater (index 0): up to 2 Energy cards of any kind, 60 each.
+    let mut s = duel(print("POR", "32"), &[Psychic, Water]);
+    s.players[0].hand = vec![energy(Water), spiky, print("MEG", "131")];
+    let mut game = go(s.clone(), 0);
+    let mut expected = sorted_choices(&[energy(Water), spiky]);
+    expected.push(Action::Done);
+    assert_eq!(game.legal_actions(), expected);
+    game.step(&Action::ChooseCard(spiky)).unwrap();
+    game.step(&Action::ChooseCard(energy(Water))).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 120)]);
+    assert_eq!(game.state.players[0].hand, vec![print("MEG", "131")]);
+    // No Energy card in the hand: nothing is asked.
+    s.players[0].hand = vec![print("MEG", "131")];
+    let game = go(s, 0);
+    assert!(hits(&game, 1).is_empty());
+    assert_eq!(game.state.turn, 4);
+}

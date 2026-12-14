@@ -3329,4 +3329,65 @@ pub(super) fn add_all(m: &mut Table) {
             Op::LockItemsNextTurn,
         ]),
     );
+    // Morpeko: Select a Snack
+    add(
+        m,
+        "select_a_snack_choice_is_private_and_the_rest_is_discarded",
+        "Discard the top 3 cards of your deck and put 1 of them into your hand.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::LookTop(3),
+            Op::HeldOneToHand,
+            Op::HeldToDiscard,
+        ]),
+    );
+    // Rabsca ex: Upside-Down Draw
+    add(
+        m,
+        "upside_down_draw_takes_the_bottom_cards_privately",
+        "Draw 3 cards from the bottom of your deck.",
+        attack(vec![Op::AttackDamage, Op::LookBottom(3), Op::HeldAllToHand]),
+    );
+    // Watchog: Focus Energy
+    add(
+        m,
+        "watchog_focus_energy_makes_hyper_fang_240_next_turn",
+        "During your next turn, this Pokémon's Hyper Fang attack's base damage is 240.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::Mark {
+                target: Target::This,
+                kind: MarkerKind::AttackDealsMore("Hyper Fang", 160),
+                when: When::MyNext,
+            },
+        ]),
+    );
+    // Miltank: Bellyful of Milk
+    add(
+        m,
+        "bellyful_of_milk_heals_all_damage_from_one_pokemon_on_two_heads",
+        "Flip 2 coins. If both of them are heads, heal all damage from 1 of your Pokémon.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::FlipAllOrStop(2),
+            Op::HealChosen {
+                amount: u16::MAX,
+                target: Target::MyAny,
+                recover: false,
+                energy_to_hand: false,
+            },
+        ]),
+    );
+    // Bombirdier: Challenging Delivery
+    add(
+        m,
+        "challenging_delivery_puts_a_pokemon_on_the_bench_on_two_heads",
+        "Flip 2 coins. If both of them are heads, search your deck for a Pokémon and put it onto your Bench. Then, shuffle your deck.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::FlipAllOrStop(2),
+            search(Zone::Deck, Filter::Pokemon, 1, Dest::Bench),
+            Op::ShuffleDeck,
+        ]),
+    );
 }

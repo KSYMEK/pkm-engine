@@ -219,6 +219,13 @@ pub(super) fn template(key: &str, p: &[u16]) -> Option<(&'static str, Vec<Op>)> 
             [],
         ) => (PROTECTION, prevents_from(Filter::Evolution)),
         (
+            "During your opponent's next turn, prevent all damage done to this Pokémon by attacks from Ancient Pokémon.",
+            [],
+        ) => (
+            "ancient_pokemon_cant_damage_iron_moth_next_turn",
+            prevents_from(Filter::HasSubtype("Ancient")),
+        ),
+        (
             "During your opponent's next turn, prevent all damage done to this Pokémon by attacks from Pokémon that have an Ability.",
             [],
         ) => (PROTECTION, prevents_from(Filter::PokemonWithAbility)),
