@@ -187,7 +187,9 @@ The lists in `decks/meta/` are public tournament decklists. To make another deck
   set codes and image URLs) of the cards released since 2023 that are legal in Standard
   (regulation mark H and later, plus basic Energy). It is generated from
   [PokemonTCG/pokemon-tcg-data](https://github.com/PokemonTCG/pokemon-tcg-data) by
-  `python scripts/fetch_cards.py` and is never edited by hand. That repository publishes no
+  `python scripts/fetch_cards.py` and is never edited by hand. Sets that repository lacks
+  (the Mega Evolution promos) come from the [TCGdex](https://tcgdex.dev) API; a reprint keeps
+  the card of pokemon-tcg-data and only adds its printing. That repository publishes no
   license file.
 - The card names and texts are © The Pokémon Company International (TPCi) and its licensors.
 - Card images are not part of this repository. The viewer loads them at run time from
@@ -225,7 +227,8 @@ without any additional terms or conditions. The license covers the code only; se
 - [deckgym-core](https://github.com/bcollazo/deckgym-core), an engine for Pokémon TCG Pocket,
   inspired the architecture of this engine and the layout of this repository and its documents.
   No code or text was copied.
-- [PokemonTCG/pokemon-tcg-data](https://github.com/PokemonTCG/pokemon-tcg-data) for the card data.
+- [PokemonTCG/pokemon-tcg-data](https://github.com/PokemonTCG/pokemon-tcg-data) and
+  [TCGdex](https://tcgdex.dev) for the card data.
 
 ## Appendix: useful commands
 

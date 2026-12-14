@@ -9,7 +9,7 @@
    "subtypes": [
     "Stadium"
    ],
-   "regulation_mark": "H",
+   "regulation_mark": "J",
    "printings": [
     [
      "PR-SV",
@@ -18,6 +18,10 @@
     [
      "PR-SV",
      "150"
+    ],
+    [
+     "MEP",
+     "92"
     ]
    ],
    "hp": 0,
@@ -64168,6 +64172,10 @@
     [
      "MEG",
      "177"
+    ],
+    [
+     "MEP",
+     "13"
     ]
    ],
    "hp": 380,
@@ -64418,6 +64426,10 @@
     [
      "MEG",
      "8"
+    ],
+    [
+     "MEP",
+     "69"
     ]
    ],
    "hp": 70,
@@ -64499,6 +64511,10 @@
     [
      "MEG",
      "10"
+    ],
+    [
+     "MEP",
+     "1"
     ]
    ],
    "hp": 160,
@@ -66001,6 +66017,10 @@
     [
      "MEG",
      "142"
+    ],
+    [
+     "MEP",
+     "2"
     ]
    ],
    "hp": 150,
@@ -66678,6 +66698,14 @@
     [
      "MEG",
      "56"
+    ],
+    [
+     "MEP",
+     "3"
+    ],
+    [
+     "MEP",
+     "9"
     ]
    ],
    "hp": 140,
@@ -66897,6 +66925,10 @@
     [
      "MEG",
      "187"
+    ],
+    [
+     "MEP",
+     "32"
     ]
    ],
    "hp": 360,
@@ -67496,6 +67528,10 @@
     [
      "MEG",
      "72"
+    ],
+    [
+     "MEP",
+     "68"
     ]
    ],
    "hp": 80,
@@ -67598,6 +67634,10 @@
     [
      "ASC",
      "105"
+    ],
+    [
+     "MEP",
+     "4"
     ]
    ],
    "hp": 110,
@@ -67693,6 +67733,10 @@
     [
      "ASC",
      "112"
+    ],
+    [
+     "MEP",
+     "10"
     ]
    ],
    "hp": 80,
@@ -67747,6 +67791,14 @@
     [
      "MEG",
      "188"
+    ],
+    [
+     "MEP",
+     "12"
+    ],
+    [
+     "MEP",
+     "33"
     ]
    ],
    "hp": 340,
@@ -68879,6 +68931,10 @@
     [
      "MEG",
      "181"
+    ],
+    [
+     "MEP",
+     "11"
     ]
    ],
    "hp": 280,
@@ -69080,6 +69136,10 @@
     [
      "MEG",
      "182"
+    ],
+    [
+     "MEP",
+     "25"
     ]
    ],
    "hp": 300,
@@ -70635,6 +70695,10 @@
     [
      "PFL",
      "12"
+    ],
+    [
+     "MEP",
+     "79"
     ]
    ],
    "hp": 110,
@@ -70689,6 +70753,14 @@
     [
      "PFL",
      "130"
+    ],
+    [
+     "MEP",
+     "23"
+    ],
+    [
+     "MEP",
+     "29"
     ]
    ],
    "hp": 360,
@@ -70914,6 +70986,10 @@
     [
      "PFL",
      "110"
+    ],
+    [
+     "MEP",
+     "24"
     ]
    ],
    "hp": 190,
@@ -70964,6 +71040,10 @@
     [
      "PFL",
      "19"
+    ],
+    [
+     "MEP",
+     "22"
     ]
    ],
    "hp": 70,
@@ -71013,6 +71093,10 @@
     [
      "PFL",
      "20"
+    ],
+    [
+     "MEP",
+     "14"
     ]
    ],
    "hp": 140,
@@ -71969,6 +72053,10 @@
     [
      "PFL",
      "40"
+    ],
+    [
+     "MEP",
+     "26"
     ]
    ],
    "hp": 90,
@@ -72206,6 +72294,10 @@
     [
      "PFL",
      "100"
+    ],
+    [
+     "MEP",
+     "15"
     ]
    ],
    "hp": 130,
@@ -72556,6 +72648,10 @@
     [
      "PFL",
      "101"
+    ],
+    [
+     "MEP",
+     "16"
     ]
    ],
    "hp": 150,
@@ -72651,6 +72747,10 @@
     [
      "ASC",
      "124"
+    ],
+    [
+     "MEP",
+     "27"
     ]
    ],
    "hp": 100,
@@ -72693,6 +72793,10 @@
     [
      "PFL",
      "56"
+    ],
+    [
+     "MEP",
+     "73"
     ]
    ],
    "hp": 350,
@@ -73232,6 +73336,10 @@
     [
      "PFL",
      "67"
+    ],
+    [
+     "MEP",
+     "78"
     ]
    ],
    "hp": 70,
@@ -73286,6 +73394,10 @@
     [
      "PFL",
      "103"
+    ],
+    [
+     "MEP",
+     "17"
     ]
    ],
    "hp": 140,
@@ -74901,6 +75013,10 @@
     [
      "ASC",
      "272"
+    ],
+    [
+     "MEP",
+     "34"
     ]
    ],
    "hp": 360,
@@ -75306,6 +75422,10 @@
     [
      "ASC",
      "294"
+    ],
+    [
+     "MEP",
+     "30"
     ]
    ],
    "hp": 360,
@@ -75583,6 +75703,10 @@
     [
      "ASC",
      "273"
+    ],
+    [
+     "MEP",
+     "35"
     ]
    ],
    "hp": 380,
@@ -75679,6 +75803,10 @@
     [
      "ASC",
      "40"
+    ],
+    [
+     "MEP",
+     "8"
     ]
    ],
    "hp": 120,
@@ -75815,6 +75943,10 @@
     [
      "ASC",
      "274"
+    ],
+    [
+     "MEP",
+     "36"
     ]
    ],
    "hp": 370,
@@ -79301,6 +79433,10 @@
     [
      "ASC",
      "295"
+    ],
+    [
+     "MEP",
+     "91"
     ]
    ],
    "hp": 370,
@@ -79404,6 +79540,10 @@
     [
      "ASC",
      "155"
+    ],
+    [
+     "MEP",
+     "31"
     ]
    ],
    "hp": 130,
@@ -80822,6 +80962,10 @@
     [
      "POR",
      "6"
+    ],
+    [
+     "MEP",
+     "64"
     ]
    ],
    "hp": 160,
@@ -81408,6 +81552,10 @@
     [
      "POR",
      "18"
+    ],
+    [
+     "MEP",
+     "116"
     ]
    ],
    "hp": 80,
@@ -82065,6 +82213,10 @@
     [
      "POR",
      "119"
+    ],
+    [
+     "MEP",
+     "72"
     ]
    ],
    "hp": 320,
@@ -82264,6 +82416,10 @@
     [
      "POR",
      "35"
+    ],
+    [
+     "MEP",
+     "115"
     ]
    ],
    "hp": 70,
@@ -82615,6 +82771,10 @@
     [
      "POR",
      "42"
+    ],
+    [
+     "MEP",
+     "87"
     ]
    ],
    "hp": 80,
@@ -82665,6 +82825,10 @@
     [
      "POR",
      "43"
+    ],
+    [
+     "MEP",
+     "65"
     ]
    ],
    "hp": 130,
@@ -82713,6 +82877,10 @@
     [
      "POR",
      "44"
+    ],
+    [
+     "MEP",
+     "70"
     ]
    ],
    "hp": 100,
@@ -82754,6 +82922,10 @@
     [
      "POR",
      "45"
+    ],
+    [
+     "MEP",
+     "66"
     ]
    ],
    "hp": 180,
@@ -82855,6 +83027,10 @@
     [
      "POR",
      "124"
+    ],
+    [
+     "MEP",
+     "71"
     ]
    ],
    "hp": 310,
@@ -83351,6 +83527,10 @@
     [
      "POR",
      "98"
+    ],
+    [
+     "MEP",
+     "67"
     ]
    ],
    "hp": 100,
@@ -84838,6 +85018,10 @@
     [
      "CRI",
      "11"
+    ],
+    [
+     "MEP",
+     "80"
     ]
    ],
    "hp": 70,
@@ -84928,6 +85112,10 @@
     [
      "CRI",
      "13"
+    ],
+    [
+     "MEP",
+     "74"
     ]
    ],
    "hp": 160,
@@ -85386,6 +85574,10 @@
     [
      "CRI",
      "122"
+    ],
+    [
+     "MEP",
+     "81"
     ]
    ],
    "hp": 350,
@@ -85725,6 +85917,10 @@
     [
      "CRI",
      "90"
+    ],
+    [
+     "MEP",
+     "75"
     ]
    ],
    "hp": 160,
@@ -86790,6 +86986,10 @@
     [
      "CRI",
      "93"
+    ],
+    [
+     "MEP",
+     "76"
     ]
    ],
    "hp": 130,
@@ -87626,6 +87826,10 @@
     [
      "CRI",
      "68"
+    ],
+    [
+     "MEP",
+     "77"
     ]
    ],
    "hp": 160,
@@ -89590,6 +89794,10 @@
     [
      "PBL",
      "114"
+    ],
+    [
+     "MEP",
+     "89"
     ]
    ],
    "hp": 270,
@@ -89643,6 +89851,10 @@
     [
      "PBL",
      "28"
+    ],
+    [
+     "MEP",
+     "82"
     ]
    ],
    "hp": 120,
@@ -89747,6 +89959,10 @@
     [
      "PBL",
      "90"
+    ],
+    [
+     "MEP",
+     "83"
     ]
    ],
    "hp": 130,
@@ -90192,6 +90408,10 @@
     [
      "PBL",
      "91"
+    ],
+    [
+     "MEP",
+     "84"
     ]
    ],
    "hp": 140,
@@ -90618,6 +90838,10 @@
     [
      "PBL",
      "120"
+    ],
+    [
+     "MEP",
+     "90"
     ]
    ],
    "hp": 280,
@@ -91045,6 +91269,10 @@
     [
      "PBL",
      "56"
+    ],
+    [
+     "MEP",
+     "88"
     ]
    ],
    "hp": 130,
@@ -91320,6 +91548,10 @@
     [
      "PBL",
      "93"
+    ],
+    [
+     "MEP",
+     "85"
     ]
    ],
    "hp": 160,
@@ -92315,6 +92547,10 @@
     [
      "30C",
      "65"
+    ],
+    [
+     "MEP",
+     "105"
     ]
    ],
    "hp": 60,
@@ -92403,6 +92639,10 @@
     [
      "30C",
      "129"
+    ],
+    [
+     "MEP",
+     "94"
     ]
    ],
    "hp": 150,
@@ -92832,6 +93072,10 @@
     [
      "30C",
      "130"
+    ],
+    [
+     "MEP",
+     "96"
     ]
    ],
    "hp": 120,
@@ -92932,6 +93176,10 @@
     [
      "30C",
      "13"
+    ],
+    [
+     "MEP",
+     "102"
     ]
    ],
    "hp": 80,
@@ -93201,6 +93449,10 @@
     [
      "30C",
      "132"
+    ],
+    [
+     "MEP",
+     "97"
     ]
    ],
    "hp": 120,
@@ -93339,6 +93591,10 @@
     [
      "30C",
      "148"
+    ],
+    [
+     "MEP",
+     "99"
     ]
    ],
    "hp": 300,
@@ -94723,6 +94979,10 @@
     [
      "30C",
      "149"
+    ],
+    [
+     "MEP",
+     "107"
     ]
    ],
    "hp": 190,
@@ -94781,6 +95041,10 @@
     [
      "30C",
      "150"
+    ],
+    [
+     "MEP",
+     "109"
     ]
    ],
    "hp": 190,
@@ -94838,6 +95102,10 @@
     [
      "30C",
      "133"
+    ],
+    [
+     "MEP",
+     "98"
     ]
    ],
    "hp": 120,
@@ -94939,6 +95207,10 @@
     [
      "30C",
      "57"
+    ],
+    [
+     "MEP",
+     "103"
     ]
    ],
    "hp": 110,
@@ -95229,6 +95501,10 @@
     [
      "30C",
      "63"
+    ],
+    [
+     "MEP",
+     "104"
     ]
    ],
    "hp": 130,
@@ -95548,6 +95824,10 @@
     [
      "30C",
      "70"
+    ],
+    [
+     "MEP",
+     "108"
     ]
    ],
    "hp": 260,
@@ -95599,6 +95879,10 @@
     [
      "30C",
      "153"
+    ],
+    [
+     "MEP",
+     "100"
     ]
    ],
    "hp": 270,
@@ -96165,6 +96449,10 @@
     [
      "30C",
      "83"
+    ],
+    [
+     "MEP",
+     "95"
     ]
    ],
    "hp": 120,
@@ -96414,6 +96702,10 @@
     [
      "30C",
      "88"
+    ],
+    [
+     "MEP",
+     "101"
     ]
    ],
    "hp": 90,
@@ -96609,6 +96901,10 @@
     [
      "30C",
      "92"
+    ],
+    [
+     "MEP",
+     "110"
     ]
    ],
    "hp": 270,
@@ -97777,6 +98073,10 @@
     [
      "30C",
      "115"
+    ],
+    [
+     "MEP",
+     "106"
     ]
    ],
    "hp": 70,
@@ -98340,6 +98640,10 @@
     [
      "DLR",
      "104"
+    ],
+    [
+     "MEP",
+     "111"
     ]
    ],
    "hp": 110,
@@ -99199,6 +99503,10 @@
     [
      "DLR",
      "107"
+    ],
+    [
+     "MEP",
+     "112"
     ]
    ],
    "hp": 140,
@@ -99448,6 +99756,10 @@
     [
      "DLR",
      "26"
+    ],
+    [
+     "MEP",
+     "117"
     ]
    ],
    "hp": 150,
@@ -100525,6 +100837,10 @@
     [
      "DLR",
      "110"
+    ],
+    [
+     "MEP",
+     "113"
     ]
    ],
    "hp": 120,
@@ -101814,6 +102130,10 @@
     [
      "DLR",
      "75"
+    ],
+    [
+     "MEP",
+     "114"
     ]
    ],
    "hp": 160,
@@ -102963,6 +103283,1576 @@
    "image": "https://images.scrydex.com/pokemon/me6-99/small",
    "legal": true,
    "half": "right"
+  },
+  {
+   "id": 2157,
+   "name": "Pikachu",
+   "supertype": "Pokemon",
+   "subtypes": [
+    "Basic"
+   ],
+   "regulation_mark": "J",
+   "printings": [
+    [
+     "PR-SV",
+     "101"
+    ],
+    [
+     "MEP",
+     "93"
+    ]
+   ],
+   "hp": 70,
+   "types": [
+    "Lightning"
+   ],
+   "evolves_from": null,
+   "attacks": [
+    {
+     "name": "Scrappy Spark",
+     "cost": [
+      "Lightning",
+      "Lightning",
+      "Colorless"
+     ],
+     "damage": 30,
+     "damage_suffix": "+",
+     "text": "Flip a coin until you get tails. This attack does 30 more damage for each heads."
+    }
+   ],
+   "abilities": [],
+   "weakness": "Fighting",
+   "resistance": null,
+   "retreat": 1,
+   "prize_value": 1,
+   "rules": [],
+   "provides": [],
+   "image": "https://images.pokemontcg.io/svp/101.png",
+   "legal": true
+  },
+  {
+   "id": 2158,
+   "name": "Drifloon",
+   "supertype": "Pokemon",
+   "subtypes": [
+    "Basic"
+   ],
+   "regulation_mark": "I",
+   "printings": [
+    [
+     "MEP",
+     "5"
+    ]
+   ],
+   "hp": 70,
+   "types": [
+    "Psychic"
+   ],
+   "evolves_from": null,
+   "attacks": [
+    {
+     "name": "Pull",
+     "cost": [
+      "Psychic"
+     ],
+     "damage": 0,
+     "damage_suffix": "",
+     "text": "Flip a coin. If heads, switch 1 of your opponent's Benched Pokémon with their Active Pokémon."
+    }
+   ],
+   "abilities": [],
+   "weakness": "Darkness",
+   "resistance": {
+    "energy_type": "Fighting",
+    "amount": 30
+   },
+   "retreat": 1,
+   "prize_value": 1,
+   "rules": [],
+   "provides": [],
+   "image": "",
+   "legal": true
+  },
+  {
+   "id": 2159,
+   "name": "Drifblim",
+   "supertype": "Pokemon",
+   "subtypes": [
+    "Stage 1"
+   ],
+   "regulation_mark": "I",
+   "printings": [
+    [
+     "MEP",
+     "6"
+    ]
+   ],
+   "hp": 110,
+   "types": [
+    "Psychic"
+   ],
+   "evolves_from": "Drifloon",
+   "attacks": [
+    {
+     "name": "Disruptive Wind",
+     "cost": [
+      "Psychic"
+     ],
+     "damage": 0,
+     "damage_suffix": "",
+     "text": "Your opponent's Active Pokémon is now Confused."
+    },
+    {
+     "name": "Balloon Return",
+     "cost": [
+      "Psychic",
+      "Psychic"
+     ],
+     "damage": 110,
+     "damage_suffix": "",
+     "text": "Put this Pokémon and all attached cards into your hand."
+    }
+   ],
+   "abilities": [],
+   "weakness": "Darkness",
+   "resistance": {
+    "energy_type": "Fighting",
+    "amount": 30
+   },
+   "retreat": 1,
+   "prize_value": 1,
+   "rules": [],
+   "provides": [],
+   "image": "",
+   "legal": true
+  },
+  {
+   "id": 2160,
+   "name": "Psyduck",
+   "supertype": "Pokemon",
+   "subtypes": [
+    "Basic"
+   ],
+   "regulation_mark": "I",
+   "printings": [
+    [
+     "MEP",
+     "7"
+    ]
+   ],
+   "hp": 70,
+   "types": [
+    "Water"
+   ],
+   "evolves_from": null,
+   "attacks": [
+    {
+     "name": "Collision",
+     "cost": [
+      "Colorless",
+      "Colorless"
+     ],
+     "damage": 20,
+     "damage_suffix": "",
+     "text": ""
+    }
+   ],
+   "abilities": [
+    {
+     "name": "Damp",
+     "text": "Pokémon in play (both yours and your opponent's) lose all Abilities that require those Pokémon to be Knocked Out.",
+     "type": "Ability"
+    }
+   ],
+   "weakness": "Lightning",
+   "resistance": null,
+   "retreat": 1,
+   "prize_value": 1,
+   "rules": [],
+   "provides": [],
+   "image": "",
+   "legal": true
+  },
+  {
+   "id": 2161,
+   "name": "Cottonee",
+   "supertype": "Pokemon",
+   "subtypes": [
+    "Basic"
+   ],
+   "regulation_mark": "I",
+   "printings": [
+    [
+     "MEP",
+     "18"
+    ]
+   ],
+   "hp": 60,
+   "types": [
+    "Psychic"
+   ],
+   "evolves_from": null,
+   "attacks": [
+    {
+     "name": "Collect",
+     "cost": [
+      "Colorless"
+     ],
+     "damage": 0,
+     "damage_suffix": "",
+     "text": "Draw a card."
+    }
+   ],
+   "abilities": [],
+   "weakness": "Metal",
+   "resistance": null,
+   "retreat": 1,
+   "prize_value": 1,
+   "rules": [],
+   "provides": [],
+   "image": "",
+   "legal": true
+  },
+  {
+   "id": 2162,
+   "name": "Whimsicott",
+   "supertype": "Pokemon",
+   "subtypes": [
+    "Stage 1"
+   ],
+   "regulation_mark": "I",
+   "printings": [
+    [
+     "MEP",
+     "19"
+    ]
+   ],
+   "hp": 90,
+   "types": [
+    "Psychic"
+   ],
+   "evolves_from": "Cottonee",
+   "attacks": [
+    {
+     "name": "Healing Fluff",
+     "cost": [
+      "Colorless"
+     ],
+     "damage": 0,
+     "damage_suffix": "",
+     "text": "Heal all damage from 1 of your Benched Pokémon."
+    },
+    {
+     "name": "U-turn",
+     "cost": [
+      "Psychic"
+     ],
+     "damage": 50,
+     "damage_suffix": "",
+     "text": "Switch this Pokémon with 1 of your Benched Pokémon."
+    }
+   ],
+   "abilities": [],
+   "weakness": "Metal",
+   "resistance": null,
+   "retreat": 1,
+   "prize_value": 1,
+   "rules": [],
+   "provides": [],
+   "image": "",
+   "legal": true
+  },
+  {
+   "id": 2163,
+   "name": "Sneasel",
+   "supertype": "Pokemon",
+   "subtypes": [
+    "Basic"
+   ],
+   "regulation_mark": "I",
+   "printings": [
+    [
+     "MEP",
+     "20"
+    ]
+   ],
+   "hp": 70,
+   "types": [
+    "Darkness"
+   ],
+   "evolves_from": null,
+   "attacks": [
+    {
+     "name": "Dig Claws",
+     "cost": [
+      "Darkness"
+     ],
+     "damage": 10,
+     "damage_suffix": "",
+     "text": ""
+    },
+    {
+     "name": "Scratch",
+     "cost": [
+      "Darkness",
+      "Darkness"
+     ],
+     "damage": 30,
+     "damage_suffix": "",
+     "text": ""
+    }
+   ],
+   "abilities": [],
+   "weakness": "Grass",
+   "resistance": null,
+   "retreat": 1,
+   "prize_value": 1,
+   "rules": [],
+   "provides": [],
+   "image": "",
+   "legal": true
+  },
+  {
+   "id": 2164,
+   "name": "Weavile",
+   "supertype": "Pokemon",
+   "subtypes": [
+    "Stage 1"
+   ],
+   "regulation_mark": "I",
+   "printings": [
+    [
+     "MEP",
+     "21"
+    ]
+   ],
+   "hp": 90,
+   "types": [
+    "Darkness"
+   ],
+   "evolves_from": "Sneasel",
+   "attacks": [
+    {
+     "name": "Retaliatory Claw",
+     "cost": [
+      "Darkness",
+      "Darkness"
+     ],
+     "damage": 20,
+     "damage_suffix": "+",
+     "text": "If this Pokémon's remaining HP is 50 or less, this attack does 170 more damage."
+    },
+    {
+     "name": "Cut",
+     "cost": [
+      "Darkness",
+      "Darkness"
+     ],
+     "damage": 60,
+     "damage_suffix": "",
+     "text": ""
+    }
+   ],
+   "abilities": [],
+   "weakness": "Grass",
+   "resistance": null,
+   "retreat": 1,
+   "prize_value": 1,
+   "rules": [],
+   "provides": [],
+   "image": "",
+   "legal": true
+  },
+  {
+   "id": 2165,
+   "name": "Celebratory Fanfare",
+   "supertype": "Trainer",
+   "subtypes": [
+    "Stadium"
+   ],
+   "regulation_mark": "J",
+   "printings": [
+    [
+     "MEP",
+     "28"
+    ],
+    [
+     "MEP",
+     "120"
+    ]
+   ],
+   "hp": 0,
+   "types": [],
+   "evolves_from": null,
+   "attacks": [],
+   "abilities": [],
+   "weakness": null,
+   "resistance": null,
+   "retreat": 0,
+   "prize_value": 1,
+   "rules": [
+    "Once during each player's turn, that player may heal 10 damage from each of their Pokémon. If a player healed any damage in this way, their turn ends."
+   ],
+   "provides": [],
+   "image": "",
+   "legal": true
+  },
+  {
+   "id": 2166,
+   "name": "Bulbasaur",
+   "supertype": "Pokemon",
+   "subtypes": [
+    "Basic"
+   ],
+   "regulation_mark": "J",
+   "printings": [
+    [
+     "MEP",
+     "37"
+    ]
+   ],
+   "hp": 80,
+   "types": [
+    "Grass"
+   ],
+   "evolves_from": null,
+   "attacks": [
+    {
+     "name": "Leech Seed",
+     "cost": [
+      "Grass"
+     ],
+     "damage": 10,
+     "damage_suffix": "",
+     "text": "Heal 10 damage from this Pokémon."
+    }
+   ],
+   "abilities": [],
+   "weakness": "Fire",
+   "resistance": null,
+   "retreat": 2,
+   "prize_value": 1,
+   "rules": [],
+   "provides": [],
+   "image": "",
+   "legal": true
+  },
+  {
+   "id": 2167,
+   "name": "Charmander",
+   "supertype": "Pokemon",
+   "subtypes": [
+    "Basic"
+   ],
+   "regulation_mark": "J",
+   "printings": [
+    [
+     "MEP",
+     "38"
+    ]
+   ],
+   "hp": 80,
+   "types": [
+    "Fire"
+   ],
+   "evolves_from": null,
+   "attacks": [
+    {
+     "name": "Ember",
+     "cost": [
+      "Fire"
+     ],
+     "damage": 30,
+     "damage_suffix": "",
+     "text": "Discard an Energy from this Pokémon."
+    }
+   ],
+   "abilities": [],
+   "weakness": "Water",
+   "resistance": null,
+   "retreat": 2,
+   "prize_value": 1,
+   "rules": [],
+   "provides": [],
+   "image": "",
+   "legal": true
+  },
+  {
+   "id": 2168,
+   "name": "Squirtle",
+   "supertype": "Pokemon",
+   "subtypes": [
+    "Basic"
+   ],
+   "regulation_mark": "J",
+   "printings": [
+    [
+     "MEP",
+     "39"
+    ]
+   ],
+   "hp": 80,
+   "types": [
+    "Water"
+   ],
+   "evolves_from": null,
+   "attacks": [
+    {
+     "name": "Bubble",
+     "cost": [
+      "Water"
+     ],
+     "damage": 10,
+     "damage_suffix": "",
+     "text": "Flip a coin. If heads, your opponent's Active Pokémon is now Paralyzed."
+    }
+   ],
+   "abilities": [],
+   "weakness": "Lightning",
+   "resistance": null,
+   "retreat": 2,
+   "prize_value": 1,
+   "rules": [],
+   "provides": [],
+   "image": "",
+   "legal": true
+  },
+  {
+   "id": 2169,
+   "name": "Turtwig",
+   "supertype": "Pokemon",
+   "subtypes": [
+    "Basic"
+   ],
+   "regulation_mark": "J",
+   "printings": [
+    [
+     "MEP",
+     "40"
+    ]
+   ],
+   "hp": 90,
+   "types": [
+    "Grass"
+   ],
+   "evolves_from": null,
+   "attacks": [
+    {
+     "name": "Razor Leaf",
+     "cost": [
+      "Grass",
+      "Grass",
+      "Colorless"
+     ],
+     "damage": 60,
+     "damage_suffix": "",
+     "text": ""
+    }
+   ],
+   "abilities": [],
+   "weakness": "Fire",
+   "resistance": null,
+   "retreat": 3,
+   "prize_value": 1,
+   "rules": [],
+   "provides": [],
+   "image": "",
+   "legal": true
+  },
+  {
+   "id": 2170,
+   "name": "Chimchar",
+   "supertype": "Pokemon",
+   "subtypes": [
+    "Basic"
+   ],
+   "regulation_mark": "J",
+   "printings": [
+    [
+     "MEP",
+     "41"
+    ]
+   ],
+   "hp": 60,
+   "types": [
+    "Fire"
+   ],
+   "evolves_from": null,
+   "attacks": [
+    {
+     "name": "Fury Swipes",
+     "cost": [
+      "Colorless",
+      "Colorless"
+     ],
+     "damage": 20,
+     "damage_suffix": "×",
+     "text": "Flip 3 coins. This attack does 20 damage for each heads."
+    }
+   ],
+   "abilities": [],
+   "weakness": "Water",
+   "resistance": null,
+   "retreat": 1,
+   "prize_value": 1,
+   "rules": [],
+   "provides": [],
+   "image": "",
+   "legal": true
+  },
+  {
+   "id": 2171,
+   "name": "Piplup",
+   "supertype": "Pokemon",
+   "subtypes": [
+    "Basic"
+   ],
+   "regulation_mark": "J",
+   "printings": [
+    [
+     "MEP",
+     "42"
+    ]
+   ],
+   "hp": 70,
+   "types": [
+    "Water"
+   ],
+   "evolves_from": null,
+   "attacks": [
+    {
+     "name": "Peck",
+     "cost": [
+      "Water"
+     ],
+     "damage": 20,
+     "damage_suffix": "",
+     "text": ""
+    }
+   ],
+   "abilities": [],
+   "weakness": "Lightning",
+   "resistance": null,
+   "retreat": 1,
+   "prize_value": 1,
+   "rules": [],
+   "provides": [],
+   "image": "",
+   "legal": true
+  },
+  {
+   "id": 2172,
+   "name": "Rowlet",
+   "supertype": "Pokemon",
+   "subtypes": [
+    "Basic"
+   ],
+   "regulation_mark": "J",
+   "printings": [
+    [
+     "MEP",
+     "43"
+    ]
+   ],
+   "hp": 70,
+   "types": [
+    "Grass"
+   ],
+   "evolves_from": null,
+   "attacks": [
+    {
+     "name": "Tackle",
+     "cost": [
+      "Colorless",
+      "Colorless"
+     ],
+     "damage": 20,
+     "damage_suffix": "",
+     "text": ""
+    }
+   ],
+   "abilities": [],
+   "weakness": "Fire",
+   "resistance": null,
+   "retreat": 1,
+   "prize_value": 1,
+   "rules": [],
+   "provides": [],
+   "image": "",
+   "legal": true
+  },
+  {
+   "id": 2173,
+   "name": "Litten",
+   "supertype": "Pokemon",
+   "subtypes": [
+    "Basic"
+   ],
+   "regulation_mark": "J",
+   "printings": [
+    [
+     "MEP",
+     "44"
+    ]
+   ],
+   "hp": 70,
+   "types": [
+    "Fire"
+   ],
+   "evolves_from": null,
+   "attacks": [
+    {
+     "name": "Fire Fang",
+     "cost": [
+      "Fire",
+      "Fire"
+     ],
+     "damage": 20,
+     "damage_suffix": "",
+     "text": "Your opponent's Active Pokémon is now Burned."
+    }
+   ],
+   "abilities": [],
+   "weakness": "Water",
+   "resistance": null,
+   "retreat": 1,
+   "prize_value": 1,
+   "rules": [],
+   "provides": [],
+   "image": "",
+   "legal": true
+  },
+  {
+   "id": 2174,
+   "name": "Popplio",
+   "supertype": "Pokemon",
+   "subtypes": [
+    "Basic"
+   ],
+   "regulation_mark": "J",
+   "printings": [
+    [
+     "MEP",
+     "45"
+    ]
+   ],
+   "hp": 70,
+   "types": [
+    "Water"
+   ],
+   "evolves_from": null,
+   "attacks": [
+    {
+     "name": "Disarming Voice",
+     "cost": [
+      "Water",
+      "Water"
+     ],
+     "damage": 20,
+     "damage_suffix": "",
+     "text": "Your opponent's Active Pokémon is now Confused."
+    }
+   ],
+   "abilities": [],
+   "weakness": "Lightning",
+   "resistance": null,
+   "retreat": 1,
+   "prize_value": 1,
+   "rules": [],
+   "provides": [],
+   "image": "",
+   "legal": true
+  },
+  {
+   "id": 2175,
+   "name": "Chikorita",
+   "supertype": "Pokemon",
+   "subtypes": [
+    "Basic"
+   ],
+   "regulation_mark": "J",
+   "printings": [
+    [
+     "MEP",
+     "46"
+    ]
+   ],
+   "hp": 70,
+   "types": [
+    "Grass"
+   ],
+   "evolves_from": null,
+   "attacks": [
+    {
+     "name": "Razor Leaf",
+     "cost": [
+      "Grass",
+      "Colorless"
+     ],
+     "damage": 30,
+     "damage_suffix": "",
+     "text": ""
+    }
+   ],
+   "abilities": [],
+   "weakness": "Fire",
+   "resistance": null,
+   "retreat": 1,
+   "prize_value": 1,
+   "rules": [],
+   "provides": [],
+   "image": "",
+   "legal": true
+  },
+  {
+   "id": 2176,
+   "name": "Cyndaquil",
+   "supertype": "Pokemon",
+   "subtypes": [
+    "Basic"
+   ],
+   "regulation_mark": "J",
+   "printings": [
+    [
+     "MEP",
+     "47"
+    ]
+   ],
+   "hp": 70,
+   "types": [
+    "Fire"
+   ],
+   "evolves_from": null,
+   "attacks": [
+    {
+     "name": "Tackle",
+     "cost": [
+      "Fire",
+      "Colorless",
+      "Colorless"
+     ],
+     "damage": 40,
+     "damage_suffix": "",
+     "text": ""
+    }
+   ],
+   "abilities": [],
+   "weakness": "Water",
+   "resistance": null,
+   "retreat": 1,
+   "prize_value": 1,
+   "rules": [],
+   "provides": [],
+   "image": "",
+   "legal": true
+  },
+  {
+   "id": 2177,
+   "name": "Totodile",
+   "supertype": "Pokemon",
+   "subtypes": [
+    "Basic"
+   ],
+   "regulation_mark": "J",
+   "printings": [
+    [
+     "MEP",
+     "48"
+    ]
+   ],
+   "hp": 80,
+   "types": [
+    "Water"
+   ],
+   "evolves_from": null,
+   "attacks": [
+    {
+     "name": "Bite",
+     "cost": [
+      "Water",
+      "Water",
+      "Colorless"
+     ],
+     "damage": 50,
+     "damage_suffix": "",
+     "text": ""
+    }
+   ],
+   "abilities": [],
+   "weakness": "Lightning",
+   "resistance": null,
+   "retreat": 2,
+   "prize_value": 1,
+   "rules": [],
+   "provides": [],
+   "image": "",
+   "legal": true
+  },
+  {
+   "id": 2178,
+   "name": "Snivy",
+   "supertype": "Pokemon",
+   "subtypes": [
+    "Basic"
+   ],
+   "regulation_mark": "J",
+   "printings": [
+    [
+     "MEP",
+     "49"
+    ]
+   ],
+   "hp": 60,
+   "types": [
+    "Grass"
+   ],
+   "evolves_from": null,
+   "attacks": [
+    {
+     "name": "Vine Whip",
+     "cost": [
+      "Colorless"
+     ],
+     "damage": 20,
+     "damage_suffix": "",
+     "text": ""
+    }
+   ],
+   "abilities": [],
+   "weakness": "Fire",
+   "resistance": null,
+   "retreat": 1,
+   "prize_value": 1,
+   "rules": [],
+   "provides": [],
+   "image": "",
+   "legal": true
+  },
+  {
+   "id": 2179,
+   "name": "Tepig",
+   "supertype": "Pokemon",
+   "subtypes": [
+    "Basic"
+   ],
+   "regulation_mark": "J",
+   "printings": [
+    [
+     "MEP",
+     "50"
+    ]
+   ],
+   "hp": 80,
+   "types": [
+    "Fire"
+   ],
+   "evolves_from": null,
+   "attacks": [
+    {
+     "name": "Ember",
+     "cost": [
+      "Fire",
+      "Fire"
+     ],
+     "damage": 40,
+     "damage_suffix": "",
+     "text": "Discard an Energy from this Pokémon."
+    }
+   ],
+   "abilities": [],
+   "weakness": "Water",
+   "resistance": null,
+   "retreat": 2,
+   "prize_value": 1,
+   "rules": [],
+   "provides": [],
+   "image": "",
+   "legal": true
+  },
+  {
+   "id": 2180,
+   "name": "Oshawott",
+   "supertype": "Pokemon",
+   "subtypes": [
+    "Basic"
+   ],
+   "regulation_mark": "J",
+   "printings": [
+    [
+     "MEP",
+     "51"
+    ]
+   ],
+   "hp": 70,
+   "types": [
+    "Water"
+   ],
+   "evolves_from": null,
+   "attacks": [
+    {
+     "name": "Razor Shell",
+     "cost": [
+      "Water",
+      "Colorless"
+     ],
+     "damage": 10,
+     "damage_suffix": "+",
+     "text": "Flip a coin. If heads, this attack does 30 more damage."
+    }
+   ],
+   "abilities": [],
+   "weakness": "Lightning",
+   "resistance": null,
+   "retreat": 1,
+   "prize_value": 1,
+   "rules": [],
+   "provides": [],
+   "image": "",
+   "legal": true
+  },
+  {
+   "id": 2181,
+   "name": "Grookey",
+   "supertype": "Pokemon",
+   "subtypes": [
+    "Basic"
+   ],
+   "regulation_mark": "J",
+   "printings": [
+    [
+     "MEP",
+     "52"
+    ]
+   ],
+   "hp": 70,
+   "types": [
+    "Grass"
+   ],
+   "evolves_from": null,
+   "attacks": [
+    {
+     "name": "Branch Poke",
+     "cost": [
+      "Grass",
+      "Grass"
+     ],
+     "damage": 40,
+     "damage_suffix": "",
+     "text": ""
+    }
+   ],
+   "abilities": [],
+   "weakness": "Fire",
+   "resistance": null,
+   "retreat": 1,
+   "prize_value": 1,
+   "rules": [],
+   "provides": [],
+   "image": "",
+   "legal": true
+  },
+  {
+   "id": 2182,
+   "name": "Scorbunny",
+   "supertype": "Pokemon",
+   "subtypes": [
+    "Basic"
+   ],
+   "regulation_mark": "J",
+   "printings": [
+    [
+     "MEP",
+     "53"
+    ]
+   ],
+   "hp": 70,
+   "types": [
+    "Fire"
+   ],
+   "evolves_from": null,
+   "attacks": [
+    {
+     "name": "Double Kick",
+     "cost": [
+      "Fire",
+      "Colorless"
+     ],
+     "damage": 20,
+     "damage_suffix": "×",
+     "text": "Flip 2 coins. This attack does 20 damage for each heads."
+    }
+   ],
+   "abilities": [],
+   "weakness": "Water",
+   "resistance": null,
+   "retreat": 1,
+   "prize_value": 1,
+   "rules": [],
+   "provides": [],
+   "image": "",
+   "legal": true
+  },
+  {
+   "id": 2183,
+   "name": "Sobble",
+   "supertype": "Pokemon",
+   "subtypes": [
+    "Basic"
+   ],
+   "regulation_mark": "J",
+   "printings": [
+    [
+     "MEP",
+     "54"
+    ]
+   ],
+   "hp": 70,
+   "types": [
+    "Water"
+   ],
+   "evolves_from": null,
+   "attacks": [
+    {
+     "name": "Water Gun",
+     "cost": [
+      "Water",
+      "Colorless",
+      "Colorless"
+     ],
+     "damage": 40,
+     "damage_suffix": "",
+     "text": ""
+    }
+   ],
+   "abilities": [],
+   "weakness": "Lightning",
+   "resistance": null,
+   "retreat": 1,
+   "prize_value": 1,
+   "rules": [],
+   "provides": [],
+   "image": "",
+   "legal": true
+  },
+  {
+   "id": 2184,
+   "name": "Treecko",
+   "supertype": "Pokemon",
+   "subtypes": [
+    "Basic"
+   ],
+   "regulation_mark": "J",
+   "printings": [
+    [
+     "MEP",
+     "55"
+    ]
+   ],
+   "hp": 70,
+   "types": [
+    "Grass"
+   ],
+   "evolves_from": null,
+   "attacks": [
+    {
+     "name": "Pound",
+     "cost": [
+      "Grass"
+     ],
+     "damage": 20,
+     "damage_suffix": "",
+     "text": ""
+    }
+   ],
+   "abilities": [],
+   "weakness": "Fire",
+   "resistance": null,
+   "retreat": 1,
+   "prize_value": 1,
+   "rules": [],
+   "provides": [],
+   "image": "",
+   "legal": true
+  },
+  {
+   "id": 2185,
+   "name": "Torchic",
+   "supertype": "Pokemon",
+   "subtypes": [
+    "Basic"
+   ],
+   "regulation_mark": "J",
+   "printings": [
+    [
+     "MEP",
+     "56"
+    ]
+   ],
+   "hp": 60,
+   "types": [
+    "Fire"
+   ],
+   "evolves_from": null,
+   "attacks": [
+    {
+     "name": "Peck",
+     "cost": [
+      "Colorless"
+     ],
+     "damage": 20,
+     "damage_suffix": "",
+     "text": ""
+    }
+   ],
+   "abilities": [],
+   "weakness": "Water",
+   "resistance": null,
+   "retreat": 1,
+   "prize_value": 1,
+   "rules": [],
+   "provides": [],
+   "image": "",
+   "legal": true
+  },
+  {
+   "id": 2186,
+   "name": "Mudkip",
+   "supertype": "Pokemon",
+   "subtypes": [
+    "Basic"
+   ],
+   "regulation_mark": "J",
+   "printings": [
+    [
+     "MEP",
+     "57"
+    ]
+   ],
+   "hp": 70,
+   "types": [
+    "Water"
+   ],
+   "evolves_from": null,
+   "attacks": [
+    {
+     "name": "Mud-Slap",
+     "cost": [
+      "Water",
+      "Water"
+     ],
+     "damage": 40,
+     "damage_suffix": "",
+     "text": ""
+    }
+   ],
+   "abilities": [],
+   "weakness": "Lightning",
+   "resistance": null,
+   "retreat": 1,
+   "prize_value": 1,
+   "rules": [],
+   "provides": [],
+   "image": "",
+   "legal": true
+  },
+  {
+   "id": 2187,
+   "name": "Chespin",
+   "supertype": "Pokemon",
+   "subtypes": [
+    "Basic"
+   ],
+   "regulation_mark": "J",
+   "printings": [
+    [
+     "MEP",
+     "58"
+    ]
+   ],
+   "hp": 70,
+   "types": [
+    "Grass"
+   ],
+   "evolves_from": null,
+   "attacks": [
+    {
+     "name": "Pin Missile",
+     "cost": [
+      "Grass",
+      "Colorless"
+     ],
+     "damage": 10,
+     "damage_suffix": "×",
+     "text": "Flip 4 coins. This attack does 10 damage for each heads."
+    }
+   ],
+   "abilities": [],
+   "weakness": "Fire",
+   "resistance": null,
+   "retreat": 2,
+   "prize_value": 1,
+   "rules": [],
+   "provides": [],
+   "image": "",
+   "legal": true
+  },
+  {
+   "id": 2188,
+   "name": "Fennekin",
+   "supertype": "Pokemon",
+   "subtypes": [
+    "Basic"
+   ],
+   "regulation_mark": "J",
+   "printings": [
+    [
+     "MEP",
+     "59"
+    ]
+   ],
+   "hp": 70,
+   "types": [
+    "Fire"
+   ],
+   "evolves_from": null,
+   "attacks": [
+    {
+     "name": "Scratch",
+     "cost": [
+      "Fire",
+      "Colorless"
+     ],
+     "damage": 30,
+     "damage_suffix": "",
+     "text": ""
+    }
+   ],
+   "abilities": [],
+   "weakness": "Water",
+   "resistance": null,
+   "retreat": 1,
+   "prize_value": 1,
+   "rules": [],
+   "provides": [],
+   "image": "",
+   "legal": true
+  },
+  {
+   "id": 2189,
+   "name": "Froakie",
+   "supertype": "Pokemon",
+   "subtypes": [
+    "Basic"
+   ],
+   "regulation_mark": "J",
+   "printings": [
+    [
+     "MEP",
+     "60"
+    ]
+   ],
+   "hp": 70,
+   "types": [
+    "Water"
+   ],
+   "evolves_from": null,
+   "attacks": [
+    {
+     "name": "Pound",
+     "cost": [
+      "Colorless",
+      "Colorless"
+     ],
+     "damage": 20,
+     "damage_suffix": "",
+     "text": ""
+    }
+   ],
+   "abilities": [],
+   "weakness": "Lightning",
+   "resistance": null,
+   "retreat": 1,
+   "prize_value": 1,
+   "rules": [],
+   "provides": [],
+   "image": "",
+   "legal": true
+  },
+  {
+   "id": 2190,
+   "name": "Sprigatito",
+   "supertype": "Pokemon",
+   "subtypes": [
+    "Basic"
+   ],
+   "regulation_mark": "J",
+   "printings": [
+    [
+     "MEP",
+     "61"
+    ]
+   ],
+   "hp": 70,
+   "types": [
+    "Grass"
+   ],
+   "evolves_from": null,
+   "attacks": [
+    {
+     "name": "Leafage",
+     "cost": [
+      "Grass",
+      "Colorless",
+      "Colorless"
+     ],
+     "damage": 40,
+     "damage_suffix": "",
+     "text": ""
+    }
+   ],
+   "abilities": [],
+   "weakness": "Fire",
+   "resistance": null,
+   "retreat": 1,
+   "prize_value": 1,
+   "rules": [],
+   "provides": [],
+   "image": "",
+   "legal": true
+  },
+  {
+   "id": 2191,
+   "name": "Fuecoco",
+   "supertype": "Pokemon",
+   "subtypes": [
+    "Basic"
+   ],
+   "regulation_mark": "J",
+   "printings": [
+    [
+     "MEP",
+     "62"
+    ]
+   ],
+   "hp": 90,
+   "types": [
+    "Fire"
+   ],
+   "evolves_from": null,
+   "attacks": [
+    {
+     "name": "Flamethrower",
+     "cost": [
+      "Fire",
+      "Fire",
+      "Colorless"
+     ],
+     "damage": 70,
+     "damage_suffix": "",
+     "text": "Discard an Energy from this Pokémon."
+    }
+   ],
+   "abilities": [],
+   "weakness": "Water",
+   "resistance": null,
+   "retreat": 3,
+   "prize_value": 1,
+   "rules": [],
+   "provides": [],
+   "image": "",
+   "legal": true
+  },
+  {
+   "id": 2192,
+   "name": "Quaxly",
+   "supertype": "Pokemon",
+   "subtypes": [
+    "Basic"
+   ],
+   "regulation_mark": "J",
+   "printings": [
+    [
+     "MEP",
+     "63"
+    ]
+   ],
+   "hp": 70,
+   "types": [
+    "Water"
+   ],
+   "evolves_from": null,
+   "attacks": [
+    {
+     "name": "Wing Attack",
+     "cost": [
+      "Water",
+      "Colorless"
+     ],
+     "damage": 30,
+     "damage_suffix": "",
+     "text": ""
+    }
+   ],
+   "abilities": [],
+   "weakness": "Lightning",
+   "resistance": null,
+   "retreat": 1,
+   "prize_value": 1,
+   "rules": [],
+   "provides": [],
+   "image": "",
+   "legal": true
+  },
+  {
+   "id": 2193,
+   "name": "Slowpoke",
+   "supertype": "Pokemon",
+   "subtypes": [
+    "Basic"
+   ],
+   "regulation_mark": "J",
+   "printings": [
+    [
+     "MEP",
+     "86"
+    ]
+   ],
+   "hp": 80,
+   "types": [
+    "Psychic"
+   ],
+   "evolves_from": null,
+   "attacks": [
+    {
+     "name": "Super Psy Bolt",
+     "cost": [
+      "Psychic",
+      "Psychic",
+      "Colorless"
+     ],
+     "damage": 50,
+     "damage_suffix": "",
+     "text": ""
+    }
+   ],
+   "abilities": [
+    {
+     "name": "Dopey Face",
+     "text": "This Pokémon can't be Confused.",
+     "type": "Ability"
+    }
+   ],
+   "weakness": "Darkness",
+   "resistance": {
+    "energy_type": "Fighting",
+    "amount": 30
+   },
+   "retreat": 2,
+   "prize_value": 1,
+   "rules": [],
+   "provides": [],
+   "image": "",
+   "legal": true
   }
  ]
 }

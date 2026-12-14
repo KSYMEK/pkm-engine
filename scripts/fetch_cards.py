@@ -1,4 +1,7 @@
-"""Fetch Standard-legal card data from pokemon-tcg-data into data/cards.json."""
+"""Fetch Standard-legal card data from pokemon-tcg-data into data/cards.json.
+
+Sets pokemon-tcg-data does not have yet (EXTRA_SETS) come from the TCGdex API instead. A card of
+such a set that reprints a card already known keeps that card's data and only adds its printing."""
 import json
 import re
 import sys
@@ -7,14 +10,17 @@ import urllib.request
 from pathlib import Path
 
 SOURCE = "https://raw.githubusercontent.com/PokemonTCG/pokemon-tcg-data/master"
+TCGDEX = "https://api.tcgdex.net/v2/en"
+# Sets missing upstream, read from TCGdex: TCGdex set id -> printing code used by decklists.
+EXTRA_SETS = {"mep": "MEP"}  # Mega Evolution Black Star Promos
 MIN_REGULATION_MARK = "H"  # Rotation: change this one value and re-run.
 MIN_RELEASE_DATE = "2023/01/01"
 OUT = Path(__file__).resolve().parent.parent / "data" / "cards.json"
 
 
-def get(path, missing_ok=False):
+def get(path, missing_ok=False, base=SOURCE):
     """Fetch JSON; None on 404 if missing_ok, any other failure aborts with a clear error."""
-    req = urllib.request.Request(f"{SOURCE}/{path}", headers={"User-Agent": "pkm-engine-fetch"})
+    req = urllib.request.Request(f"{base}/{path}", headers={"User-Agent": "pkm-engine-fetch"})
     try:
         with urllib.request.urlopen(req, timeout=60) as r:
             return json.loads(r.read().decode("utf-8"))
@@ -53,6 +59,56 @@ def norm(t):
     t = t.replace("’", "'").replace("‘", "'").replace("“", '"').replace("”", '"')
     t = t.replace("V_atk", "V")  # source typo in one printing
     return " ".join(t.split())
+
+
+# Energy symbols TCGdex writes as {G} or [G]; pokemon-tcg-data spells them out.
+SYMBOLS = {"G": "Grass", "R": "Fire", "W": "Water", "L": "Lightning", "P": "Psychic", "F": "Fighting",
+           "D": "Darkness", "M": "Metal", "N": "Dragon", "C": "Colorless"}
+STAGES = {"Basic": "Basic", "Stage1": "Stage 1", "Stage2": "Stage 2"}
+
+
+def dex_text(t):
+    t = re.sub(r"[{\[]([A-Z])[}\]]", lambda m: SYMBOLS[m.group(1)], t or "")
+    return re.sub(r"</?em>", "", t)
+
+
+def from_tcgdex(c):
+    """A TCGdex card in pokemon-tcg-data's shape (only the fields this script reads)."""
+    if c["category"] == "Trainer":
+        sub = {"Tool": "Pokémon Tool"}.get(c["trainerType"], c["trainerType"])
+        out = {"supertype": "Trainer", "subtypes": [sub], "rules": [dex_text(c["effect"])]}
+    elif c["category"] == "Pokemon":
+        sub = [STAGES[c["stage"]]]
+        if c.get("suffix") == "ex":
+            sub.append("ex")
+            if c["name"].startswith("Mega "):
+                sub.append("MEGA")
+        out = {"supertype": "Pokémon", "subtypes": sub, "hp": str(c["hp"]), "types": c["types"],
+               "attacks": [{"name": a["name"], "cost": a.get("cost", []),
+                            "damage": str(a.get("damage", "")), "text": dex_text(a.get("effect"))}
+                           for a in c.get("attacks") or []],
+               "abilities": [{"name": a["name"], "text": dex_text(a["effect"]), "type": a["type"]}
+                             for a in c.get("abilities") or []],
+               "weaknesses": [{"type": w["type"], "value": w["value"].replace("x", "×")}
+                              for w in c.get("weaknesses") or []],
+               "resistances": c.get("resistances") or [],
+               "convertedRetreatCost": c.get("retreat", 0)}
+        if c.get("evolveFrom"):
+            out["evolvesFrom"] = c["evolveFrom"]
+    else:
+        sys.exit(f"error: TCGdex card {c['id']}: category {c['category']!r} not handled")
+    num = str(int(c["localId"])) if c["localId"].isdigit() else c["localId"]
+    out.update(name=c["name"], number=num, regulationMark=(c.get("regulationMark") or "").upper(),
+               images={"small": f"{c['image']}/low.png" if c.get("image") else ""})
+    return out
+
+
+def reprint_key(c):
+    """Loose identity of a card in pokemon-tcg-data's shape: a reprint whose wording differs keeps
+    the name, HP and the names and damage of its attacks and Abilities."""
+    return json.dumps([c["name"], c["supertype"], c.get("hp"),
+                       [[a["name"], a.get("damage", "")] for a in c.get("attacks", [])],
+                       [a["name"] for a in c.get("abilities", [])]], ensure_ascii=False)
 
 
 def subtypes_of(c):
@@ -295,6 +351,23 @@ def main():
             g["pr"].append((s["releaseDate"], s["id"], number_key(c["number"]), code, c["number"],
                             c.get("images", {}).get("small", "")))
             g["marks"].append(c.get("regulationMark", ""))
+    known = {s["id"] for s in sets}
+    reprints = {}  # reprint_key -> group of a pokemon-tcg-data card
+    for g in groups.values():
+        reprints.setdefault(reprint_key(g["card"]), g)
+    for set_id, code in EXTRA_SETS.items():
+        if set_id in known:
+            print(f"warning: {set_id} is upstream now: drop it from EXTRA_SETS", file=sys.stderr)
+            continue
+        s = get(f"sets/{set_id}", base=TCGDEX)
+        date = "9999/12/31"  # after every upstream printing: a promo set's date is its first card's
+        for brief in s["cards"]:
+            c = from_tcgdex(get(f"cards/{brief['id']}", base=TCGDEX))
+            g = reprints.get(reprint_key(c))
+            if g is None:
+                g = groups.setdefault(source_key(c), {"card": c, "pr": [], "marks": []})
+            g["pr"].append((date, set_id, number_key(c["number"]), code, c["number"], c["images"]["small"]))
+            g["marks"].append(c["regulationMark"])
     built = []  # (order, entry, legal)
     for g in groups.values():
         c = g["card"]
