@@ -12,6 +12,16 @@ fn inflicts(specials: &[Special], target: Target) -> Vec<Op> {
     ops
 }
 
+const POISON_COUNTERS: &str = "poison_counters_replace_the_one_counter_of_the_checkup";
+const CONFUSION_COUNTERS: &str = "confusion_counters_replace_the_thirty_damage_of_a_tails";
+
+/// Attack: the damage, their Active gets the condition and `n` damage counters from it.
+fn with_counters(special: Special, n: &u16) -> Option<Vec<Op>> {
+    let mut ops = inflicts(&[special], Target::OppActive);
+    ops.push(Op::ConditionCounters(special, small(n)?));
+    Some(ops)
+}
+
 /// Attack: the damage, a coin that stops the attack on tails, then each condition on their Active.
 fn inflicts_on_heads(specials: &[Special]) -> Vec<Op> {
     let mut ops = vec![Op::AttackDamage, Op::FlipOrStop];
@@ -77,6 +87,19 @@ pub(super) fn template(key: &str, p: &[u16]) -> Option<(&'static str, Vec<Op>)> 
             "fake_out_paralyzes_on_heads_only",
             inflicts_on_heads(&[Confused, Poisoned]),
         ),
+        // Poison and Confusion with more damage counters (`tests/rules/conditions.rs`).
+        (
+            "Your opponent's Active Pokémon is now Poisoned. During Pokémon Checkup, place # damage counters on that Pokémon instead of #.",
+            [n, 1],
+        ) => (POISON_COUNTERS, with_counters(Poisoned, n)?),
+        (
+            "Your opponent's Active Pokémon is now Poisoned. During Pokémon Checkup, put # damage counters on that Pokémon instead of #.",
+            [n, 1],
+        ) => (POISON_COUNTERS, with_counters(Poisoned, n)?),
+        (
+            "Your opponent's Active Pokémon is now Confused. Put # damage counters instead of # on that Pokémon for this Special Condition.",
+            [n, 3],
+        ) => (CONFUSION_COUNTERS, with_counters(Confused, n)?),
         // The attacker itself.
         ("This Pokémon is now Confused.", []) => (
             "attack_conditions_hit_their_targets",

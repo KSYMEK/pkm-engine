@@ -915,7 +915,9 @@ fn dizzying_valley_keeps_confusion_when_evolving_or_devolving() {
         }
         let mut mon = InPlay::new(charmander(), 0);
         mon.rotation = Some(Rotation::Confused);
+        mon.confusion_counters = 8;
         mon.poisoned = true;
+        mon.poison_counters = 4;
         s.players[player].active = Some(mon);
         s.players[player].hand = vec![charmeleon];
         s.stadium = stadium.map(|c| (c, 1 - player));
@@ -927,12 +929,16 @@ fn dizzying_valley_keeps_confusion_when_evolving_or_devolving() {
         .unwrap();
         game.state.players[player].active.clone().unwrap()
     };
-    // Both players' Pokémon: Confused stays, the other Special Conditions still end.
+    // Both players' Pokémon: Confused stays with its damage counters, the other Special
+    // Conditions (and their counters) still end.
     for player in [0, 1] {
         let kept = evolve(Some(dizzying_valley()), player);
         assert_eq!(kept.rotation, Some(Rotation::Confused));
+        assert_eq!(kept.confusion_counters, 8);
         assert!(!kept.poisoned);
-        assert_eq!(evolve(None, player).rotation, None);
+        assert_eq!(kept.poison_counters, 0);
+        let ended = evolve(None, player);
+        assert_eq!((ended.rotation, ended.confusion_counters), (None, 0));
     }
     // Another Stadium changes nothing.
     assert_eq!(evolve(Some(lively_stadium()), 0).rotation, None);
@@ -944,6 +950,7 @@ fn dizzying_valley_keeps_confusion_when_evolving_or_devolving() {
         let mut mon = InPlay::new(kirlia, 1);
         mon.cards = vec![ralts, kirlia];
         mon.rotation = Some(Rotation::Confused);
+        mon.confusion_counters = 8;
         s.players[0].active = Some(mon);
         s.players[0].hand = vec![timepiece];
         s.stadium = stadium.map(|c| (c, 1));
@@ -956,6 +963,7 @@ fn dizzying_valley_keeps_confusion_when_evolving_or_devolving() {
         let active = game.state.players[0].active.as_ref().unwrap();
         assert_eq!(active.cards, vec![ralts]);
         assert_eq!(active.rotation == Some(Rotation::Confused), confused);
+        assert_eq!(active.confusion_counters, if confused { 8 } else { 0 });
     }
 }
 

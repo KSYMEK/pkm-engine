@@ -45,11 +45,12 @@ pub(crate) fn pokemon_checkup(state: &mut State, rng: &mut ChaCha8Rng) {
             continue;
         };
         let (poisoned, burned) = (mon.poisoned, mon.burned);
+        let poison = u16::from(mon.poison_counters.max(1));
         let asleep = mon.rotation == Some(Rotation::Asleep);
         let burn_ends = burned && flip_coin(state, rng, owner);
         let wakes_up = asleep && flip_coin(state, rng, owner);
         if poisoned {
-            put_counters(state, owner, Slot::Active, 1);
+            put_counters(state, owner, Slot::Active, poison);
         }
         if burned {
             put_counters(state, owner, Slot::Active, 2);
@@ -59,9 +60,9 @@ pub(crate) fn pokemon_checkup(state: &mut State, rng: &mut ChaCha8Rng) {
             mon.burned = !burn_ends;
         }
         match mon.rotation {
-            Some(Rotation::Asleep) if wakes_up => mon.rotation = None,
+            Some(Rotation::Asleep) if wakes_up => mon.set_rotation(None),
             Some(Rotation::Paralyzed { since_turn }) if owner == current && since_turn < turn => {
-                mon.rotation = None
+                mon.set_rotation(None)
             }
             _ => {}
         }

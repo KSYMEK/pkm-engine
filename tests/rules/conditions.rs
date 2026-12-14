@@ -1,13 +1,14 @@
 //! Special Conditions from Abilities, immunity sources and the Pokémon Checkup extras.
 
 use pkm_engine::actions::Action;
+use pkm_engine::cards::EnergyType::Grass;
 use pkm_engine::cards::{CardId, EnergyType};
 use pkm_engine::game::Game;
 use pkm_engine::max_hp;
 use pkm_engine::state::{EventKind, InPlay, Rotation, Slot, Special, State};
 use pkm_engine::testing::{coin_seed, energy, in_main, in_play, logged, print};
 
-use crate::common::{charmander, setup};
+use crate::common::{charmander, setup, with_energy};
 
 fn shiinotic() -> CardId {
     print("SSP", "9")
@@ -382,4 +383,105 @@ fn dangerous_laser_burns_and_confuses() {
     game.step(&Action::PlayTrainer(dangerous_laser())).unwrap();
     assert!(conditions(&game).is_empty());
     assert!(!their(&game).burned && their(&game).rotation.is_none());
+}
+
+/// Player 0 attacks with `attack` of `card` (energy `types`) into their Active; returns the game.
+fn attack_into(card: CardId, types: &[EnergyType], attack: u8, defender: InPlay) -> Game {
+    let s = setup(with_energy(card, types), defender);
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(attack)).unwrap();
+    game
+}
+
+#[test]
+fn poison_counters_replace_the_one_counter_of_the_checkup() {
+    use EnergyType::{Darkness, Water};
+    let kangaskhan = || InPlay::new(print("MEG", "104"), 0);
+    // (card, energy, attack, counters set by the attack, damage after the checkup)
+    let cases = [
+        (print("CRI", "65"), vec![Water, Darkness], 1, 16, 160),
+        (print("DLR", "59"), vec![Darkness], 0, 4, 40),
+        (print("SFA", "29"), vec![Darkness, Water], 0, 2, 120 + 20),
+        (
+            print("DRI", "119"),
+            vec![Darkness, Darkness, Water],
+            0,
+            8,
+            100 + 80,
+        ),
+    ];
+    for (card, types, attack, counters, damage) in cases {
+        let game = attack_into(card, &types, attack, kangaskhan());
+        let theirs = their(&game);
+        assert!(theirs.poisoned);
+        assert_eq!(theirs.poison_counters, counters);
+        assert_eq!(theirs.damage, damage);
+    }
+    // Plain Poison still puts 1 counter, and a second Poison from a plain attack keeps the count.
+    let plain = attack_into(haunter(), &[Darkness, Darkness], 0, kangaskhan());
+    assert_eq!(
+        (their(&plain).poison_counters, their(&plain).damage),
+        (0, 30 + 10)
+    );
+    let mut sick = kangaskhan();
+    sick.poisoned = true;
+    sick.poison_counters = 4;
+    let game = attack_into(haunter(), &[Darkness, Darkness], 0, sick);
+    assert_eq!(their(&game).poison_counters, 4);
+    assert_eq!(their(&game).damage, 30 + 40);
+    // Ariados with no energy cannot attack.
+    let s = setup(InPlay::new(print("DLR", "59"), 0), kangaskhan());
+    let game = Game::from_state(s, 1);
+    assert!(!game.legal_actions().contains(&Action::Attack(0)));
+}
+
+#[test]
+fn poison_counters_end_with_the_condition() {
+    let mut mon = InPlay::new(print("MEG", "104"), 0);
+    mon.poisoned = true;
+    mon.poison_counters = 8;
+    mon.rotation = Some(Rotation::Confused);
+    mon.confusion_counters = 8;
+    mon.recover_all();
+    assert_eq!((mon.poison_counters, mon.confusion_counters), (0, 0));
+    // Evolving or moving to the Bench ends the conditions through the same function.
+    let mut mon = InPlay::new(print("MEG", "104"), 0);
+    mon.poisoned = true;
+    mon.poison_counters = 8;
+    mon.end_attack_effects();
+    assert_eq!(mon.poison_counters, 0);
+}
+
+#[test]
+fn confusion_counters_replace_the_thirty_damage_of_a_tails() {
+    use EnergyType::Water;
+    let kangaskhan = || InPlay::new(print("MEG", "104"), 0);
+    // Lanturn SCR 49 Disorienting Flash: Confused with 8 counters.
+    let game = attack_into(print("SCR", "49"), &[Water, Water], 0, kangaskhan());
+    let theirs = their(&game);
+    assert_eq!(theirs.rotation, Some(Rotation::Confused));
+    assert_eq!(theirs.confusion_counters, 8);
+    // Not Confused: nothing is stored.
+    let game = attack_into(haunter(), &[EnergyType::Darkness; 2], 0, kangaskhan());
+    assert_eq!(their(&game).confusion_counters, 0);
+
+    // A Confused attacker that flips tails hurts itself for the stored counters (default 30).
+    for (counters, hurt) in [(8, 80), (0, 30)] {
+        let mut me = with_energy(print("MEG", "104"), &[Water; 4]);
+        me.rotation = Some(Rotation::Confused);
+        me.confusion_counters = counters;
+        let s = setup(me, InPlay::new(charmander(), 0));
+        let seed = coin_seed(&s, &Action::Attack(0), false);
+        let mut game = Game::from_state(s, seed);
+        game.step(&Action::Attack(0)).unwrap();
+        assert_eq!(mine_active(&game).damage, hurt);
+        assert_eq!(their(&game).damage, 0);
+    }
+    // Asleep replaces Confused: the counters go with it, and the next Confusion is plain.
+    let mut dizzy = kangaskhan();
+    dizzy.rotation = Some(Rotation::Confused);
+    dizzy.confusion_counters = 8;
+    let game = attack_into(print("PFL", "3"), &[Grass], 0, dizzy);
+    assert_eq!(conditions(&game)[0].2, Special::Asleep as i16);
+    assert_eq!(their(&game).confusion_counters, 0);
 }

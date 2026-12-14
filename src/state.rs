@@ -62,6 +62,12 @@ pub struct InPlay {
     /// By Ability index: an `OnMove` Ability a move triggered during the owner's turn
     /// (`turn::after_swap`), waiting for `turn::offer_on_move`. Not observed.
     pub move_offer: [bool; 2],
+    /// Damage counters Poison puts on this Pokémon in Pokémon Checkup; 0 = the usual 1. Set by
+    /// `Op::ConditionCounters`; reset with the condition (`set_poisoned`). Not observed.
+    pub poison_counters: u8,
+    /// Damage counters Confusion puts on this Pokémon on tails; 0 = the usual 3. Set by
+    /// `Op::ConditionCounters`; reset with the condition (`set_rotation`). Not observed.
+    pub confusion_counters: u8,
 }
 
 impl InPlay {
@@ -78,6 +84,8 @@ impl InPlay {
             ability_used_turn: [0; 2],
             markers: Vec::new(),
             healed_turn: 0,
+            poison_counters: 0,
+            confusion_counters: 0,
             hit_by_attack: false,
             attacked_turn: 0,
             to_active_turn: 0,
@@ -102,9 +110,26 @@ impl InPlay {
 
     /// Recovers from all Special Conditions (markers stay).
     pub fn recover_all(&mut self) {
-        self.poisoned = false;
+        self.set_poisoned(false);
         self.burned = false;
-        self.rotation = None;
+        self.set_rotation(None);
+    }
+
+    /// The one path that clears Poison: its counters go with it.
+    pub fn set_poisoned(&mut self, poisoned: bool) {
+        self.poisoned = poisoned;
+        if !poisoned {
+            self.poison_counters = 0;
+        }
+    }
+
+    /// The one path that changes Asleep / Confused / Paralyzed: when the Confusion ends (or
+    /// another condition replaces it), its counters go with it.
+    pub fn set_rotation(&mut self, rotation: Option<Rotation>) {
+        if rotation != Some(Rotation::Confused) {
+            self.confusion_counters = 0;
+        }
+        self.rotation = rotation;
     }
 
     pub fn clear_conditions(&mut self) {

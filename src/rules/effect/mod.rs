@@ -912,6 +912,7 @@ fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
         | Op::LockThisAttack
         | Op::Inflict(..)
         | Op::InflictTwo(..)
+        | Op::ConditionCounters(..)
         | Op::LockItemsNextTurn
         | Op::LockStadiumsNextTurn
         | Op::TrainerCoinNextTurn

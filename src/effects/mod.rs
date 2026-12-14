@@ -1178,6 +1178,11 @@ pub enum Op {
     /// Like `Gust`, but only a Benched Pokémon with at most this much HP remaining may be picked
     /// (`Target::OppBenchHpAtMost`; Ledian).
     GustHpAtMost(u16),
+    /// No choice: the opponent's Active, when it has the condition (Poisoned or Confused), now
+    /// takes `n` damage counters from it instead of the usual 1 (Checkup) or 3 (Confusion flip)
+    /// (`InPlay::poison_counters` / `confusion_counters`). Stands after the `Inflict`; nothing
+    /// when it does not have that condition (Mega Dragalge ex, Lanturn).
+    ConditionCounters(Special, u8),
 }
 
 /// What an effect decision asks for (`decision[2]` = kind + 1, see docs/interface.md). The order
@@ -1427,6 +1432,7 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         | Op::RecoverThis
         | Op::InflictActives { .. }
         | Op::InflictTwo(..)
+        | Op::ConditionCounters(..)
         | Op::DamageFlipEach(_)
         | Op::FlipBranch { .. }
         | Op::CountersOnAttackerThenDiscardTool(_)

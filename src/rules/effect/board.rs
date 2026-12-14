@@ -255,9 +255,11 @@ pub(super) fn inflict(state: &mut State, player: usize, slot: Slot, s: Special) 
     match s {
         Special::Poisoned => mon.poisoned = true,
         Special::Burned => mon.burned = true,
-        Special::Asleep => mon.rotation = Some(Rotation::Asleep),
-        Special::Confused => mon.rotation = Some(Rotation::Confused),
-        Special::Paralyzed => mon.rotation = Some(Rotation::Paralyzed { since_turn: turn }),
+        Special::Asleep => mon.set_rotation(Some(Rotation::Asleep)),
+        // A Pokémon that is Confused already keeps its counters.
+        Special::Confused if had => {}
+        Special::Confused => mon.set_rotation(Some(Rotation::Confused)),
+        Special::Paralyzed => mon.set_rotation(Some(Rotation::Paralyzed { since_turn: turn })),
     }
     if !had {
         let event = public_event(EventKind::Condition, player, Some(mon.top_card()), s as i16);
@@ -327,6 +329,22 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
             let f = state.effects.last().expect("an effect is running");
             if !blocked(state, f, player, slot) {
                 inflict(state, player, slot, special);
+            }
+        }
+        Op::ConditionCounters(special, n) => {
+            let f = state.effects.last().expect("an effect is running");
+            if blocked(state, f, 1 - owner, Slot::Active) {
+                return;
+            }
+            let Some(mon) = state.players[1 - owner].active.as_mut() else {
+                return;
+            };
+            match special {
+                Special::Poisoned if mon.poisoned => mon.poison_counters = n,
+                Special::Confused if mon.rotation == Some(Rotation::Confused) => {
+                    mon.confusion_counters = n
+                }
+                _ => {}
             }
         }
         Op::InflictTwo(first, second) => {
@@ -585,9 +603,9 @@ pub(super) fn apply(
                 .as_mut()
                 .expect("the Active exists");
             match i {
-                0 => mon.poisoned = false,
+                0 => mon.set_poisoned(false),
                 1 => mon.burned = false,
-                _ => mon.rotation = None,
+                _ => mon.set_rotation(None),
             }
             next_op(state);
         }

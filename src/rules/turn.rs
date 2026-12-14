@@ -180,8 +180,8 @@ pub(crate) fn evolve(state: &mut State, player: usize, slot: Slot, c: CardId, fr
 /// card already changed): its Special Conditions, and its markers. Evolving keeps a Trainer's
 /// protection (`InPlay::end_attack_effects`); devolving (`devolve`) ends every marker
 /// (`InPlay::clear_conditions`). Under Dizzying Valley (`passive::keeps_confusion`) a Confused
-/// Pokémon stays Confused. Every evolve and devolve path calls this instead of clearing the
-/// conditions itself.
+/// Pokémon stays Confused, with its Confusion damage counters. Every evolve and devolve path
+/// calls this instead of clearing the conditions itself.
 pub(crate) fn end_conditions_on_stage_change(
     state: &mut State,
     player: usize,
@@ -191,13 +191,15 @@ pub(crate) fn end_conditions_on_stage_change(
     let keeps = passive::keeps_confusion(state);
     let mon = state.players[player].slot_mut(slot).expect("in play");
     let confused = keeps && mon.rotation == Some(Rotation::Confused);
+    let counters = mon.confusion_counters;
     if devolve {
         mon.clear_conditions();
     } else {
         mon.end_attack_effects();
     }
     if confused {
-        mon.rotation = Some(Rotation::Confused);
+        mon.set_rotation(Some(Rotation::Confused));
+        mon.confusion_counters = counters;
     }
 }
 
