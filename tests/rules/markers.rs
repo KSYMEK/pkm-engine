@@ -882,3 +882,22 @@ fn no_energy_from_hand_also_stops_an_attack_that_attaches_from_the_hand() {
     game.step(&Action::Attack(0)).unwrap();
     assert!(!game.legal_actions().is_empty() && game.state.pending.len() == 1);
 }
+
+#[test]
+fn a_forever_marker_ends_when_its_pokemon_retreats() {
+    // Charmander carries a marker that lasts until it leaves the Active Spot (`u16::MAX`, Blaze
+    // Blitz's lock); it retreats, and on the Bench the marker is gone.
+    let mut marked = with_energy(charmander(), &[Fire]);
+    marked.markers.push(Marker {
+        kind: MarkerKind::CantUseAttack("Ember"),
+        turn: u16::MAX,
+    });
+    let mut s = setup(marked, InPlay::new(dragapult(), 0));
+    s.players[0].bench = vec![InPlay::new(froakie(), 0)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Retreat { to: 0 }).unwrap();
+    let me = &game.state.players[0];
+    assert_eq!(me.active.as_ref().unwrap().top_card(), froakie());
+    assert_eq!(me.bench[0].top_card(), charmander());
+    assert!(me.bench[0].markers.is_empty());
+}

@@ -8,9 +8,8 @@ use pkm_engine::cards::EnergyType::{
     Darkness, Fighting, Fire, Grass, Lightning, Metal, Psychic, Water,
 };
 use pkm_engine::cards::{CardId, EnergyType, card};
-use pkm_engine::effects::MarkerKind;
 use pkm_engine::game::Game;
-use pkm_engine::state::{Decision, EventKind, GameResult, InPlay, Marker, Slot, State};
+use pkm_engine::state::{Decision, EventKind, GameResult, InPlay, Slot, State};
 use pkm_engine::testing::{coin_seed, energy, in_main, logged, options, print};
 
 fn mon(card: CardId) -> InPlay {
@@ -930,21 +929,4 @@ fn celebration_with_two_prizes_left_wins_the_game() {
     let game = gholdengo_celebration(30, 1);
     assert_eq!(game.result(), Some(GameResult::Win(0)));
     assert_eq!(logged(&game, EventKind::Prizes).len(), 1);
-}
-
-#[test]
-fn a_forever_marker_does_not_outlive_a_knock_out() {
-    // Charmander carries a marker that lasts until it leaves the Active Spot (`u16::MAX`); Axe
-    // Blast Knocks it Out and the promoted Froakie starts clean.
-    let mut marked = mon(charmander());
-    marked.markers.push(Marker {
-        kind: MarkerKind::CantUseAttack("Ember"),
-        turn: u16::MAX,
-    });
-    let mut game = attack(duel(haxorus(), marked), 1);
-    assert_eq!(kos(&game), 1);
-    game.step(&mine(Slot::Bench(0))).unwrap();
-    let active = game.state.players[1].active.as_ref().unwrap();
-    assert_eq!(active.top_card(), froakie());
-    assert!(active.markers.is_empty());
 }
