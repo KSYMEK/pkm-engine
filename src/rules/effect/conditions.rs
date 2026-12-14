@@ -4,8 +4,8 @@ use std::iter::once;
 
 use super::targets::{has_subtype, hurt_slots, reachable_counters};
 use super::{
-    PRIZE_COUNT, candy_slots, energy, evolve, evolves_onto, fits, has_energy, passive, players,
-    recoverable, removable_cards, target_slots, zone,
+    PRIZE_COUNT, attacker_slot, candy_slots, energy, evolve, evolves_onto, fits, has_energy,
+    passive, players, recoverable, removable_cards, target_slots, zone,
 };
 use crate::cards::{CardId, EnergyType, Stage, card, provides};
 use crate::effects::{Cond, Count, Filter, Target};
@@ -246,15 +246,14 @@ pub(super) fn holds(state: &State, owner: usize, source: &Source, cond: Cond) ->
         }
         Cond::WentSecond => state.first_player != owner,
         Cond::NotMyFirstTurn => state.turn != if state.first_player == owner { 1 } else { 2 },
-        Cond::ThisWeakToOppActive => match (&me.active, &opp.active) {
-            (Some(mine), Some(theirs)) => passive::weakness(state, owner, mine, false)
-                .is_some_and(|t| passive::types(state, theirs).contains(&t)),
-            _ => false,
-        },
-        Cond::ActiveTookAtLeast(n) => me
-            .active
-            .as_ref()
-            .is_some_and(|m| m.attack_damage_turn == state.turn && m.attack_damage >= n),
+        // What the attack's hit was, recorded when it was dealt (`damage::deal_attack_damage`).
+        Cond::HitForWeakness => in_play(me).iter().any(|m| m.hit_in_active && m.hit_weak),
+        Cond::HitForAtLeast(n) => in_play(me)
+            .iter()
+            .any(|m| m.hit_in_active && m.hit_damage >= n),
+        Cond::AttackerFits(f) => attacker_slot(state, owner)
+            .and_then(|(p, s)| state.players[p].slot(s))
+            .is_some_and(|m| passive::fits_mon(state, f, m)),
         Cond::MyFirstTurn => state.turn == if state.first_player == owner { 1 } else { 2 },
         Cond::ActiveHasWorkingAbility(name) => {
             me.active

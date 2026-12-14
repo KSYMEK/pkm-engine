@@ -224,7 +224,9 @@ pub(crate) fn ability_template(key: &str, p: &[u16]) -> Option<(&'static str, Tr
             return abilities::reaction_template(&k[REACTION.len()..], p);
         }
         (k, p) if k.starts_with(REACTION_ANY) => {
-            return abilities::reaction_template(&k[REACTION_ANY.len()..], p);
+            // No "in the Active Spot": it reacts on the Bench too.
+            let found = abilities::reaction_template(&k[REACTION_ANY.len()..], p);
+            return found.map(|(test, _, ops)| (test, Trigger::OnDamaged, ops));
         }
         (k, [1, rest @ ..]) if k.starts_with(EVOLVE_ONCE) => {
             return abilities::evolve_template(&k[EVOLVE_ONCE.len()..], rest);
@@ -390,7 +392,7 @@ mod tests {
                 let what = format!("{} {}: {}", c.name, a.name, a.text);
                 match trigger {
                     // Reactions: one op each, aimed at the Attacking Pokémon.
-                    Trigger::OnDamagedActive => {
+                    Trigger::OnDamagedActive | Trigger::OnDamaged => {
                         reactions += 1;
                         assert_eq!(ops.len(), 1, "{what}");
                         let aimed = match ops[0] {

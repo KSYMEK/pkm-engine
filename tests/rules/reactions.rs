@@ -685,6 +685,21 @@ fn damage_reaction_abilities_scale_with_energy() {
     assert_eq!(counters(&game), vec![(0, Some(charmander()), 30)]);
 }
 
+#[test]
+fn pummeling_payback_answers_on_the_bench_too() {
+    // Fezandipiti ex's Cruel Arrow (100) hits their Benched Orthworm ex SCR 110 with 2 Metal
+    // Energy: 2 counters for each on Fezandipiti ex.
+    let mut s = setup(
+        with_energy(fezandipiti(), &[Water; 3]),
+        InPlay::new(charmander(), 0),
+    );
+    s.players[1].bench = vec![with_energy(print("SCR", "110"), &[Metal, Metal])];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    assert_eq!(counters(&game), vec![(0, Some(fezandipiti()), 40)]);
+}
+
 /// Team Rocket's Koffing DRI 125 (70 HP): Smog Signals.
 fn tr_koffing() -> CardId {
     print("DRI", "125")

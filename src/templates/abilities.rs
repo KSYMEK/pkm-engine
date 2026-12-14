@@ -15,7 +15,8 @@ pub(super) const ENERGIZED_TAKES_LESS: &str = "energized_pokemon_take_less_after
 /// even when it is Knocked Out).
 pub(super) const REACTION: &str = "If this Pokémon is in the Active Spot and is damaged by an attack from your opponent's Pokémon (even if this Pokémon is Knocked Out), ";
 
-/// The start of a damage-reaction text with no "in the Active Spot" (only the Active reacts anyway).
+/// The start of a damage-reaction text with no "in the Active Spot": it reacts on the Bench too
+/// (`Trigger::OnDamaged`).
 pub(super) const REACTION_ANY: &str = "If this Pokémon is damaged by an attack from your opponent's Pokémon (even if this Pokémon is Knocked Out), ";
 
 /// The rest of a reaction text: what happens to the Attacking Pokémon.

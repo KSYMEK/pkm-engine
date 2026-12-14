@@ -351,10 +351,7 @@ pub(super) fn add_all(m: &mut Table) {
         "If the Pokémon this card is attached to has Weakness to your opponent's Active Pokémon's type, is in the Active Spot, and is damaged by an attack from your opponent's Pokémon (even if this Pokémon is Knocked Out), draw 3 cards.",
         ability(
             Trigger::OnDamagedActive,
-            vec![
-                Op::StopUnless(Cond::ThisWeakToOppActive),
-                Op::Draw(Who::Me, 3),
-            ],
+            vec![Op::StopUnless(Cond::HitForWeakness), Op::Draw(Who::Me, 3)],
         ),
     );
     // Tremendous Bomb
@@ -366,8 +363,8 @@ pub(super) fn add_all(m: &mut Table) {
             Trigger::OnDamagedActive,
             vec![
                 Op::StopUnless(Cond::ActiveIs(Filter::NotSubtype("MEGA"))),
-                Op::StopUnless(Cond::ActiveTookAtLeast(240)),
-                Op::StopUnless(Cond::OppActiveFits(Filter::AllOf(&[
+                Op::StopUnless(Cond::HitForAtLeast(240)),
+                Op::StopUnless(Cond::AttackerFits(Filter::AllOf(&[
                     Filter::HasSubtype("MEGA"),
                     Filter::PokemonEx,
                 ]))),

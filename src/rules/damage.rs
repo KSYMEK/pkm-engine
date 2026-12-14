@@ -123,6 +123,12 @@ pub(crate) fn deal_attack_damage(
         d = 0;
     }
     let (d, brace) = passive::survives(state, rng, opp, slot, d);
+    // The damage reactions read the hit as it is now, even once the attacker has moved.
+    let weak = state.players[owner].active.as_ref().is_some_and(|a| {
+        let mon = state.players[opp].slot(slot).expect("target is in play");
+        passive::weakness(state, opp, mon, true)
+            .is_some_and(|w| passive::types(state, a).contains(&w))
+    });
     let target = state.players[opp]
         .slot_mut(slot)
         .expect("target is in play");
@@ -131,6 +137,8 @@ pub(crate) fn deal_attack_damage(
     if d > 0 {
         target.hit_by_attack = true;
         target.hit_in_active |= slot == Slot::Active;
+        target.hit_weak |= weak;
+        target.hit_damage += d;
         if target.attack_damage_turn != turn {
             target.attack_damage_turn = turn;
             target.attack_damage = 0;
@@ -138,10 +146,8 @@ pub(crate) fn deal_attack_damage(
         target.attack_damage += d;
         let event = public_event(EventKind::Damage, opp, Some(hit), d as i16);
         push_event(state, event);
-        // The Active reacts, even if it is Knocked Out afterwards.
-        if slot == Slot::Active {
-            react(state, opp, d);
-        }
+        // It reacts, even if it is Knocked Out afterwards.
+        react(state, opp, slot, d);
     }
     // The Berries and the Survival Brace that worked.
     for t in used.into_iter().chain(brace) {
@@ -150,40 +156,49 @@ pub(crate) fn deal_attack_damage(
     d
 }
 
-/// Queues the damage reactions of `player`'s Active, hit by an attack: its Tools, then its
-/// Special Energy, each in the order attached, then its Abilities by number. They run after the
+/// Queues the damage reactions of `player`'s Pokémon at `slot`, hit by an attack. On the Active:
+/// its Tools, then its Special Energy, each in the order attached, then its Abilities by number,
+/// then its `Retaliate` markers; on the Bench only its `OnDamaged` Abilities. They run after the
 /// attack, before Knock Outs, each against the Attacking Pokémon (`effect::attacker_slot`). An
-/// Ability reacts only while it works. Its `Retaliate` markers queue last (`damage` is what the hit
-/// did, for `RetaliateEqual`).
+/// Ability reacts only while it works (`damage` is what the hit did, for `RetaliateEqual`).
 /// ponytail: queued per damage instance, so an attack hitting the Active twice reacts twice; no
 /// current card does that.
-pub(crate) fn react(state: &mut State, player: usize, damage: u16) {
-    let Some(mon) = state.players[player].active.as_ref() else {
+pub(crate) fn react(state: &mut State, player: usize, slot: Slot, damage: u16) {
+    let Some(mon) = state.players[player].slot(slot) else {
         return;
     };
+    let active = slot == Slot::Active;
     let reacts = |c| rule_effect(c).is_some_and(|e| e.trigger == Trigger::OnDamagedActive);
     // Jamming Tower: a Tool does not react (the Special Energy still does).
-    let tools = if passive::tools_work(state) {
+    let tools = if active && passive::tools_work(state) {
         &mon.tools[..]
     } else {
         &[]
     };
-    for c in tools.iter().chain(&mon.energy) {
+    let energy = if active { &mon.energy[..] } else { &[] };
+    for c in tools.iter().chain(energy) {
         if reacts(*c) {
             state.queued.push((player, Source::Trainer(*c)));
         }
     }
     let top = mon.top();
-    if !top.abilities.is_empty() && passive::abilities_on(state, player, Slot::Active) {
+    if !top.abilities.is_empty() && passive::abilities_on(state, player, slot) {
         let card = mon.top_card();
         for index in 0..top.abilities.len() as u8 {
-            if ability_trigger(card, index) == Some(Trigger::OnDamagedActive) {
-                let slot = Slot::Active;
+            let fits = match ability_trigger(card, index) {
+                Some(Trigger::OnDamaged) => true,
+                Some(Trigger::OnDamagedActive) => active,
+                _ => false,
+            };
+            if fits {
                 state
                     .queued
                     .push((player, Source::Ability { slot, card, index }));
             }
         }
+    }
+    if !active {
+        return;
     }
     // "Put N damage counters on the Attacking Pokémon" markers react after the attack too
     // (even if this Pokémon is Knocked Out).

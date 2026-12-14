@@ -228,7 +228,11 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   `Target::Attacker` in the program. A reaction program has no `Require` (guard test).
   `MarkerKind::RetaliateEqual` (Zamazenta's Strong Bash: counters equal to the damage done) and
   `Passive::NamedActiveRetaliate` (Wishiwashi, per holder) are queued in `damage::react` as well; the
-  counters go through `effect::counters_blocked`.
+  counters go through `effect::counters_blocked`. A reaction with no "in the Active Spot" in its text
+  (`Trigger::OnDamaged`, Orthworm ex's Pummeling Payback) reacts on the Bench too. What the hit was is
+  recorded when it is dealt (`InPlay::hit_weak`, `hit_damage`, `hit_in_active`): Adversity Policy and
+  Tremendous Bomb read the attack as it was, also after the Attacking Pokémon switched out
+  (https://compendium.pokegym.net/ruling/2358/); "for each Energy attached" counts when it resolves.
 - **Markers.** `DealsMore`, `AttackDealsMore` (damage step 2, all "more" before `DealsLess`), `TakesMore`
   (step 4, first, only when d > 0, skipped by `Ignore::DefenderEffects`), `PreventDamageUpTo` (Harden:
   the threshold is compared to the damage after attacker effects + Weakness + Resistance, AFTER every

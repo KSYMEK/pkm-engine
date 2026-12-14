@@ -1423,6 +1423,34 @@ fn adversity_policy_draws_three_when_the_active_is_hit_for_weakness() {
 }
 
 #[test]
+fn adversity_policy_reads_the_attacker_as_it_was_when_it_hit() {
+    // Skuntank CRI 54's Smash Turn (100, x2 for Weakness) hits their Latias TEF 67 (weak to
+    // Darkness), then Skuntank switches with my Benched Charmander: they still draw 3.
+    // https://compendium.pokegym.net/ruling/2358/
+    let skuntank = with_energy(print("CRI", "54"), &[Darkness, Darkness, Water]);
+    let latias = holding(InPlay::new(print("TEF", "67"), 0), adversity_policy());
+    let mut s = board(skuntank, latias);
+    s.players[0].bench = vec![InPlay::new(charmander(), 0)];
+    let mut game = attack_with(s, 1);
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    let drew = logged(&game, EventKind::Draw);
+    assert!(drew.iter().any(|d| d.0 == 1 && d.2 == 3), "{drew:?}");
+}
+
+#[test]
+fn tremendous_bomb_answers_the_attacking_pokemon_after_it_switched_out() {
+    // Mega Zeraora ex PBL 27's Zepto Turn (150, x2 for Froakie's Weakness) then switches with my
+    // Benched Charmander: the 12 counters go on Mega Zeraora ex on the Bench.
+    let zeraora = with_energy(print("PBL", "27"), &[Lightning; 3]);
+    let mut s = board(zeraora, froakie_with(tremendous_bomb()));
+    s.players[0].bench = vec![InPlay::new(charmander(), 0)];
+    let mut game = attack_with(s, 1);
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert_eq!(game.state.players[0].bench[0].damage, 120);
+    assert!(game.state.players[1].discard.contains(&tremendous_bomb()));
+}
+
+#[test]
 fn tremendous_bomb_puts_12_counters_on_a_mega_ex_that_hit_for_240() {
     let lucario = || with_energy(mega_lucario(), &[Fighting, Fighting]);
     let hit = |holder: InPlay, stadium: Option<CardId>| {

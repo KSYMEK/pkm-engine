@@ -486,12 +486,13 @@ pub enum Cond {
     StadiumNamed(&'static str),
     /// The effect's Pokémon has this Special Condition (`None`: any of the five).
     ThisAffected(Option<Special>),
-    /// The owner's Active Pokémon has a Weakness (`passive::weakness`) to the type of the
-    /// opponent's Active Pokémon (Adversity Policy).
-    ThisWeakToOppActive,
-    /// The owner's Active Pokémon took at least this much damage from the opponent's attacks
-    /// this turn (`InPlay::attack_damage`; Tremendous Bomb).
-    ActiveTookAtLeast(u16),
+    /// The owner's Pokémon that the attack damaged in the Active Spot had, then, a Weakness
+    /// (`passive::weakness`, its effects included) to the Attacking Pokémon's type
+    /// (`InPlay::hit_weak`; Adversity Policy). The Attacking Pokémon may have moved since.
+    HitForWeakness,
+    /// The owner's Pokémon that the attack damaged in the Active Spot took at least this much
+    /// damage from that one attack (`InPlay::hit_damage`; Tremendous Bomb).
+    HitForAtLeast(u16),
     /// A card in the owner's hand evolves from the Pokémon of the effect (Phantump).
     HandEvolvesThis,
     /// Every condition holds.
@@ -542,6 +543,9 @@ pub enum Cond {
     /// A Pokémon of the target can get damage counters from this effect (none shielded or under
     /// Battle Cage; `targets::reachable_counters`). Re-Brew stops on it: no counter, no shuffle.
     CountersReach(Target),
+    /// The Attacking Pokémon (`effect::attacker_slot`: also after it moved to the Bench) passes
+    /// the filter (Tremendous Bomb).
+    AttackerFits(Filter),
 }
 
 /// Where found cards go. `Held` keeps them in the effect frame for a later operation.
@@ -2014,6 +2018,9 @@ pub enum Trigger {
     /// true }`, where the program's leading `MayFor` asks its owner (the offer skips it; Flygon's
     /// Sandy Flapping).
     OnEvolveOrKnockedOut,
+    /// Ability: like `OnDamagedActive`, but in any slot, the Bench too ("If this Pokémon is
+    /// damaged by an attack", with no "in the Active Spot"; Orthworm ex's Pummeling Payback).
+    OnDamaged,
 }
 
 /// Which Knocked Out Pokémon an `OnKnockedOutCards` reaction takes cards from.
@@ -2890,6 +2897,7 @@ mod tests {
                 e.trigger,
                 Trigger::Attack
                     | Trigger::OnDamagedActive
+                    | Trigger::OnDamaged
                     | Trigger::OnKnockedOut { .. }
                     | Trigger::OnKnockedOutCards(_)
                     | Trigger::OnEvolveOrKnockedOut

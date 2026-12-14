@@ -463,6 +463,8 @@ pub(crate) fn resolve_knockouts(state: &mut State) {
         for mon in player.active.iter_mut().chain(&mut player.bench) {
             mon.hit_by_attack = false;
             mon.hit_in_active = false;
+            mon.hit_weak = false;
+            mon.hit_damage = 0;
         }
     }
 

@@ -52,6 +52,12 @@ pub struct InPlay {
     /// the Active Spot" read it, also when an effect moved it to the Bench before the Knock Out
     /// (Push Down). Cleared with `hit_by_attack`. Not observed.
     pub hit_in_active: bool,
+    /// That damage came from a Pokémon of a type it was weak to then (its Weakness effects
+    /// included; Adversity Policy). Cleared with `hit_by_attack`. Not observed.
+    pub hit_weak: bool,
+    /// The damage the attack being resolved dealt it (Tremendous Bomb). Cleared with
+    /// `hit_by_attack`. Not observed.
+    pub hit_damage: u16,
     /// The turn this Pokémon last attacked (`begin_attack`, after the flips); 0 = never. It
     /// finds the Attacking Pokémon even after it switched to the Bench.
     pub attacked_turn: u16,
@@ -103,6 +109,8 @@ impl InPlay {
             confusion_counters: 0,
             hit_by_attack: false,
             hit_in_active: false,
+            hit_weak: false,
+            hit_damage: 0,
             attacked_turn: 0,
             to_active_turn: 0,
             attack_damage_turn: 0,
