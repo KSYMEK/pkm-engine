@@ -3134,7 +3134,9 @@ fn divers_catch_may_put_basic_water_into_the_hand() {
     // Huntail itself is a Water Pokémon (40 HP left): its own Water.
     let mut s = state(huntail(), vec![water()]);
     s.players[1].active.as_mut().unwrap().damage = 70;
-    s.players[1].bench = vec![InPlay::new(huntail(), 0)];
+    // Another Huntail on the Bench would keep Diver's Catch working: take it away, so only the
+    // Knocked Out Huntail's own Ability can be the one asking.
+    s.players[1].bench = vec![InPlay::new(froakie(), 0)];
     let mut game = Game::from_state(s, 1);
     game.step(&jet).unwrap();
     game.step(&Action::Yes).unwrap();

@@ -493,17 +493,22 @@ fn knocked_out_cards_go_to_each_reaction_in_turn() {
     abomasnow.damage = 80;
     let mut s = setup(with_energy(dragapult(), &[Water]), abomasnow);
     s.players[1].bench = vec![mon(huntail), mon(froakie())];
+    let before = [sorted(s.cards_of(0)), sorted(s.cards_of(1))];
     let mut game = attack(s, 0);
+    assert_eq!(all_cards(&game), before);
     // Heavy Baton first: a Water and the Grass to the Froakie.
     assert_eq!(options(&game), (sorted(vec![water(), grass]), true));
     for c in [water(), grass] {
         game.step(&Action::ChooseCard(c)).unwrap();
         game.step(&mine(Slot::Bench(1))).unwrap();
+        assert_eq!(all_cards(&game), before);
     }
     game.step(&Action::Done).unwrap();
     // Then Diver's Catch takes the 2 Water left into the hand.
     assert_eq!(game.legal_actions(), vec![Action::Yes, Action::Done]);
+    assert_eq!(all_cards(&game), before);
     game.step(&Action::Yes).unwrap();
+    assert_eq!(all_cards(&game), before);
     assert!(promotes_next(&game));
     let them = &game.state.players[1];
     assert_eq!(them.bench[1].energy, vec![water(), grass]);
@@ -540,4 +545,108 @@ fn knocked_out_cards_go_to_each_reaction_in_turn() {
     assert!(game.state.effects.is_empty());
     let all = vec![print("TWM", "136"), water(), grass, heavy_baton];
     assert_eq!(sorted(game.state.players[1].discard.clone()), sorted(all));
+}
+
+/// Cards of both players, sorted: they must be the same after every step.
+fn all_cards(game: &Game) -> [Vec<CardId>; 2] {
+    [
+        sorted(game.state.cards_of(0)),
+        sorted(game.state.cards_of(1)),
+    ]
+}
+
+#[test]
+fn on_knocked_out_reaction_comes_before_its_owner_promotes_when_a_card_reaction_is_there() {
+    // Articuno 30C 18 Knocks Out their Water Active (Diver's Catch, Huntail benched) and a
+    // Benched Gengar ex 30C 90 (Fainting Spell); Togekiss (Wonder Kiss) is on our Bench.
+    let (articuno, gengar_card, togekiss) =
+        (print("30C", "18"), print("30C", "90"), print("SSP", "72"));
+    let setup_board = || {
+        let mut s = setup(
+            with_energy(articuno, &[Water; 3]),
+            with_energy(froakie(), &[Water]),
+        );
+        s.players[0].bench = vec![mon(togekiss)];
+        s.players[1].active.as_mut().unwrap().damage = 30;
+        let mut gengar = mon(gengar_card);
+        gengar.damage = 250;
+        s.players[1].bench = vec![gengar, mon(print("DRI", "55"))];
+        s
+    };
+    for seed in 1..40 {
+        let mut game = Game::from_state(setup_board(), seed);
+        let before = all_cards(&game);
+        game.step(&Action::Attack(0)).unwrap();
+        assert_eq!(all_cards(&game), before);
+        // Diver's Catch is asked first; decline it.
+        game.step(&Action::Done).unwrap();
+        assert_eq!(all_cards(&game), before);
+        // Fainting Spell's coin (player 1) comes before Wonder Kiss's (player 0).
+        let coins: Vec<usize> = logged(&game, EventKind::CoinFlip)
+            .iter()
+            .map(|c| c.0 as usize)
+            .collect();
+        assert_eq!(coins, vec![1, 0], "seed {seed}");
+    }
+}
+
+#[test]
+fn a_nested_attack_knock_out_feeds_heavy_baton_then_divers_catch() {
+    // Persian ex's Haughty Order uses Snorlax's Heavy Impact (160) from their top 10 cards on
+    // their Abomasnow (Retreat Cost 4) holding Heavy Baton, 3 Water and a Grass; Huntail and a
+    // Froakie wait on their Bench.
+    let (persian, snorlax) = (print("DRI", "150"), print("TWM", "136"));
+    let (baton, huntail) = (print("TEF", "151"), print("DRI", "55"));
+    let grass = energy(Grass);
+    let board = || {
+        let mut ab = with_energy(print("DRI", "60"), &[Water, Water, Water, Grass]);
+        ab.tool = Some(baton);
+        let mut s = setup(with_energy(persian, &[Water; 2]), ab);
+        s.players[1].bench = vec![mon(huntail), mon(froakie())];
+        s.players[1].deck.push(snorlax);
+        s
+    };
+    let s = board();
+    let deck = s.players[1].deck.len();
+    let before = [sorted(s.cards_of(0)), sorted(s.cards_of(1))];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&Action::ChooseCard(snorlax)).unwrap();
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(all_cards(&game), before);
+    // The revealed cards are back in the deck before Heavy Baton asks.
+    assert_eq!(game.state.players[1].deck.len(), deck);
+    for a in [
+        Action::ChooseCard(water()),
+        mine(Slot::Bench(1)),
+        Action::ChooseCard(grass),
+        mine(Slot::Bench(1)),
+        Action::Done,
+        Action::Yes,
+    ] {
+        game.step(&a).unwrap();
+        assert_eq!(all_cards(&game), before, "after {a:?}");
+    }
+    assert!(promotes_next(&game));
+    game.step(&mine(Slot::Bench(1))).unwrap();
+    assert_eq!(all_cards(&game), before);
+    assert_eq!(game.state.players[1].hand, vec![water(); 3]); // 2 Water and their draw
+    assert_eq!(game.state.turn, 4);
+
+    // The same Knock Out takes the last Prize card: the kept cards go to the discard pile.
+    let mut s = board();
+    s.players[0].prizes.truncate(1);
+    let before = [sorted(s.cards_of(0)), sorted(s.cards_of(1))];
+    let mut game = Game::from_state(s, 1);
+    for a in [
+        Action::Attack(0),
+        Action::ChooseCard(snorlax),
+        Action::Attack(1),
+    ] {
+        game.step(&a).unwrap();
+    }
+    assert_eq!(game.result(), Some(GameResult::Win(0)));
+    assert!(game.state.effects.is_empty());
+    assert_eq!(all_cards(&game), before);
+    assert!(game.state.players[1].discard.contains(&baton));
 }

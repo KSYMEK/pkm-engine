@@ -295,7 +295,10 @@ pub(super) fn count(state: &State, owner: usize, source: &Source, c: Count) -> u
         Count::OtherCopiesInDiscard => match source {
             Source::Trainer(c) => {
                 let copies = state.players[owner].discard.iter();
-                copies.filter(|&&d| card(d).name == card(*c).name).count() - 1
+                copies
+                    .filter(|&&d| card(d).name == card(*c).name)
+                    .count()
+                    .saturating_sub(1)
             }
             _ => 0,
         },

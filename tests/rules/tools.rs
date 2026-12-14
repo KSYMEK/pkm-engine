@@ -11,7 +11,7 @@ use pkm_engine::effects::{MarkerKind, PromptKind};
 use pkm_engine::game::Game;
 use pkm_engine::max_hp;
 use pkm_engine::observe::effect_prompt;
-use pkm_engine::state::{Decision, EventKind, InPlay, Marker, Slot, State};
+use pkm_engine::state::{Decision, EventKind, GameResult, InPlay, Marker, Slot, State};
 use pkm_engine::testing::{energy, in_main, logged, print};
 
 fn cape() -> CardId {
@@ -1537,6 +1537,12 @@ fn heavy_baton_moves_up_to_three_basic_energy_to_the_bench() {
     let mut s = state(snorlax(), Slot::Active, None);
     s.players[1].bench.push(InPlay::new(latias(), 0));
     nothing(s);
+    // with no Benched Pokémon: the Knock Out ends the game, the Energy is discarded.
+    let mut s = state(snorlax(), Slot::Active, None);
+    s.players[1].bench.clear();
+    let game = attack_with(s, 0);
+    assert_eq!(game.result(), Some(GameResult::Win(0)));
+    assert_eq!(game.state.players[1].discard.len(), 7);
     // On the Bench (Fezandipiti ex's Cruel Arrow, 100 to it): nothing, no promotion.
     let mut s = state(snorlax(), Slot::Bench(2), None);
     s.players[0].active = Some(with_energy(fezandipiti(), &[Water; 3]));

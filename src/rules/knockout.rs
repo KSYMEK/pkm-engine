@@ -5,7 +5,9 @@ use std::mem;
 use rand_chacha::ChaCha8Rng;
 
 use super::checkup::flip_coin;
-use super::effect::{ability_trigger, attacker_slot, push_frame, takes_ko_cards};
+use super::effect::{
+    ability_trigger, attacker_slot, close_frames, discard_cards, push_frame, takes_ko_cards,
+};
 use super::passive::{self, knocked_out};
 use super::turn::after_swap;
 use crate::actions::{Action, Side};
@@ -253,11 +255,7 @@ pub(crate) fn coin_prizes(state: &mut State, rng: &mut ChaCha8Rng) {
             if state.players[taker].prizes.is_empty() {
                 state.result = Some(GameResult::Win(taker));
                 // A reaction to a Knocked Out Pokémon's cards may hold them.
-                for f in mem::take(&mut state.effects) {
-                    to_discard(state, f.held_owner, f.held);
-                }
-                state.pending.clear();
-                state.queued.clear();
+                close_frames(state);
             }
         }
     }
@@ -306,18 +304,10 @@ fn discard_knocked_out(
         if keep.contains(&slot) {
             kept.push((slot, all));
         } else {
-            to_discard(state, player, all);
+            discard_cards(state, player, all);
         }
     }
     kept
-}
-
-/// Cards of `player` out of every zone go to their discard pile, a public Discard each.
-fn to_discard(state: &mut State, player: usize, cards: Vec<CardId>) {
-    state.players[player].discard.extend(&cards);
-    for c in cards {
-        push_event(state, public_event(EventKind::Discard, player, Some(c), 0));
-    }
 }
 
 /// The one path for taking a Prize card: the last one goes into the hand (no event).
@@ -401,7 +391,7 @@ pub(crate) fn resolve_knockouts(state: &mut State) {
     if state.is_over() {
         // No reaction runs: the cards kept for them go to the discard pile.
         for (owner, _, cards) in piles {
-            to_discard(state, owner, cards);
+            discard_cards(state, owner, cards);
         }
         state.pending.clear();
         return;
@@ -420,8 +410,11 @@ pub(crate) fn resolve_knockouts(state: &mut State) {
             let pile = if below == Some((owner, slot)) {
                 mem::take(&mut state.effects[n - 2].held)
             } else {
-                let i = piles.iter().position(|p| (p.0, p.1) == (owner, slot));
-                piles.remove(i.expect("kept for its reactions")).2
+                // A Pokémon that stopped being Knocked Out has no pile: nothing to hold.
+                match piles.iter().position(|p| (p.0, p.1) == (owner, slot)) {
+                    Some(i) => piles.remove(i).2,
+                    None => Vec::new(),
+                }
             };
             state.effects[n - 1].held = pile;
         }

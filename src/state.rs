@@ -566,11 +566,13 @@ pub struct State {
     pub queued: Vec<(usize, Source)>,
     /// By player: a Wonder Kiss coin for a Knocked Out Active Pokémon is still to be flipped
     /// (`knockout::coin_prizes`); never seen between two decisions. Ruling: `resolve_knockouts`
-    /// pushes the reaction frames and the promotion, `effect::run` stops on the pending promotion,
-    /// and the coin is flipped at the top of the advance loop, i.e. before the promotion and
-    /// before any `OnKnockedOut` reaction frame (Maractus, Pecharunt): the attacking player's
-    /// Prize cards and coin come first. An `OnKnockedOutCards` frame comes before its owner's
-    /// promotion, so `run` stops on its first choice instead; a win then discards what it holds.
+    /// pushes the reaction frames and the promotions, and the coin is flipped at the top of the
+    /// advance loop. Without a card reaction (`OnKnockedOutCards`) of the same owner, `run` stops
+    /// on the pending promotion: the coin comes before the promotion and before that owner's
+    /// `OnKnockedOut` frames (Maractus, Pecharunt). A player with a card reaction promotes after
+    /// all their reactions, `OnKnockedOut` ones included; those frames start at once, so their
+    /// own leading coin (Fainting Spell) can come before this coin, and on heads the attacker
+    /// then promotes before that owner. A win discards what the card frames hold.
     // ponytail: a bool, so two Active Knock Outs before one flip would collapse into one coin;
     // impossible with the current cards, make it a count if one can happen.
     pub coin_prizes: [bool; 2],

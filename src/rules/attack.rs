@@ -189,7 +189,7 @@ pub(super) fn begin_attack(state: &mut State, rng: &mut ChaCha8Rng, text_card: C
     let attacker = state.players[cur].active.as_ref().expect("attacker exists");
     let coin = has(attacker, state.turn, MarkerKind::AttackFlip);
     let confused = attacker.rotation == Some(Rotation::Confused);
-    let counters = attacker.confusion_counters as u16;
+    let counters = u16::from(attacker.confusion_counters);
     // Tails ends the attack before `attacked_turn` is set, so Festival Lead gives no second.
     if coin && !flip_coin(state, rng, cur) {
         // Tails: the attack doesn't happen.

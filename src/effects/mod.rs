@@ -1532,8 +1532,9 @@ pub enum Trigger {
     /// (Powerglass; `effect::end_of_turn_tool`).
     EndOfTurnActive,
     /// Ability, or a working Tool: the owner's Pokémon with it, Knocked Out by damage from an attack
-    /// of the opponent's Pokémon, runs the program afterwards, with `active_only` only from the
-    /// Active Spot (Maractus, Pecharunt, Amulet of Hope; `knockout::resolve_knockouts`). The frame is
+    /// of the opponent's Pokémon, runs the program afterwards (after its owner promotes, unless
+    /// that owner also has an `OnKnockedOutCards` reaction: then before the promotion), with
+    /// `active_only` only from the Active Spot (Maractus, Pecharunt, Amulet of Hope; `knockout::resolve_knockouts`). The frame is
     /// the owner's; `Target::Attacker` is the attacking Pokémon.
     OnKnockedOut {
         active_only: bool,

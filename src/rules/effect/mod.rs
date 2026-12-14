@@ -725,6 +725,13 @@ fn discard_card(state: &mut State, player: usize, c: CardId) {
     push_event(state, public_event(EventKind::Discard, player, Some(c), 0));
 }
 
+/// Cards of `player` out of every zone go to their discard pile, a public Discard each.
+pub(crate) fn discard_cards(state: &mut State, player: usize, cards: Vec<CardId>) {
+    for c in cards {
+        discard_card(state, player, c);
+    }
+}
+
 fn shuffle_deck(state: &mut State, rng: &mut ChaCha8Rng, player: usize) {
     shuffle(rng, &mut state.players[player].deck);
     state.players[player].forget_top();
@@ -984,7 +991,8 @@ fn finish(state: &mut State) {
     let mut f = state.effects.pop().expect("an effect is running");
     if takes_ko_cards(&f) {
         // The Knocked Out Pokémon's cards it left go to the next reaction to them (pushed just
-        // below, not started, holding nothing), else to the discard pile.
+        // below, not started, holding nothing), else to the discard pile. This matches how
+        // `knockout::resolve_knockouts` stacks those frames (same owner, only the top one holds).
         let held = mem::take(&mut f.held);
         match state.effects.last_mut() {
             Some(next)
@@ -995,11 +1003,7 @@ fn finish(state: &mut State) {
             {
                 next.held = held;
             }
-            _ => {
-                for c in held {
-                    discard_card(state, f.held_owner, c);
-                }
-            }
+            _ => discard_cards(state, f.held_owner, held),
         }
     }
     assert!(f.held.is_empty(), "an effect ended while holding cards");
@@ -1200,9 +1204,7 @@ pub(crate) fn can_use_trainer(state: &State, owner: usize, c: CardId) -> bool {
 /// owners' discard piles.
 pub(crate) fn close_frames(state: &mut State) {
     for f in mem::take(&mut state.effects) {
-        for c in f.held {
-            discard_card(state, f.held_owner, c);
-        }
+        discard_cards(state, f.held_owner, f.held);
     }
     state.pending.clear();
     state.queued.clear();

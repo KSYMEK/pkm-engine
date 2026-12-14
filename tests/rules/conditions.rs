@@ -477,6 +477,12 @@ fn confusion_counters_replace_the_thirty_damage_of_a_tails() {
         assert_eq!(mine_active(&game).damage, hurt);
         assert_eq!(their(&game).damage, 0);
     }
+    // Confused again (a plain Confusion on a Confused Pokémon) keeps the stored counters.
+    let mut dizzy = kangaskhan();
+    dizzy.set_rotation(Some(Rotation::Confused));
+    dizzy.confusion_counters = 8;
+    dizzy.set_rotation(Some(Rotation::Confused));
+    assert_eq!(dizzy.confusion_counters, 8);
     // Asleep replaces Confused: the counters go with it, and the next Confusion is plain.
     let mut dizzy = kangaskhan();
     dizzy.rotation = Some(Rotation::Confused);
