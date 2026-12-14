@@ -332,8 +332,11 @@ fn hassel_takes_three_of_top_eight() {
     s.ko_last_turn[0] = true;
     let mut game = Game::from_state(s, 1);
     game.step(&Action::PlayTrainer(hassel())).unwrap();
+    // A Supporter's "up to 3" of any cards takes at least 1 (rulebook update of February 2026).
+    assert_eq!(trainer_options(&game), (vec![froakie()], false));
+    game.step(&Action::ChooseCard(froakie())).unwrap();
     assert_eq!(trainer_options(&game), (vec![froakie()], true));
-    for _ in 0..3 {
+    for _ in 0..2 {
         game.step(&Action::ChooseCard(froakie())).unwrap();
     }
     assert!(in_main(&game));

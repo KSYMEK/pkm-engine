@@ -576,13 +576,14 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   (Supernatural Shapeshifter), may choose 0 to X; a Trainer, a Tool or an Ability chooses 1 to X while there is at
   least 1 to choose (Gwynn, Perrin, Eri, Tool Scrapper, N's Plan, Heavy Baton, Photon Cord). A search of the deck
   or the discard pile for any card (no kind named) takes at least 1, or exactly N ("search your deck for 2 cards",
-  or as many as there are) without "up to"; a deck search for a named kind may find nothing (`Done` always). "Any
-  amount" / "any number" may be 0 (`max: u8::MAX`). Programs write the printed floor (`min`: "up to" is 0, "a" or
-  "N" is that number) and `effect::floor` raises it: the one place for this rule. Text without "up to" or "may"
-  takes as many as it can (`search_all`; "to each of your Benched Pokémon" is `AttachToEach` with `min` =
-  `targets`: Mud Stock). "Choose 1 or both" (`Op::ChooseOneOrBoth`: Great Haul Net, Pyro Dance, Buddy Boost) never
-  chooses neither. A "shuffle into your deck" that took no card does not shuffle the deck
-  (`StopUnless(Cond::HoldsCards)` before `HeldIntoDeck`).
+  or as many as there are) without "up to"; a deck search for a named kind may find nothing (`Done` always);
+  `effect::search_floor`. Cards looked at ("put up to 3 of them": Hassel) have the floor of the source for any
+  card, and `Done` always for a named kind. "Any amount" / "any number" may be 0 (`max: u8::MAX`). Programs write
+  the printed floor (`min`: "up to" is 0, "a" or "N" is that number) and `effect::floor` raises it: the one place
+  for this rule. Text without "up to" or "may" takes as many as it can (`search_all`; "to each of your Benched
+  Pokémon" is `AttachToEach` with `min` = `targets`: Mud Stock). "Choose 1 or both" (`Op::ChooseOneOrBoth`: Great
+  Haul Net, Pyro Dance, Buddy Boost) never chooses neither. A "shuffle into your deck" that took no card does not
+  shuffle the deck (`StopUnless(Cond::HoldsCards)` before `HeldIntoDeck`).
 - "Discard / move / shuffle N Energy" with a fixed N, or one per heads, is paid like a Retreat Cost (Rulings
   Compendium #652, #1673, #2340): each card counts its units (`energy::card_units`), one Team Rocket's Energy pays 2
   of the N and the effect ends there; a one-unit card first leaves room for one more card, which may overpay.

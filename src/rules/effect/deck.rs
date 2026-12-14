@@ -7,8 +7,8 @@ use rand_chacha::ChaCha8Rng;
 
 use super::{
     EffectFrame, choose, choose_or_done, discard_card, distinct, fits, floor, frame, next_op,
-    passive, provides, public_event, push_event, put_on_bench, recoverable, reveals, shuffle,
-    shuffle_deck, take, this_slot, top_cards, zone,
+    passive, provides, public_event, push_event, put_on_bench, recoverable, reveals, search_floor,
+    shuffle, shuffle_deck, take, this_slot, top_cards, zone,
 };
 use crate::actions::Action;
 use crate::cards::{CardId, card};
@@ -64,7 +64,13 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
                 return Vec::new();
             }
             let found = distinct(&f.held, |c| fits(filter, c) && may_put(f, dest, c));
-            choose_or_done(found, !f.held.is_empty())
+            // The cards looked at are hidden: a named kind may be "not found" (`Done`). Any card
+            // has the floor of its source (`floor`: Hassel takes at least 1).
+            if filter == Filter::Any {
+                choose(found, f.count >= floor(f, 0, max))
+            } else {
+                choose_or_done(found, !f.held.is_empty())
+            }
         }
         Op::Search {
             zone: z,
@@ -86,19 +92,13 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
                     && may_put(f, dest, c)
             });
             // A deck search for a named kind may fail (hidden zone). With no "up to" every card it
-            // can take is taken. Any other "up to" has the floor of its source (`floor`), and at
-            // least 1 when it names no kind of card (rulebook update of February 2026).
+            // can take is taken. Any other "up to" has `search_floor`.
             if z == Zone::Deck && up_to && filter != Filter::Any {
                 choose_or_done(found, !me.deck.is_empty())
             } else if !up_to {
                 choose(found, false)
             } else {
-                let least = if filter == Filter::Any {
-                    1
-                } else {
-                    floor(f, 0, max)
-                };
-                choose(found, f.count >= least)
+                choose(found, f.count >= search_floor(f, filter, max))
             }
         }
         // A Pokémon named like one of the opponent's in play; the deck is hidden, so `Done` stays.

@@ -482,6 +482,17 @@ fn floor(f: &EffectFrame, min: u8, max: u8) -> u8 {
     }
 }
 
+/// The floor of an "up to" search of the deck or the discard pile: at least 1 when it names no
+/// kind of card, from every source (rulebook update of February 2026); a named kind has the floor
+/// of its source (`floor`).
+fn search_floor(f: &EffectFrame, filter: Filter, max: u8) -> u8 {
+    if filter == Filter::Any && max != u8::MAX {
+        1
+    } else {
+        floor(f, 0, max)
+    }
+}
+
 /// Like `choose` with `Done`, for a hidden zone: a search that may fail still opens its decision
 /// with only `Done` when nothing matches, so the open decision tells observers nothing about it.
 fn choose_or_done(cards: Vec<CardId>, hidden_cards: bool) -> Vec<Action> {

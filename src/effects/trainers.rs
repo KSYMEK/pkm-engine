@@ -2036,7 +2036,7 @@ pub(super) fn add_all(m: &mut Table) {
             Op::LookTop(5),
             Op::HeldSearch {
                 filter: Filter::Any,
-                max: 5,
+                max: u8::MAX,
                 dest: Dest::Discard,
             },
             Op::HeldBackInOrder(Who::Me),

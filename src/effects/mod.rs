@@ -611,7 +611,8 @@ pub enum Op {
     /// (a private Reveal each).
     LookTop(u8),
     /// Choice: up to `max` held cards passing the filter go to `dest` (`Hand`, `AttachThis`); `Done`
-    /// ends early. A public Reveal when the text says "reveal".
+    /// ends early, for any card (`Filter::Any`) once the floor of the source is taken (`floor`:
+    /// Hassel takes at least 1). A public Reveal when the text says "reveal".
     HeldSearch {
         filter: Filter,
         max: u8,
