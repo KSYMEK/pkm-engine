@@ -36,7 +36,7 @@ or with the texts of the deck you want to support.
   engine hook, `special_energy(provides, trigger, ops)`, `stadium_action(..)` (a Stadium with a once-per-turn action, `UseStadium`), and
   passive Abilities/Tools/Energy via `Trigger::Passive(..)` with the hook in `src/rules/passive.rs`.
 - An attack program is: pre-damage ops (bonus ops `BonusDamage`, `FlipUntilTailsBonus`,
-  `Times`, `BonusPer`, `MayDiscardEnergyFromMine`, `MayDiscardEnergyForBonus`, `AddDamage`; also `FlipOrStop`, `Gust`), then
+  `Times`, `BonusPer`, `MayDiscardEnergyFromMine`, `MayDiscardEnergyForBonus`, `MayDiscardEnergyThis`, `DiscardTopTimes`, `AddDamage`; also `FlipOrStop`, `Gust`), then
   exactly ONE `Op::AttackDamage`, then the rest (no bonus op). The test
   `attack_programs_deal_damage_once` enforces it. Attack damage goes only through
   `deal_attack_damage`, never straight to the HP.
@@ -162,7 +162,8 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
 
 - **Defender step.** `damage::deal_attack_damage` calls `passive::damage_taken` exactly once, inside the
   single `if` for `Ignore::DefenderEffects | All`. Markers, the defender's Ability ("takes N less"),
-  its Tool (Berries), a pinned Special Energy, team effects, the Stadium and Bench shields all live
+  its Tool (Berries), a pinned Special Energy, team effects (`State::team_takes_less`: Iron Defender,
+  Jasmine's Gaze; entries are (turn, filter, amount)), the Stadium and Bench shields all live
   there, so an attack that "isn't affected by any effects on your opponent's Active" skips every one.
   A new defender-side source is an arm in `damage_taken`, plus one case in
   `ignore_defender_effects_skips_every_defender_source`.
@@ -227,7 +228,10 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   the attack printed on a working Tool such as Mega Rayquaza Cap (`Passive::ToolAttack`; Core Memory only for its named
   holder, `Passive::ToolAttackFor`), then borrowed ones such
   as Relicanth's), not just the top card's list. An attack printed on a Tool needs its program like any other.
-  Evolving is allowed only through `passive::evolve_window`. A healing source that must not work on the
+  Evolving is allowed only through `passive::evolve_window`; an Ability that evolves early is one arm of
+  `passive::evolves_early` (Eevee's, Luxio's Fighting Roar). Evolving a Pokémon ex by name through an
+  Ability (Eevee ex's Rainbow DNA) is `passive::rainbow_dna`, asked only by the Evolve action, never by
+  `evolves_onto`. A healing source that must not work on the
   Active (Yveltal's Life-Locked) is a block inside `effect::heal`; Checkup heals (Snorlax) go through it too.
   `MarkerKind::KnockOutAtEnd` (Slow Crunch) is applied by `marker::knock_out_at_end` at the end of the turn;
   the Checkup heal skips a Pokémon that carries it.
@@ -277,6 +281,8 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
 - **Hand effects.** The opponent's revealed hand is the public `Reveal`; the effect's owner picks with
   `ChooseFromOppHand` (kind 23). "Your opponent discards" is `OppDiscardsFromHand` (kind 24): the
   OPPONENT decides and only they see the `choices`. Test it with `observe(0)` vs `observe(1)`.
+- **Hand locks.** "Your opponent can't play Items or Tools from their hand" (Oceanic Curse) is
+  `passive::hand_locked`, the one gate asked by `turn::can_play_trainer`, the fossil's `PlayBasic` and `AttachTool`.
 - **Tools.** Whether a Tool works: `passive::tool_passive(state, mon)` (off under Jamming Tower; an
   ACE Nullifier still blocks because the Tool is attached). A Tool leaving play: `effect::discard_tool`.
   A Tool-hook test must also check it is off under Jamming Tower.

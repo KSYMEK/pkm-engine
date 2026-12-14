@@ -2073,7 +2073,7 @@ mod tests {
     }
 
     /// Nested and queued frames start at op 0 without skipping `Require`s, so these programs
-    /// (attacks and Lucky Helmet) must not contain one.
+    /// (attacks, damage reactions such as Lucky Helmet, and Knock Out reactions) must not contain one.
     #[test]
     fn attack_and_damage_reaction_programs_have_no_require() {
         for ((text, _), e) in EFFECTS.iter() {

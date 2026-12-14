@@ -669,9 +669,11 @@ fn fighting_roar_evolves_early_against_ex() {
             .legal_actions()
             .contains(&evolve(Slot::Bench(0)))
     );
-    // Its Ability off: no.
-    let mut game = board(5, 5, flutter_mane());
-    game.state.players[1].active = Some(InPlay::new(flutter_mane(), 0));
+    // Its Ability off (Legendary Pyroduct: Evolution Pokémon have no Abilities), against an ex:
+    // without the Stadium the same board lets it evolve, with it Luxio (Stage 1) cannot.
+    let mut game = board(1, 1, dragapult());
+    assert!(game.legal_actions().contains(&evolve(Slot::Bench(0))));
+    game.state.stadium = Some((print("DLR", "94"), 1));
     assert!(!game.legal_actions().contains(&evolve(Slot::Bench(0))));
     // Evolving it works.
     let mut game = board(1, 1, dragapult());

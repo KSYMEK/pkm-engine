@@ -126,6 +126,8 @@ fn fits_mon(f: Filter, mon: &InPlay) -> bool {
         Filter::AnyOf(list) => list.iter().any(|&g| fits_mon(g, mon)),
         Filter::AllOf(list) => list.iter().all(|&g| fits_mon(g, mon)),
         Filter::PokemonOfType(t) => types(mon).contains(&t),
+        // Every Pokémon in play is a Pokémon, an Antique fossil too.
+        Filter::Pokemon => true,
         _ => fits(f, mon.top_card()),
     }
 }
@@ -203,7 +205,7 @@ pub(crate) fn evolve_window(state: &State, mon: &InPlay) -> bool {
 }
 
 /// May card `c` evolve `mon` now as far as "put into play this turn" goes: `mon` has a working
-/// Eevee Ability, or `evolve_by_printed_rules`. The first-turn limit is `evolve_window`.
+/// Ability that evolves it early (`evolves_early`), or `evolve_by_printed_rules`. The first-turn limit is `evolve_window`.
 pub(crate) fn may_evolve_now(state: &State, mon: &InPlay, c: CardId) -> bool {
     evolves_early(state, mon) || evolve_by_printed_rules(state, mon, c)
 }

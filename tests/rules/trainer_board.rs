@@ -1314,6 +1314,9 @@ fn iron_defender_shields_metal_next_turn() {
     // Jasmine's Gaze covers every Pokémon; with Iron Defender a Metal Pokémon gets both.
     let gaze = || vec![jasmines_gaze()];
     assert_eq!(jet_headbutt_on(charmander(), gaze(), &gaze(), 0), 40);
+    // An Antique fossil in play is a Pokémon too.
+    let fossil = print("SCR", "129");
+    assert_eq!(jet_headbutt_on(fossil, gaze(), &gaze(), 0), 40);
     let both = vec![jasmines_gaze(), iron_defender()];
     assert_eq!(jet_headbutt_on(mawile(), both.clone(), &both, 0), 10);
 }
