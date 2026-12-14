@@ -13,13 +13,17 @@ pub(super) fn target_slots(
     target: Target,
     keep: impl Fn(&InPlay) -> bool,
 ) -> Vec<(Side, Slot)> {
+    if target == Target::LeastHpRemaining {
+        return least_hp_remaining(state, owner, keep);
+    }
     let (side, player, active, bench) = match target {
         // `OppActiveBasic` is only read by `KnockOut`, which checks `plays_as_basic` itself.
         Target::This
         | Target::Any
         | Target::BothActive
         | Target::Attacker
-        | Target::OppActiveBasic => panic!("{target:?} is never a choice"),
+        | Target::OppActiveBasic
+        | Target::LeastHpRemaining => panic!("{target:?} is never a choice"),
         Target::OppActive => (Side::Theirs, 1 - owner, true, false),
         Target::OppAny
         | Target::OppCounters(_)
@@ -117,6 +121,33 @@ pub(super) fn has_subtype(mon: &InPlay, subtype: &str) -> bool {
     } else {
         mon.top().has_subtype(subtype)
     }
+}
+
+/// `Target::LeastHpRemaining`: the Pokémon of both players with the least HP left (max HP minus
+/// damage), all of them on a tie, except the owner's Active (the attacker). Ruling: a Pokémon
+/// with 0 left (about to be Knocked Out) still counts.
+fn least_hp_remaining(
+    state: &State,
+    owner: usize,
+    keep: impl Fn(&InPlay) -> bool,
+) -> Vec<(Side, Slot)> {
+    let mut all = Vec::new();
+    for (side, player) in [(Side::Mine, owner), (Side::Theirs, 1 - owner)] {
+        let p = &state.players[player];
+        let slots = p.active.iter().map(|_| Slot::Active);
+        let slots = slots.chain((0..p.bench.len()).map(|i| Slot::Bench(i as u8)));
+        for slot in slots {
+            let mon = p.slot(slot).expect("slot is in play");
+            if (side == Side::Mine && slot == Slot::Active) || !keep(mon) {
+                continue;
+            }
+            let left = passive::max_hp(state, mon).saturating_sub(mon.damage);
+            all.push((left, side, slot));
+        }
+    }
+    let least = all.iter().map(|&(left, ..)| left).min();
+    let ties = all.into_iter().filter(|&(left, ..)| Some(left) == least);
+    ties.map(|(_, side, slot)| (side, slot)).collect()
 }
 
 /// The Pokémon `HealChosen` may pick: the ones of `target` with damage, or with `recover` also

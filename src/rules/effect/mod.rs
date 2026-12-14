@@ -54,6 +54,7 @@ mod evolve;
 mod hand;
 mod targets;
 
+pub(super) use board::discard_in_play;
 use conditions::{count, counted, evolved_fits, holds};
 pub(super) use targets::counters_blocked_by;
 use targets::{
@@ -443,6 +444,7 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         | Op::ScoopUpBench
         | Op::RecoverOne
         | Op::AskOppPrizes
+        | Op::KeepOppBench(_)
         | Op::DiscardToolAndSpecialChosen => board::options(state, f, op),
         Op::DiscardUpTo { .. }
         | Op::DiscardFromHand { .. }
@@ -494,6 +496,7 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         | Op::AttachToEachFromDeck(..)
         | Op::DiscardEnergyFromHealed
         | Op::EnergyToHandFrom(..)
+        | Op::AttachOppDiscard { .. }
         | Op::OppEnergyToHand(_) => attach::options(state, f, op),
         Op::PlaceCounters(..)
         | Op::Heal { .. }
@@ -661,6 +664,7 @@ pub fn effect_prompt(state: &State) -> Option<EffectPrompt> {
         | Op::OppDiscardsDownTo(_)
         | Op::DiscardDownTo(_) => hand::prompt(state, f, op),
         Op::DiscardTools { .. }
+        | Op::KeepOppBench(_)
         | Op::DiscardToolSpecialOrStadium
         | Op::DiscardToolAndSpecialChosen
         | Op::SwapWithDiscard(_)
@@ -686,6 +690,7 @@ pub fn effect_prompt(state: &State) -> Option<EffectPrompt> {
         | Op::AttachToEachFromDeck(..)
         | Op::DiscardEnergyFromHealed
         | Op::EnergyToHandFrom(..)
+        | Op::AttachOppDiscard { .. }
         | Op::OppEnergyToHand(_) => attach::prompt(f, op),
         Op::Search { .. } | Op::SearchTimes { .. } | Op::SearchEach(_) => deck::prompt(f, op),
         Op::DamageTo { .. }
@@ -969,6 +974,7 @@ fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
         | Op::LookOppTop(_)
         | Op::HeldIntoOppDeck
         | Op::RevealTopTimes { .. }
+        | Op::DiscardTopBothForBonus { .. }
         | Op::DiscardIntoDeck(_) => deck::execute(state, rng, owner, op),
         Op::ShuffleHandIntoDeck(_)
         | Op::Draw(..)
@@ -1058,6 +1064,7 @@ fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
         | Op::KnockOut(_)
         | Op::KnockOutEachHpAtMost(_)
         | Op::SwapThisWithHeld
+        | Op::DiscardPokemon(_)
         | Op::SwitchThisToActive
         | Op::RecoverThis
         | Op::InflictActives { .. }
@@ -1491,6 +1498,7 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             | Op::ScoopUpBench
             | Op::RecoverOne
             | Op::AskOppPrizes
+            | Op::KeepOppBench(_)
             | Op::DiscardToolAndSpecialChosen,
             _,
         ) => board::apply(state, rng, owner, op, action),
@@ -1521,6 +1529,7 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             | Op::DiscardEnergyFromHealed
             | Op::AttachAny { .. }
             | Op::AttachAnyTimes { .. }
+            | Op::AttachOppDiscard { .. }
             | Op::AttachToEachFromDeck(..),
             _,
         ) => attach::apply(state, rng, owner, op, action),

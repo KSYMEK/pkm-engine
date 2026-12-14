@@ -468,6 +468,20 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
                 choose(cards, f.count >= min)
             }
         }
+        // Energy cards of THEIR discard pile (`Done` any time), then one of their Pokémon the
+        // effect reaches. Nothing is asked without an Energy card or a Pokémon to put it on.
+        Op::AttachOppDiscard { max } => {
+            let opp = &state.players[1 - f.owner];
+            let slots = target_slots(state, f.owner, Target::OppAny, |_| true);
+            let slots = reachable(state, f, slots);
+            if f.count >= max || slots.is_empty() {
+                return Vec::new();
+            }
+            if f.discarded.is_some() {
+                return slot_actions(slots);
+            }
+            choose(distinct(&opp.discard, |c| fits(Filter::Energy, c)), true)
+        }
         // "You may put N Energy of their Active into their hand": one at a time, not when shielded.
         Op::OppEnergyToHand(n) => {
             let opp = &state.players[1 - f.owner];
@@ -515,12 +529,11 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
                 .map(|(side, slot)| (side_player(side, owner), slot))
                 .collect();
             for (p, s) in slots {
-                if state.players[p]
-                    .slot(s)
-                    .and_then(|m| m.tool)
-                    .is_some_and(|t| fits(filter, t))
-                {
+                let tool = state.players[p].slot(s).and_then(|m| m.tool);
+                if let Some(t) = tool.filter(|&t| fits(filter, t)) {
                     discard_tool(state, p, s);
+                    // `Cond::DiscardedTool` reads it.
+                    frame(state).discarded = Some(t);
                 }
                 let passing = energy_of(state, p, s, filter);
                 let mon = state.players[p].slot_mut(s).expect("in play");
@@ -865,6 +878,22 @@ pub(super) fn apply(
             to.energy.push(e);
             push_event(state, public_event(EventKind::Attach, owner, Some(e), 0));
         }
+        (Op::AttachOppDiscard { .. }, Action::ChooseCard(c)) => frame(state).discarded = Some(*c),
+        (Op::AttachOppDiscard { .. }, Action::ChooseSlot { slot, .. }) => {
+            // The card leaves THEIR discard pile for their Pokémon (public).
+            let c = frame(state)
+                .discarded
+                .take()
+                .expect("a card was chosen first");
+            let opp = 1 - owner;
+            let discard = &mut state.players[opp].discard;
+            let pos = discard.iter().position(|&x| x == c);
+            discard.remove(pos.expect("the card is in their discard pile"));
+            let mon = state.players[opp].slot_mut(*slot).expect("in play");
+            mon.energy.push(c);
+            push_event(state, public_event(EventKind::Attach, opp, Some(c), 0));
+            frame(state).count += 1;
+        }
         (Op::HeldAttachAny { .. }, Action::ChooseCard(c)) => frame(state).discarded = Some(*c),
         (Op::HeldAttachAny { .. }, Action::ChooseSlot { side, slot }) => {
             let f = frame(state);
@@ -1000,6 +1029,8 @@ pub(super) fn prompt(f: &EffectFrame, op: Op) -> (u8, u8) {
         Op::MoveEnergyToOne { n, .. } | Op::HeldAttachToOne { max: n, .. } => {
             (chosen(f.target) + f.count, n.saturating_add(1))
         }
+        // A card, then the Pokémon, per attachment.
+        Op::AttachOppDiscard { max } => (2 * f.count + f.discarded.is_some() as u8, 2 * max),
         _ => (0, 1),
     }
 }

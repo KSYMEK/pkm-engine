@@ -11,7 +11,7 @@ use pkm_engine::effects::{MarkerKind, PromptKind};
 use pkm_engine::game::Game;
 use pkm_engine::max_hp;
 use pkm_engine::observe::effect_prompt;
-use pkm_engine::state::{Decision, EventKind, GameResult, InPlay, Marker, Slot, State};
+use pkm_engine::state::{Decision, EventKind, GameResult, InPlay, Marker, Rotation, Slot, State};
 use pkm_engine::testing::{energy, in_main, logged, print};
 
 fn cape() -> CardId {
@@ -1628,4 +1628,54 @@ fn cursed_edge_discards_all_special_energy_from_their_pokemon() {
     s.players[1].bench[0].energy = vec![energy(Fire)];
     let game = attack_with(s, 0);
     assert!(game.state.players[1].discard.is_empty());
+}
+
+#[test]
+fn zapping_short_discards_their_tools_and_paralyzes_if_it_discarded_one() {
+    // N's Joltik JTG 49 Zapping Short ([C][C], 30).
+    let joltik = || with_energy(print("JTG", "49"), &[Lightning, Lightning]);
+    let paralyzed = |game: &Game| {
+        matches!(
+            game.state.players[1].active.as_ref().unwrap().rotation,
+            Some(Rotation::Paralyzed { .. })
+        )
+    };
+    // The Tool goes BEFORE the damage, then the Defending Pokémon is Paralyzed.
+    let game = attack_with(
+        board(joltik(), holding(InPlay::new(charmander(), 0), cape())),
+        0,
+    );
+    assert_eq!(
+        log(&game),
+        vec![
+            (EventKind::Discard, Some(cape()), 0),
+            (EventKind::Damage, Some(charmander()), 30)
+        ]
+    );
+    assert_eq!(game.state.players[1].active.as_ref().unwrap().tool, None);
+    assert!(game.state.players[1].discard.contains(&cape()));
+    assert!(paralyzed(&game));
+
+    // Off under Jamming Tower the Tool is still attached, and still discarded.
+    let mut s = board(joltik(), holding(InPlay::new(charmander(), 0), cape()));
+    s.stadium = Some((tower(), 1));
+    let game = attack_with(s, 0);
+    assert!(game.state.players[1].discard.contains(&cape()));
+    assert!(paralyzed(&game));
+
+    // No Tool: the damage, no Paralysis.
+    let game = attack_with(board(joltik(), InPlay::new(charmander(), 0)), 0);
+    assert_eq!(hits(&game, 1), vec![(Some(charmander()), 30)]);
+    assert!(!paralyzed(&game));
+
+    // Mist Energy: the Tool stays, no Paralysis; the damage is not an effect.
+    let mut shielded = holding(InPlay::new(charmander(), 0), cape());
+    shielded.energy = vec![mist()];
+    let game = attack_with(board(joltik(), shielded), 0);
+    assert_eq!(
+        game.state.players[1].active.as_ref().unwrap().tool,
+        Some(cape())
+    );
+    assert!(!paralyzed(&game));
+    assert_eq!(hits(&game, 1), vec![(Some(charmander()), 30)]);
 }

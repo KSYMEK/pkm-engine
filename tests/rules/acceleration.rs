@@ -995,3 +995,65 @@ fn dragons_fury_attaches_a_fire_energy_to_a_dragon_pokemon() {
     assert_eq!(hits(&game, 1)[0].1, 20);
     assert!(attaches(&game).is_empty());
 }
+
+#[test]
+fn mischievous_painting_attaches_up_to_3_energy_from_their_discard_pile_to_their_pokemon() {
+    let (fire, water, psychic) = (energy(Fire), water(), energy(Psychic));
+    // Grafaiai SSP 121 Mischievous Painting ([C], 0): Energy cards of any kind, from THEIR discard.
+    let mut s = duel(print("SSP", "121"), &[Water]);
+    s.players[1].bench = vec![InPlay::new(charmander(), 0)];
+    s.players[1].discard = vec![fire, water, fire, mist(), ultra_ball(), psychic];
+    s.players[0].discard = vec![psychic];
+    let mut game = go(s.clone(), 0);
+    // Energy cards only (distinct, ascending), and `Done` for "up to".
+    let mut energies = vec![fire, water, psychic, mist()];
+    energies.sort();
+    assert_eq!(options(&game), (energies, true));
+    pick(&mut game, fire);
+    assert_eq!(
+        game.legal_actions(),
+        vec![theirs(Slot::Active), theirs(Slot::Bench(0))]
+    );
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    pick(&mut game, water);
+    game.step(&theirs(Slot::Active)).unwrap();
+    pick(&mut game, fire);
+    game.step(&theirs(Slot::Active)).unwrap();
+    // Three attached: the effect is over.
+    assert!(in_main(&game));
+    let opp = &game.state.players[1];
+    assert_eq!(opp.bench[0].energy, vec![fire]);
+    assert_eq!(opp.active.as_ref().unwrap().energy, vec![water, fire]);
+    assert_eq!(opp.discard.len(), 3);
+    assert!(opp.discard.contains(&mist()) && opp.discard.contains(&ultra_ball()));
+    // Their cards and their Pokémon: public Attach events for the opponent.
+    let attached = logged(&game, EventKind::Attach);
+    assert_eq!(
+        attached,
+        vec![(1, Some(fire), 0), (1, Some(water), 0), (1, Some(fire), 0)]
+    );
+    // My discard pile is not touched.
+    assert_eq!(game.state.players[0].discard, vec![psychic]);
+
+    // `Done` ends it early.
+    let mut game = go(s.clone(), 0);
+    pick(&mut game, psychic);
+    game.step(&theirs(Slot::Active)).unwrap();
+    done(&mut game);
+    assert!(in_main(&game));
+    assert_eq!(attaches(&game), vec![psychic]);
+
+    // A Pokémon shielded from effects (Mist Energy) is not offered.
+    let mut shielded = s.clone();
+    shielded.players[1].bench[0].energy = vec![mist()];
+    let mut game = go(shielded, 0);
+    pick(&mut game, fire);
+    assert_eq!(game.legal_actions(), vec![theirs(Slot::Active)]);
+
+    // No Energy card in their discard pile: nothing is asked.
+    let mut empty = s;
+    empty.players[1].discard = vec![ultra_ball()];
+    let game = go(empty, 0);
+    assert!(in_main(&game));
+    assert!(attaches(&game).is_empty());
+}

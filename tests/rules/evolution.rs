@@ -1331,3 +1331,120 @@ fn dark_awakening_evolves_up_to_two_darkness_pokemon() {
     let game = dark_awakening(vec![], vec![]);
     assert!(in_main(&game));
 }
+
+/// Their board for the devolving attacks: an evolved Active with damage, a Condition and an
+/// Energy; a Benched Kadabra with 60 damage (Abra has 50 HP); a Basic Charmander.
+fn devolve_board(attacker: InPlay) -> State {
+    let mut active = evolved(&[abra(), kadabra(), alakazam()], &[water()]);
+    active.damage = 40;
+    active.poisoned = true;
+    let mut doomed = evolved(&[abra(), kadabra()], &[]);
+    doomed.damage = 60;
+    let mut s = setup(attacker, active);
+    s.players[1].bench = vec![doomed, InPlay::new(charmander(), 0)];
+    s
+}
+
+fn shield() -> Marker {
+    Marker {
+        kind: MarkerKind::PreventEffects,
+        turn: 3,
+    }
+}
+
+fn to_hand(game: &Game) -> Vec<(u8, Option<CardId>, i16)> {
+    logged(game, EventKind::ToHand)
+}
+
+#[test]
+fn mystical_eyes_devolves_one_evolved_pokemon_of_theirs_into_their_hand() {
+    // Espathra SSP 95 Mystical Eyes ([C], 0).
+    let espathra = || with_energy(print("SSP", "95"), &[Psychic]);
+    let s = devolve_board(espathra());
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    // Only their evolved Pokémon are offered; the Basic Charmander is not.
+    assert_eq!(
+        game.legal_actions(),
+        vec![theirs(Slot::Active), theirs(Slot::Bench(0))]
+    );
+    assert_eq!(effect_prompt(&game.state).unwrap().kind, PromptKind::Heal);
+    game.step(&theirs(Slot::Active)).unwrap();
+    // The highest Stage card is in their hand (public); damage and Energy stay, Conditions end.
+    let opp = &game.state.players[1];
+    let now = opp.active.as_ref().unwrap();
+    assert_eq!(now.cards, vec![abra(), kadabra()]);
+    assert_eq!((now.damage, now.poisoned, now.energy.len()), (40, false, 1));
+    assert!(opp.hand.contains(&alakazam()));
+    assert_eq!(to_hand(&game), vec![(1, Some(alakazam()), 0)]);
+    assert_eq!(opp.bench[0].cards, vec![abra(), kadabra()]);
+    assert_eq!(game.state.turn, 4);
+
+    // Too much damage for the lower Stage: Knocked Out (Abra has 50 HP).
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    let opp = &game.state.players[1];
+    assert_eq!(opp.bench.len(), 1);
+    assert_eq!(opp.bench[0].top_card(), charmander());
+    assert!(opp.hand.contains(&kadabra()));
+    assert!(opp.discard.contains(&abra()));
+    assert_eq!(game.state.players[0].prizes.len(), 5);
+
+    // A Pokémon shielded from effects is not offered.
+    let mut shielded = s.clone();
+    shielded.players[1].bench[0].markers.push(shield());
+    let mut game = Game::from_state(shielded, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.legal_actions(), vec![theirs(Slot::Active)]);
+
+    // Nothing evolved: nothing is asked.
+    let mut basics = setup(espathra(), InPlay::new(charmander(), 0));
+    basics.players[1].bench = vec![InPlay::new(froakie(), 0)];
+    let mut game = Game::from_state(basics, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.state.turn, 4);
+    assert!(to_hand(&game).is_empty());
+}
+
+#[test]
+fn miraculous_shine_devolves_each_evolved_pokemon_of_theirs_into_their_hand() {
+    // Espeon 30C 69 Miraculous Shine ([P][C], 0).
+    let espeon = || with_energy(print("30C", "69"), &[Psychic, Psychic]);
+    let s = devolve_board(espeon());
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    // No choice: both evolved Pokémon lose their top card to their hand, Active first.
+    assert_eq!(
+        to_hand(&game),
+        vec![(1, Some(alakazam()), 0), (1, Some(kadabra()), 0)]
+    );
+    let opp = &game.state.players[1];
+    let now = opp.active.as_ref().unwrap();
+    assert_eq!(now.cards, vec![abra(), kadabra()]);
+    assert_eq!((now.damage, now.poisoned, now.energy.len()), (40, false, 1));
+    // The Benched Kadabra (60 damage) is Knocked Out as Abra; the Basic Charmander is left alone.
+    assert_eq!(opp.bench.len(), 1);
+    assert_eq!(opp.bench[0].top_card(), charmander());
+    assert!(opp.discard.contains(&abra()));
+    assert!(opp.hand.contains(&alakazam()) && opp.hand.contains(&kadabra()));
+    assert_eq!(game.state.players[0].prizes.len(), 5);
+    // Not shuffled into the deck.
+    assert!(logged(&game, EventKind::Shuffle).is_empty());
+
+    // A Pokémon shielded from effects keeps its stack.
+    let mut shielded = s;
+    shielded.players[1].bench[0].markers.push(shield());
+    let mut game = Game::from_state(shielded, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    let opp = &game.state.players[1];
+    assert_eq!(opp.bench[0].cards, vec![abra(), kadabra()]);
+    assert_eq!(opp.active.as_ref().unwrap().cards.len(), 2);
+    assert_eq!(to_hand(&game), vec![(1, Some(alakazam()), 0)]);
+
+    // Nothing evolved: nothing happens.
+    let mut game = Game::from_state(setup(espeon(), InPlay::new(charmander(), 0)), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert!(to_hand(&game).is_empty());
+    assert_eq!(game.state.turn, 4);
+}

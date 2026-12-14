@@ -7,7 +7,7 @@ use pkm_engine::effects::PromptKind;
 use pkm_engine::game::Game;
 use pkm_engine::observe::effect_prompt;
 use pkm_engine::state::{Decision, EventKind, GameResult, InPlay, Slot};
-use pkm_engine::testing::{coin_seed, logged, print};
+use pkm_engine::testing::{coin_seed, energy, logged, print};
 
 use crate::common::{
     attack_theirs, charmander, choose_slot, damage_on, dragapult, fezandipiti, froakie, kangaskhan,
@@ -896,4 +896,74 @@ fn photon_bullets_hits_each_pokemon_ex_of_theirs() {
     game.step(&Action::Attack(0)).unwrap();
     assert!(logged(&game, EventKind::Damage).is_empty());
     assert_eq!(game.state.turn, 4);
+}
+
+#[test]
+fn expelling_tornado_keeps_3_of_their_benched_pokemon_and_shuffles_the_rest_into_their_deck() {
+    // Shiftry TEF 5 Expelling Tornado ([G], 0).
+    let shiftry = || with_energy(print("TEF", "5"), &[EnergyType::Grass]);
+    let mist = print("TEF", "161");
+    let bench = || {
+        vec![
+            with_energy(charmander(), &[EnergyType::Fire]),
+            with_energy(froakie(), &[EnergyType::Water]),
+            InPlay::new(kangaskhan(), 0),
+            InPlay::new(latias(), 0),
+            with_energy(dragapult(), &[EnergyType::Psychic]),
+        ]
+    };
+    let mut s = setup(shiftry(), InPlay::new(dragapult(), 0));
+    s.players[1].bench = bench();
+    let deck = s.players[1].deck.len();
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    // Choose 3 of the 5, one at a time; a chosen one is not offered again.
+    let all: Vec<_> = (0..5).map(|i| attack_theirs(Slot::Bench(i))).collect();
+    assert_eq!(game.decision_player(), 0);
+    assert_eq!(game.legal_actions(), all);
+    let p = effect_prompt(&game.state).unwrap();
+    assert_eq!((p.kind, p.count, p.max), (PromptKind::Heal, 0, 3));
+    game.step(&attack_theirs(Slot::Bench(4))).unwrap();
+    assert_eq!(game.legal_actions(), all[..4].to_vec());
+    assert_eq!(effect_prompt(&game.state).unwrap().count, 1);
+    game.step(&attack_theirs(Slot::Bench(2))).unwrap();
+    game.step(&attack_theirs(Slot::Bench(3))).unwrap();
+    // The two not chosen (Charmander and Froakie) and everything on them are in their deck.
+    let opp = &game.state.players[1];
+    let kept: Vec<CardId> = opp.bench.iter().map(|m| m.top_card()).collect();
+    assert_eq!(kept, vec![kangaskhan(), latias(), dragapult()]);
+    // (They drew a card for their turn.)
+    assert_eq!(opp.deck.len() + opp.hand.len(), deck + 4);
+    for c in [
+        charmander(),
+        froakie(),
+        energy(EnergyType::Fire),
+        energy(Water),
+    ] {
+        assert!(opp.deck.iter().chain(&opp.hand).any(|&x| x == c));
+    }
+    assert_eq!(opp.bench[2].energy, vec![energy(Psychic)]);
+    assert!(opp.discard.is_empty());
+    assert_eq!(logged(&game, EventKind::Shuffle), vec![(1, None, 0)]);
+    assert_eq!(game.state.turn, 4);
+
+    // A Pokémon shielded from effects (Mist Energy) that was not chosen stays on the Bench.
+    s.players[1].bench[1].energy = vec![mist];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    for i in [2, 3, 4] {
+        game.step(&attack_theirs(Slot::Bench(i))).unwrap();
+    }
+    let opp = &game.state.players[1];
+    assert_eq!(opp.bench.len(), 4);
+    assert_eq!(opp.bench[0].top_card(), froakie());
+    assert_eq!(opp.deck.len() + opp.hand.len(), deck + 2);
+
+    // 3 or fewer Benched Pokémon: nothing to choose, nothing is shuffled.
+    s.players[1].bench.truncate(3);
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.state.turn, 4);
+    assert_eq!(game.state.players[1].bench.len(), 3);
+    assert!(logged(&game, EventKind::Shuffle).is_empty());
 }

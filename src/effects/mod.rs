@@ -175,6 +175,10 @@ pub enum Target {
     OppAnyEx,
     /// The opponent's Pokémon (Active or Bench) with a Special Energy attached (Mandibuzz).
     OppWithSpecialEnergy,
+    /// The Pokémon of both players with the least HP left (max HP minus damage), ties all
+    /// included, except the owner's Active Pokémon (the attacker: `KnockOutChosen`, Inteleon's
+    /// Bring Down). Only for an attack.
+    LeastHpRemaining,
 }
 
 /// What a turn marker on a Pokémon does during the turn it applies (`state::Marker`).
@@ -231,6 +235,12 @@ pub enum MarkerKind {
     /// Energy cards can't be attached from the hand to it, by the owner's attachment for the turn
     /// or by an effect (`energy::hand_attach_blocked`).
     NoEnergyFromHand,
+    /// It and every card on it are discarded at the end of the turn the marker applies to, with
+    /// no Knock Out and no Prize card (Jynx's Intense Kiss; `marker::knock_out_at_end`).
+    DiscardAtEnd,
+    /// It gets this many damage counters at the end of the turn the marker applies to; a Knock Out
+    /// is resolved by the Checkup (Glaceon's Permeating Chill; `marker::knock_out_at_end`).
+    CountersAtEnd(u8),
 }
 
 /// When a marker applies: "during your opponent's next turn" (turn + 1) or "during your next
@@ -482,6 +492,8 @@ pub enum Cond {
     OtherPokemonHasEnergy(Filter),
     /// The Ability's Pokémon has at most this much HP left (max HP minus damage; Pidove).
     ThisHpAtMost(u16),
+    /// An earlier `DiscardAttached` of this frame discarded a Pokémon Tool (N's Joltik).
+    DiscardedTool,
 }
 
 /// Where found cards go. `Held` keeps them in the effect frame for a later operation.
@@ -1405,6 +1417,29 @@ pub enum Op {
     /// loses conditions and markers; too much damage Knocks it Out at the end of the frame
     /// (Archeops's Ancient Wing).
     DevolveChosenToHand(Target),
+    /// No choice: this Pokémon (`This`) or the opponent's Active Pokémon (`OppActive`, unless an
+    /// effect shield protects it) and every card on it go to its owner's discard pile (a Discard
+    /// event each). Not a Knock Out: no Prize card. An empty Active Spot is filled after the
+    /// effect (Team Rocket's Moltres ex's Evil Incineration).
+    DiscardPokemon(Target),
+    /// Choice (`PromptKind::AttachFromDiscard`): up to `max` Energy cards from the OPPONENT's
+    /// discard pile, each then to one of their Pokémon their effects reach; `Done` any time
+    /// (Grafaiai's Mischievous Painting).
+    AttachOppDiscard {
+        max: u8,
+    },
+    /// Choice (`PromptKind::Heal`): `n` of the opponent's Benched Pokémon, one at a time. Then
+    /// every other Benched Pokémon of theirs that the effect reaches and every card on it go into
+    /// their deck, which is shuffled once. With `n` or fewer Benched Pokémon nothing is asked and
+    /// nothing moves (Shiftry's Expelling Tornado).
+    KeepOppBench(u8),
+    /// Bonus op, no choice: the top card of the owner's deck, then of the opponent's, goes to its
+    /// owner's discard pile (a public Discard each); the attack does `per` more damage for each
+    /// card passing the filter (Magcargo ex's Ground Burn).
+    DiscardTopBothForBonus {
+        filter: Filter,
+        per: u16,
+    },
 }
 
 /// What an effect decision asks for (`decision[2]` = kind + 1, see docs/interface.md). The order
@@ -1541,6 +1576,8 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         | Op::EvolveEachFromDeck
         | Op::EvolveAgainFromDeck => PromptKind::Search,
         Op::DevolveChosenToHand(_) => PromptKind::Heal,
+        Op::KeepOppBench(_) => PromptKind::Heal,
+        Op::AttachOppDiscard { .. } => PromptKind::AttachFromDiscard,
         Op::GustBasic => PromptKind::Gust,
         Op::MoveEnergyToActive(_) => PromptKind::MoveEnergy,
         Op::RareCandy => PromptKind::AttachFromHand,
@@ -1725,7 +1762,9 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         | Op::DevolveToHand(_)
         | Op::KnockOutEachHpAtMost(_)
         | Op::DiscardDeckBottom
-        | Op::ThisToDeckTop => return None,
+        | Op::ThisToDeckTop
+        | Op::DiscardPokemon(_)
+        | Op::DiscardTopBothForBonus { .. } => return None,
     };
     Some(kind)
 }
@@ -2671,6 +2710,7 @@ mod tests {
                 | Op::FlipPerTimes(_)
                 | Op::FlipPerTails(_)
                 | Op::DiscardAllThis { times: true, .. }
+                | Op::DiscardTopBothForBonus { .. }
                 // "You may ...".
                 | Op::MayFor { bonus: 1.., .. }
         )

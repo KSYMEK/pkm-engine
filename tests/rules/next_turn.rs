@@ -9,7 +9,7 @@ use pkm_engine::cards::EnergyType::{
 use pkm_engine::cards::{CardId, EnergyType};
 use pkm_engine::effects::{Filter, MarkerKind};
 use pkm_engine::game::Game;
-use pkm_engine::state::{EventKind, InPlay, Marker, Slot, State};
+use pkm_engine::state::{EventKind, GameResult, InPlay, Marker, Slot, State};
 use pkm_engine::testing::{blank_state, coin_seed, energy, in_main, logged, print};
 
 fn mon(card: CardId) -> InPlay {
@@ -859,4 +859,118 @@ fn watchog_focus_energy_makes_hyper_fang_240_next_turn() {
     let mut game = Game::from_state(plain, seed);
     game.step(&Action::Attack(1)).unwrap();
     assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 80)]);
+}
+
+fn hero_cape() -> CardId {
+    print("TEF", "152")
+}
+
+fn mist_energy() -> CardId {
+    print("TEF", "161")
+}
+
+#[test]
+fn intense_kiss_discards_the_defending_pokemon_and_all_attached_cards_at_the_end_of_their_next_turn()
+ {
+    // Jynx PBL 32 Intense Kiss ([P], 0) and Team Rocket's Grimer DRI 123 Corrosive Sludge
+    // ([D][C], 0) print the same text.
+    let jynx = || with_energy(print("PBL", "32"), &[Psychic]);
+    let grimer = || with_energy(print("DRI", "123"), &[Darkness, Darkness]);
+    let defender = || {
+        let mut d = with_energy(dragapult(), &[Fire]);
+        d.tool = Some(hero_cape());
+        d
+    };
+    for attacker in [jynx(), grimer()] {
+        let mut s = setup(attacker, defender());
+        s.players[1].bench = vec![mon(charmander())];
+        let mut game = attack(s.clone(), 0);
+        // The marker is public (column 28 "other"); the Defending Pokémon is still there.
+        assert_eq!(markers(&game), vec![(1, Some(dragapult()), 9)]);
+        assert!(active(&game, 1).top_card() == dragapult());
+        end_turn(&mut game);
+        // At the end of their turn the stack, Energy and Tool are discarded: not a Knock Out,
+        // so no Prize card.
+        let opp = &game.state.players[1];
+        assert!(opp.active.is_none());
+        for c in [dragapult(), energy(Fire), hero_cape()] {
+            assert!(opp.discard.contains(&c));
+        }
+        assert_eq!(opp.discard.len(), 3);
+        assert_eq!(logged(&game, EventKind::Discard).len(), 3);
+        assert!(logged(&game, EventKind::KnockOut).is_empty());
+        assert_eq!(game.state.players[0].prizes.len(), 6);
+        // Their Bench is promoted.
+        assert_eq!(game.legal_actions(), vec![mine(Slot::Bench(0))]);
+        game.step(&mine(Slot::Bench(0))).unwrap();
+        assert_eq!(active(&game, 1).top_card(), charmander());
+        assert_eq!(game.state.turn, 5);
+    }
+
+    // The Defending Pokémon retreated: it is not discarded.
+    let mut s = setup(jynx(), defender());
+    s.players[1].bench = vec![mon(charmander())];
+    let mut game = attack(s, 0);
+    game.step(&Action::Retreat { to: 0 }).unwrap();
+    end_turn(&mut game);
+    assert!(!game.state.players[1].discard.contains(&dragapult()));
+    assert_eq!(game.state.players[1].bench[0].top_card(), dragapult());
+
+    // Mist Energy: the attack's effect does not reach it.
+    let mut shielded = defender();
+    shielded.energy = vec![mist_energy()];
+    let mut game = attack(setup(jynx(), shielded), 0);
+    assert!(markers(&game).is_empty());
+    end_turn(&mut game);
+    assert_eq!(active(&game, 1).top_card(), dragapult());
+
+    // Their only Pokémon: discarding it loses them the game.
+    let mut game = attack(setup(jynx(), defender()), 0);
+    end_turn(&mut game);
+    assert_eq!(game.state.result, Some(GameResult::Win(0)));
+}
+
+#[test]
+fn permeating_chill_puts_9_damage_counters_on_the_defending_pokemon_at_the_end_of_their_next_turn()
+{
+    // Glaceon TWM 54 Permeating Chill ([W], 30).
+    let glaceon = || with_energy(print("TWM", "54"), &[Water]);
+    let mut s = setup(glaceon(), mon(dragapult()));
+    s.players[1].bench = vec![mon(charmander())];
+    let mut game = attack(s, 0);
+    assert_eq!(active(&game, 1).damage, 30);
+    assert_eq!(markers(&game), vec![(1, Some(dragapult()), 9)]);
+    end_turn(&mut game);
+    assert_eq!(active(&game, 1).damage, 120);
+    assert!(
+        logged(&game, EventKind::Counters)
+            .iter()
+            .any(|c| c.0 == 1 && c.1 == Some(dragapult()) && c.2 == 90)
+    );
+
+    // Enough to Knock Out (Froakie, 60 HP): a normal Knock Out, 1 Prize card, no attack Knock Out.
+    let mut s = setup(glaceon(), mon(froakie()));
+    s.players[1].bench = vec![mon(charmander())];
+    let mut game = attack(s, 0);
+    end_turn(&mut game);
+    assert_eq!(logged(&game, EventKind::KnockOut).len(), 1);
+    assert_eq!(game.state.players[0].prizes.len(), 5);
+    assert!(game.state.players[1].discard.contains(&froakie()));
+
+    // Retreated: the counters stay off it.
+    let mut s = setup(glaceon(), with_energy(dragapult(), &[Fire]));
+    s.players[1].bench = vec![mon(charmander())];
+    let mut game = attack(s, 0);
+    game.step(&Action::Retreat { to: 0 }).unwrap();
+    end_turn(&mut game);
+    assert_eq!(game.state.players[1].bench[0].damage, 30);
+    assert_eq!(active(&game, 1).damage, 0);
+
+    // Mist Energy: no marker, no counters.
+    let mut shielded = mon(dragapult());
+    shielded.energy = vec![mist_energy()];
+    let mut game = attack(setup(glaceon(), shielded), 0);
+    assert!(markers(&game).is_empty());
+    end_turn(&mut game);
+    assert_eq!(active(&game, 1).damage, 30);
 }

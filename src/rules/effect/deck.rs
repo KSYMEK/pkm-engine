@@ -139,6 +139,23 @@ fn discard_top(state: &mut State, player: usize) -> Option<CardId> {
     Some(c)
 }
 
+/// The one path for "discard from the opponent's deck": their top card goes to their discard pile
+/// (public); `None` for an empty deck. Ferrothorn's Startling Drop: the card discarded from their
+/// deck answers by discarding from the attacker's. Plain discards, so no answer to the answer.
+fn mill_opp_top(state: &mut State, owner: usize) -> Option<CardId> {
+    let c = discard_top(state, 1 - owner)?;
+    let back = passive::card_passives(c).iter().find_map(|p| match p {
+        Passive::MillBack(k) => Some(*k),
+        _ => None,
+    });
+    for _ in 0..back.unwrap_or(0) {
+        if discard_top(state, owner).is_none() {
+            break;
+        }
+    }
+    Some(c)
+}
+
 /// A deck op that needs no choice.
 pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
     match op {
@@ -174,6 +191,14 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
                 }
             }
             frame(state).times = Some(matching);
+        }
+        // Mine first, then theirs; only these two cards count for the bonus.
+        Op::DiscardTopBothForBonus { filter, per } => {
+            let mine = discard_top(state, owner);
+            let theirs = mill_opp_top(state, owner);
+            let matching = [mine, theirs].into_iter().flatten();
+            let n = matching.filter(|&c| fits(filter, c)).count() as u16;
+            frame(state).bonus += per * n;
         }
         Op::DiscardDeckBottom => {
             if !state.players[owner].deck.is_empty() {
@@ -293,24 +318,11 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
     }
 }
 
-/// The top `n` cards of the opponent's deck go to their discard pile (fewer when it runs out): the
-/// one path for "discard from the opponent's deck", so `MillBack` answers every one.
+/// The top `n` cards of the opponent's deck go to their discard pile (fewer when it runs out).
 fn mill_opp(state: &mut State, owner: usize, n: u16) {
-    let opp = 1 - owner;
     for _ in 0..n {
-        let Some(c) = discard_top(state, opp) else {
+        if mill_opp_top(state, owner).is_none() {
             break;
-        };
-        // Ferrothorn's Startling Drop: the card discarded from their deck answers by discarding
-        // from the attacker's. Plain discards, so no answer to the answer.
-        let back = passive::card_passives(c).iter().find_map(|p| match p {
-            Passive::MillBack(k) => Some(*k),
-            _ => None,
-        });
-        for _ in 0..back.unwrap_or(0) {
-            if discard_top(state, owner).is_none() {
-                break;
-            }
         }
     }
 }

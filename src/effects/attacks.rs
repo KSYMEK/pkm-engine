@@ -3390,4 +3390,130 @@ pub(super) fn add_all(m: &mut Table) {
             Op::ShuffleDeck,
         ]),
     );
+
+    // Jynx, Team Rocket's Grimer: Intense Kiss
+    add(
+        m,
+        "intense_kiss_discards_the_defending_pokemon_and_all_attached_cards_at_the_end_of_their_next_turn",
+        "At the end of your opponent's next turn, discard the Defending Pokémon and all attached cards.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::Mark {
+                target: Target::OppActive,
+                kind: MarkerKind::DiscardAtEnd,
+                when: When::OppNext,
+            },
+        ]),
+    );
+    // Glaceon: Permeating Chill
+    add(
+        m,
+        "permeating_chill_puts_9_damage_counters_on_the_defending_pokemon_at_the_end_of_their_next_turn",
+        "At the end of your opponent's next turn, put 9 damage counters on the Defending Pokémon.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::Mark {
+                target: Target::OppActive,
+                kind: MarkerKind::CountersAtEnd(9),
+                when: When::OppNext,
+            },
+        ]),
+    );
+    // Grafaiai: Mischievous Painting
+    add(
+        m,
+        "mischievous_painting_attaches_up_to_3_energy_from_their_discard_pile_to_their_pokemon",
+        "Attach up to 3 Energy cards from your opponent's discard pile to their Pokémon in any way you like.",
+        attack(vec![Op::AttackDamage, Op::AttachOppDiscard { max: 3 }]),
+    );
+    // N's Joltik: Zapping Short
+    add(
+        m,
+        "zapping_short_discards_their_tools_and_paralyzes_if_it_discarded_one",
+        "Before doing damage, discard all Pokémon Tools from your opponent's Active Pokémon. If you discarded a Pokémon Tool in this way, your opponent's Active Pokémon is now Paralyzed.",
+        attack(vec![
+            Op::DiscardAttached {
+                target: Target::OppActive,
+                filter: Filter::Tool,
+            },
+            Op::AttackDamage,
+            Op::StopUnless(Cond::DiscardedTool),
+            Op::Inflict(Special::Paralyzed, Target::OppActive),
+        ]),
+    );
+    // Shiftry: Expelling Tornado
+    add(
+        m,
+        "expelling_tornado_keeps_3_of_their_benched_pokemon_and_shuffles_the_rest_into_their_deck",
+        "Choose 3 of your opponent's Benched Pokémon. If you do, shuffle all of your opponent's Benched Pokémon that you didn't choose, and all cards attached to those Pokémon, into their deck.",
+        attack(vec![Op::AttackDamage, Op::KeepOppBench(3)]),
+    );
+    // Inteleon: Bring Down
+    add(
+        m,
+        "bring_down_knocks_out_the_pokemon_with_the_least_hp_remaining",
+        "Choose a Pokémon in play (yours or your opponent's) that has the least HP remaining, except for this Pokémon, and it is Knocked Out.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::KnockOutChosen(Target::LeastHpRemaining),
+        ]),
+    );
+    // Espathra: Mystical Eyes
+    add(
+        m,
+        "mystical_eyes_devolves_one_evolved_pokemon_of_theirs_into_their_hand",
+        "Devolve 1 of your opponent's evolved Pokémon by putting the highest Stage Evolution card on it into your opponent's hand.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::DevolveChosenToHand(Target::OppAny),
+        ]),
+    );
+    // Espeon: Miraculous Shine
+    add(
+        m,
+        "miraculous_shine_devolves_each_evolved_pokemon_of_theirs_into_their_hand",
+        "Devolve each of your opponent's evolved Pokémon by putting the highest Stage Evolution card on it into your opponent's hand.",
+        attack(vec![Op::AttackDamage, Op::DevolveToHand(Target::OppAny)]),
+    );
+    // Team Rocket's Moltres ex: Evil Incineration
+    add(
+        m,
+        "evil_incineration_discards_their_active_pokemon_and_all_attached_cards",
+        "Discard a Team Rocket's Energy from this Pokémon. If you do, discard your opponent's Active Pokémon and all attached cards.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::StopUnless(Cond::ThisHasEnergyCard(Filter::NamePrefix(
+                "Team Rocket's Energy",
+            ))),
+            Op::DiscardEnergyThis {
+                count: 1,
+                filter: Filter::NamePrefix("Team Rocket's Energy"),
+            },
+            Op::DiscardPokemon(Target::OppActive),
+        ]),
+    );
+    // Umbreon ex: Onyx
+    add(
+        m,
+        "onyx_takes_a_prize_card_after_discarding_all_energy",
+        "Discard all Energy from this Pokémon, and take a Prize card.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::DiscardAllEnergyThis,
+            Op::TakePrizes(1),
+        ]),
+    );
+    // Magcargo ex: Ground Burn
+    add(
+        m,
+        "ground_burn_does_140_more_damage_for_each_energy_discarded_from_the_top_of_both_decks",
+        "Discard the top card of each player's deck. This attack does 140 more damage for each Energy card discarded in this way.",
+        attack(vec![
+            Op::DiscardTopBothForBonus {
+                filter: Filter::Energy,
+                per: 140,
+            },
+            Op::AttackDamage,
+        ]),
+    );
 }

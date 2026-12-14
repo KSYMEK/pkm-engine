@@ -60,6 +60,17 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             let slots = target_slots(state, f.owner, t, |_| true);
             slot_actions(reachable(state, f, slots))
         }
+        // The Benched Pokémon not chosen yet. A Bench of `n` or fewer: nothing to choose.
+        Op::KeepOppBench(n) if f.chosen.len() < n as usize => {
+            let bench = state.players[1 - f.owner].bench.len();
+            let left = (0..bench as u8).map(Slot::Bench);
+            let free = left.filter(|&s| !f.chosen.contains(&(1 - f.owner, s)));
+            if bench <= n as usize {
+                return Vec::new();
+            }
+            slot_actions(free.map(|s| (Side::Theirs, s)).collect())
+        }
+        Op::KeepOppBench(_) => Vec::new(),
         Op::SwitchMine(t) if f.count == 0 => {
             slot_actions(target_slots(state, f.owner, t, |_| true))
         }
@@ -201,6 +212,50 @@ fn switch_in(state: &mut State, player: usize, i: u8) {
     let top = state.players[player].active.as_ref().expect("swapped in");
     let event = public_event(EventKind::Switch, player, Some(top.top_card()), 0);
     push_event(state, event);
+}
+
+/// The Pokémon of `player` at `slot` and every card on it (its stack, Energy and Tool) go to its
+/// owner's discard pile, a Discard event each. Not a Knock Out: no Prize card. An empty Active
+/// Spot is filled by `resolve_knockouts`.
+pub(crate) fn discard_in_play(state: &mut State, player: usize, slot: Slot) {
+    let p = &mut state.players[player];
+    let mon = match slot {
+        Slot::Active => p.active.take(),
+        Slot::Bench(i) => Some(p.bench.remove(i as usize)),
+    };
+    let Some(mon) = mon else {
+        return;
+    };
+    let mut cards = mon.cards;
+    cards.extend(mon.energy);
+    cards.extend(mon.tool);
+    for c in cards {
+        discard_card(state, player, c);
+    }
+}
+
+/// After the last choice of `KeepOppBench`: every Benched Pokémon of the opponent that was not
+/// chosen and that the effect reaches, with everything on it, goes into their deck, which is
+/// shuffled once (only when something moved).
+fn shuffle_rest_of_opp_bench(state: &mut State, rng: &mut ChaCha8Rng, owner: usize) {
+    let opp = 1 - owner;
+    let f = state.effects.last().expect("an effect is running");
+    let gone: Vec<usize> = (0..state.players[opp].bench.len())
+        .filter(|&i| {
+            let slot = Slot::Bench(i as u8);
+            !f.chosen.contains(&(opp, slot)) && !blocked(state, f, opp, slot)
+        })
+        .collect();
+    for &i in gone.iter().rev() {
+        let mon = state.players[opp].bench.remove(i);
+        let deck = &mut state.players[opp].deck;
+        deck.extend(mon.cards);
+        deck.extend(mon.energy);
+        deck.extend(mon.tool);
+    }
+    if !gone.is_empty() {
+        shuffle_deck(state, rng, opp);
+    }
 }
 
 /// This Pokémon (the attacker, or the one with the Ability) and every card attached to it go into
@@ -477,6 +532,14 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
         // Read by `attack::blocker`.
         Op::AttackFirstTurn | Op::CantUseIf(_) | Op::CantUseUnless(_) => {}
         Op::DevolveOpp => devolve_opp(state, rng, owner),
+        // ponytail: only the opponent's Active; `This` comes with the first card that needs it.
+        Op::DiscardPokemon(Target::OppActive) => {
+            let f = state.effects.last().expect("an effect is running");
+            if !blocked(state, f, 1 - owner, Slot::Active) {
+                discard_in_play(state, 1 - owner, Slot::Active);
+            }
+        }
+        Op::DiscardPokemon(other) => panic!("{other:?} is not discarded from play"),
         Op::ShuffleThisIntoDeck => shuffle_this_into_deck(state, rng, owner),
         Op::ThisToDeckTop => this_to_deck_top(state, owner),
         Op::ReturnThisToHand => {
@@ -676,6 +739,13 @@ pub(super) fn apply(
             state.players[p].slot_mut(*slot).expect("in play").damage = hp;
             next_op(state);
         }
+        (Op::KeepOppBench(n), Action::ChooseSlot { slot, .. }) => {
+            frame(state).chosen.push((1 - owner, *slot));
+            if frame(state).chosen.len() == n as usize {
+                shuffle_rest_of_opp_bench(state, rng, owner);
+                next_op(state);
+            }
+        }
         (
             Op::ShuffleOppBenchedIntoDeck
             | Op::ShuffleOppIntoDeck(_)
@@ -811,6 +881,7 @@ pub(super) fn prompt(state: &State, f: &EffectFrame, op: Op) -> (u8, u8) {
     let chosen = |t: Option<(usize, Slot)>| t.is_some() as u8;
     match op {
         Op::DiscardTools { max, .. } => (f.count, max),
+        Op::KeepOppBench(n) => (f.chosen.len() as u8, n),
         Op::DiscardToolSpecialOrStadium => (chosen(f.target), 2),
         Op::SwapWithDiscard(_) => (f.discarded.is_some() as u8, 2),
         // Pokémon discarded so far; the Bench still above the limit follows.

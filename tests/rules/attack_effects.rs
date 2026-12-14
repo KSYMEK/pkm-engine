@@ -1969,3 +1969,48 @@ fn dragon_pulse_discards_the_top_cards_of_your_deck() {
     assert_eq!(game.state.players[0].discard, vec![fire()]);
     assert_eq!(game.state.turn, 4);
 }
+
+#[test]
+fn ground_burn_does_140_more_damage_for_each_energy_discarded_from_the_top_of_both_decks() {
+    use pkm_engine::cards::EnergyType::Fire;
+    // Magcargo ex TWM 29 Ground Burn (index 1, [R][R][C], 140): the top card of each deck.
+    let magcargo = || with_energy(print("TWM", "29"), &[Fire, Fire, Fire]);
+    let mist = print("TEF", "161");
+    // (My top card, their top card) of decks that otherwise hold 10 Water, then the damage.
+    let run = |mine: CardId, theirs: CardId| {
+        let mut s = setup(magcargo(), InPlay::new(dragapult(), 0));
+        s.players[0].deck.push(mine);
+        s.players[1].deck.push(theirs);
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Attack(1)).unwrap();
+        game
+    };
+    let damage = |game: &Game| hits(game, 1)[0].1;
+    let (fire, trainer, pokemon) = (energy(Fire), ultra_ball(), charmander());
+    // Both Energy cards: 140 + 2 x 140 (Dragapult ex has 320 HP: Knocked Out).
+    let game = run(fire, energy(Water));
+    assert_eq!(damage(&game), 420);
+    assert_eq!(logged(&game, EventKind::KnockOut).len(), 1);
+    // Public Discard events: mine first, then theirs (then their Knocked Out Pokémon).
+    assert_eq!(
+        logged(&game, EventKind::Discard)[..2],
+        [(0, Some(fire), 0), (1, Some(energy(Water)), 0)]
+    );
+    assert_eq!(game.state.players[0].discard, vec![fire]);
+    // One Energy card: 280. Special Energy counts too; a Trainer or a Pokémon does not.
+    assert_eq!(damage(&run(fire, pokemon)), 280);
+    assert_eq!(damage(&run(trainer, mist)), 280);
+    let game = run(trainer, pokemon);
+    assert_eq!(damage(&game), 140);
+    assert_eq!(game.state.players[0].discard, vec![trainer]);
+    assert_eq!(game.state.players[1].discard, vec![pokemon]);
+
+    // Empty decks: nothing is discarded, the printed damage.
+    let mut s = setup(magcargo(), InPlay::new(dragapult(), 0));
+    s.players[0].deck.clear();
+    s.players[1].deck.clear();
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(damage(&game), 140);
+    assert!(logged(&game, EventKind::Discard).is_empty());
+}

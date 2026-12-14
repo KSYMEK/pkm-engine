@@ -200,6 +200,8 @@ pub(super) fn holds(state: &State, owner: usize, source: &Source, cond: Cond) ->
                     .any(|&c| !candy_slots(state, owner, c).is_empty())
         }
         Cond::MayYes => state.effects.last().is_some_and(|f| f.may),
+        // `DiscardAttached` remembers the Tool it discarded.
+        Cond::DiscardedTool => state.effects.last().is_some_and(|f| f.discarded.is_some()),
         Cond::HasEvolved(f) => in_play(me).iter().any(|m| evolved_fits(f, m)),
         Cond::AttachedToActive => state
             .effects

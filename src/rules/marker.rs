@@ -3,7 +3,7 @@
 //! turn (`expire`), or earlier when the Pokémon leaves the Active Spot or evolves
 //! (`InPlay::clear_conditions`).
 
-use super::effect::put_counters;
+use super::effect::{discard_in_play, put_counters};
 use super::passive;
 use crate::effects::MarkerKind;
 use crate::state::{EventKind, InPlay, Marker, Slot, State, public_event, push_event};
@@ -41,19 +41,34 @@ pub(crate) fn has(mon: &InPlay, turn: u16, kind: MarkerKind) -> bool {
     now(mon, turn).any(|k| k == kind)
 }
 
-/// At the end of the current player's turn: their Active with a `KnockOutAtEnd` marker for this
-/// turn gets damage counters up to its HP (a Counters event, so replays see it); the Checkup
-/// resolves the Knock Out (Pinsir's Slow Crunch). Not an attack Knock Out: no `hit_by_attack`, not
-/// in `ko_last_turn`, so Maractus does not react (the same as a Checkup Knock Out).
+/// At the end of the current player's turn, the markers of their Active for this turn that act
+/// then. `KnockOutAtEnd`: damage counters up to its HP (a Counters event, so replays see it); the
+/// Checkup resolves the Knock Out (Pinsir's Slow Crunch). `CountersAtEnd(n)`: `n` damage counters
+/// (Glaceon's Permeating Chill). `DiscardAtEnd`: the Pokémon and every card on it are discarded
+/// (Jynx's Intense Kiss); the Checkup fills the empty Active Spot. None is an attack Knock Out: no
+/// `hit_by_attack`, not in `ko_last_turn`, so Maractus does not react (the same as a Checkup Knock
+/// Out), and a discard gives no Prize card.
 pub(crate) fn knock_out_at_end(state: &mut State) {
     let player = state.current;
     let Some(mon) = state.players[player].active.as_ref() else {
         return;
     };
-    if has(mon, state.turn, MarkerKind::KnockOutAtEnd) {
-        let left = passive::max_hp(state, mon).saturating_sub(mon.damage);
-        if left > 0 {
-            put_counters(state, player, Slot::Active, left / 10);
+    let kinds: Vec<MarkerKind> = now(mon, state.turn).collect();
+    for kind in kinds {
+        match kind {
+            MarkerKind::KnockOutAtEnd => {
+                let mon = state.players[player].active.as_ref().expect("still Active");
+                let left = passive::max_hp(state, mon).saturating_sub(mon.damage);
+                if left > 0 {
+                    put_counters(state, player, Slot::Active, left / 10);
+                }
+            }
+            MarkerKind::CountersAtEnd(n) => put_counters(state, player, Slot::Active, n as u16),
+            MarkerKind::DiscardAtEnd => {
+                discard_in_play(state, player, Slot::Active);
+                return;
+            }
+            _ => {}
         }
     }
 }
@@ -92,6 +107,8 @@ pub(crate) fn column(kind: MarkerKind) -> i16 {
         | MarkerKind::KnockOutAtEnd
         | MarkerKind::PreventDamageFromBasicNonColorless
         | MarkerKind::WeaknessIs(_)
-        | MarkerKind::NoEnergyFromHand => 9,
+        | MarkerKind::NoEnergyFromHand
+        | MarkerKind::DiscardAtEnd
+        | MarkerKind::CountersAtEnd(_) => 9,
     }
 }

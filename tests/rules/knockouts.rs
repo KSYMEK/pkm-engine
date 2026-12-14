@@ -8,6 +8,7 @@ use pkm_engine::cards::EnergyType::{
     Darkness, Fighting, Fire, Grass, Lightning, Metal, Psychic, Water,
 };
 use pkm_engine::cards::{CardId, EnergyType, card};
+use pkm_engine::effects::PromptKind;
 use pkm_engine::game::Game;
 use pkm_engine::observe::effect_prompt;
 use pkm_engine::state::{Decision, EventKind, GameResult, InPlay, Slot, State};
@@ -1035,4 +1036,135 @@ fn hydra_breath_discards_six_basic_grass_and_knocks_out() {
     assert_eq!(game.state.players[0].hand.len(), 5);
     assert_eq!(kos(&game), 0);
     assert_eq!(game.state.turn, 4);
+}
+
+#[test]
+fn bring_down_knocks_out_the_pokemon_with_the_least_hp_remaining() {
+    // Inteleon MEG 41 Bring Down ([W], 0): the Pokémon in play (either side) with the least HP
+    // left, except Inteleon itself.
+    let inteleon = || {
+        let mut m = with_energy(print("MEG", "41"), &[Water]);
+        m.damage = 140; // 10 HP left: the least of all, but never chosen
+        m
+    };
+    let hurt = |card: CardId, damage: u16| {
+        let mut m = mon(card);
+        m.damage = damage;
+        m
+    };
+    let board = |mine: u16, theirs: u16| {
+        let mut s = setup(inteleon(), mon(dragapult()));
+        s.players[0].bench = vec![hurt(froakie(), mine)];
+        s.players[1].bench = vec![hurt(froakie(), theirs), mon(charmander())];
+        s
+    };
+    // A tie between my Froakie and theirs (30 HP left each): the player chooses.
+    let mut game = attack(board(30, 30), 0);
+    let both = game.legal_actions();
+    assert_eq!(both.len(), 2);
+    assert!(both.contains(&mine(Slot::Bench(0))) && both.contains(&theirs(Slot::Bench(0))));
+    assert_eq!(effect_prompt(&game.state).unwrap().kind, PromptKind::Heal);
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    // Knocked Out by the effect: a normal Prize card, no attack damage.
+    assert_eq!(kos(&game), 1);
+    assert_eq!(prizes_taken(&game, 0), vec![1]);
+    assert_eq!(game.state.players[1].bench.len(), 1);
+    assert_eq!(game.state.players[1].bench[0].top_card(), charmander());
+    assert!(hits(&game, 1).is_empty());
+    assert_eq!(game.state.players[0].active.as_ref().unwrap().damage, 140);
+    assert_eq!(game.state.turn, 4);
+
+    // The same tie, my own Pokémon: the opponent takes the Prize card.
+    let mut game = attack(board(30, 30), 0);
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert_eq!(prizes_taken(&game, 1), vec![1]);
+    assert!(game.state.players[0].bench.is_empty());
+
+    // Only theirs has the least HP left.
+    let game = attack(board(20, 30), 0);
+    assert_eq!(game.legal_actions(), vec![theirs(Slot::Bench(0))]);
+
+    // The Pokémon with the least HP is out of reach of the effect (Mist Energy): no Knock Out.
+    let mut s = board(20, 30);
+    s.players[1].bench[0].energy = vec![print("TEF", "161")];
+    let game = attack(s, 0);
+    assert_eq!(kos(&game), 0);
+    assert_eq!(game.state.turn, 4);
+}
+
+#[test]
+fn evil_incineration_discards_their_active_pokemon_and_all_attached_cards() {
+    // Team Rocket's Moltres ex DRI 31 Evil Incineration ([R][C][C][C], 0).
+    let tr = print("DRI", "182");
+    let moltres = |attached: &[CardId]| {
+        let mut m = with_energy(print("DRI", "31"), &[Fire, Fire, Fire]);
+        m.energy.extend(attached);
+        m
+    };
+    let mut defender = with_energy(dragapult(), &[Fire]);
+    defender.tool = Some(print("TEF", "152"));
+    let s = duel(moltres(&[tr]), defender.clone());
+    let mut game = attack(s.clone(), 1);
+    // A Team Rocket's Energy is discarded first.
+    assert_eq!(game.legal_actions(), vec![Action::ChooseCard(tr)]);
+    game.step(&Action::ChooseCard(tr)).unwrap();
+    assert!(game.state.players[0].discard.contains(&tr));
+    // Their Active, its Energy and its Tool are discarded: not a Knock Out, no Prize card.
+    let opp = &game.state.players[1];
+    assert!(opp.active.is_none());
+    for c in [dragapult(), energy(Fire), print("TEF", "152")] {
+        assert!(opp.discard.contains(&c));
+    }
+    assert_eq!(kos(&game), 0);
+    assert_eq!(game.state.players[0].prizes.len(), 6);
+    // They promote their Bench.
+    assert_eq!(game.decision_player(), 1);
+    assert_eq!(game.legal_actions(), vec![mine(Slot::Bench(0))]);
+
+    // Without a Team Rocket's Energy attached the attack (paid with Fire) does nothing.
+    let game = attack(duel(moltres(&[energy(Fire)]), defender.clone()), 1);
+    assert_eq!(
+        game.state.players[1].active.as_ref().unwrap().top_card(),
+        dragapult()
+    );
+    assert_eq!(game.state.players[0].discard.len(), 0);
+    assert_eq!(game.state.turn, 4);
+
+    // Mist Energy: the Energy is discarded, their Pokémon stays.
+    let mut shielded = defender.clone();
+    shielded.energy = vec![print("TEF", "161")];
+    let mut game = attack(duel(moltres(&[tr]), shielded), 1);
+    game.step(&Action::ChooseCard(tr)).unwrap();
+    assert_eq!(
+        game.state.players[1].active.as_ref().unwrap().top_card(),
+        dragapult()
+    );
+
+    // Their only Pokémon: they lose the game.
+    let s = setup(moltres(&[tr]), defender);
+    let mut game = attack(s, 1);
+    game.step(&Action::ChooseCard(tr)).unwrap();
+    assert_eq!(game.state.result, Some(GameResult::Win(0)));
+}
+
+#[test]
+fn onyx_takes_a_prize_card_after_discarding_all_energy() {
+    // Umbreon ex PRE 60 Onyx ([L][P][D], 0).
+    let umbreon = || with_energy(print("PRE", "60"), &[Lightning, Psychic, Darkness]);
+    let s = duel(umbreon(), mon(dragapult()));
+    let game = attack(s.clone(), 1);
+    let me = &game.state.players[0];
+    assert!(me.active.as_ref().unwrap().energy.is_empty());
+    assert_eq!(me.discard.len(), 3);
+    // One Prize card into the hand, a public Prizes event.
+    assert_eq!(me.prizes.len(), 5);
+    assert_eq!(me.hand, vec![water()]);
+    assert_eq!(prizes_taken(&game, 0), vec![1]);
+    assert_eq!(game.state.turn, 4);
+
+    // The last Prize card wins the game.
+    let mut last = s;
+    last.players[0].prizes = vec![water()];
+    let game = attack(last, 1);
+    assert_eq!(game.state.result, Some(GameResult::Win(0)));
 }
