@@ -756,6 +756,18 @@ pub(super) fn swap_active(state: &mut State, player: usize, to: u8) {
     let mut new = replace(&mut p.bench[to as usize], old);
     new.to_active_turn = turn;
     p.active = Some(new);
+    // An Ability waiting for the attack to end (`damage::react`) follows its Pokémon.
+    for (owner, source) in &mut state.queued {
+        if *owner == player
+            && let Source::Ability { slot, .. } = source
+        {
+            *slot = match *slot {
+                Slot::Active => Slot::Bench(to),
+                Slot::Bench(i) if i == to => Slot::Active,
+                other => other,
+            };
+        }
+    }
     after_swap(state, player, Some(to));
 }
 

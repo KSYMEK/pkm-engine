@@ -698,6 +698,18 @@ fn pummeling_payback_answers_on_the_bench_too() {
     game.step(&Action::Attack(0)).unwrap();
     game.step(&theirs(Slot::Bench(0))).unwrap();
     assert_eq!(counters(&game), vec![(0, Some(fezandipiti()), 40)]);
+
+    // Bayleef MEG 9's Push Down (50) Knocks Out their Active Orthworm ex, then switches it out:
+    // Pummeling Payback still counts its own 2 Metal Energy on the Bench.
+    let bayleef = print("MEG", "9");
+    let mut worm = with_energy(print("SCR", "110"), &[Metal, Metal]);
+    worm.damage = pkm_engine::max_hp(&State::default(), &worm) - 40;
+    let mut s = setup(with_energy(bayleef, &[Grass, Water]), worm);
+    s.players[1].bench = vec![InPlay::new(froakie(), 0)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert_eq!(counters(&game), vec![(0, Some(bayleef), 40)]);
 }
 
 /// Team Rocket's Koffing DRI 125 (70 HP): Smog Signals.
