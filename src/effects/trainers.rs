@@ -139,10 +139,7 @@ pub(super) fn add_all(m: &mut Table) {
         "ns_plan_moves_up_to_two_energy_to_the_active",
         "Move up to 2 Energy from your Benched Pokémon to your Active Pokémon.",
         play(vec![
-            Op::Require(Cond::CountAtLeast(
-                Count::HasEnergy(Target::MyBench, Filter::Energy),
-                1,
-            )),
+            Op::Require(Cond::BenchEnergyFitsActive),
             Op::MoveEnergyToActive(2),
         ]),
     );

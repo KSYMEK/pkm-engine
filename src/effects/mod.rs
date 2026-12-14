@@ -531,6 +531,9 @@ pub enum Cond {
     /// The frame holds cards (`EffectFrame.held`): a "shuffle into your deck" that took none does
     /// not shuffle the deck (rulebook update of February 2026; Wooper's Scoop Water).
     HoldsCards,
+    /// One of the owner's Benched Pokémon has an Energy that may go onto their Active
+    /// (`energy::can_attach`: Team Rocket's Energy only onto a Team Rocket's Pokémon; N's Plan).
+    BenchEnergyFitsActive,
 }
 
 /// Where found cards go. `Held` keeps them in the effect frame for a later operation.

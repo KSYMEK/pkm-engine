@@ -411,7 +411,7 @@ fn ns_plan_moves_no_team_rockets_energy_to_another_pokemon() {
         in_play(honchkrow, &[rocket]),
         in_play(honchkrow, &[rocket, dark]),
     ];
-    let mut game = Game::from_state(s, 1);
+    let mut game = Game::from_state(s.clone(), 1);
     play_trainer(&mut game, ns_plan());
     assert_eq!(game.legal_actions(), vec![mine(Slot::Bench(1))]);
     game.step(&mine(Slot::Bench(1))).unwrap();
@@ -422,6 +422,13 @@ fn ns_plan_moves_no_team_rockets_energy_to_another_pokemon() {
     let me = &game.state.players[0];
     assert_eq!(me.active.as_ref().unwrap().energy, vec![dark]);
     assert_eq!(me.bench[1].energy, vec![rocket]);
+
+    // Only Team Rocket's Energy on the Bench: nothing can move, so N's Plan can't be played.
+    s.players[0].bench = vec![in_play(honchkrow, &[rocket])];
+    assert!(!can_play(&Game::from_state(s.clone(), 1), ns_plan()));
+    // A Team Rocket's Pokémon in the Active Spot can take it.
+    s.players[0].active = Some(InPlay::new(honchkrow, 0));
+    assert!(can_play(&Game::from_state(s, 1), ns_plan()));
 }
 
 fn philippe() -> CardId {
