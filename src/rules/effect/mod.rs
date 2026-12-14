@@ -55,9 +55,10 @@ mod hand;
 mod targets;
 
 use conditions::{count, counted, evolved_fits, holds};
+pub(super) use targets::counters_blocked_by;
 use targets::{
-    blocked, counters_blocked, counters_blocked_by, energy_owner, heal_slots, move_source,
-    reachable, reachable_counters, slot_actions, target_slots,
+    blocked, counters_blocked, energy_owner, heal_slots, move_source, reachable,
+    reachable_counters, slot_actions, target_slots,
 };
 
 /// The card text whose program `source` runs.

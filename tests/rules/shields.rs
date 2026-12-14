@@ -408,6 +408,19 @@ fn ignore_defender_effects_skips_every_defender_source() {
     let mut game = Game::from_state(s, 1);
     game.step(&Action::Attack(0)).unwrap();
     assert_eq!(hits(&game, 1), vec![(Some(charmander()), 40)]);
+    // Walking Wake ex TEF 50 Catharsis Roar (120): its Ability skips the Ability and Stadium sources.
+    let wake = || with_energy(print("TEF", "50"), &[Water; 3]);
+    for card in [rock_inn_crustle(), cetitan()] {
+        let game = attack(wake(), 0, InPlay::new(card, 0), None);
+        assert_eq!(hits(&game, 1), vec![(Some(card), 120)]);
+    }
+    let game = attack(
+        wake(),
+        0,
+        InPlay::new(metagross(), 0),
+        Some((full_metal_lab(), 1)),
+    );
+    assert_eq!(hits(&game, 1), vec![(Some(metagross()), 120)]);
     // Markers: `damage_mods_ignore_resistance_weakness_or_defender_effects` (markers.rs).
     // Tool: Thick Scale (Dragon takes 50 less from Grass, Fire, Water, Lightning): Ledian Swift (70).
     let ledian = with_energy(print("PR-SV", "133"), &[Water; 2]);
@@ -1437,4 +1450,64 @@ fn wide_wall_stops_supporter_effects_on_its_owners_pokemon() {
     game.step(&Action::PlayTrainer(boss)).unwrap();
     game.step(&theirs(Slot::Bench(0))).unwrap();
     assert_eq!(their_active(&game), froakie());
+}
+
+/// Regirock JTG 82 (Basic, weak to Grass): Rock Armor.
+fn regirock() -> CardId {
+    print("JTG", "82")
+}
+
+#[test]
+fn regirock_takes_30_less_with_any_energy_after_weakness() {
+    // Exeggcute PRE 1 Ram (30 for [G, C]) is a Grass attacker: 30 × 2 − 30 = 30, not (30 − 30) × 2.
+    let ram = || with_energy(print("PRE", "1"), &[EnergyType::Grass, EnergyType::Grass]);
+    let rock = |energy: &[EnergyType]| with_energy(regirock(), energy);
+    assert_eq!(
+        dealt(ram(), 0, rock(&[Water])),
+        vec![(Some(regirock()), 30)]
+    );
+    // No Energy attached: the full 60.
+    assert_eq!(dealt(ram(), 0, rock(&[])), vec![(Some(regirock()), 60)]);
+    // Jet Headbutt 70 (no Weakness): 40 with Energy, 70 without.
+    assert_eq!(dealt(jet(), 0, rock(&[Fire])), vec![(Some(regirock()), 40)]);
+    assert_eq!(dealt(jet(), 0, rock(&[])), vec![(Some(regirock()), 70)]);
+    // A Benched Regirock takes less too: Cruel Arrow 100 − 30.
+    let mut s = setup(arrow(), InPlay::new(charmander(), 0));
+    s.players[1].bench = vec![rock(&[Water])];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(regirock()), 70)]);
+}
+
+/// Steelix DLR 52 (Stage 1, 190 HP, weak to Grass): High Density Armor.
+fn steelix() -> CardId {
+    print("DLR", "52")
+}
+
+#[test]
+fn steelix_takes_60_less_while_at_full_hp() {
+    // Jet Headbutt 70: 10 at full HP, 70 once it has any damage on it.
+    assert_eq!(
+        dealt(jet(), 0, InPlay::new(steelix(), 0)),
+        vec![(Some(steelix()), 10)]
+    );
+    let mut hurt = InPlay::new(steelix(), 0);
+    hurt.damage = 10;
+    assert_eq!(dealt(jet(), 0, hurt), vec![(Some(steelix()), 70)]);
+    // Eon Blade 200 (the Ability is checked before this hit): 140.
+    assert_eq!(
+        dealt(blade(), 0, InPlay::new(steelix(), 0)),
+        vec![(Some(steelix()), 140)]
+    );
+    // Fire Claws 30 is cut to nothing: no Damage event at all.
+    assert!(dealt(claws(), 0, InPlay::new(steelix(), 0)).is_empty());
+    // Its Ability off (Legendary Pyroduct, Steelix is a Stage 1): the full 70.
+    let game = attack(
+        jet(),
+        0,
+        InPlay::new(steelix(), 0),
+        Some((print("DLR", "94"), 1)),
+    );
+    assert_eq!(hits(&game, 1), vec![(Some(steelix()), 70)]);
 }

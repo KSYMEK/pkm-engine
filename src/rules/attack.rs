@@ -105,8 +105,11 @@ fn blocker(
 ) -> Option<String> {
     let attack = &card(text_card).attacks[i as usize];
     let ops = attack_effect_at(text_card, i).map_or(&[][..], |e| &e.ops);
-    // Volbeat's Quick Sign may be used in the first turn.
-    if state.turn == 1 && !ops.contains(&Op::AttackFirstTurn) {
+    // Volbeat's Quick Sign may be used in the first turn, and any attack of a working Meloetta ex.
+    if state.turn == 1
+        && !ops.contains(&Op::AttackFirstTurn)
+        && !passive::has_passive(state, player, Slot::Active, Passive::AttacksOnFirstTurn)
+    {
         return Some("the player who goes first can't attack in their first turn".to_string());
     }
     let source = Source::Attack {

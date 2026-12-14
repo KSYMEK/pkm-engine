@@ -2944,4 +2944,152 @@ pub(super) fn add_all(m: &mut Table) {
         "Attacks used by this Pokémon cost Colorless less for each of your opponent's Benched Pokémon.",
         ability(Trigger::Passive(Passive::ColorlessLessPerOppBench), vec![]),
     );
+    // Kingambit: Supreme Overlord (the hook is `passive::attack_bonus`)
+    add(
+        m,
+        "kingambit_adds_thirty_per_prize_card_the_opponent_took",
+        "Attacks used by this Pokémon do 30 more damage to your opponent's Active Pokémon for each Prize card your opponent has taken (before applying Weakness and Resistance).",
+        ability(
+            Trigger::Passive(Passive::DealsMorePerOppPrizeTaken(30)),
+            vec![],
+        ),
+    );
+    // Carracosta: Primal Knowledge (the hook is `passive::attack_bonus`)
+    add(
+        m,
+        "carracosta_adds_thirty_against_an_evolution_active",
+        "Attacks used by your Pokémon do 30 more damage to your opponent's Active Evolution Pokémon (before applying Weakness and Resistance).",
+        ability(
+            Trigger::Passive(Passive::TeamDealsMoreVs(Filter::Evolution, 30)),
+            vec![],
+        ),
+    );
+    // Garbodor: Gloomy Garbage (the hook is `passive::opp_deals_less`)
+    add(
+        m,
+        "garbodor_cuts_twenty_from_an_opposing_active_with_a_tool",
+        "Attacks used by your opponent's Active Pokémon that has a Pokémon Tool attached do 20 less damage (before applying Weakness and Resistance).",
+        ability(
+            Trigger::Passive(Passive::OppActiveWithToolDealsLess(20)),
+            vec![],
+        ),
+    );
+    // Walking Wake ex: Azure Seas (the hook is `damage::deal_attack_damage`)
+    add(
+        m,
+        "walking_wake_damage_ignores_effects_on_the_opposing_active",
+        "Damage from attacks used by this Pokémon isn't affected by any effects on your opponent's Active Pokémon.",
+        ability(Trigger::Passive(Passive::IgnoresDefenderEffects), vec![]),
+    );
+    // Team Rocket's Tyranitar: Sand Stream (the hook is `checkup::sand_stream`)
+    add(
+        m,
+        "sand_stream_puts_counters_on_the_opponents_basic_pokemon",
+        "During Pokémon Checkup, if this Pokémon is in the Active Spot, put 2 damage counters on each of your opponent's Basic Pokémon.",
+        ability(
+            Trigger::Passive(Passive::CheckupCountersOnOppBasics(2)),
+            vec![],
+        ),
+    );
+    // Ferrothorn: Startling Drop (the hook is `deck::execute`, `Op::MillOpp`)
+    add(
+        m,
+        "startling_drop_discards_the_top_eight_cards_of_the_attackers_deck",
+        "During your opponent's turn, if this Pokémon is discarded from your deck by an effect of an attack or Ability from your opponent's Pokémon, or by an effect of your opponent's Item or Supporter cards, discard the top 8 cards of your opponent's deck.",
+        ability(Trigger::Passive(Passive::MillBack(8)), vec![]),
+    );
+    // Alolan Exeggutor: Scale Up (the hook is `passive::max_hp`)
+    add(
+        m,
+        "enough_energy_adds_hp_to_alolan_exeggutor_and_tyrantrum",
+        "If this Pokémon has 6 or more Grass Energy attached, it gets +250 HP.",
+        ability(
+            Trigger::Passive(Passive::HpWithEnergy {
+                filter: Filter::EnergyOfType(Grass),
+                at_least: 6,
+                n: 250,
+            }),
+            vec![],
+        ),
+    );
+    // Tyrantrum: Tyrannically Gutsy (the hook is `passive::max_hp`)
+    add(
+        m,
+        "enough_energy_adds_hp_to_alolan_exeggutor_and_tyrantrum",
+        "If this Pokémon has any Special Energy attached, it gets +150 HP.",
+        ability(
+            Trigger::Passive(Passive::HpWithEnergy {
+                filter: Filter::SpecialEnergy,
+                at_least: 1,
+                n: 150,
+            }),
+            vec![],
+        ),
+    );
+    // Regirock: Rock Armor (the hook is `passive::damage_taken`)
+    add(
+        m,
+        "regirock_takes_30_less_with_any_energy_after_weakness",
+        "If this Pokémon has any Energy attached, it takes 30 less damage from attacks (after applying Weakness and Resistance).",
+        ability(Trigger::Passive(Passive::TakesLessWithEnergy(30)), vec![]),
+    );
+    // Steelix: High Density Armor (the hook is `passive::damage_taken`)
+    add(
+        m,
+        "steelix_takes_60_less_while_at_full_hp",
+        "If this Pokémon has full HP, it takes 60 less damage from attacks from your opponent's Pokémon (after applying Weakness and Resistance).",
+        ability(Trigger::Passive(Passive::TakesLessAtFullHp(60)), vec![]),
+    );
+    // Gengar: Infinite Shadow (the hook is `knockout::discard_knocked_out`)
+    add(
+        m,
+        "gengar_goes_to_hand_when_an_attack_knocks_it_out",
+        "If this Pokémon is Knocked Out by damage from an attack from your opponent's Pokémon, put it into your hand instead of the discard pile. (Discard all attached cards.)",
+        ability(Trigger::Passive(Passive::KoToHand), vec![]),
+    );
+    // Meloetta ex: Debut Performance (the hook is `attack::blocker`)
+    add(
+        m,
+        "meloetta_attacks_on_the_first_turn_of_the_player_who_goes_first",
+        "If you go first, this Pokémon can use attacks during your first turn.",
+        ability(Trigger::Passive(Passive::AttacksOnFirstTurn), vec![]),
+    );
+    // Shelmet: Stimulated Evolution (the hooks are `passive::evolve_window` and `passive::may_evolve_now`)
+    add(
+        m,
+        "shelmet_and_karrablast_evolve_early_while_the_other_is_in_play",
+        "If you have Karrablast in play, this Pokémon can evolve during your first turn or the turn you play it.",
+        ability(
+            Trigger::Passive(Passive::EvolveEarlyWithInPlay("Karrablast")),
+            vec![],
+        ),
+    );
+    // Karrablast: Stimulated Evolution (the hooks are `passive::evolve_window` and `passive::may_evolve_now`)
+    add(
+        m,
+        "shelmet_and_karrablast_evolve_early_while_the_other_is_in_play",
+        "If you have Shelmet in play, this Pokémon can evolve during your first turn or the turn you play it.",
+        ability(
+            Trigger::Passive(Passive::EvolveEarlyWithInPlay("Shelmet")),
+            vec![],
+        ),
+    );
+    // Team Rocket's Koffing: Smog Signals
+    add(
+        m,
+        "smog_signals_searches_koffing_onto_the_bench_when_damaged_in_the_active_spot",
+        "If this Pokémon is in the Active Spot and is damaged by an attack from your opponent's Pokémon (even if this Pokémon is Knocked Out), search your deck for up to 2 Pokémon that have \"Koffing\" in their name and put them onto your Bench. Then, shuffle your deck.",
+        ability(
+            Trigger::OnDamagedActive,
+            vec![
+                search(
+                    Zone::Deck,
+                    Filter::AllOf(&[Filter::Pokemon, Filter::NameContains("Koffing")]),
+                    2,
+                    Dest::Bench,
+                ),
+                Op::ShuffleDeck,
+            ],
+        ),
+    );
 }

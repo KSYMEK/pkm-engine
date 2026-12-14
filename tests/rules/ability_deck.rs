@@ -1440,3 +1440,57 @@ fn crobat_puts_a_searched_card_on_top_of_the_deck() {
     s.players[0].deck.clear();
     assert!(!can_use(&Game::from_state(s, 1), Slot::Active));
 }
+
+/// Ferrothorn CRI 63 (Stage 1): Startling Drop.
+fn ferrothorn() -> CardId {
+    print("CRI", "63")
+}
+
+#[test]
+fn startling_drop_discards_the_top_eight_cards_of_the_attackers_deck() {
+    let fire = energy(EnergyType::Fire);
+    // Team Rocket's Larvitar DRI 94 Mountain Munch (10, discards the top card of their deck).
+    let munch = || in_play(print("DRI", "94"), &[water()]);
+    // The attacker's deck (top = last): 3 Fire on 10 Water. Their deck's top card is `top`.
+    let run = |top: CardId, mine: Vec<CardId>| {
+        let mut s = ability_base();
+        s.players[0].active = Some(munch());
+        s.players[0].deck = mine;
+        s.players[1].deck = vec![water(), water(), top];
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Attack(0)).unwrap();
+        game
+    };
+    let deck = || {
+        let mut d = vec![water(); 10];
+        d.extend([fire; 3]);
+        d
+    };
+    let game = run(ferrothorn(), deck());
+    assert_eq!(game.state.players[1].discard, vec![ferrothorn()]);
+    // Their top 8 cards: the 3 Fire, then 5 Water.
+    assert_eq!(
+        game.state.players[0].discard,
+        [vec![fire; 3], vec![water(); 5]].concat()
+    );
+    assert_eq!(game.state.players[0].deck.len(), 5);
+    // Both discards are public events.
+    let discards = logged(&game, EventKind::Discard);
+    assert_eq!(discards.iter().filter(|d| d.0 == 0).count(), 8);
+    assert_eq!(discards.iter().filter(|d| d.0 == 1).count(), 1);
+    // Another top card: nothing happens.
+    let game = run(water(), deck());
+    assert!(game.state.players[0].discard.is_empty());
+    assert_eq!(game.state.players[0].deck.len(), 13);
+    // A smaller deck is discarded entirely.
+    let game = run(ferrothorn(), vec![fire; 3]);
+    assert_eq!(game.state.players[0].discard, vec![fire; 3]);
+    assert!(game.state.players[0].deck.is_empty());
+    // A Ferrothorn of their own among the 8 does not answer in turn: only 1 card of theirs is discarded.
+    let mut mine = deck();
+    mine.push(ferrothorn());
+    let game = run(ferrothorn(), mine);
+    assert_eq!(game.state.players[1].discard, vec![ferrothorn()]);
+    assert_eq!(game.state.players[0].discard.len(), 8);
+    assert!(game.state.players[0].discard.contains(&ferrothorn()));
+}

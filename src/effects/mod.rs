@@ -2221,6 +2221,48 @@ pub enum Passive {
     /// Ability: this Pokémon's attacks cost Colorless less for each of the opponent's Benched
     /// Pokémon (Incineroar ex; `passive::attack_cost`).
     ColorlessLessPerOppBench,
+    /// Ability: this Pokémon's attacks do `n` more damage to the opponent's Active for each Prize
+    /// card the opponent has taken (Kingambit; `passive::attack_bonus`).
+    DealsMorePerOppPrizeTaken(u16),
+    /// Ability: attacks of the owner's Pokémon do `n` more damage to the opponent's Active passing
+    /// the filter, per working holder (Carracosta; `passive::attack_bonus`).
+    TeamDealsMoreVs(Filter, u16),
+    /// Ability: attacks of the opponent's Active that has a Tool attached do `n` less damage, per
+    /// working holder anywhere in play, also under Jamming Tower (Garbodor; `passive::opp_deals_less`).
+    OppActiveWithToolDealsLess(u16),
+    /// Ability: damage from this Pokémon's attacks to the opponent's Active isn't affected by any
+    /// effects on it (Walking Wake ex; `damage::deal_attack_damage`).
+    IgnoresDefenderEffects,
+    /// Ability, only while Active: in Pokémon Checkup, `n` damage counters on each of the
+    /// opponent's Basic Pokémon (Team Rocket's Tyranitar; `checkup::sand_stream`).
+    CheckupCountersOnOppBasics(u8),
+    /// Ability: when an effect of an opponent's attack discards this card from its owner's deck,
+    /// the attacker's top `n` cards are discarded (Ferrothorn; `deck::execute`, `Op::MillOpp`).
+    MillBack(u8),
+    /// Ability: with `at_least` or more units of Energy passing the filter attached, this Pokémon
+    /// gets `n` more HP (Alolan Exeggutor, Tyrantrum; `passive::max_hp`).
+    HpWithEnergy {
+        filter: Filter,
+        at_least: u16,
+        n: u16,
+    },
+    /// Ability: with any Energy attached this Pokémon takes `n` less attack damage, after Weakness
+    /// and Resistance (Regirock; `passive::damage_taken`).
+    TakesLessWithEnergy(u16),
+    /// Ability: at full HP this Pokémon takes `n` less attack damage, after Weakness and
+    /// Resistance (Steelix; `passive::damage_taken`).
+    TakesLessAtFullHp(u16),
+    /// Ability: this Pokémon Knocked Out by damage from an attack goes to its owner's hand; the
+    /// rest of its stack and its attached cards are discarded (Gengar;
+    /// `knockout::discard_knocked_out`).
+    KoToHand,
+    /// Ability: while Active, this Pokémon may attack in its owner's first turn, when it is turn 1
+    /// (Meloetta ex; `attack::blocker`).
+    AttacksOnFirstTurn,
+    /// Ability: this Pokémon can evolve during its owner's first turn and the turn it was put into
+    /// play while its owner has a Pokémon with exactly this name in play (Shelmet, Karrablast;
+    /// `passive::evolves_early`).
+    EvolveEarlyWithInPlay(&'static str),
 }
 
 #[derive(Debug)]

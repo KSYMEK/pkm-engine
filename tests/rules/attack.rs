@@ -351,3 +351,58 @@ fn raging_tentacles_costs_only_fighting_while_damaged() {
         vec![(1, Some(dragapult), 130)]
     );
 }
+
+#[test]
+fn meloetta_attacks_on_the_first_turn_of_the_player_who_goes_first() {
+    // Meloetta ex BLK 44 (Debut Performance): Echoed Voice costs [P].
+    let meloetta = print("BLK", "44");
+    let ready = |turn: u16, attacker: InPlay, defender: InPlay| {
+        has_attack(&Game::from_state(setup(turn, attacker, defender), 1))
+    };
+    let psychic = [EnergyType::Psychic];
+    let iron_thorns = print("TWM", "77");
+    assert!(ready(
+        1,
+        with_energy(meloetta, &psychic),
+        InPlay::new(charmander(), 0)
+    ));
+    // A Pokémon without the Ability still can't (Abra MEG 54 Teleportation Attack costs [P]).
+    let abra = print("MEG", "54");
+    assert!(!ready(
+        1,
+        with_energy(abra, &psychic),
+        InPlay::new(charmander(), 0)
+    ));
+    // Its Ability off (Initialization of an Active Iron Thorns ex): no attack in the first turn.
+    assert!(!ready(
+        1,
+        with_energy(meloetta, &psychic),
+        InPlay::new(iron_thorns, 0)
+    ));
+    // Without the Energy it can't attack either, and on the Bench the Ability does nothing.
+    assert!(!ready(
+        1,
+        InPlay::new(meloetta, 0),
+        InPlay::new(charmander(), 0)
+    ));
+    let mut s = setup(1, with_energy(abra, &psychic), InPlay::new(charmander(), 0));
+    s.players[0].bench = vec![with_energy(meloetta, &psychic)];
+    assert!(!has_attack(&Game::from_state(s, 1)));
+    // Later turns follow the normal rules for everyone.
+    assert!(ready(
+        3,
+        with_energy(abra, &psychic),
+        InPlay::new(charmander(), 0)
+    ));
+    // The attack really hits.
+    let mut game = Game::from_state(
+        setup(
+            1,
+            with_energy(meloetta, &psychic),
+            InPlay::new(charmander(), 0),
+        ),
+        1,
+    );
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.state.players[1].active.as_ref().unwrap().damage, 30);
+}

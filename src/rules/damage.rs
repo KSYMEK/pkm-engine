@@ -38,6 +38,21 @@ pub(crate) fn deal_attack_damage(
     if base == 0 {
         return 0;
     }
+    // Azure Seas: the Active attacker isn't affected by any effects on the defending Active, so
+    // Weakness and Resistance stay unless the attack ignores them anyway (then everything).
+    // ponytail: an attack with `Ignore::Resistance` or `Ignore::Weakness` has no way to also skip
+    // the defender's effects; no holder prints one.
+    let ignore = if slot == Slot::Active
+        && passive::has_passive(state, owner, Slot::Active, Passive::IgnoresDefenderEffects)
+    {
+        match ignore {
+            Some(Ignore::WeaknessResistance | Ignore::All) => Some(Ignore::All),
+            Some(Ignore::Resistance | Ignore::Weakness) => ignore,
+            _ => Some(Ignore::DefenderEffects),
+        }
+    } else {
+        ignore
+    };
     let (opp, turn) = (1 - owner, state.turn);
     let attacker = state.players[owner].active.as_ref();
     let target = state.players[opp].slot(slot).expect("target is in play");
@@ -59,7 +74,7 @@ pub(crate) fn deal_attack_damage(
                 d += n;
             }
         }
-        d += passive::attack_bonus(state, owner, defender.has_subtype("ex"));
+        d += passive::attack_bonus(state, owner, target);
         // Every "more" adds before any "less" subtracts.
         let mut less = 0;
         for kind in now(atk, turn) {

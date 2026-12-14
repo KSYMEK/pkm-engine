@@ -11,7 +11,7 @@ use super::{
 };
 use crate::actions::Action;
 use crate::cards::{CardId, card};
-use crate::effects::{Dest, Filter, Op, Who, Zone};
+use crate::effects::{Dest, Filter, Op, Passive, Who, Zone};
 use crate::state::{EventKind, InPlay, Slot, Source, State, private_event};
 
 /// `SearchTimes` as the `Search` it stands for: up to the frame's `times` cards from the deck
@@ -131,6 +131,14 @@ fn taken(f: &EffectFrame, k: usize) -> bool {
     f.count & (1 << k) != 0
 }
 
+/// Discards the top card of `player`'s deck (a public Discard event); `None` for an empty deck.
+fn discard_top(state: &mut State, player: usize) -> Option<CardId> {
+    let c = state.players[player].take_top()?;
+    state.players[player].discard.push(c);
+    push_event(state, public_event(EventKind::Discard, player, Some(c), 0));
+    Some(c)
+}
+
 /// A deck op that needs no choice.
 pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
     match op {
@@ -150,11 +158,7 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
             mill_opp(state, owner, n);
         }
         Op::DiscardDeckTop => {
-            let top = state.players[owner].take_top();
-            if let Some(c) = top {
-                state.players[owner].discard.push(c);
-                push_event(state, public_event(EventKind::Discard, owner, Some(c), 0));
-            }
+            let top = discard_top(state, owner);
             frame(state).discarded = top;
         }
         Op::DiscardTopTimes(n, filter) => {
@@ -283,15 +287,25 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
     }
 }
 
-/// The top `n` cards of the opponent's deck go to their discard pile (fewer when it runs out).
+/// The top `n` cards of the opponent's deck go to their discard pile (fewer when it runs out): the
+/// one path for "discard from the opponent's deck", so `MillBack` answers every one.
 fn mill_opp(state: &mut State, owner: usize, n: u16) {
     let opp = 1 - owner;
     for _ in 0..n {
-        let Some(c) = state.players[opp].take_top() else {
+        let Some(c) = discard_top(state, opp) else {
             break;
         };
-        state.players[opp].discard.push(c);
-        push_event(state, public_event(EventKind::Discard, opp, Some(c), 0));
+        // Ferrothorn's Startling Drop: the card discarded from their deck answers by discarding
+        // from the attacker's. Plain discards, so no answer to the answer.
+        let back = passive::card_passives(c).iter().find_map(|p| match p {
+            Passive::MillBack(k) => Some(*k),
+            _ => None,
+        });
+        for _ in 0..back.unwrap_or(0) {
+            if discard_top(state, owner).is_none() {
+                break;
+            }
+        }
     }
 }
 

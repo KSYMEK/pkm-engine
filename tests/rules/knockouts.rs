@@ -97,7 +97,7 @@ fn knock_out_effects() {
 fn knock_out_effect_ignores_a_raised_max_hp() {
     // Damage becomes the max HP, not the printed HP: a Tool raising HP is counted. Haxorus
     // KOs a Charmander (80 HP, 180 with it) holding Hero's Cape (+100 HP).
-    let charm = print("TEF", "152");
+    let charm = print("BLK", "79");
     let mut target = mon(charmander());
     target.tool = Some(charm);
     let game = attack(duel(haxorus(), target), 1);
@@ -929,4 +929,78 @@ fn celebration_with_two_prizes_left_wins_the_game() {
     let game = gholdengo_celebration(30, 1);
     assert_eq!(game.result(), Some(GameResult::Win(0)));
     assert_eq!(logged(&game, EventKind::Prizes).len(), 1);
+}
+
+/// Gengar POR 50 (Stage 2, 130 HP): Infinite Shadow; Gastly POR 48, Haunter POR 49 below it.
+fn gengar() -> CardId {
+    print("POR", "50")
+}
+
+/// Gengar on a Gastly and a Haunter, with a Darkness Energy and an Air Balloon, 110 damage.
+fn hurt_gengar() -> InPlay {
+    let mut stack = evolved(
+        &[print("POR", "48"), print("POR", "49"), gengar()],
+        &[energy(Darkness)],
+    );
+    stack.tool = Some(print("BLK", "79"));
+    stack.damage = 110;
+    stack
+}
+
+#[test]
+fn gengar_goes_to_hand_when_an_attack_knocks_it_out() {
+    let claws = || with_energy(charmander(), &[Fire, Fire]);
+    let game = attack(duel(claws(), hurt_gengar()), 0);
+    let me = &game.state.players[1];
+    assert_eq!(kos(&game), 1);
+    // The Gengar card goes into the hand; the rest of the stack and the attached cards are discarded.
+    assert!(me.hand.contains(&gengar()));
+    assert_eq!(
+        me.discard,
+        vec![
+            print("POR", "48"),
+            print("POR", "49"),
+            energy(Darkness),
+            print("BLK", "79")
+        ]
+    );
+    assert_eq!(
+        logged(&game, EventKind::ToHand),
+        vec![(1, Some(gengar()), 0)]
+    );
+    assert!(
+        !logged(&game, EventKind::Discard)
+            .iter()
+            .any(|d| d.1 == Some(gengar()))
+    );
+    // The Knock Out itself is unchanged: 1 Prize card, a promotion.
+    assert_eq!(prizes_taken(&game, 0), vec![1]);
+    assert_eq!(game.legal_actions(), vec![mine(Slot::Bench(0))]);
+
+    // Knocked Out on the Bench by an attack too (Cruel Arrow, 100 to a chosen Pokémon).
+    let mut s = duel(with_energy(fezandipiti(), &[Water; 3]), mon(charmander()));
+    let mut gengar_mon = hurt_gengar();
+    gengar_mon.damage = 40;
+    s.players[1].bench = vec![gengar_mon];
+    let mut game = attack(s, 0);
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    assert!(game.state.players[1].hand.contains(&gengar()));
+    assert!(game.state.players[1].bench.is_empty());
+
+    // Its Ability off (Legendary Pyroduct switches off Evolution Pokémon): the usual discard.
+    let mut s = duel(claws(), hurt_gengar());
+    s.stadium = Some((print("DLR", "94"), 1));
+    let game = attack(s, 0);
+    assert!(!game.state.players[1].hand.contains(&gengar()));
+    assert!(game.state.players[1].discard.contains(&gengar()));
+
+    // Not "damage from an attack": a Knock Out by Poison at Pokémon Checkup is a plain discard.
+    let mut s = duel(claws(), hurt_gengar());
+    let target = s.players[1].active.as_mut().unwrap();
+    target.poisoned = true;
+    target.damage = 125;
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::EndTurn).unwrap();
+    assert!(!game.state.players[1].hand.contains(&gengar()));
+    assert!(game.state.players[1].discard.contains(&gengar()));
 }

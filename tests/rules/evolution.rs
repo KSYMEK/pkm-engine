@@ -1018,3 +1018,85 @@ fn a_forever_marker_ends_when_the_pokemon_evolves() {
     assert_eq!(active.top_card(), kirlia());
     assert!(active.markers.is_empty());
 }
+
+#[test]
+fn shelmet_and_karrablast_evolve_early_while_the_other_is_in_play() {
+    // Shelmet WHT 8 (Stimulated Evolution) -> Accelgor JTG 13; Karrablast BLK 9 -> Escavalier BLK 60.
+    let (shelmet, accelgor) = (print("WHT", "8"), print("JTG", "13"));
+    let (karrablast, escavalier) = (print("BLK", "9"), print("BLK", "60"));
+    let can = |turn: u16, current: usize, hand: CardId, active: InPlay, bench: Vec<InPlay>| {
+        let mut s = trainer_base(turn);
+        s.current = current;
+        s.players[current].hand = vec![hand];
+        s.players[current].active = Some(active);
+        s.players[current].bench = bench;
+        Game::from_state(s, 1)
+            .legal_actions()
+            .iter()
+            .any(|a| matches!(a, Action::Evolve { card, .. } if *card == hand))
+    };
+    let mon = |card, turn| InPlay::new(card, turn);
+    // Turn 1, the Active Shelmet with Karrablast on the Bench; and the other way round.
+    assert!(can(
+        1,
+        0,
+        accelgor,
+        mon(shelmet, 0),
+        vec![mon(karrablast, 0)]
+    ));
+    assert!(can(
+        1,
+        0,
+        escavalier,
+        mon(karrablast, 0),
+        vec![mon(shelmet, 0)]
+    ));
+    // The second player's first turn (turn 2) too.
+    assert!(can(
+        2,
+        1,
+        accelgor,
+        mon(shelmet, 0),
+        vec![mon(karrablast, 0)]
+    ));
+    // Without the other one in play it waits; another Pokémon on the Bench is no help.
+    assert!(!can(1, 0, accelgor, mon(shelmet, 0), vec![]));
+    assert!(!can(1, 0, accelgor, mon(shelmet, 0), vec![mon(shelmet, 0)]));
+    // A Benched Shelmet evolves too (any Pokémon in play, not only the Active), also the turn it was played.
+    let mut s = trainer_base(5);
+    s.players[0].hand = vec![accelgor];
+    s.players[0].bench = vec![mon(shelmet, 5), mon(karrablast, 5)];
+    assert!(
+        Game::from_state(s.clone(), 1)
+            .legal_actions()
+            .contains(&Action::Evolve {
+                card: accelgor,
+                target: Slot::Bench(0)
+            })
+    );
+    // The opponent's Karrablast does not count.
+    s.players[0].bench = vec![mon(shelmet, 5)];
+    s.players[1].bench = vec![mon(karrablast, 0)];
+    assert!(
+        !Game::from_state(s, 1)
+            .legal_actions()
+            .contains(&Action::Evolve {
+                card: accelgor,
+                target: Slot::Bench(0)
+            })
+    );
+    // Its Ability off (Flutter Mane's Midnight Fluttering on the opposing Active; Active Shelmet).
+    let mut s = trainer_base(1);
+    s.players[0].hand = vec![accelgor];
+    s.players[0].active = Some(mon(shelmet, 0));
+    s.players[0].bench = vec![mon(karrablast, 0)];
+    s.players[1].active = Some(mon(print("TEF", "78"), 0));
+    assert!(
+        !Game::from_state(s, 1)
+            .legal_actions()
+            .contains(&Action::Evolve {
+                card: accelgor,
+                target: Slot::Active
+            })
+    );
+}

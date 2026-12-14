@@ -275,3 +275,63 @@ fn freezing_shroud_hits_pokemon_with_abilities() {
     game.step(&Action::EndTurn).unwrap();
     assert_eq!(damage(&game), [0, 0, 10, 10, 0]);
 }
+
+/// Team Rocket's Tyranitar DRI 96 (Stage 2): Sand Stream.
+fn tyranitar() -> CardId {
+    print("DRI", "96")
+}
+
+#[test]
+fn sand_stream_puts_counters_on_the_opponents_basic_pokemon() {
+    let pyroduct = print("DLR", "94");
+    let shuppet = print("PBL", "33");
+    let make = |tyranitar_slot: Slot| {
+        let mut s = base(3, 0);
+        match tyranitar_slot {
+            Slot::Active => s.players[0].active = Some(InPlay::new(tyranitar(), 0)),
+            Slot::Bench(_) => s.players[0].bench.push(InPlay::new(tyranitar(), 0)),
+        }
+        // Their Active and first Benched Pokémon are Basic, the second one is an Evolution.
+        s.players[1].bench = vec![InPlay::new(froakie(), 0), InPlay::new(charmeleon(), 0)];
+        s
+    };
+    let damage = |game: &Game| {
+        let p = &game.state.players[1];
+        [
+            p.active.as_ref().unwrap().damage,
+            p.bench[0].damage,
+            p.bench[1].damage,
+        ]
+    };
+    // Active Tyranitar: 2 counters on each Basic Pokémon, none on the Evolution; its own side is safe.
+    let mut game = Game::from_state(make(Slot::Active), 1);
+    game.step(&Action::EndTurn).unwrap();
+    assert_eq!(damage(&game), [20, 20, 0]);
+    assert_eq!(active(&game, 0).damage, 0);
+    assert_eq!(
+        logged(&game, EventKind::Counters),
+        vec![(1, Some(charmander()), 20), (1, Some(froakie()), 20)]
+    );
+    // On the Bench it does nothing.
+    let mut game = Game::from_state(make(Slot::Bench(0)), 1);
+    game.step(&Action::EndTurn).unwrap();
+    assert_eq!(damage(&game), [0, 0, 0]);
+    // Its Ability off (Legendary Pyroduct): nothing.
+    let mut s = make(Slot::Active);
+    s.stadium = Some((pyroduct, 1));
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::EndTurn).unwrap();
+    assert_eq!(damage(&game), [0, 0, 0]);
+    // Battle Cage: none on their Benched Pokémon, the Active still gets them.
+    let mut s = make(Slot::Active);
+    s.stadium = Some((battle_cage(), 1));
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::EndTurn).unwrap();
+    assert_eq!(damage(&game), [20, 0, 0]);
+    // Shuppet's shield against effects of Abilities (damage counters are not damage).
+    let mut s = make(Slot::Active);
+    s.players[1].bench[0] = InPlay::new(shuppet, 0);
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::EndTurn).unwrap();
+    assert_eq!(damage(&game), [20, 0, 0]);
+}

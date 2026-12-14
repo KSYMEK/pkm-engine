@@ -162,8 +162,9 @@ fn locate(state: &State, mon: &InPlay) -> Option<(usize, Slot)> {
 }
 
 /// Does `mon` have a working Ability that lets it evolve early: Eevee's (`EvolveFirstTurnOrPlayed`,
-/// only in the Active Spot) or Luxio's (`EvolveEarlyAgainstEx`, anywhere, while the opponent's
-/// Active is a Pokémon ex)?
+/// only in the Active Spot), Luxio's (`EvolveEarlyAgainstEx`, anywhere, while the opponent's
+/// Active is a Pokémon ex) or Shelmet's and Karrablast's (`EvolveEarlyWithInPlay`, anywhere, while
+/// its owner has a Pokémon with that exact name in play)?
 fn evolves_early(state: &State, mon: &InPlay) -> bool {
     let Some((owner, slot)) = locate(state, mon) else {
         return false;
@@ -175,8 +176,18 @@ fn evolves_early(state: &State, mon: &InPlay) -> bool {
         .active
         .as_ref()
         .is_some_and(|m| m.top().has_subtype("ex"));
+    let pl = &state.players[owner];
+    let named = |name: &str| {
+        pl.active
+            .iter()
+            .chain(&pl.bench)
+            .any(|m| m.top().name == name)
+    };
     (slot == Slot::Active && passives(mon).contains(&Passive::EvolveFirstTurnOrPlayed))
         || (vs_ex && passives(mon).contains(&Passive::EvolveEarlyAgainstEx))
+        || passives(mon)
+            .iter()
+            .any(|p| matches!(p, Passive::EvolveEarlyWithInPlay(name) if named(name)))
 }
 
 /// May card `c` from the hand evolve the Pokémon at (`player`, `slot`) through its Ability
@@ -351,6 +362,7 @@ fn has_checkup_extra(c: CardId) -> bool {
                 | Passive::PoisonedNonTypeMore(..)
                 | Passive::HealAllIfAsleep
                 | Passive::CheckupCountersOnAbilities
+                | Passive::CheckupCountersOnOppBasics(_)
         )
     };
     let rule = match rule_effect(c).map(|e| e.trigger) {
@@ -750,6 +762,7 @@ pub fn max_hp(state: &State, mon: &InPlay) -> u16 {
             Passive::HpPerEnergy(..)
                 | Passive::HpAndDamageWithEnergy(..)
                 | Passive::HpPerOppPrizeTaken(_)
+                | Passive::HpWithEnergy { .. }
         )
     };
     if passives(mon).iter().any(hp_ability)
@@ -770,6 +783,11 @@ pub fn max_hp(state: &State, mon: &InPlay) -> u16 {
                     let left = state.players[1 - owner].prizes.len();
                     hp += n * PRIZE_COUNT.saturating_sub(left) as u16;
                 }
+                Passive::HpWithEnergy {
+                    filter,
+                    at_least,
+                    n,
+                } if energy::count(state, owner, mon, filter) >= at_least => hp += n,
                 _ => {}
             }
         }
@@ -968,6 +986,13 @@ pub(crate) fn damage_taken(
         for &p in own {
             match p {
                 Passive::TakesLess(n) => d = d.saturating_sub(n),
+                Passive::TakesLessWithEnergy(n)
+                    if energy::count(state, player, target, Filter::Energy) > 0 =>
+                {
+                    d = d.saturating_sub(n);
+                }
+                // Not yet hit: the damage of this attack is not on it yet.
+                Passive::TakesLessAtFullHp(n) if target.damage == 0 => d = d.saturating_sub(n),
                 Passive::PreventDamageFrom(f) | Passive::PreventAllFrom(f)
                     if attacker_fits(state, attacker, f) =>
                 {
@@ -1361,11 +1386,12 @@ pub(crate) fn survives(
     (d, false)
 }
 
-/// Step 2: the extra damage the Active of player `owner` does to the opponent's Active (an ex when
-/// `vs_ex`): this turn's cards (`TurnFlags::attack_bonuses`, by the attacker's types in play), its
+/// Step 2: the extra damage the Active of player `owner` does to the opponent's Active
+/// (`defender`): this turn's cards (`TurnFlags::attack_bonuses`, by the attacker's types in play), its
 /// Tool (Brave Bangle, Maximum Belt), the owner's working team Abilities (Iron Crown ex, not for
-/// Pokémon named like the holder) and its own Lose Cool.
-pub(crate) fn attack_bonus(state: &State, owner: usize, vs_ex: bool) -> u16 {
+/// Pokémon named like the holder) and its own Lose Cool; `defender` is the opponent's Active.
+pub(crate) fn attack_bonus(state: &State, owner: usize, defender: &InPlay) -> u16 {
+    let vs_ex = defender.top().has_subtype("ex");
     let pl = &state.players[owner];
     let Some(atk) = &pl.active else {
         return 0;
@@ -1443,11 +1469,21 @@ pub(crate) fn attack_bonus(state: &State, owner: usize, vs_ex: bool) -> u16 {
                 once.push(p);
                 n += more;
             }
+            if let Passive::TeamDealsMoreVs(filter, more) = p
+                && fits_mon(filter, defender)
+                && abilities_on(state, owner, slot)
+            {
+                n += more;
+            }
         }
     }
     if abilities_on(state, owner, Slot::Active) {
         for &p in passives(atk) {
             match p {
+                Passive::DealsMorePerOppPrizeTaken(more) => {
+                    let left = state.players[1 - owner].prizes.len();
+                    n += more * PRIZE_COUNT.saturating_sub(left) as u16;
+                }
                 Passive::DamagedDealsMore(more) if atk.damage >= 20 => n += more,
                 Passive::DealsMoreVsAbility(more)
                     if state.players[1 - owner].active.as_ref().is_some_and(|d| {
@@ -1511,22 +1547,36 @@ pub(crate) fn attack_forbidden(
 }
 
 /// Step 2: how much less the attacks of player `attacker`'s Active do to the opponent's Active,
-/// from the working `OppActiveDealsLess` Abilities of that defending Active (Pyroar).
+/// from the working Abilities of the opponent's Pokémon: `OppActiveDealsLess` of the defending
+/// Active (Pyroar), and `OppActiveWithToolDealsLess` of any Pokémon in play (Garbodor), per holder,
+/// when the attacker has a Tool attached (a Tool that Jamming Tower switches off still counts).
 pub(crate) fn opp_deals_less(state: &State, attacker: usize) -> u16 {
     let opp = 1 - attacker;
-    let Some(mon) = &state.players[opp].active else {
-        return 0;
-    };
-    let own = passives(mon);
-    if own.is_empty() || !abilities_on(state, opp, Slot::Active) {
-        return 0;
+    let tooled = state.players[attacker]
+        .active
+        .as_ref()
+        .is_some_and(|m| m.tool.is_some());
+    let pl = &state.players[opp];
+    let mut less = 0;
+    for (i, holder) in pl.active.iter().chain(&pl.bench).enumerate() {
+        let own = passives(holder);
+        let at = if i == 0 {
+            Slot::Active
+        } else {
+            Slot::Bench(i as u8 - 1)
+        };
+        if own.is_empty() || !abilities_on(state, opp, at) {
+            continue;
+        }
+        for &p in own {
+            match p {
+                Passive::OppActiveDealsLess(n) if at == Slot::Active => less += n,
+                Passive::OppActiveWithToolDealsLess(n) if tooled => less += n,
+                _ => {}
+            }
+        }
     }
-    own.iter()
-        .map(|p| match p {
-            Passive::OppActiveDealsLess(n) => *n,
-            _ => 0,
-        })
-        .sum()
+    less
 }
 
 /// Is an attack printed on `text_card` the attacker's own ("this Pokémon"), so that effects on its

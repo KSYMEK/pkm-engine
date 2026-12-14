@@ -2,6 +2,7 @@
 
 use pkm_engine::actions::Action;
 use pkm_engine::cards::{CardId, EnergyType};
+use pkm_engine::effects::Filter;
 use pkm_engine::game::Game;
 use pkm_engine::state::{EventKind, InPlay, Slot, State};
 use pkm_engine::testing::{blank_state, energy, logged, print};
@@ -734,4 +735,211 @@ fn hustle_play_removes_colorless_per_opponent_benched_pokemon() {
             .legal_actions()
             .contains(&Action::Attack(0))
     );
+}
+
+/// Kingambit ASC 148 (Stage 2, Metal): Double-Edged Slash 180 for [M, M]; Supreme Overlord.
+fn kingambit() -> CardId {
+    print("ASC", "148")
+}
+
+#[test]
+fn kingambit_adds_thirty_per_prize_card_the_opponent_took() {
+    let dealt = |left: usize, stadium: Option<CardId>| {
+        let attacker = with_energy(kingambit(), &[EnergyType::Metal; 2]);
+        let mut s = setup(attacker, InPlay::new(dragapult(), 0));
+        s.players[1].prizes.truncate(left);
+        s.stadium = stadium.map(|c| (c, 1));
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Attack(0)).unwrap();
+        hits(&game, 1)[0].1
+    };
+    assert_eq!(dealt(6, None), 180);
+    assert_eq!(dealt(4, None), 240);
+    assert_eq!(dealt(2, None), 300);
+    // Its Ability off (Legendary Pyroduct switches off Evolution Pokémon): the printed 180.
+    assert_eq!(dealt(4, Some(pyroduct())), 180);
+    // A Benched Kingambit boosts nobody: only "attacks used by this Pokémon".
+    let mut s = setup(
+        with_energy(charmander(), &[EnergyType::Fire; 2]),
+        InPlay::new(dragapult(), 0),
+    );
+    s.players[0].bench = vec![InPlay::new(kingambit(), 0)];
+    s.players[1].prizes.truncate(2);
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(hits(&game, 1)[0].1, 30);
+    // The attacker's own Prize cards don't count either.
+    let attacker = with_energy(kingambit(), &[EnergyType::Metal; 2]);
+    let mut s = setup(attacker, InPlay::new(dragapult(), 0));
+    s.players[0].prizes.truncate(2);
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(hits(&game, 1)[0].1, 180);
+}
+
+/// Carracosta SCR 38 (Stage 2): Primal Knowledge.
+fn carracosta() -> CardId {
+    print("SCR", "38")
+}
+
+#[test]
+fn carracosta_adds_thirty_against_an_evolution_active() {
+    // Mudbray TEF 91 Smash Kick 10 for [F] hits the Active `defender`.
+    let mudbray = print("TEF", "91");
+    let dealt =
+        |defender: CardId, mine: Vec<InPlay>, theirs: Vec<InPlay>, stadium: Option<CardId>| {
+            let mut s = setup(
+                with_energy(mudbray, &[EnergyType::Fighting]),
+                InPlay::new(defender, 0),
+            );
+            s.players[0].bench = mine;
+            s.players[1].bench = theirs;
+            s.stadium = stadium.map(|c| (c, 1));
+            let mut game = Game::from_state(s, 1);
+            game.step(&Action::Attack(0)).unwrap();
+            hits(&game, 1).first().map_or(0, |h| h.1)
+        };
+    let one = || vec![InPlay::new(carracosta(), 0)];
+    // Dragapult ex is a Stage 2; Charmander a Basic.
+    assert_eq!(dealt(dragapult(), vec![], vec![], None), 10);
+    assert_eq!(dealt(dragapult(), one(), vec![], None), 40);
+    assert_eq!(dealt(charmander(), one(), vec![], None), 10);
+    // Every working Carracosta adds its own 30.
+    let two = vec![InPlay::new(carracosta(), 0), InPlay::new(carracosta(), 0)];
+    assert_eq!(dealt(dragapult(), two, vec![], None), 70);
+    // The opponent's Carracosta boosts only their own attacks.
+    assert_eq!(dealt(dragapult(), vec![], one(), None), 10);
+    // Its Ability off (Legendary Pyroduct): no bonus.
+    assert_eq!(dealt(dragapult(), one(), vec![], Some(pyroduct())), 10);
+}
+
+/// Garbodor CRI 57 (Stage 1): Gloomy Garbage.
+fn garbodor() -> CardId {
+    print("CRI", "57")
+}
+
+#[test]
+fn garbodor_cuts_twenty_from_an_opposing_active_with_a_tool() {
+    let jamming_tower = print("TWM", "153");
+    // Player 0's Dragapult ex (Jet Headbutt 70) hits Charmander; `tool` is attached to the attacker.
+    let dealt = |tool: bool, garbodors: Vec<(usize, Slot)>, stadium: Option<CardId>| {
+        let mut attacker = with_energy(dragapult(), &[EnergyType::Water]);
+        attacker.tool = tool.then(heros_cape);
+        let mut s = setup(attacker, InPlay::new(charmander(), 0));
+        for (owner, slot) in garbodors {
+            match slot {
+                Slot::Active => s.players[owner].active = Some(InPlay::new(garbodor(), 0)),
+                Slot::Bench(_) => s.players[owner].bench.push(InPlay::new(garbodor(), 0)),
+            }
+        }
+        s.stadium = stadium.map(|c| (c, 1));
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Attack(0)).unwrap();
+        hits(&game, 1).first().map_or(0, |h| h.1)
+    };
+    let bench = Slot::Bench(0);
+    assert_eq!(dealt(true, vec![], None), 70);
+    // On the defender's Bench or Active it works all the same, once per Garbodor.
+    assert_eq!(dealt(true, vec![(1, bench)], None), 50);
+    assert_eq!(dealt(true, vec![(1, bench), (1, bench)], None), 30);
+    // The attacker needs a Tool; the opponent's Garbodor is the only one that counts.
+    assert_eq!(dealt(false, vec![(1, bench)], None), 70);
+    assert_eq!(dealt(true, vec![(0, bench)], None), 70);
+    // Counted under Jamming Tower too: the Tool is still attached.
+    assert_eq!(dealt(true, vec![(1, bench)], Some(jamming_tower)), 50);
+    // Its Ability off (Legendary Pyroduct): no cut.
+    assert_eq!(dealt(true, vec![(1, bench)], Some(pyroduct())), 70);
+    // Never below 0: Mudbray's 10 disappears.
+    let mut mudbray = with_energy(print("TEF", "91"), &[EnergyType::Fighting]);
+    mudbray.tool = Some(heros_cape());
+    let mut s = setup(mudbray, InPlay::new(charmander(), 0));
+    s.players[1].bench = vec![InPlay::new(garbodor(), 0)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert!(hits(&game, 1).is_empty());
+}
+
+/// Walking Wake ex TEF 50: Azure Seas; Catharsis Roar 120 for [W, C, C].
+fn walking_wake() -> CardId {
+    print("TEF", "50")
+}
+
+#[test]
+fn walking_wake_damage_ignores_effects_on_the_opposing_active() {
+    let roar = || with_energy(walking_wake(), &[EnergyType::Water; 3]);
+    let dealt = |attacker: InPlay, defender: InPlay, tax: bool| {
+        let mut s = setup(attacker, defender);
+        if tax {
+            s.team_takes_less[1].push((s.turn, Filter::Pokemon, 30));
+        }
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Attack(0)).unwrap();
+        hits(&game, 1).first().map_or(0, |h| h.1)
+    };
+    // Cetitan's Solid Body (30 less) and a "takes 30 less" effect on the Active are skipped...
+    assert_eq!(dealt(roar(), InPlay::new(print("SSP", "54"), 0), true), 120);
+    // ...but Weakness still applies: Charmander is weak to Water.
+    assert_eq!(dealt(roar(), InPlay::new(charmander(), 0), true), 240);
+    // Its Ability off (Initialization of Iron Thorns ex switches off Pokémon ex): the 30 less count.
+    assert_eq!(dealt(roar(), InPlay::new(print("TWM", "77"), 0), true), 90);
+    assert_eq!(
+        dealt(roar(), InPlay::new(print("TWM", "77"), 0), false),
+        120
+    );
+    // Another Pokémon ex of the same kind of attack gets no such help: Jet Headbutt 70 − 30.
+    let jet = with_energy(dragapult(), &[EnergyType::Water]);
+    assert_eq!(dealt(jet, InPlay::new(charmander(), 0), true), 40);
+}
+
+fn exeggutor() -> CardId {
+    print("30C", "2")
+}
+
+fn tyrantrum() -> CardId {
+    print("POR", "45")
+}
+
+#[test]
+fn enough_energy_adds_hp_to_alolan_exeggutor_and_tyrantrum() {
+    let hp = |mon: InPlay, stadium: Option<CardId>| {
+        let mut s = board(3, 0);
+        s.players[0].active = Some(mon);
+        s.stadium = stadium.map(|c| (c, 1));
+        let game = Game::from_state(s, 1);
+        let mon = game.state.players[0].active.as_ref().unwrap();
+        (max_hp(&game.state, mon), knocked_out(&game.state, mon))
+    };
+    let grass = energy(EnergyType::Grass);
+    // Alolan Exeggutor (150 HP): +250 HP from 6 Grass Energy, not from 5 or other types.
+    assert_eq!(
+        hp(with_energy(exeggutor(), &[EnergyType::Grass; 6]), None).0,
+        400
+    );
+    assert_eq!(
+        hp(with_energy(exeggutor(), &[EnergyType::Grass; 5]), None).0,
+        150
+    );
+    let mut mixed = with_energy(exeggutor(), &[EnergyType::Grass; 5]);
+    mixed.energy.push(water());
+    assert_eq!(hp(mixed, None).0, 150);
+    // 200 damage Knocks it Out at 150 HP, not at 400.
+    let mut hurt = with_energy(exeggutor(), &[EnergyType::Grass; 6]);
+    hurt.damage = 200;
+    assert_eq!(hp(hurt.clone(), None), (400, false));
+    hurt.energy.pop();
+    hurt.energy.push(water());
+    assert_eq!(hp(hurt, None), (150, true));
+    // Its Ability off (Legendary Pyroduct, Exeggutor is a Stage 1): printed HP.
+    let six = with_energy(exeggutor(), &[EnergyType::Grass; 6]);
+    assert_eq!(hp(six, Some(pyroduct())).0, 150);
+
+    // Tyrantrum (180 HP): +150 HP with any Special Energy, not with Basic Energy.
+    let mist = print("TEF", "161");
+    let mut special = InPlay::new(tyrantrum(), 0);
+    special.energy = vec![mist];
+    assert_eq!(hp(special.clone(), None).0, 330);
+    assert_eq!(hp(special.clone(), Some(pyroduct())).0, 180);
+    let mut basic = InPlay::new(tyrantrum(), 0);
+    basic.energy = vec![grass, grass];
+    assert_eq!(hp(basic, None).0, 180);
 }

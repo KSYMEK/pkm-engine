@@ -3,11 +3,11 @@
 use rand::RngExt;
 use rand_chacha::ChaCha8Rng;
 
-use super::effect::{heal, put_counters};
+use super::effect::{counters_blocked_by, heal, put_counters};
 use super::marker::has;
 use super::passive::{
     abilities_on, bench_counters_blocked, checkup_extra, has_passive, has_working_ability,
-    passives, recover_immune,
+    passives, plays_as_basic, recover_immune,
 };
 use crate::effects::{MarkerKind, Passive};
 use crate::state::{EventKind, Rotation, Slot, State, public_event, push_event};
@@ -40,6 +40,7 @@ pub(crate) fn pokemon_checkup(state: &mut State, rng: &mut ChaCha8Rng) {
         }
     }
     freezing_shroud(state);
+    sand_stream(state);
     for owner in [current, 1 - current] {
         let Some(mon) = &state.players[owner].active else {
             continue;
@@ -94,6 +95,37 @@ fn slots(state: &State, player: usize) -> Vec<Slot> {
     let p = &state.players[player];
     let bench = (0..p.bench.len()).map(|i| Slot::Bench(i as u8));
     p.active.iter().map(|_| Slot::Active).chain(bench).collect()
+}
+
+/// Team Rocket's Tyranitar's Sand Stream: its working Active holder puts damage counters on each
+/// Basic Pokémon of the opponent. Stopped like the counters of any Ability (`counters_blocked_by`:
+/// Battle Cage on the Bench, a shield against Abilities).
+fn sand_stream(state: &mut State) {
+    if state.absent.checkup_extras {
+        return;
+    }
+    for victim in 0..2 {
+        let holder = 1 - victim;
+        let Some(active) = &state.players[holder].active else {
+            continue;
+        };
+        let counters: u16 = passives(active)
+            .iter()
+            .map(|p| match p {
+                Passive::CheckupCountersOnOppBasics(n) => *n as u16,
+                _ => 0,
+            })
+            .sum();
+        if counters == 0 || !abilities_on(state, holder, Slot::Active) {
+            continue;
+        }
+        for s in slots(state, victim) {
+            let mon = state.players[victim].slot(s).expect("in play");
+            if plays_as_basic(mon) && !counters_blocked_by(state, holder, true, victim, s) {
+                put_counters(state, victim, s, counters);
+            }
+        }
+    }
 }
 
 /// Froslass's Freezing Shroud: 1 damage counter per working holder (either player's) on each

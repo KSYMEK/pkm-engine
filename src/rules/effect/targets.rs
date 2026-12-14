@@ -184,7 +184,7 @@ pub(super) fn counters_blocked(state: &State, f: &EffectFrame, player: usize, sl
 
 /// Counters `by` puts with an attack (`ability` false) or an Ability on (`player`, `slot`):
 /// stopped by a shield or by Battle Cage. The one check; a new counter shield goes here.
-pub(super) fn counters_blocked_by(
+pub(crate) fn counters_blocked_by(
     state: &State,
     by: usize,
     ability: bool,

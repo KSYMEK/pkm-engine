@@ -267,6 +267,21 @@ fn discard_knocked_out(
     player: usize,
     keep: &[Slot],
 ) -> Vec<(Slot, Vec<CardId>)> {
+    // Gengar's Infinite Shadow, decided while every Knocked Out Pokémon is still in play.
+    let p = &state.players[player];
+    let bench = (0..p.bench.len()).map(|i| Slot::Bench(i as u8));
+    let to_hand: Vec<Slot> = p
+        .active
+        .iter()
+        .map(|_| Slot::Active)
+        .chain(bench)
+        .filter(|&s| {
+            let m = p.slot(s).expect("in play");
+            knocked_out(state, m)
+                && m.hit_by_attack
+                && passive::has_passive(state, player, s, Passive::KoToHand)
+        })
+        .collect();
     let mut gone: Vec<(Slot, InPlay)> = Vec::new();
     if let Some(m) = &state.players[player].active
         && knocked_out(state, m)
@@ -292,6 +307,12 @@ fn discard_knocked_out(
             state.ko_attack_cards[player].push(top);
         }
         let mut all = mon.cards;
+        // Infinite Shadow: the top card goes to the hand, the rest is discarded as usual.
+        let saved = if to_hand.contains(&slot) {
+            all.pop()
+        } else {
+            None
+        };
         all.extend(mon.energy);
         all.extend(mon.tool);
         state.ko_this_turn[player] = true;
@@ -304,6 +325,10 @@ fn discard_knocked_out(
             kept.push((slot, all));
         } else {
             discard_cards(state, player, all);
+        }
+        if let Some(c) = saved {
+            state.players[player].hand.push(c);
+            push_event(state, public_event(EventKind::ToHand, player, Some(c), 0));
         }
     }
     kept

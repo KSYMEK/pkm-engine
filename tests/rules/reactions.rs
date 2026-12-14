@@ -9,7 +9,7 @@ use pkm_engine::effects::PromptKind;
 use pkm_engine::game::Game;
 use pkm_engine::observe::effect_prompt;
 use pkm_engine::state::{EventKind, GameResult, InPlay, Slot, Special, State};
-use pkm_engine::testing::{coin_seed, energy, logged, print};
+use pkm_engine::testing::{coin_seed, energy, in_main, logged, options, print};
 
 fn spiky() -> CardId {
     print("JTG", "159")
@@ -683,4 +683,96 @@ fn damage_reaction_abilities_scale_with_energy() {
     assert_eq!(counters(&game), vec![(0, Some(charmander()), 20)]);
     let game = attack(claws(), 0, with_energy(chesnaught, &[Grass]));
     assert_eq!(counters(&game), vec![(0, Some(charmander()), 30)]);
+}
+
+/// Team Rocket's Koffing DRI 125 (70 HP): Smog Signals.
+fn tr_koffing() -> CardId {
+    print("DRI", "125")
+}
+
+/// Koffing JTG 91 (Basic, 60 HP): "Koffing" in its name too.
+fn koffing() -> CardId {
+    print("JTG", "91")
+}
+
+#[test]
+fn smog_signals_searches_koffing_onto_the_bench_when_damaged_in_the_active_spot() {
+    let weezing = print("DRI", "126");
+    // Their deck: 2 Koffing printings, a Team Rocket's Koffing, a Weezing (no "Koffing" in its name).
+    let deck = || {
+        vec![
+            water(),
+            weezing,
+            tr_koffing(),
+            koffing(),
+            koffing(),
+            water(),
+        ]
+    };
+    let hit = |defender: InPlay, bench: usize, deck: Vec<CardId>| {
+        let mut s = setup(claws(), defender);
+        s.players[1].bench = vec![InPlay::new(froakie(), 0); bench];
+        s.players[1].deck = deck;
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Attack(0)).unwrap();
+        game
+    };
+    let koffing_mon = || InPlay::new(tr_koffing(), 0);
+
+    // Fire Claws 30: up to 2 Pokémon with "Koffing" in the name, chosen one by one.
+    let mut game = hit(koffing_mon(), 0, deck());
+    assert_eq!(
+        options(&game),
+        (sorted(vec![tr_koffing(), koffing()]), true)
+    );
+    game.step(&Action::ChooseCard(koffing())).unwrap();
+    game.step(&Action::ChooseCard(tr_koffing())).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[1];
+    let benched: Vec<CardId> = me.bench.iter().map(|m| m.top_card()).collect();
+    assert_eq!(benched, vec![koffing(), tr_koffing()]);
+    // 6 cards, 2 found, 1 drawn for their turn.
+    assert_eq!(me.deck.len(), 3);
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    assert_eq!(game.state.players[1].active.as_ref().unwrap().damage, 30);
+
+    // Stopping early is fine ("up to 2").
+    let mut game = hit(koffing_mon(), 0, deck());
+    game.step(&Action::Done).unwrap();
+    assert!(in_main(&game));
+    assert!(game.state.players[1].bench.is_empty());
+
+    // The Bench limit holds: 4 Benched Pokémon leave room for 1.
+    let mut game = hit(koffing_mon(), 4, deck());
+    game.step(&Action::ChooseCard(koffing())).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[1].bench.len(), 5);
+
+    // Knocked Out by the attack, the Ability still answers (Eon Blade 200).
+    let mut s = setup(blade(), koffing_mon());
+    s.players[1].bench = vec![InPlay::new(froakie(), 0)];
+    s.players[1].deck = deck();
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&Action::ChooseCard(koffing())).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert_eq!(game.state.players[1].bench.len(), 2);
+
+    // Nothing to find: only `Done` is offered (the deck is hidden), and nothing is Benched.
+    let mut game = hit(koffing_mon(), 0, vec![water(), weezing]);
+    assert_eq!(game.legal_actions(), vec![Action::Done]);
+    game.step(&Action::Done).unwrap();
+    assert!(in_main(&game));
+    assert!(game.state.players[1].bench.is_empty());
+    // A Benched Koffing hit by Cruel Arrow does not search: only "in the Active Spot".
+    let arrow = with_energy(fezandipiti(), &[Water; 3]);
+    let mut s = setup(arrow, InPlay::new(froakie(), 0));
+    // (With Hero's Cape's +100 HP it survives the 100 damage.)
+    s.players[1].bench = vec![holding(tr_koffing(), print("TEF", "152"))];
+    s.players[1].deck = deck();
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[1].bench.len(), 1);
 }
