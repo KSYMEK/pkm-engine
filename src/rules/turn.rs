@@ -7,8 +7,8 @@ use rand_chacha::ChaCha8Rng;
 
 use super::checkup::flip_coin;
 use super::effect::{
-    ability_trigger, active_benched, attach_from_hand, can_start, counters_on_evolve, discard_tool,
-    mark_used, offer, program, start, trainer_trigger,
+    ability_trigger, active_benched, attach_from_hand, can_start, counters_on_evolve,
+    discard_in_play, discard_tool, mark_used, offer, program, start, trainer_trigger,
 };
 use super::knockout::resolve_knockouts;
 use super::{MAX_TURNS, attack, bench, energy, marker, passive, setup::remove_from_hand};
@@ -545,7 +545,9 @@ fn use_ability(state: &mut State, rng: &mut ChaCha8Rng, slot: Slot, index: u8) {
         .last()
         .expect("non-empty");
     if index == 1 && passive::fossil_hp(c).is_some() {
-        discard_from_play(state, cur, slot);
+        // The fossil leaves play by its owner's choice, then promotion or a loss.
+        discard_in_play(state, cur, slot);
+        resolve_knockouts(state);
         return;
     }
     mark_used(state, cur, slot, c, index);
@@ -559,26 +561,6 @@ fn use_ability(state: &mut State, rng: &mut ChaCha8Rng, slot: Slot, index: u8) {
             index,
         },
     );
-}
-
-/// A fossil leaves play by its owner's choice: every card of the stack, its Energy and its Tool
-/// go to the discard pile (Discard events). Not a Knock Out: no Prize cards. Then promotion, or
-/// a loss when it was the last Pokémon.
-fn discard_from_play(state: &mut State, player: usize, slot: Slot) {
-    // The Tool leaves through the one Tool-removal path.
-    discard_tool(state, player, slot);
-    let mon = match slot {
-        Slot::Active => state.players[player].active.take(),
-        Slot::Bench(i) => Some(state.players[player].bench.remove(i as usize)),
-    };
-    let mon = mon.expect("a fossil in play");
-    let mut all = mon.cards;
-    all.extend(mon.energy);
-    state.players[player].discard.extend(&all);
-    for c in all {
-        push_event(state, public_event(EventKind::Discard, player, Some(c), 0));
-    }
-    resolve_knockouts(state);
 }
 
 /// `UseAbility` for every Activated Ability of the current player's Pokémon that can be used now.

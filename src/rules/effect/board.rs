@@ -214,10 +214,12 @@ fn switch_in(state: &mut State, player: usize, i: u8) {
     push_event(state, event);
 }
 
-/// The Pokémon of `player` at `slot` and every card on it (its stack, Energy and Tool) go to its
-/// owner's discard pile, a Discard event each. Not a Knock Out: no Prize card. An empty Active
-/// Spot is filled by `resolve_knockouts`.
+/// The one path for a Pokémon that leaves play to the discard pile without a Knock Out (no Prize
+/// card): its Tool first (`discard_tool`), then its stack and Energy, a Discard event each. An
+/// empty Active Spot is filled by `resolve_knockouts` (Jynx, Evil Incineration, a fossil, a Bench
+/// over its limit).
 pub(crate) fn discard_in_play(state: &mut State, player: usize, slot: Slot) {
+    discard_tool(state, player, slot);
     let p = &mut state.players[player];
     let mon = match slot {
         Slot::Active => p.active.take(),
@@ -228,7 +230,6 @@ pub(crate) fn discard_in_play(state: &mut State, player: usize, slot: Slot) {
     };
     let mut cards = mon.cards;
     cards.extend(mon.energy);
-    cards.extend(mon.tool);
     for c in cards {
         discard_card(state, player, c);
     }
@@ -713,7 +714,7 @@ pub(super) fn apply(
                 ..
             },
         ) => {
-            bench::discard_from_bench(state, owner, *i as usize);
+            discard_in_play(state, owner, Slot::Bench(*i));
             frame(state).count += 1;
         }
         (Op::LockOppAttack, Action::Attack(i)) => {

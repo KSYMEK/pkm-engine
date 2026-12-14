@@ -6,7 +6,7 @@ use super::MAX_BENCH;
 use super::effect::push_frame;
 use super::passive::bench_limit;
 use crate::cards::{CardId, find_by_name};
-use crate::state::{EventKind, Source, State, public_event, push_event};
+use crate::state::{Source, State};
 
 /// Most Pokémon a Bench can ever hold (Area Zero Underdepths); the observation has this many
 /// Bench slots.
@@ -31,18 +31,6 @@ pub(crate) fn enforce_bench_limits(state: &mut State, first: usize) {
         if over_limit(state, player) {
             push_frame(state, player, Source::Trainer(area_zero()));
         }
-    }
-}
-
-/// Discards Bench `i` of `player` with every card on it.
-pub(crate) fn discard_from_bench(state: &mut State, player: usize, i: usize) {
-    let mon = state.players[player].bench.remove(i);
-    let mut all = mon.cards;
-    all.extend(mon.energy);
-    all.extend(mon.tool);
-    state.players[player].discard.extend(&all);
-    for c in all {
-        push_event(state, public_event(EventKind::Discard, player, Some(c), 0));
     }
 }
 
