@@ -536,6 +536,43 @@ fn photon_cord_answers_only_the_opponents_attack() {
 }
 
 #[test]
+fn push_down_moves_a_knocked_out_active_and_photon_cord_still_answers() {
+    // https://compendium.pokegym.net/ruling/2400/
+    let lightning = energy(Lightning);
+    // Bayleef MEG 9's Push Down (50) Knocks Out their Miraidon (40 HP left), then switches it out.
+    let bayleef = with_energy(print("MEG", "9"), &[Grass, Water]);
+    let mut m = with_energy(miraidon(), &[Lightning, Lightning]);
+    m.damage = 80;
+    let mut s = setup(bayleef, m);
+    s.players[1].bench = vec![mon(froakie()), mon(charmander())];
+    let mut game = attack(s, 0);
+    // Its owner picks the new Active during the attack.
+    assert_eq!(game.state.decision_player(), 1);
+    assert_eq!(
+        effect_prompt(&game.state).map(|p| p.kind),
+        Some(PromptKind::SwitchMine)
+    );
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine(Slot::Bench(0)), mine(Slot::Bench(1))]
+    );
+    game.step(&mine(Slot::Bench(1))).unwrap();
+    // It was damaged in the Active Spot: Photon Cord answers. Only Froakie can take the Energy,
+    // not the Knocked Out Miraidon itself nor the new Active.
+    assert_eq!(game.state.decision_player(), 1);
+    assert_eq!(game.legal_actions(), vec![mine(Slot::Bench(0))]);
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    game.step(&Action::ChooseCard(lightning)).unwrap();
+    game.step(&Action::ChooseCard(lightning)).unwrap();
+    assert!(in_main(&game));
+    let them = &game.state.players[1];
+    assert_eq!(them.active.as_ref().unwrap().top_card(), charmander());
+    assert_eq!(them.bench.len(), 1);
+    assert_eq!(them.bench[0].energy, vec![lightning; 2]);
+    assert_eq!(prizes_taken(&game, 0), vec![1]);
+}
+
+#[test]
 fn knocked_out_cards_go_to_each_reaction_in_turn() {
     let (heavy_baton, huntail) = (print("TEF", "151"), print("DRI", "55"));
     let grass = energy(Grass);

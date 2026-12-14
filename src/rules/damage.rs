@@ -130,6 +130,7 @@ pub(crate) fn deal_attack_damage(
     let hit = target.top_card();
     if d > 0 {
         target.hit_by_attack = true;
+        target.hit_in_active |= slot == Slot::Active;
         if target.attack_damage_turn != turn {
             target.attack_damage_turn = turn;
             target.attack_damage = 0;

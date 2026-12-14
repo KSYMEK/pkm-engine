@@ -19,7 +19,7 @@ use crate::state::{
 /// Prize cards the Knocked Out Pokémon `mon` (of `player`, at `slot`) gives. The printed value;
 /// then, only when attack damage Knocked it Out, 1 fewer for each source (each of its Tools,
 /// the owner's Ability, the Stadium) and 1 more for each of: the attacker's Ability, Briar
-/// (`TurnFlags::tera_extra_prize`: the Active, by a Tera attacker) and Unown's Mysterious Signal
+/// (`TurnFlags::tera_extra_prize`: damaged in the Active Spot, by a Tera attacker) and Unown's Mysterious Signal
 /// (`TurnFlags::attack_extra_prize`), never below 0; "can't take any" gives 0.
 fn prizes_for(state: &State, player: usize, slot: Slot, mon: &InPlay, legacy: bool) -> usize {
     let base = mon.top().prize_value as usize;
@@ -88,14 +88,14 @@ fn prizes_for(state: &State, player: usize, slot: Slot, mon: &InPlay, legacy: bo
     // opponent's.
     if state.current != player {
         let tera_hit = attacker.is_some_and(|(_, _, a)| a.top().has_subtype("Tera"));
-        if state.flags.tera_extra_prize && slot == Slot::Active && tera_hit {
+        if state.flags.tera_extra_prize && mon.hit_in_active && tera_hit {
             more += 1;
         }
         if state.flags.attack_extra_prize {
             more += 1;
         }
         if let Some((prefix, n)) = state.flags.named_extra_prize
-            && slot == Slot::Active
+            && mon.hit_in_active
             && attacker.is_some_and(|(_, _, a)| a.top().name.starts_with(prefix))
         {
             more += n as usize;
@@ -161,7 +161,8 @@ fn knocked_out_reactions(state: &State) -> Vec<(usize, Source, Option<Slot>)> {
             if !mon.hit_by_attack || !knocked_out(state, mon) {
                 continue;
             }
-            let active = slot == Slot::Active;
+            // "In the Active Spot": where it was when the attack damaged it.
+            let active = mon.hit_in_active;
             // `KoCards::Active`: from the Active Spot, with that Retreat Cost if one is named, and
             // a Benched Pokémon that stays in play to move the Energy to.
             let to = p.bench.iter().any(|m| !knocked_out(state, m));
@@ -461,6 +462,7 @@ pub(crate) fn resolve_knockouts(state: &mut State) {
     for player in &mut state.players {
         for mon in player.active.iter_mut().chain(&mut player.bench) {
             mon.hit_by_attack = false;
+            mon.hit_in_active = false;
         }
     }
 

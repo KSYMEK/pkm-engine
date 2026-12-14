@@ -329,20 +329,29 @@ fn bounce_back_lets_the_opponent_choose() {
 }
 
 #[test]
-fn bounce_back_does_nothing_without_bench_or_after_a_knockout() {
+fn bounce_back_does_nothing_without_bench_and_moves_a_knocked_out_active() {
     let attacker = || with_energy(metagross(), &[EnergyType::Metal]);
     let mut game = Game::from_state(setup(attacker(), InPlay::new(kangaskhan(), 0)), 1);
     game.step(&Action::Attack(0)).unwrap();
     assert_eq!(game.state.turn, 4);
 
+    // The Knocked Out Froakie is switched out too: its owner picks the new Active during the
+    // attack, then Froakie is Knocked Out on the Bench, with no promotion
+    // (https://compendium.pokegym.net/ruling/2400/).
     let mut s = setup(attacker(), InPlay::new(froakie(), 0));
     s.players[1].bench.push(InPlay::new(charmander(), 0));
     let mut game = Game::from_state(s, 1);
     game.step(&Action::Attack(0)).unwrap();
     assert_eq!(
         game.state.pending.last().unwrap().decision,
-        Decision::PromoteActive
+        Decision::Effect
     );
+    game.step(&choose_slot(Side::Mine, Slot::Bench(0))).unwrap();
+    let opp = &game.state.players[1];
+    assert_eq!(opp.active.as_ref().unwrap().top_card(), charmander());
+    assert!(opp.bench.is_empty());
+    assert_eq!(game.state.players[0].prizes.len(), 5);
+    assert_eq!(game.state.turn, 4);
 }
 
 #[test]

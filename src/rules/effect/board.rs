@@ -108,15 +108,10 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             }
             out
         }
-        // After a knockout the opponent promotes anyway, so nothing is asked.
+        // An Active already at 0 HP moves too; its Knock Out comes after the attack.
         Op::OppChoosesNewActive if f.count == 0 => {
             let opp = &state.players[1 - f.owner];
-            if opp
-                .active
-                .as_ref()
-                .is_some_and(|a| !passive::knocked_out(state, a))
-                && !blocked(state, f, 1 - f.owner, Slot::Active)
-            {
+            if opp.active.is_some() && !blocked(state, f, 1 - f.owner, Slot::Active) {
                 slot_actions(target_slots(state, 1 - f.owner, Target::MyBench, |_| true))
             } else {
                 Vec::new()

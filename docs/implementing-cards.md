@@ -664,9 +664,11 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   a Psyduck with a working Damp is in play.
 - Heavy Baton and Photon Cord move Energy before the Prize cards are taken and before their owner promotes, so it
   can reach the next Active. "Retreat Cost of exactly 4" is the current one (`passive::retreat_cost`); "in the
-  Active Spot" is checked where the Pokémon is at the Knock Out. The ruling is where it was when the damage was
-  done; the two differ only if an effect moves a damaged Active before the Knock Out resolves, which no current card
-  does. Known gap: Quaquaval ex's Exciting Dance (not implemented) would need the slot at damage time. On one Pokémon, the Tools' moves resolve first (in the order attached), then its Abilities',
+  Active Spot" is where the Pokémon was when the attack damaged it (`InPlay::hit_in_active`; also Sandy Flapping,
+  Maractus, Briar), even when an effect then moved it to the Bench (https://compendium.pokegym.net/ruling/1992/).
+  "Switch out your opponent's Active Pokémon" (Push Down) moves an Active already at 0 HP too: its owner picks the
+  new Active during the attack, and Photon Cord can't move Energy onto the Knocked Out Pokémon itself
+  (https://compendium.pokegym.net/ruling/2400/). On one Pokémon, the Tools' moves resolve first (in the order attached), then its Abilities',
   then Diver's Catch with what is left; Diver's Catch asks once per Knocked Out Water Pokémon, however many
   Huntail are in play.
 - Cursed Blast is a Knock Out by an effect, not by attack damage: normal Prize cards, no Briar, Unown or "was hit
