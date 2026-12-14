@@ -8,7 +8,7 @@ use pkm_engine::game::Game;
 use pkm_engine::observe::effect_prompt;
 use pkm_engine::replay::player_view;
 use pkm_engine::state::{Decision, EventKind, GameResult, InPlay, Rotation, Slot, State};
-use pkm_engine::testing::{blank_state, energy, logged, options, print};
+use pkm_engine::testing::{blank_state, energy, in_play, logged, options, print};
 
 use crate::common::{
     cant_attack_marker, charmander, choose_slot, damage_on, dragapult, evolved, froakie, hits,
@@ -343,6 +343,32 @@ fn bounce_back_does_nothing_without_bench_or_after_a_knockout() {
         game.state.pending.last().unwrap().decision,
         Decision::PromoteActive
     );
+}
+
+#[test]
+fn metallic_hammer_counts_metal_energy_units() {
+    // Neo Upper Energy TEF 162: every type, 2 units on a Stage 2 Pokémon such as Metagross.
+    let neo_upper = print("TEF", "162");
+    let hammer = |attached: &[CardId]| {
+        let attacker = in_play(metagross(), attached);
+        let mut game = Game::from_state(setup(attacker, InPlay::new(dragapult(), 0)), 1);
+        game.step(&Action::Attack(1)).unwrap();
+        assert_eq!(game.legal_actions(), vec![Action::Yes, Action::Done]);
+        game.step(&Action::Yes).unwrap();
+        assert_eq!(
+            logged(&game, EventKind::Damage),
+            vec![(1, Some(dragapult()), 300)]
+        );
+        game.state.players[0].clone()
+    };
+    // Two cards, 4 Metal units: offered, and both cards pay the 3.
+    let me = hammer(&[neo_upper, neo_upper]);
+    assert!(me.active.unwrap().energy.is_empty());
+    assert_eq!(me.discard, vec![neo_upper, neo_upper]);
+    // Neo Upper (2 units) and one Metal (1) reach 3: the other Metal stays.
+    let me = hammer(&[neo_upper, energy(Metal), energy(Metal)]);
+    assert_eq!(me.active.unwrap().energy, vec![energy(Metal)]);
+    assert_eq!(me.discard, vec![neo_upper, energy(Metal)]);
 }
 
 #[test]

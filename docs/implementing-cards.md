@@ -627,7 +627,8 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   Cost (Rulings Compendium #652, #1673, #2340): each card counts its units (`energy::card_units`), one Team
   Rocket's Energy (or Neo Upper Energy on a Stage 2) pays 2 of the N and the effect ends there; a one-unit card
   first leaves room for one more card, which may overpay. Only "up to N" and "for each card discarded" count
-  cards.
+  cards. One helper counts the units, `effect::units_of`; Metallic Hammer's "you may discard 3 Metal Energy" is
+  offered by units and discards the first cards attached until they reach 3 (`MayDiscardEnergyForBonus`).
 - Harden is checked on the final damage, then Drednaw's "N or more", last. Retaliate counters land after the attack. Recoil ("also does N
   damage to itself") comes AFTER the damage to the opponent; KOs resolve together.
 - "Search your deck for … and attach them to your Benched Pokémon in any way you like. Then, shuffle your deck."

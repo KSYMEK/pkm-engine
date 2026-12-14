@@ -527,6 +527,15 @@ pub(crate) fn attacker_slot(state: &State, owner: usize) -> Option<(usize, Slot)
     Some((opp, Slot::Bench(i as u8)))
 }
 
+/// The units the Energy `e` attached to player `p`'s Pokémon at `slot` provides
+/// (`energy::card_units`). "Discard / move / shuffle N Energy" is paid like a Retreat Cost: a card
+/// that provides 2 pays 2 of the N, and one more card may overpay (Rulings Compendium #652, #1673,
+/// #2340).
+fn units_of(state: &State, p: usize, slot: Slot, e: CardId) -> u8 {
+    let mon = state.players[p].slot(slot).expect("in play");
+    energy::card_units(state, p, mon, e).1
+}
+
 /// Does `mon`, a Pokémon of player `p`, have an attached Energy passing `filter`
 /// (`energy::attached_fits`: a type filter reads the units)?
 fn has_energy(state: &State, p: usize, mon: &InPlay, filter: Filter) -> bool {

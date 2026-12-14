@@ -9,7 +9,7 @@ use super::{
     discard_card, discard_tool, distinct, energy, energy_owner, fits, floor, frame, has_energy,
     move_source, next_op, open_to_hand_energy, passive, public_event, push_event, reachable,
     shuffle_deck, side_player, slot_actions, take, takes_ko_cards, target_slots, this_slot, top,
-    zone,
+    units_of, zone,
 };
 use crate::actions::{Action, Side};
 use crate::cards::CardId;
@@ -74,15 +74,6 @@ fn movable(
 ) -> Vec<CardId> {
     let others: Vec<(Side, Slot)> = dests.iter().copied().filter(|&(_, d)| d != from).collect();
     cards_for(state, viewer, energy_of(state, p, from, filter), &others)
-}
-
-/// The units the Energy `e` attached to player `p`'s Pokémon at `slot` provides
-/// (`energy::card_units`). "Discard / move / shuffle N Energy" is paid like a Retreat Cost: a card
-/// that provides 2 pays 2 of the N, and one more card may overpay (Rulings Compendium #652, #1673,
-/// #2340).
-fn units_of(state: &State, p: usize, slot: Slot, e: CardId) -> u8 {
-    let mon = state.players[p].slot(slot).expect("in play");
-    energy::card_units(state, p, mon, e).1
 }
 
 /// Where `MoveEnergyAnyToThis` (this Pokémon) and `MoveEnergyToActive` (the owner's Active, also

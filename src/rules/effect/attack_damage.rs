@@ -8,7 +8,7 @@ use super::{
     EffectFrame, attacker_slot, can_use_trainer, cant_use, choose, count, deal_attack_damage,
     deal_own_damage, discard_attacker_energy, distinct, energy, fits, flip_coin, flip_coins, frame,
     holds, next_op, passive, program, put_counters, shielded, side_player, slot_actions,
-    target_slots, this_slot, top, use_effect,
+    target_slots, this_slot, top, units_of, use_effect,
 };
 use crate::actions::{Action, Side};
 use crate::cards::{CardId, EnergyType, card};
@@ -124,7 +124,7 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
                 }
                 _ => false,
             };
-            if copied || energy_providing(state, f.owner, energy).len() >= count as usize {
+            if copied || units_providing(state, f.owner, energy) >= count as usize {
                 vec![Action::Yes, Action::Done]
             } else {
                 Vec::new()
@@ -204,6 +204,16 @@ fn energy_providing(state: &State, owner: usize, t: EnergyType) -> Vec<CardId> {
             .collect(),
         None => Vec::new(),
     }
+}
+
+/// The units of `t` the owner's Active's Energy provides (`units_of`): Neo Upper Energy on a
+/// Stage 2 Pokémon is 2.
+fn units_providing(state: &State, owner: usize, t: EnergyType) -> usize {
+    let units = |e| units_of(state, owner, Slot::Active, e) as usize;
+    energy_providing(state, owner, t)
+        .into_iter()
+        .map(units)
+        .sum()
 }
 
 /// The coin ops whose coins change only their frame (`CoinStart`), so Backtrack Badge may undo and
@@ -577,8 +587,13 @@ pub(super) fn apply(
             },
             Action::Yes,
         ) => {
-            let first = energy_providing(state, owner, energy);
-            for &e in first.iter().take(count as usize) {
+            // The first ones attached, until their units reach `count` (`units_of`).
+            let mut paid = 0;
+            for e in energy_providing(state, owner, energy) {
+                if paid >= count {
+                    break;
+                }
+                paid += units_of(state, owner, Slot::Active, e);
                 discard_attacker_energy(state, owner, e);
             }
             frame(state).bonus += bonus;

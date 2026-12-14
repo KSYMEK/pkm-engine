@@ -764,8 +764,9 @@ pub enum Op {
     /// Discard every Energy from the owner's Active Pokémon.
     DiscardAllEnergyThis,
     /// Bonus op: "you may discard `count` <type> Energy from this Pokémon and have this attack do
-    /// `bonus` more damage". Choice Yes / Done; Yes discards up to `count` (the first ones attached)
-    /// and adds `bonus`. Asked only when the attacker has `count` of them, except for a copied
+    /// `bonus` more damage". Choice Yes / Done; Yes discards the first ones attached until their
+    /// units reach `count` (`effect::units_of`: Neo Upper Energy on a Stage 2 is 2) and adds
+    /// `bonus`. Asked only when the attacker has `count` units of them, except for a copied
     /// attack, which may take the bonus with fewer, even none (official Q&A ruling, Rulings
     /// Compendium #2352: Slowking copying Metagross's Metallic Hammer).
     MayDiscardEnergyForBonus {
