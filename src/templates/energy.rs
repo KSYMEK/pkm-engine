@@ -75,6 +75,21 @@ fn needs_bench() -> Vec<Op> {
     vec![Op::AttackDamage, Op::StopUnless(bench)]
 }
 
+/// The test of the coin-counted attaches (`tests/rules/acceleration.rs`).
+const FLIP_ATTACH: &str = "flip_coins_attach_energy_up_to_the_heads_to_the_bench";
+
+/// Attack: the damage, `coins` coins, then up to that many heads of Energy from the discard pile
+/// onto the Bench in any way.
+fn flip_attach(coins: &u16, filter: Filter) -> Option<Vec<Op>> {
+    let attach = Op::AttachAnyTimes {
+        zone: Zone::Discard,
+        per: 1,
+        filter,
+        target: Target::MyBench,
+    };
+    Some(vec![Op::AttackDamage, Op::FlipAfter(small(coins)?), attach])
+}
+
 /// The attack program of a key of this family, and the test that checks it; `None` when
 /// no arm fits.
 pub(super) fn template(key: &str, p: &[u16]) -> Option<(&'static str, Vec<Op>)> {
@@ -282,6 +297,18 @@ pub(super) fn template(key: &str, p: &[u16]) -> Option<(&'static str, Vec<Op>)> 
                 vec![Op::AttackDamage, find, held, Op::ShuffleDeck],
             )
         }
+        // From the discard pile, as many as the heads of the coins flipped after the damage.
+        (
+            "Flip # coins. Attach a number of Basic % Energy cards up to the number of heads from your discard pile to your Benched Pokémon in any way you like.",
+            [n, t],
+        ) => (
+            FLIP_ATTACH,
+            flip_attach(n, Filter::BasicEnergyOfType(energy_type(t)?))?,
+        ),
+        (
+            "Flip # coins. Attach an amount of Basic Energy up to the number of heads from your discard pile to your Benched Pokémon in any way you like.",
+            [n],
+        ) => (FLIP_ATTACH, flip_attach(n, Filter::BasicEnergy)?),
         // From the discard pile.
         ("Attach a Basic % Energy card from your discard pile to this Pokémon.", [t]) => {
             let filter = Filter::BasicEnergyOfType(energy_type(t)?);

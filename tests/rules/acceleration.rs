@@ -1057,3 +1057,94 @@ fn mischievous_painting_attaches_up_to_3_energy_from_their_discard_pile_to_their
     assert!(in_main(&game));
     assert!(attaches(&game).is_empty());
 }
+
+#[test]
+fn flip_coins_attach_energy_up_to_the_heads_to_the_bench() {
+    // Pachirisu PR-SV 158 Crackling Charge (index 0, [C]): 3 coins; up to as many Basic
+    // Lightning Energy from my discard pile as heads, onto my Benched Pokémon in any way.
+    // Smeargle PFL 80 Energizing Sketch (index 0, [C]): the same, with any Basic Energy.
+    let (lightning, fire, grass) = (energy(Lightning), energy(Fire), energy(Grass));
+    let with_bench = |card: CardId, discard: Vec<CardId>| {
+        let mut s = duel(card, &[Water]);
+        s.players[0].bench = vec![InPlay::new(charmander(), 0), InPlay::new(froakie(), 0)];
+        s.players[0].discard = discard;
+        s
+    };
+    let seed_of = |s: &State, want: usize| {
+        (0..512)
+            .find(|&seed| {
+                let mut game = Game::from_state(s.clone(), seed);
+                game.step(&Action::Attack(0)).unwrap();
+                logged(&game, EventKind::CoinFlip)
+                    .iter()
+                    .filter(|c| c.2 == 1)
+                    .count()
+                    == want
+            })
+            .unwrap()
+    };
+    let play = |s: &State, heads: usize| {
+        let mut game = Game::from_state(s.clone(), seed_of(s, heads));
+        game.step(&Action::Attack(0)).unwrap();
+        game
+    };
+
+    // Pachirisu: only Basic Lightning is offered, at most `heads` cards, Benched Pokémon only.
+    let s = with_bench(
+        print("PR-SV", "158"),
+        vec![lightning, lightning, lightning, fire],
+    );
+    let mut game = play(&s, 2);
+    assert_eq!(options(&game), (vec![lightning], true));
+    pick(&mut game, lightning);
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine(Slot::Bench(0)), mine(Slot::Bench(1))]
+    );
+    game.step(&mine(Slot::Bench(1))).unwrap();
+    pick(&mut game, lightning);
+    game.step(&mine(Slot::Bench(1))).unwrap();
+    // Two attached: over.
+    assert_eq!(on_bench(&game, 1), vec![lightning, lightning]);
+    assert!(on_bench(&game, 0).is_empty());
+    assert_eq!(on_active(&game), vec![energy(Water)]);
+    assert_eq!(game.state.players[0].discard, vec![lightning, fire]);
+    assert_eq!(game.state.turn, 4);
+    // `Done` ends it early.
+    let mut game = play(&s, 3);
+    pick(&mut game, lightning);
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert_eq!(options(&game), (vec![lightning], true));
+    done(&mut game);
+    assert_eq!(on_bench(&game, 0), vec![lightning]);
+    assert_eq!(game.state.turn, 4);
+    // 0 heads: nothing is asked.
+    let game = play(&s, 0);
+    assert_eq!(game.state.turn, 4);
+    assert_eq!(game.state.players[0].discard.len(), 4);
+    // No Basic Lightning in the discard pile, or no Bench: nothing is attached.
+    let game = play(&with_bench(print("PR-SV", "158"), vec![fire]), 3);
+    assert_eq!(game.state.turn, 4);
+    assert_eq!(game.state.players[0].discard, vec![fire]);
+    let mut no_bench = s.clone();
+    no_bench.players[0].bench.clear();
+    let game = play(&no_bench, 3);
+    assert_eq!(game.state.turn, 4);
+    assert_eq!(game.state.players[0].discard.len(), 4);
+
+    // Smeargle: any Basic Energy.
+    let s = with_bench(
+        print("PFL", "80"),
+        vec![fire, grass, lightning, ultra_ball()],
+    );
+    let mut game = play(&s, 3);
+    assert_eq!(options(&game), (sorted(vec![fire, grass, lightning]), true));
+    pick(&mut game, fire);
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    pick(&mut game, grass);
+    game.step(&mine(Slot::Bench(1))).unwrap();
+    assert_eq!(on_bench(&game, 0), vec![fire]);
+    assert_eq!(on_bench(&game, 1), vec![grass]);
+    assert_eq!(attaches(&game), vec![fire, grass]);
+    assert_eq!(options(&game), (vec![lightning], true));
+}

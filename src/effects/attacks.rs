@@ -3396,6 +3396,89 @@ pub(super) fn add_all(m: &mut Table) {
         ]),
     );
 
+    // Pachirisu: Electrified Incisors
+    add(
+        m,
+        "electrified_incisors_puts_eight_counters_when_energy_is_attached_from_their_hand_to_the_defending_pokemon",
+        "During your opponent's next turn, whenever they attach an Energy card from their hand to the Defending Pokémon, place 8 damage counters on that Pokémon.",
+        attack(vec![
+            Op::AttackDamage,
+            mark(
+                Target::OppActive,
+                MarkerKind::HandAttachCounters(8),
+                When::OppNext,
+            ),
+        ]),
+    );
+    // Zangoose: Fury Cutter
+    add(
+        m,
+        "fury_cutter_adds_damage_by_the_number_of_heads",
+        "Flip 3 coins. If 1 of them is heads, this attack does 20 more damage. If 2 of them are heads, this attack does 50 more damage. If all of them are heads, this attack does 80 more damage.",
+        attack(vec![
+            Op::FlipBonusByHeads {
+                coins: 3,
+                bonus: [0, 20, 50, 80],
+            },
+            Op::AttackDamage,
+        ]),
+    );
+    // Butterfree: Scale Hurricane (the "at least 2" number is in the middle of the text, so it
+    // has no template key that ends in the damage)
+    add(
+        m,
+        "flip_coins_then_a_condition_on_the_heads",
+        "Flip 4 coins. This attack does 60 damage for each heads. If at least 2 of them are heads, your opponent's Active Pokémon is now Paralyzed.",
+        attack(vec![
+            Op::FlipCoinsTimes(4),
+            Op::AttackDamage,
+            Op::StopUnless(Cond::HeadsBetween(2, 4)),
+            Op::Inflict(Special::Paralyzed, Target::OppActive),
+        ]),
+    );
+    // Team Rocket's Raticate: Reckless Abandon
+    add(
+        m,
+        "reckless_abandon_hurts_itself_on_two_tails",
+        "Flip 2 coins. If both of them are tails, this Pokémon also does 90 damage to itself.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::FlipAfter(2),
+            Op::StopUnless(Cond::HeadsBetween(0, 0)),
+            Op::DamageEach {
+                amount: 90,
+                target: Target::This,
+            },
+        ]),
+    );
+    // Hydreigon: Three-Headed Bite
+    add(
+        m,
+        "three_headed_bite_discards_an_energy_per_heads",
+        "Flip 3 coins. For each heads, discard an Energy from your opponent's Active Pokémon.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::FlipAfter(3),
+            Op::StopUnless(Cond::HeadsBetween(1, 3)),
+            Op::DiscardEnergyFrom(Target::OppActive, Filter::Energy),
+            Op::StopUnless(Cond::HeadsBetween(2, 3)),
+            Op::DiscardEnergyFrom(Target::OppActive, Filter::Energy),
+            Op::StopUnless(Cond::HeadsBetween(3, 3)),
+            Op::DiscardEnergyFrom(Target::OppActive, Filter::Energy),
+        ]),
+    );
+    // Team Rocket's Exeggutor: Tri Kinesis
+    add(
+        m,
+        "tri_kinesis_knocks_out_one_of_their_pokemon_on_three_heads",
+        "Flip 3 coins. If all of them are heads, Knock Out 1 of your opponent's Pokémon.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::FlipAllOrStop(3),
+            Op::KnockOutChosen(Target::OppAny),
+        ]),
+    );
+
     // Jynx, Team Rocket's Grimer: Intense Kiss
     add(
         m,

@@ -1234,3 +1234,48 @@ fn strong_bash_puts_counters_equal_to_the_damage_done_on_the_attacking_pokemon()
     end_turn(&mut game);
     assert!(kinds(&game, 0).is_empty());
 }
+
+#[test]
+fn electrified_incisors_puts_eight_counters_when_energy_is_attached_from_their_hand_to_the_defending_pokemon()
+ {
+    // Pachirisu MEG 51 Electrified Incisors ([L], 10).
+    let (water, fire) = (energy(Water), energy(Fire));
+    let attach = |card, target| Action::AttachEnergy { card, target };
+    let incisors = |defender: InPlay| {
+        let pachirisu = with_energy(print("MEG", "51"), &[Lightning]);
+        let mut s = setup(pachirisu, defender);
+        s.players[1].bench = vec![mon(charmander())];
+        s.players[1].hand = vec![water, fire];
+        attack(s, 0)
+    };
+    assert_eq!(
+        kinds(&incisors(mon(dragapult())), 1),
+        vec![MarkerKind::HandAttachCounters(8)]
+    );
+    // To the Defending Pokémon: 8 damage counters (80) on top of the 10 from the attack.
+    let mut game = incisors(mon(dragapult()));
+    game.step(&attach(water, Slot::Active)).unwrap();
+    assert_eq!(active(&game, 1).energy, vec![water]);
+    assert_eq!(active(&game, 1).damage, 90);
+    assert_eq!(
+        logged(&game, EventKind::Counters),
+        vec![(1, Some(dragapult()), 80)]
+    );
+    // To a Benched Pokémon: no counters.
+    let mut game = incisors(mon(dragapult()));
+    game.step(&attach(water, Slot::Bench(0))).unwrap();
+    assert_eq!(game.state.players[1].bench[0].damage, 0);
+    assert!(logged(&game, EventKind::Counters).is_empty());
+    // The counters can Knock it Out, after the attach.
+    let mut weak = mon(charmander());
+    weak.damage = 40;
+    let mut game = incisors(weak);
+    game.step(&attach(water, Slot::Active)).unwrap();
+    assert_eq!(logged(&game, EventKind::KnockOut).len(), 1);
+    // The marker lasts for turn 4 only.
+    let mut game = incisors(mon(dragapult()));
+    end_turn(&mut game);
+    end_turn(&mut game);
+    game.step(&attach(fire, Slot::Active)).unwrap();
+    assert_eq!(active(&game, 1).damage, 10);
+}

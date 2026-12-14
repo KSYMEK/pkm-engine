@@ -260,6 +260,9 @@ pub enum MarkerKind {
     /// No attack damage reaches it from a Burned attacker (Heatran's Lava Wall;
     /// `passive::damage_taken`).
     PreventDamageFromBurned,
+    /// When an Energy card is attached to it from its owner's hand, this many damage counters go
+    /// on it (Pachirisu's Mega Static; `effect::attach_from_hand`).
+    HandAttachCounters(u8),
 }
 
 /// When a marker applies: "during your opponent's next turn" (turn + 1) or "during your next
@@ -516,6 +519,9 @@ pub enum Cond {
     ThisHpAtMost(u16),
     /// An earlier `DiscardAttached` of this frame discarded a Pokémon Tool (N's Joltik).
     DiscardedTool,
+    /// The frame's `times` (the heads of the last coin op) is between the two numbers, both
+    /// included.
+    HeadsBetween(u8, u8),
 }
 
 /// Where found cards go. `Held` keeps them in the effect frame for a later operation.
@@ -1478,6 +1484,14 @@ pub enum Op {
         opp: bool,
         max_energy: u8,
     },
+    /// Bonus op: flip `coins` coins (all of them); the attack does `bonus[heads]` more damage.
+    FlipBonusByHeads {
+        coins: u8,
+        bonus: [u16; 4],
+    },
+    /// Flip `n` coins (all of them) AFTER the damage: the heads go to `times`, which a later op
+    /// reads (`Cond::HeadsBetween`, `AttachAnyTimes`). Not a bonus op: it never changes the damage.
+    FlipAfter(u8),
 }
 
 /// What an effect decision asks for (`decision[2]` = kind + 1, see docs/interface.md). The order
@@ -1804,7 +1818,9 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         | Op::ThisToDeckTop
         | Op::DiscardPokemon(_)
         | Op::DiscardTopBothForBonus { .. }
-        | Op::TeamAttackLock { .. } => return None,
+        | Op::TeamAttackLock { .. }
+        | Op::FlipBonusByHeads { .. }
+        | Op::FlipAfter(_) => return None,
     };
     Some(kind)
 }
@@ -2745,6 +2761,7 @@ mod tests {
                 | Op::FlipCoins { .. }
                 | Op::FlipCoinsTimes(_)
                 | Op::FlipUntilTailsTimes
+                | Op::FlipBonusByHeads { .. }
                 | Op::Ignore(_)
                 // Damage counts.
                 | Op::LessPer(..)

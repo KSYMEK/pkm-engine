@@ -763,7 +763,15 @@ pub(crate) fn attach_from_hand(state: &mut State, player: usize, c: CardId, slot
     if marker::has(mon, state.turn, MarkerKind::HandAttachEndsTurn) {
         state.step = TurnStep::Checkup;
     }
-    let (opp, n) = (1 - player, passive::hand_attach_counters(state, player));
+    let (opp, mut n) = (1 - player, passive::hand_attach_counters(state, player));
+    // Pachirisu's Mega Static: the markers on the Pokémon itself add theirs.
+    if let Some(mon) = state.players[player].slot(slot) {
+        for kind in marker::now(mon, state.turn) {
+            if let MarkerKind::HandAttachCounters(c) = kind {
+                n += c as u16;
+            }
+        }
+    }
     if n > 0 && !counters_blocked_by(state, opp, true, player, slot) {
         put_counters(state, player, slot, n);
     }
@@ -1033,6 +1041,8 @@ fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
         | Op::FlipCoinsTimes(_)
         | Op::FlipUntilTailsTimes
         | Op::FlipUntilTailsHeads
+        | Op::FlipBonusByHeads { .. }
+        | Op::FlipAfter(_)
         | Op::DamageEach { .. }
         | Op::DamageEachPer { .. }
         | Op::DamageFlipEach(_)

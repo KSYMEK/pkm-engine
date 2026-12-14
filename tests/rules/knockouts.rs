@@ -1210,3 +1210,58 @@ fn shattering_speed_discards_this_pokemon_and_all_attached_cards() {
     let game = attack(setup(revavroom(), mon(dragapult())), 1);
     assert_eq!(game.state.result, Some(GameResult::Win(1)));
 }
+
+#[test]
+fn tri_kinesis_knocks_out_one_of_their_pokemon_on_three_heads() {
+    // Team Rocket's Exeggutor ASC 78 Tri Kinesis (index 0, [C][C], 0): 3 coins, all heads: I
+    // choose 1 of their Pokémon, Active or Benched; it is Knocked Out by the effect.
+    let exeggutor = print("ASC", "78");
+    let heads_of = |s: &State| {
+        let seeds = (0..512).map(|seed| {
+            let mut game = Game::from_state(s.clone(), seed);
+            game.step(&Action::Attack(0)).unwrap();
+            let flips = logged(&game, EventKind::CoinFlip);
+            (seed, flips.iter().filter(|f| f.2 == 1).count())
+        });
+        seeds.collect::<Vec<_>>()
+    };
+    let s = duel(with_energy(exeggutor, &[Water, Water]), mon(dragapult()));
+    let seed_all = heads_of(&s).into_iter().find(|x| x.1 == 3).unwrap().0;
+    let seed_not = heads_of(&s).into_iter().find(|x| x.1 < 3).unwrap().0;
+
+    // All heads: the Active and the Bench are all offered, I take the Benched one.
+    let mut game = Game::from_state(s.clone(), seed_all);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(effect_prompt(&game.state).unwrap().kind, PromptKind::Heal);
+    assert_eq!(
+        game.legal_actions(),
+        vec![theirs(Slot::Active), theirs(Slot::Bench(0))]
+    );
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    assert_eq!(kos(&game), 1);
+    assert_eq!(prizes_taken(&game, 0), vec![1]);
+    assert!(game.state.players[1].bench.is_empty());
+    assert!(hits(&game, 1).is_empty(), "an effect, not attack damage");
+    assert_eq!(game.state.turn, 4);
+
+    // The Active: Knocked Out, the opponent promotes their Bench.
+    let mut game = Game::from_state(s.clone(), seed_all);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&theirs(Slot::Active)).unwrap();
+    assert_eq!(kos(&game), 1);
+    assert_eq!(game.decision_player(), 1);
+    assert_eq!(game.legal_actions(), vec![mine(Slot::Bench(0))]);
+
+    // Not all heads: nothing happens.
+    let mut game = Game::from_state(s.clone(), seed_not);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(kos(&game), 0);
+    assert_eq!(game.state.turn, 4);
+
+    // A Pokémon the attack's effects don't reach (Mist Energy) is not offered.
+    let mut shielded = s.clone();
+    shielded.players[1].bench[0].energy = vec![mist()];
+    let mut game = Game::from_state(shielded, seed_all);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.legal_actions(), vec![theirs(Slot::Active)]);
+}

@@ -821,3 +821,129 @@ fn challenging_delivery_puts_a_pokemon_on_the_bench_on_two_heads() {
     assert_eq!(game.state.players[0].bench.len(), 5);
     assert_eq!(game.state.turn, 4);
 }
+
+/// The first seed below 512 whose `attack` of `s` flips exactly `n` heads.
+fn seed_with_heads(s: &State, attack: u8, n: i16) -> u64 {
+    (0..512)
+        .find(|&seed| heads(&run(s, attack, seed).1) == n)
+        .expect("a seed below 512 has this many heads")
+}
+
+#[test]
+fn flip_two_coins_both_heads_adds_damage() {
+    // Bewear MEG 112 Hyper Lariat (index 1, 100 + 100) and Zarude DLR 71 Deadly Whip (index 1,
+    // 50 + 150): both coins must be heads.
+    let bewear = duel(print("MEG", "112"), &[Water; 3]);
+    let zarude = duel(print("DLR", "71"), &[Darkness, Water]);
+    for (s, base, more) in [(&bewear, 100, 100), (&zarude, 50, 150)] {
+        for h in 0..=2 {
+            let (game, flips) = run(s, 1, seed_with_heads(s, 1, h));
+            assert_eq!(flips.len(), 2, "both coins are flipped");
+            let want = if h == 2 { base + more } else { base };
+            assert_eq!(damage_to_kangaskhan(&game), Some(want), "{h} heads");
+        }
+    }
+    // Not enough Energy: the attack is not offered.
+    let weak = duel(print("MEG", "112"), &[Water; 2]);
+    assert!(
+        !Game::from_state(weak, 1)
+            .legal_actions()
+            .contains(&Action::Attack(1))
+    );
+}
+
+#[test]
+fn fury_cutter_adds_damage_by_the_number_of_heads() {
+    // Zangoose SSP 149 Fury Cutter (10 +): 1 heads 20 more, 2 heads 50 more, 3 heads 80 more.
+    let s = duel(print("SSP", "149"), &[Water]);
+    for (h, want) in [(0, 10), (1, 30), (2, 60), (3, 90)] {
+        let (game, flips) = run(&s, 0, seed_with_heads(&s, 0, h));
+        assert_eq!(flips.len(), 3, "all coins are flipped");
+        assert_eq!(damage_to_kangaskhan(&game), Some(want), "{h} heads");
+    }
+}
+
+#[test]
+fn flip_coins_then_a_condition_on_the_heads() {
+    let theirs = |game: &Game| game.state.players[1].active.as_ref().unwrap().rotation;
+    let paralyzed = |r: Option<Rotation>| matches!(r, Some(Rotation::Paralyzed { .. }));
+    // Slurpuff TWM 90 Slurp Slurp (90 x heads, 2 coins): both tails, their Active is Confused.
+    let slurpuff = duel(print("TWM", "90"), &[Psychic, Water]);
+    for h in 0..=2 {
+        let (game, _) = run(&slurpuff, 0, seed_with_heads(&slurpuff, 0, h));
+        assert_eq!(damage_to_kangaskhan(&game), (h > 0).then_some(90 * h));
+        assert_eq!(theirs(&game), (h == 0).then_some(Rotation::Confused), "{h}");
+    }
+    // Vanilluxe WHT 29 Double Freeze (90 x heads, 2 coins): either heads, Paralyzed.
+    let vanilluxe = duel(print("WHT", "29"), &[Water, Water, Water]);
+    for h in 0..=2 {
+        let (game, _) = run(&vanilluxe, 1, seed_with_heads(&vanilluxe, 1, h));
+        assert_eq!(damage_to_kangaskhan(&game), (h > 0).then_some(90 * h));
+        assert_eq!(paralyzed(theirs(&game)), h >= 1, "{h}");
+    }
+    // Butterfree JTG 3 Scale Hurricane (60 x heads, 4 coins): at least 2 heads, Paralyzed.
+    let butterfree = duel(print("JTG", "3"), &[Grass]);
+    for h in 0..=4 {
+        let (game, flips) = run(&butterfree, 0, seed_with_heads(&butterfree, 0, h));
+        assert_eq!(flips.len(), 4);
+        assert_eq!(damage_to_kangaskhan(&game), (h > 0).then_some(60 * h));
+        assert_eq!(paralyzed(theirs(&game)), h >= 2, "{h}");
+    }
+}
+
+#[test]
+fn reckless_abandon_hurts_itself_on_two_tails() {
+    // Team Rocket's Raticate DRI 148 Reckless Abandon (90): both tails, 90 damage to itself.
+    let raticate = print("DRI", "148");
+    let mut s = duel(raticate, &[Water]);
+    s.players[0].active.as_mut().unwrap().damage = 0;
+    for h in 0..=2 {
+        let (game, flips) = run(&s, 0, seed_with_heads(&s, 0, h));
+        assert_eq!(flips.len(), 2);
+        assert_eq!(damage_to_kangaskhan(&game), Some(90));
+        let own = logged(&game, EventKind::Damage)
+            .into_iter()
+            .find(|d| d.0 == 0)
+            .map(|d| d.2);
+        assert_eq!(own, (h == 0).then_some(90), "{h} heads");
+        // 90 HP: it is Knocked Out by its own damage only on two tails.
+        let kos = logged(&game, EventKind::KnockOut).len();
+        assert_eq!(kos, (h == 0) as usize, "{h} heads");
+    }
+}
+
+#[test]
+fn three_headed_bite_discards_an_energy_per_heads() {
+    // Hydreigon 30C 99 Three-Headed Bite (index 0, [D], 3 coins): for each heads, I choose an
+    // Energy of their Active to discard.
+    let types = [Water, Fire, Grass, Fighting];
+    let mut s = duel(print("30C", "99"), &[Darkness]);
+    s.players[1].active = Some(with_energy(kangaskhan(), &types));
+    let theirs_energy = |game: &Game| game.state.players[1].active.as_ref().unwrap().energy.len();
+    for h in 0..=3 {
+        let mut game = Game::from_state(s.clone(), seed_with_heads(&s, 0, h));
+        game.step(&Action::Attack(0)).unwrap();
+        for _ in 0..h {
+            assert_eq!(game.decision_player(), 0);
+            assert!(
+                game.legal_actions()
+                    .iter()
+                    .all(|a| matches!(a, Action::ChooseCard(_)))
+            );
+            let first = game.legal_actions()[0].clone();
+            game.step(&first).unwrap();
+        }
+        assert_eq!(theirs_energy(&game), 4 - h as usize, "{h} heads");
+        assert_eq!(game.state.players[1].discard.len(), h as usize);
+        assert_eq!(game.state.turn, 4, "no question is left open");
+    }
+    // Fewer Energy than heads: they are all discarded, nothing more is asked.
+    let mut few = s.clone();
+    few.players[1].active = Some(with_energy(kangaskhan(), &[Water]));
+    let mut game = Game::from_state(few.clone(), seed_with_heads(&few, 0, 3));
+    game.step(&Action::Attack(0)).unwrap();
+    let first = game.legal_actions()[0].clone();
+    game.step(&first).unwrap();
+    assert_eq!(theirs_energy(&game), 0);
+    assert_eq!(game.state.turn, 4);
+}

@@ -115,6 +115,7 @@ pub(crate) fn column(kind: MarkerKind) -> i16 {
         | MarkerKind::HandAttachEndsTurn
         | MarkerKind::RetaliateEqual
         | MarkerKind::TeamPreventFrom(..)
-        | MarkerKind::PreventDamageFromBurned => 9,
+        | MarkerKind::PreventDamageFromBurned
+        | MarkerKind::HandAttachCounters(_) => 9,
     }
 }

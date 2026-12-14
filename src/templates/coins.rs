@@ -1,7 +1,22 @@
 //! Attack templates that flip coins and nothing else.
 
 use super::small;
-use crate::effects::{Cond, Dest, Filter, Op, Zone, search};
+use crate::effects::{Cond, Dest, Filter, Op, Target, Zone, search};
+use crate::state::Special;
+
+/// The test of the "Flip N coins, then a condition on the heads" attacks (`tests/rules/coins.rs`).
+const COINS_THEN: &str = "flip_coins_then_a_condition_on_the_heads";
+
+/// Attack: `n` coins, the printed damage per heads, then their Active gets `special` when the
+/// heads are between `lo` and `hi`.
+fn coins_then(n: &u16, lo: u8, hi: u8, special: Special) -> Option<Vec<Op>> {
+    Some(vec![
+        Op::FlipCoinsTimes(small(n)?),
+        Op::AttackDamage,
+        Op::StopUnless(Cond::HeadsBetween(lo, hi)),
+        Op::Inflict(special, Target::OppActive),
+    ])
+}
 
 /// The attack program of a key of this family, and the test that checks it; `None` when
 /// no arm fits.
@@ -70,6 +85,24 @@ pub(super) fn template(key: &str, p: &[u16]) -> Option<(&'static str, Vec<Op>)> 
             "relentless_burrowing_mills_a_card_per_heads",
             vec![dmg, Op::FlipUntilTailsHeads, Op::MillOppTimes],
         ),
+        ("Flip # coins. If both of them are heads, this attack does # more damage.", [2, d]) => (
+            "flip_two_coins_both_heads_adds_damage",
+            vec![
+                Op::FlipBonusByHeads {
+                    coins: 2,
+                    bonus: [0, 0, *d, 0],
+                },
+                dmg,
+            ],
+        ),
+        (
+            "Flip # coins. This attack does # damage for each heads. If both of them are tails, your opponent's Active Pokémon is now Confused.",
+            [n, _],
+        ) => (COINS_THEN, coins_then(n, 0, 0, Special::Confused)?),
+        (
+            "Flip # coins. This attack does # damage for each heads. If either of them is heads, your opponent's Active Pokémon is now Paralyzed.",
+            [n, _],
+        ) => (COINS_THEN, coins_then(n, 1, small(n)?, Special::Paralyzed)?),
         _ => return None,
     };
     Some(found)

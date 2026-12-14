@@ -288,6 +288,7 @@ mod tests {
                     matches!(
                         op,
                         Op::FlipCoins { .. }
+                            | Op::FlipBonusByHeads { .. }
                             | Op::FlipUntilTailsBonus(_)
                             | Op::BonusPer(..)
                             | Op::BonusDamage(..)
