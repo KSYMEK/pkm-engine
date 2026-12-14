@@ -357,21 +357,29 @@ fn ignore_defender_effects_skips_every_defender_source() {
     safe.markers.push(marker(MarkerKind::SafeFromEx));
     let game = attack(drill(), 1, safe, None);
     assert_eq!(hits(&game, 1), vec![(Some(charmander()), 150)]);
-    // Archaludon ex's no-Weakness marker and Bronzong's Metal Block marker are defender effects too.
+    // Effects that change Weakness are not "any effects": Archaludon ex's no-Weakness marker and
+    // Pikachu's Overwriting Bolt marker (Weakness is now Lightning, or here Water) still count
+    // (https://compendium.pokegym.net/ruling/876/).
     let veluza = || with_energy(print("SCR", "45"), &[Water; 4]);
     let mut weak = InPlay::new(charmander(), 0);
     let game = attack(veluza(), 0, weak.clone(), None);
     assert_eq!(hits(&game, 1), vec![(Some(charmander()), 220)]);
     weak.markers.push(marker(MarkerKind::NoWeakness));
     let game = attack(veluza(), 0, weak, None);
-    assert_eq!(hits(&game, 1), vec![(Some(charmander()), 220)]);
-    // Pikachu's Overwriting Bolt marker (Weakness is now Lightning) is a defender effect too.
+    assert_eq!(hits(&game, 1), vec![(Some(charmander()), 110)]);
     let mut lightning_weak = InPlay::new(charmander(), 0);
     lightning_weak
         .markers
         .push(marker(MarkerKind::WeaknessIs(EnergyType::Lightning)));
     let game = attack(veluza(), 0, lightning_weak, None);
-    assert_eq!(hits(&game, 1), vec![(Some(charmander()), 220)]);
+    assert_eq!(hits(&game, 1), vec![(Some(charmander()), 110)]);
+    let mut water_weak = InPlay::new(kangaskhan(), 0);
+    water_weak
+        .markers
+        .push(marker(MarkerKind::WeaknessIs(EnergyType::Water)));
+    let game = attack(veluza(), 0, water_weak, None);
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 220)]);
+    // Bronzong's Metal Block marker is a defender effect.
     let mut blocked = InPlay::new(charmander(), 0);
     blocked
         .markers

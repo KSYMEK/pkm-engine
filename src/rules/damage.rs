@@ -91,8 +91,9 @@ pub(crate) fn deal_attack_damage(
         d = d.saturating_sub(less);
         d = d.saturating_sub(passive::opp_deals_less(state, owner));
         let types = passive::types(state, atk);
-        let effects = !matches!(ignore, Some(Ignore::DefenderEffects | Ignore::All));
-        let weak = passive::weakness(state, opp, target, effects);
+        // Effects that change Weakness still count when the attack ignores the defender's effects:
+        // they are not "any effects" (ruling 876).
+        let weak = passive::weakness(state, opp, target, true);
         if !matches!(
             ignore,
             Some(Ignore::WeaknessResistance | Ignore::All | Ignore::Weakness)

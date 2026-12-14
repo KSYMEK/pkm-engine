@@ -199,7 +199,8 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   its Tools (Berries), a pinned Special Energy, team effects (`State::team_takes_less`: Iron Defender,
   Jasmine's Gaze; entries are (turn, filter, amount)), the Stadium and Bench shields all live
   there, so an attack that "isn't affected by any effects on your opponent's Active" skips every one.
-  A new defender-side source is an arm in `damage_taken`, plus one case in
+  Effects that change Weakness or Resistance are not "any effects" (ruling 876): `passive::weakness` reads its
+  markers for every attack. A new defender-side source is an arm in `damage_taken`, plus one case in
   `ignore_defender_effects_skips_every_defender_source`.
 - **Shields.** An op asks `blocked` / `reachable` (`src/rules/effect/targets.rs`) whether its effect
   reaches a Pokémon; `blocked` picks the check from the frame's source. Attack and Ability effects:
@@ -370,7 +371,8 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   the Stadium play rule in `turn::can_play_trainer` and adds HP in `passive::max_hp`; `Passive::ConfusionStaysOnEvolve`
   (Dizzying Valley) is read by `passive::keeps_confusion` in `turn::end_conditions_on_stage_change`.
 - **Weakness and lasting markers.** `MarkerKind::WeaknessIs(t)` (Pikachu's Overwriting Bolt, one marker per turn) replaces the
-  printed Weakness in `passive::weakness`; it is a defender effect, so `Ignore::DefenderEffects` skips it. A marker
+  printed Weakness in `passive::weakness`; like `NoWeakness`, it changes Weakness, so `Ignore::DefenderEffects` keeps
+  it (ruling 1020). A marker
   with `marker::FOREVER` as its turn (Blaze Blitz's `Op::LockThisAttackUntilLeaves`) applies every turn and ends only
   with `InPlay::end_attack_effects` (the Pokémon left the Active Spot or evolved).
 - **Team attack locks and hand-attach markers.** (`Passive::CantAttackWithoutOppEx` and `AttacksOnFirstTurn` are

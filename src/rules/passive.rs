@@ -800,7 +800,8 @@ fn has_ex_in_play(state: &State, player: usize) -> bool {
 }
 
 /// Weakness of `mon` (a Pokémon of `owner`): Psychic for a Dragon under Fairy Zone.
-/// `markers` false: a marker on `mon` (Metal Defender) is a defender effect and does not count.
+/// `markers` false: the Weakness markers on `mon` (`NoWeakness`, `WeaknessIs`) are not read. Attack
+/// damage always reads them: changes to Weakness are not "any effects" on the defender.
 pub(crate) fn weakness(
     state: &State,
     owner: usize,
