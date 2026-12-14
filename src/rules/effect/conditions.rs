@@ -285,6 +285,19 @@ pub(super) fn counted(
             let damaged = me.bench.iter().filter(|m| m.damage > 0);
             damaged.map(|m| (owner, m)).collect()
         }
+        Target::OppAnyEx => {
+            let ex = in_play(opp)
+                .into_iter()
+                .filter(|m| m.top().has_subtype("ex"));
+            ex.map(|m| (them, m)).collect()
+        }
+        Target::OppWithSpecialEnergy => {
+            let special = in_play(opp).into_iter().filter(|m| {
+                let any = |&e: &_| energy::attached_fits(state, them, m, Filter::SpecialEnergy, e);
+                m.energy.iter().any(any)
+            });
+            special.map(|m| (them, m)).collect()
+        }
         other => panic!("{other:?} is not counted"),
     }
 }
@@ -512,5 +525,45 @@ fn count_more(state: &State, owner: usize, source: &Source, c: Count) -> u16 {
             types.len() as u16
         }
         other => panic!("{other:?} is counted by `count` itself"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{blank_state, energy, in_play, print};
+
+    /// Counts over the subtype, ex and Special Energy targets go through `counted`, not a panic.
+    #[test]
+    fn subtype_ex_and_special_energy_targets_can_be_counted() {
+        let (water, prism) = (energy(EnergyType::Water), print("BLK", "86"));
+        let mut s = blank_state(3, 0);
+        // Mine: Miraidon (Future) Active with 2 Water, Charmander on the Bench with 1.
+        s.players[0].active = Some(in_play(print("TEF", "121"), &[water, water]));
+        s.players[0].bench = vec![in_play(print("ASC", "20"), &[water])];
+        // Theirs: Dragapult ex Active with Prism, Charmander on the Bench.
+        s.players[1].active = Some(in_play(print("TWM", "130"), &[prism]));
+        s.players[1].bench = vec![in_play(print("ASC", "20"), &[])];
+        let src = Source::Trainer(print("MEG", "131"));
+        let c = |count: Count| count_of(&s, &src, count);
+        let future = Target::MySubtype("Future");
+        assert_eq!(c(Count::Energy(future, Filter::Energy)), 2);
+        assert_eq!(c(Count::Pokemon(future, Filter::HasSubtype("Basic"))), 1);
+        assert_eq!(c(Count::DamageCounters(Target::MySubtype("Basic"))), 0);
+        assert_eq!(
+            c(Count::Pokemon(Target::OppAnyEx, Filter::HasSubtype("ex"))),
+            1
+        );
+        assert_eq!(
+            c(Count::Pokemon(
+                Target::OppWithSpecialEnergy,
+                Filter::HasSubtype("ex")
+            )),
+            1
+        );
+    }
+
+    fn count_of(s: &State, src: &Source, c: Count) -> u16 {
+        count(s, 0, src, c)
     }
 }
