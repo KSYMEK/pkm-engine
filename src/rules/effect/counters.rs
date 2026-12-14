@@ -279,9 +279,13 @@ pub(super) fn execute(state: &mut State, owner: usize, op: Op) {
                 && !counters_blocked(state, f, p, slot)
             {
                 put_counters(state, p, slot, n as u16);
-                // The Tool whose reaction this is.
+                // The Tool whose reaction this is, from the Pokémon holding it now: the attack
+                // may have switched that Pokémon out after its hit.
                 let tool = frame(state).source.card();
-                discard_tool(state, owner, Slot::Active, tool);
+                let holder = target_slots(state, owner, Target::MyAny, |m| m.tools.contains(&tool));
+                if let Some(&(_, s)) = holder.first() {
+                    discard_tool(state, owner, s, tool);
+                }
             }
         }
         // Every hurt Pokémon of the target is healed of all its damage; the healed ones lose

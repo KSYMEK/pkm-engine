@@ -1115,7 +1115,8 @@ pub enum Op {
     /// with no turn or first-turn limit (Salvatore).
     EvolveFromDeckWith(Filter),
     /// Puts `n` damage counters on the Attacking Pokémon; if any were placed, this Tool (the
-    /// frame's card) is discarded from the owner's Active (Deluxe Bomb).
+    /// frame's card) is discarded from the owner's Pokémon holding it now, also when the attack
+    /// switched it out after its hit (Deluxe Bomb, Tremendous Bomb).
     CountersOnAttackerThenDiscardTool(u8),
     /// The owner draws `me` cards and their opponent draws `opp` cards (Harlequin).
     DrawEach {

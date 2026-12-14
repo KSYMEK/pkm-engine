@@ -888,6 +888,27 @@ fn deluxe_bomb_puts_twelve_counters_then_goes() {
     }
 }
 
+#[test]
+fn deluxe_bomb_leaves_its_holder_after_the_attack_switched_it_out() {
+    // Bayleef MEG 9's Push Down (50) hits their Froakie holding the Bomb, then switches it out:
+    // the counters go on Bayleef and the Bomb is discarded from the Froakie, now on the Bench.
+    let bayleef = print("MEG", "9");
+    let mut s = board(
+        with_energy(bayleef, &[Grass, Water]),
+        froakie_with(deluxe_bomb()),
+    );
+    s.players[0].bench = vec![InPlay::new(charmander(), 0)];
+    let mut game = attack_with(s, 0);
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert_eq!(
+        logged(&game, EventKind::Counters),
+        vec![(0, Some(bayleef), 120)]
+    );
+    let theirs = &game.state.players[1];
+    assert!(theirs.discard.contains(&deluxe_bomb()));
+    assert!(theirs.bench.iter().all(|m| m.tools.is_empty()));
+}
+
 fn counter_gain() -> CardId {
     print("SSP", "169")
 }
