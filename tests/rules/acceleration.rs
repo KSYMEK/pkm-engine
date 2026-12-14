@@ -548,3 +548,45 @@ fn attach_any_prompts_and_hand_attaches_reveal_late() {
     assert!(effect_prompt(&game.state).is_none());
     assert!(in_main(&game));
 }
+
+#[test]
+fn return_charge_attaches_up_to_two_lightning_then_switches() {
+    // Kilowattrel ex SSP 68: up to 2 Basic Lightning Energy from the hand on this Pokémon, then
+    // the switch (the attach comes first, so it is still the Active Spot).
+    let (lightning, kilowattrel) = (energy(Lightning), print("SSP", "68"));
+    let mut s = duel(kilowattrel, &[Lightning]);
+    s.players[0].hand = vec![lightning, energy(Fire), lightning, lightning];
+    let mut game = go(s.clone(), 0);
+    assert_eq!(options(&game), (vec![lightning], true));
+    pick(&mut game, lightning);
+    pick(&mut game, lightning);
+    assert_eq!(game.legal_actions(), vec![mine(Slot::Bench(0))]);
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert_eq!(attaches(&game), vec![lightning, lightning]);
+    assert_eq!(on_bench(&game, 0), vec![lightning; 3]);
+    assert_eq!(game.state.players[0].hand, vec![energy(Fire), lightning]);
+    assert!(on_active(&game).is_empty());
+    assert_eq!(game.state.turn, 4);
+
+    // Done takes fewer (here none); the switch still happens.
+    let mut game = go(s.clone(), 0);
+    done(&mut game);
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert_eq!(on_bench(&game, 0), vec![lightning]);
+    assert_eq!(game.state.players[0].hand.len(), 4);
+
+    // No Lightning Energy in the hand: only the switch is asked.
+    s.players[0].hand = vec![energy(Fire)];
+    let mut game = go(s.clone(), 0);
+    assert_eq!(game.legal_actions(), vec![mine(Slot::Bench(0))]);
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert_eq!(game.state.players[0].hand, vec![energy(Fire)]);
+
+    // No Benched Pokémon: nothing is attached either.
+    s.players[0].hand = vec![lightning];
+    s.players[0].bench.clear();
+    let game = go(s, 0);
+    assert_eq!(game.state.players[0].hand, vec![lightning]);
+    assert_eq!(on_active(&game), vec![lightning]);
+    assert_eq!(game.state.turn, 4);
+}

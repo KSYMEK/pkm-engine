@@ -367,6 +367,16 @@ pub(super) fn template(key: &str, p: &[u16]) -> Option<(&'static str, Vec<Op>)> 
             let filter = Filter::BasicEnergyOfType(energy_type(t)?);
             (COMPOSED_SEARCH, from_discard(filter, 1, Dest::Hand))
         }
+        ("Shuffle up to # Basic % Energy cards from your discard pile into your deck.", [n, t]) => {
+            let filter = Filter::BasicEnergyOfType(energy_type(t)?);
+            let found = Cond::InZone(Zone::Discard, filter);
+            let take = search(Zone::Discard, filter, small(n)?, Dest::Held);
+            let ops = [Op::AttackDamage, Op::StopUnless(found), take];
+            (
+                "scoop_water_shuffles_basic_water_energy_from_the_discard_pile",
+                [&ops[..], &[Op::HeldIntoDeck, Op::ShuffleDeck]].concat(),
+            )
+        }
         ("Put a Supporter card from your discard pile into your hand.", []) => (
             COMPOSED_SEARCH,
             from_discard(Filter::Supporter, 1, Dest::Hand),

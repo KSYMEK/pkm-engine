@@ -173,6 +173,27 @@ pub(super) fn template(key: &str, p: &[u16]) -> Option<(&'static str, Vec<Op>)> 
             (SHUFFLE_THIS, vec![dmg, Op::MayShuffleThisIntoDeck])
         }
         (
+            "This attack also does # damage to # of your Benched Pokémon. (Don't apply Weakness and Resistance for Benched Pokémon.)",
+            [n, k],
+        ) => (
+            "damage_to_one_of_my_benched_pokemon_is_chosen_without_weakness",
+            hits_some(n, k, Target::MyBench)?,
+        ),
+        (
+            "This attack also does # damage to each Benched Pokémon (both yours and your opponent's). (Don't apply Weakness and Resistance for Benched Pokémon.)",
+            [n],
+        ) => {
+            let mut ops = hits_each(n, Target::OppBench);
+            ops.push(Op::DamageEach {
+                amount: *n,
+                target: Target::MyBench,
+            });
+            (
+                "both_benches_take_damage_from_sky_wave_and_disperse_drool",
+                ops,
+            )
+        }
+        (
             "This attack also does # damage to each of your Benched Pokémon. (Don't apply Weakness and Resistance for Benched Pokémon.)",
             [n],
         ) => (EXTRA, hits_each(n, Target::MyBench)),

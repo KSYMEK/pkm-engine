@@ -412,3 +412,33 @@ fn lively_needles_after_a_heal_this_turn() {
     // Damaged but not healed.
     assert_eq!(hit(&s, 0), Some(20));
 }
+
+#[test]
+fn both_benches_take_damage_from_sky_wave_and_disperse_drool() {
+    // Emolga TWM 69 Sky Wave (10 + 10) and Gloom PFL 2 Disperse Drool (20 + 20): every Benched
+    // Pokémon of both players, no Weakness; a Benched Tera takes nothing.
+    let tera = print("TWM", "25");
+    for (card, main, extra) in [(print("TWM", "69"), 10, 10), (print("PFL", "2"), 20, 20)] {
+        let mut s = duel(card, &[Lightning, Grass]);
+        s.players[0].bench = vec![InPlay::new(charmander(), 0), InPlay::new(tera, 0)];
+        s.players[1].bench = vec![InPlay::new(charmander(), 0), InPlay::new(froakie(), 0)];
+        let game = attack(&s, 0);
+        assert_eq!(
+            hits(&game, 1),
+            vec![
+                (Some(kangaskhan()), main),
+                (Some(charmander()), extra),
+                (Some(froakie()), extra)
+            ]
+        );
+        assert_eq!(hits(&game, 0), vec![(Some(charmander()), extra)]);
+        assert_eq!(game.state.turn, 4);
+
+        // No Benched Pokémon anywhere: just the attack's damage.
+        s.players[0].bench.clear();
+        s.players[1].bench.clear();
+        let game = attack(&s, 0);
+        assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), main)]);
+        assert!(hits(&game, 0).is_empty());
+    }
+}

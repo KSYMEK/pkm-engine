@@ -665,3 +665,51 @@ fn reversing_gust_shuffles_a_chosen_pokemon_into_their_deck() {
     game.step(&choose_slot(Side::Theirs, Slot::Active)).unwrap();
     assert_eq!(game.state.result, Some(GameResult::Win(0)));
 }
+
+#[test]
+fn damage_to_one_of_my_benched_pokemon_is_chosen_without_weakness() {
+    // Girafarig TWM 83 Dual Headbutt (30 + 10) and Zarude PBL 56 Overhead Throw (30 + 30): the
+    // extra damage hits 1 chosen Benched Pokémon of MINE, with no Weakness (Charmander is weak to Water).
+    let tera = print("TWM", "25");
+    for (card, extra) in [(print("TWM", "83"), 10), (print("PBL", "56"), 30)] {
+        let mut s = setup(
+            with_energy(card, &[Psychic, EnergyType::Darkness]),
+            InPlay::new(kangaskhan(), 0),
+        );
+        s.players[0].bench = vec![InPlay::new(froakie(), 0), InPlay::new(charmander(), 0)];
+        let mut game = Game::from_state(s.clone(), 1);
+        game.step(&Action::Attack(0)).unwrap();
+        assert_eq!(game.decision_player(), 0);
+        assert_eq!(
+            game.legal_actions(),
+            vec![
+                choose_slot(Side::Mine, Slot::Bench(0)),
+                choose_slot(Side::Mine, Slot::Bench(1))
+            ]
+        );
+        game.step(&choose_slot(Side::Mine, Slot::Bench(1))).unwrap();
+        assert_eq!(damage_on(&game, 0, Slot::Bench(1)), extra);
+        assert_eq!(damage_on(&game, 0, Slot::Bench(0)), 0);
+        assert_eq!(damage_on(&game, 1, Slot::Active), 30);
+        let own: Vec<_> = logged(&game, EventKind::Damage)
+            .into_iter()
+            .filter(|d| d.0 == 0)
+            .collect();
+        assert_eq!(own, vec![(0, Some(charmander()), extra as i16)]);
+        assert_eq!(game.state.turn, 4);
+
+        // A Benched Tera Pokémon takes nothing.
+        s.players[0].bench = vec![InPlay::new(tera, 0), InPlay::new(froakie(), 0)];
+        let mut game = Game::from_state(s.clone(), 1);
+        game.step(&Action::Attack(0)).unwrap();
+        game.step(&choose_slot(Side::Mine, Slot::Bench(0))).unwrap();
+        assert_eq!(damage_on(&game, 0, Slot::Bench(0)), 0);
+
+        // No Bench: only the attack's own damage.
+        s.players[0].bench.clear();
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Attack(0)).unwrap();
+        assert_eq!(damage_on(&game, 1, Slot::Active), 30);
+        assert_eq!(game.state.turn, 4);
+    }
+}

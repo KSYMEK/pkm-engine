@@ -2459,6 +2459,7 @@ mod tests {
                 op,
                 Op::FlipOrStop
                     | Op::Gust
+                    | Op::OppChoosesNewActive
                     | Op::RevealHand(_)
                     | Op::DiscardAttached { .. }
                     | Op::MayDiscardStadium

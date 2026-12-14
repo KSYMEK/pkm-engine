@@ -840,3 +840,49 @@ fn soul_destroyer_knocks_out_each_pokemon_with_50_hp_or_less_left() {
     assert_eq!(kos(&game), 0);
     assert_eq!(game.state.turn, 4);
 }
+
+#[test]
+fn thump_thump_boom_hurts_itself_and_knocks_out_on_heads() {
+    // Iono's Electrode JTG 48: 100 to itself (its HP), then heads Knocks Out their Active.
+    let electrode = || with_energy(print("JTG", "48"), &[Lightning; 2]);
+    let s = duel(electrode(), mon(kangaskhan()));
+    let (heads, tails) = (
+        coin_seed(&s, &Action::Attack(0), true),
+        coin_seed(&s, &Action::Attack(0), false),
+    );
+    let mut game = Game::from_state(s.clone(), heads);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(
+        logged(&game, EventKind::Damage),
+        vec![(0, Some(print("JTG", "48")), 100)]
+    );
+    let koed: Vec<u8> = logged(&game, EventKind::KnockOut)
+        .iter()
+        .map(|e| e.0)
+        .collect();
+    assert_eq!(koed, vec![0, 1]);
+    // Both took a Prize card; the effect is not damage from an attack.
+    assert_eq!(prizes_taken(&game, 0).len(), 1);
+    assert_eq!(prizes_taken(&game, 1).len(), 1);
+    assert_eq!(game.state.ko_by_attack, [false, false]);
+
+    // Tails: only the Electrode is Knocked Out.
+    let mut game = Game::from_state(s.clone(), tails);
+    game.step(&Action::Attack(0)).unwrap();
+    let koed: Vec<u8> = logged(&game, EventKind::KnockOut)
+        .iter()
+        .map(|e| e.0)
+        .collect();
+    assert_eq!(koed, vec![0]);
+    assert_eq!(game.state.players[1].active.as_ref().unwrap().damage, 0);
+
+    // Heads against a Pokémon protected by Mist Energy: only the Electrode goes.
+    let mut protected = mon(kangaskhan());
+    protected.energy = vec![mist()];
+    let s = duel(electrode(), protected);
+    let seed = coin_seed(&s, &Action::Attack(0), true);
+    let mut game = Game::from_state(s, seed);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(kos(&game), 1);
+    assert!(game.state.players[1].active.is_some());
+}

@@ -1,8 +1,8 @@
 //! Attack programs of the effect table. Keys are copied verbatim from data/cards.json.
 
 use super::{
-    Cond, Count, Dest, Filter, Ignore, MarkerKind, Op, Table, Target, When, Who, Zone, add, attack,
-    search,
+    Cond, Count, Dest, Effect, Filter, Ignore, MarkerKind, Op, Table, Target, When, Who, Zone, add,
+    attack, search,
 };
 use crate::cards::EnergyType;
 use crate::cards::EnergyType::{Darkness, Fire, Grass, Lightning, Psychic, Water};
@@ -32,6 +32,15 @@ fn evolved_bonus(name: &'static str, n: u16) -> Vec<Op> {
         Op::BonusDamage(n, Cond::ThisEvolvedFrom(name)),
         Op::AttackDamage,
     ]
+}
+
+/// "Search your deck for up to `n` Pokémon passing `filter` and put them onto your Bench. Then, shuffle your deck."
+fn bench_named(filter: Filter, n: u8) -> Effect {
+    attack(vec![
+        Op::AttackDamage,
+        search(Zone::Deck, filter, n, Dest::Bench),
+        Op::ShuffleDeck,
+    ])
 }
 
 pub(super) fn add_all(m: &mut Table) {
@@ -2347,6 +2356,160 @@ pub(super) fn add_all(m: &mut Table) {
                 distinct_types: true,
             },
             Op::AttackDamage,
+        ]),
+    );
+    // Steven's Baltoy: Summoning Sign
+    add(
+        m,
+        "summoning_sign_benches_basic_stevens_pokemon",
+        "Search your deck for up to 2 Basic Steven's Pokémon and put them onto your Bench. Then, shuffle your deck.",
+        bench_named(
+            Filter::AllOf(&[Filter::BasicPokemon, Filter::NamePrefix("Steven's ")]),
+            2,
+        ),
+    );
+    // Grubbin: Flock
+    add(
+        m,
+        "flock_benches_grubbin_of_any_printing",
+        "Search your deck for up to 2 Grubbin and put them onto your Bench. Then, shuffle your deck.",
+        bench_named(Filter::NamePrefix("Grubbin"), 2),
+    );
+    // Surskit: Multiply
+    add(
+        m,
+        "multiply_benches_surskit",
+        "Search your deck for up to 2 Surskit and put them onto your Bench. Then, shuffle your deck.",
+        bench_named(Filter::NamePrefix("Surskit"), 2),
+    );
+    // Maushold: Familial March
+    add(
+        m,
+        "familial_march_benches_maushold",
+        "Search your deck for up to 2 in any combination of Maushold and Maushold ex and put them onto your Bench. Then, shuffle your deck.",
+        bench_named(Filter::NamePrefix("Maushold"), 2),
+    );
+    // Charjabug: Parallel Placement
+    add(
+        m,
+        "parallel_placement_benches_up_to_three_charjabug",
+        "Search your deck for up to 3 Charjabug and put them onto your Bench. Then, shuffle your deck.",
+        bench_named(Filter::NamePrefix("Charjabug"), 3),
+    );
+    // Sudowoodo: Trials and Trip-ulations
+    add(
+        m,
+        "trials_and_trip_ulations_takes_two_transformation_tomes",
+        "Search your deck for up to 2 Transformation Tome cards, reveal them, and put them into your hand. Then, shuffle your deck.",
+        attack(vec![
+            Op::AttackDamage,
+            search(
+                Zone::Deck,
+                Filter::NamePrefix("Transformation Tome"),
+                2,
+                Dest::Hand,
+            ),
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Misty's Lapras: Swim Together
+    add(
+        m,
+        "swim_together_takes_up_to_three_mistys_pokemon",
+        "Search your deck for up to 3 Misty's Pokémon, reveal them, and put them into your hand. Then, shuffle your deck.",
+        attack(vec![
+            Op::AttackDamage,
+            search(
+                Zone::Deck,
+                Filter::AllOf(&[Filter::Pokemon, Filter::NamePrefix("Misty's ")]),
+                3,
+                Dest::Hand,
+            ),
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Heatmor: Licking Catch
+    add(
+        m,
+        "licking_catch_takes_fire_pokemon_and_basic_fire_energy",
+        "Search your deck for up to 3 in any combination of Fire Pokémon and Basic Fire Energy cards, reveal them, and put them into your hand. Then, shuffle your deck.",
+        attack(vec![
+            Op::AttackDamage,
+            search(
+                Zone::Deck,
+                Filter::AnyOf(&[Filter::PokemonOfType(Fire), Filter::BasicEnergyOfType(Fire)]),
+                3,
+                Dest::Hand,
+            ),
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Vikavolt: Volt Switch
+    add(
+        m,
+        "volt_switch_swaps_only_with_a_benched_lightning_pokemon",
+        "Switch this Pokémon with 1 of your Benched Lightning Pokémon.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::SwitchMine(Target::MyBenchOfType(Lightning)),
+        ]),
+    );
+    // Kilowattrel ex: Return Charge
+    add(
+        m,
+        "return_charge_attaches_up_to_two_lightning_then_switches",
+        "Switch this Pokémon with 1 of your Benched Pokémon. If you do, attach up to 2 Basic Lightning Energy cards from your hand to this Pokémon.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::StopUnless(Cond::HasTarget(Target::MyBench)),
+            // The attach comes before the switch: `Target::This` is still the Kilowattrel.
+            Op::AttachFromHand {
+                max: 2,
+                min: 0,
+                filter: Filter::BasicEnergyOfType(Lightning),
+                target: Target::This,
+            },
+            Op::SwitchMine(Target::MyBench),
+        ]),
+    );
+    // Malamar: Colluding Tentacles
+    add(
+        m,
+        "colluding_tentacles_needs_xerosic_played_this_turn",
+        "Switch in 1 of your opponent's Benched Pokémon to the Active Spot. If you do, this attack does 120 damage to the new Active Pokémon. If you didn't play Xerosic's Machinations from your hand during this turn, this attack does nothing.",
+        attack(vec![
+            Op::StopUnless(Cond::SupporterPlayed("Xerosic's Machinations")),
+            Op::StopUnless(Cond::OppHasBench),
+            Op::Gust,
+            Op::AddDamage(120),
+            Op::AttackDamage,
+        ]),
+    );
+    // Grimmsnarl: Goad 'n' Grab
+    add(
+        m,
+        "goad_n_grab_lets_the_opponent_choose_then_hits_the_new_active",
+        "Switch out your opponent's Active Pokémon to the Bench. (Your opponent chooses the new Active Pokémon.) If you do, this attack does 160 damage to the new Active Pokémon.",
+        attack(vec![
+            Op::StopUnless(Cond::OppHasBench),
+            Op::OppChoosesNewActive,
+            Op::AddDamage(160),
+            Op::AttackDamage,
+        ]),
+    );
+    // Iono's Electrode: Thump-Thump Boom
+    add(
+        m,
+        "thump_thump_boom_hurts_itself_and_knocks_out_on_heads",
+        "This Pokémon does 100 damage to itself. Flip a coin. If heads, your opponent's Active Pokémon is Knocked Out.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::DamageEach {
+                amount: 100,
+                target: Target::This,
+            },
+            Op::FlipOrStop,
+            Op::KnockOut(Target::OppActive),
         ]),
     );
 }

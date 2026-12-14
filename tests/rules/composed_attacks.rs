@@ -1306,3 +1306,201 @@ fn thunder_clad_works_on_first_turn() {
     assert_eq!(game.state.players[0].deck.len(), 4);
     assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
 }
+
+/// `attacker` (attack 0) searches `deck`: the decision offers `offered`; every card of `take` is picked,
+/// then the Bench holds `take.len()` of them, one Shuffle, nothing else moved. A full Bench takes none.
+fn bench_search(attacker: CardId, deck: Vec<CardId>, offered: Vec<CardId>, take: &[CardId]) {
+    let mut game = go(with_deck(attacker, deck.clone()), 0);
+    assert_eq!(options(&game), (sorted(offered), true));
+    for &c in take {
+        pick(&mut game, c);
+    }
+    let bench = &game.state.players[0].bench;
+    assert_eq!(bench.iter().map(|m| m.top_card()).collect::<Vec<_>>(), take);
+    assert_eq!(game.state.players[0].deck.len(), deck.len() - take.len());
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    assert_eq!(game.state.turn, 4);
+
+    // A full Bench: nothing to find.
+    let mut s = with_deck(attacker, deck);
+    bench_with_damage(&mut s, &[0, 0, 0, 0, 0]);
+    let game = go(s, 0);
+    assert_eq!(game.state.players[0].bench.len(), 5);
+    assert_eq!(game.state.turn, 4);
+}
+
+#[test]
+fn summoning_sign_benches_basic_stevens_pokemon() {
+    // Steven's Baltoy DRI 83: up to 2 BASIC Steven's Pokémon (Claydol is Stage 1).
+    let (carbink, skarmory) = (print("DRI", "86"), print("DRI", "142"));
+    let (beldum, claydol) = (print("DRI", "143"), print("DRI", "84"));
+    let deck = vec![water(), carbink, skarmory, beldum, claydol, charmander()];
+    bench_search(
+        print("DRI", "83"),
+        deck,
+        vec![carbink, skarmory, beldum],
+        &[skarmory, carbink],
+    );
+}
+
+#[test]
+fn flock_benches_grubbin_of_any_printing() {
+    // Grubbin TEF 18: up to 2 Grubbin, any printing.
+    let (a, b, c) = (print("TEF", "18"), print("SCR", "9"), print("PBL", "2"));
+    bench_search(a, vec![water(), a, b, c, froakie()], vec![a, b, c], &[b, c]);
+}
+
+#[test]
+fn multiply_benches_surskit() {
+    // Surskit DLR 2: up to 2 Surskit.
+    let surskit = print("DLR", "2");
+    let deck = vec![water(), surskit, surskit, charmander()];
+    bench_search(surskit, deck, vec![surskit], &[surskit, surskit]);
+}
+
+#[test]
+fn familial_march_benches_maushold() {
+    // Maushold SSP 158: up to 2 Maushold (Stage 1 goes to the Bench), any printing.
+    let (a, b) = (print("SSP", "158"), print("30C", "125"));
+    bench_search(a, vec![water(), a, b, charmander()], vec![a, b], &[b, a]);
+}
+
+#[test]
+fn parallel_placement_benches_up_to_three_charjabug() {
+    // Charjabug SCR 52: up to 3 Charjabug (Stage 1), any printing.
+    let (a, b, c) = (print("TEF", "55"), print("PBL", "25"), print("SCR", "52"));
+    bench_search(
+        c,
+        vec![water(), a, b, c, froakie()],
+        vec![a, b, c],
+        &[a, b, c],
+    );
+}
+
+#[test]
+fn trials_and_trip_ulations_takes_two_transformation_tomes() {
+    // Sudowoodo CRI 43: up to 2 Transformation Tome cards, revealed, into the hand.
+    let tome = print("CRI", "83");
+    let deck = vec![water(), tome, tome, ultra_ball()];
+    let mut game = go(with_deck(print("CRI", "43"), deck), 0);
+    assert_eq!(options(&game), (vec![tome], true));
+    pick(&mut game, tome);
+    pick(&mut game, tome);
+    assert_eq!(game.state.players[0].hand, vec![tome, tome]);
+    assert_eq!(public_reveals(&game), vec![tome, tome]);
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    assert_eq!(game.state.turn, 4);
+
+    // No Tome in the deck: nothing is found.
+    let mut game = go(
+        with_deck(print("CRI", "43"), vec![water(), ultra_ball()]),
+        0,
+    );
+    assert_eq!(game.legal_actions(), vec![Action::Done]);
+    game.step(&Action::Done).unwrap();
+    assert!(game.state.players[0].hand.is_empty());
+    assert_eq!(game.state.turn, 4);
+}
+
+#[test]
+fn swim_together_takes_up_to_three_mistys_pokemon() {
+    // Misty's Lapras DRI 50: Misty's Pokémon only (not the Supporter Misty's Vitality).
+    let (psyduck, staryu) = (print("DRI", "45"), print("DRI", "46"));
+    let (starmie, magikarp) = (print("DRI", "47"), print("DRI", "48"));
+    let vitality = print("PBL", "80");
+    let deck = vec![
+        water(),
+        psyduck,
+        staryu,
+        starmie,
+        magikarp,
+        vitality,
+        charmander(),
+    ];
+    let mut game = go(with_deck(print("DRI", "50"), deck), 0);
+    let offered = sorted(vec![psyduck, staryu, starmie, magikarp]);
+    assert_eq!(options(&game), (offered, true));
+    pick(&mut game, starmie);
+    pick(&mut game, psyduck);
+    game.step(&Action::Done).unwrap();
+    assert_eq!(game.state.players[0].hand, vec![starmie, psyduck]);
+    assert_eq!(public_reveals(&game), vec![starmie, psyduck]);
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    assert_eq!(game.state.turn, 4);
+}
+
+#[test]
+fn licking_catch_takes_fire_pokemon_and_basic_fire_energy() {
+    // Heatmor WHT 19: any combination of Fire Pokémon and Basic Fire Energy, up to 3.
+    let fire = energy(EnergyType::Fire);
+    let deck = vec![water(), fire, charmander(), froakie(), ultra_ball()];
+    let mut game = go(with_deck(print("WHT", "19"), deck), 0);
+    assert_eq!(options(&game), (sorted(vec![fire, charmander()]), true));
+    pick(&mut game, fire);
+    pick(&mut game, charmander());
+    game.step(&Action::Done).unwrap();
+    assert_eq!(game.state.players[0].hand, vec![fire, charmander()]);
+    assert_eq!(public_reveals(&game), vec![fire, charmander()]);
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+
+    // Neither in the deck: nothing is offered.
+    let mut game = go(with_deck(print("WHT", "19"), vec![water(), froakie()]), 0);
+    assert_eq!(game.legal_actions(), vec![Action::Done]);
+    game.step(&Action::Done).unwrap();
+    assert!(game.state.players[0].hand.is_empty());
+    assert_eq!(game.state.turn, 4);
+}
+
+#[test]
+fn scoop_water_shuffles_basic_water_energy_from_the_discard_pile() {
+    // Wooper PR-SV 155: up to 3 Basic Water Energy cards from the discard pile into the deck.
+    let fire = energy(EnergyType::Fire);
+    let discard = vec![water(), water(), fire, water(), water()];
+    let mut game = go(with_discard(print("PR-SV", "155"), discard.clone()), 0);
+    assert_eq!(options(&game), (vec![water()], false));
+    for _ in 0..3 {
+        pick(&mut game, water());
+    }
+    let p = &game.state.players[0];
+    assert_eq!(p.deck.len(), 13);
+    assert_eq!(p.discard.len(), 2);
+    assert!(p.discard.contains(&fire));
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    assert_eq!(game.state.turn, 4);
+
+    // Done after one card; no Basic Water in the discard pile: nothing, not even a Shuffle.
+    let mut game = go(with_discard(print("PR-SV", "155"), discard), 0);
+    pick(&mut game, water());
+    game.step(&Action::Done).unwrap();
+    assert_eq!(game.state.players[0].deck.len(), 11);
+    let game = go(
+        with_discard(print("PR-SV", "155"), vec![fire, charmander()]),
+        0,
+    );
+    assert_eq!(game.state.players[0].deck.len(), 10);
+    assert!(logged(&game, EventKind::Shuffle).is_empty());
+    assert_eq!(game.state.turn, 4);
+}
+
+#[test]
+fn volt_switch_swaps_only_with_a_benched_lightning_pokemon() {
+    // Vikavolt SCR 53: 90, then switch with a Benched Lightning Pokémon only.
+    let charjabug = print("SCR", "52");
+    let mut s = duel(print("SCR", "53"));
+    s.players[0].bench = vec![InPlay::new(charmander(), 0), InPlay::new(charjabug, 0)];
+    let mut game = go(s.clone(), 0);
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 90)]);
+    assert_eq!(game.legal_actions(), vec![mine(Slot::Bench(1))]);
+    game.step(&mine(Slot::Bench(1))).unwrap();
+    let p = &game.state.players[0];
+    assert_eq!(p.active.as_ref().unwrap().top_card(), charjabug);
+    assert_eq!(p.bench[1].top_card(), print("SCR", "53"));
+    assert_eq!(game.state.turn, 4);
+
+    // Only a Fire Pokémon on the Bench: no switch.
+    s.players[0].bench = vec![InPlay::new(charmander(), 0)];
+    let game = go(s, 0);
+    let active = game.state.players[0].active.as_ref().unwrap();
+    assert_eq!(active.top_card(), print("SCR", "53"));
+    assert_eq!(game.state.turn, 4);
+}

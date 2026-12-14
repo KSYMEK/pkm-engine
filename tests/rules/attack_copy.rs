@@ -583,15 +583,15 @@ fn metronome_copies_opponent_attack() {
     );
     assert_eq!(game.state.turn, 4);
 
-    // Wooper PR-SV 155: Scoop Water has no program, so only Headbutt is offered.
-    let wooper = print("PR-SV", "155");
-    let mut game = Game::from_state(setup(attacker(), InPlay::new(wooper, 0)), 1);
+    // Hydrapple DRI 18: Hydra Breath has no program, so only Whip Smash is offered.
+    let hydrapple = print("DRI", "18");
+    let mut game = Game::from_state(setup(attacker(), InPlay::new(hydrapple, 0)), 1);
     game.step(&Action::Attack(0)).unwrap();
     assert_eq!(game.legal_actions(), vec![Action::Attack(1)]);
     game.step(&Action::Attack(1)).unwrap();
     assert_eq!(
         logged(&game, EventKind::Damage),
-        vec![(1, Some(wooper), 10)]
+        vec![(1, Some(hydrapple), 140)]
     );
 
     // Zoroark WHT 62 Foul Play (index 1, [C, C, C]) has the same text.

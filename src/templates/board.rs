@@ -43,6 +43,20 @@ pub(super) fn template(key: &str, p: &[u16]) -> Option<(&'static str, Vec<Op>)> 
             "switch_attack_swaps_after_damage",
             vec![dmg, Op::SwitchMine(Target::MyBench)],
         ),
+        // "If you do" holds when there is a Bench to switch with; Palkia's text has a typo.
+        (
+            "Switch this Pokémon with # of your Benched Pokémon. If you do, switch out your opponent's Active Pokémon to the Bench. (Your opponent chooses the new Active Pokémon.)"
+            | "Switch this Pokémon with # of your Benched Pokémon. If you do, switch out your oppoennt's Active Pokémon to the Bench. (Your opponent chooses the new Active Pokémon.)",
+            [1],
+        ) => (
+            "switch_then_the_opponent_picks_the_new_active",
+            vec![
+                dmg,
+                Op::StopUnless(Cond::HasTarget(Target::MyBench)),
+                Op::SwitchMine(Target::MyBench),
+                Op::OppChoosesNewActive,
+            ],
+        ),
         ("Switch in # of your opponent's Benched Pokémon to the Active Spot.", [1]) => {
             ("pull_only_gusts", vec![dmg, Op::Gust])
         }

@@ -7,8 +7,8 @@ use super::count as total;
 use super::{
     EffectFrame, attacker_slot, can_use_trainer, cant_use, choose, count, deal_attack_damage,
     deal_own_damage, discard_attacker_energy, distinct, energy, fits, flip_coin, flip_coins, frame,
-    holds, next_op, now, program, put_counters, shielded, slot_actions, target_slots, this_slot,
-    use_effect,
+    holds, next_op, now, program, put_counters, shielded, side_player, slot_actions, target_slots,
+    this_slot, use_effect,
 };
 use crate::actions::{Action, Side};
 use crate::cards::{CardId, EnergyType, card};
@@ -96,7 +96,7 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             targets, target, ..
         } if f.chosen.len() < targets as usize => {
             let mut slots = target_slots(state, f.owner, target, |_| true);
-            slots.retain(|(_, slot)| !f.chosen.contains(&(1 - f.owner, *slot)));
+            slots.retain(|&(side, slot)| !f.chosen.contains(&(side_player(side, f.owner), slot)));
             slot_actions(slots)
         }
         // The attack's own Pokémon needs all `count` Energy for the bonus. A copied attack (Seek
@@ -418,10 +418,14 @@ pub(super) fn apply(
             }
         }
         (Op::DamageTo { amount, .. }, Action::ChooseSlot { side, slot }) => {
-            assert_eq!(*side, Side::Theirs, "attack damage hits the opponent");
-            let ignore = frame(state).ignore;
-            deal_attack_damage(state, rng, owner, *slot, amount, ignore);
-            frame(state).chosen.push((1 - owner, *slot));
+            // Their Pokémon take attack damage; the owner's own Benched Pokémon take none of its modifiers.
+            if *side == Side::Mine {
+                deal_own_damage(state, owner, *slot, amount);
+            } else {
+                let ignore = frame(state).ignore;
+                deal_attack_damage(state, rng, owner, *slot, amount, ignore);
+            }
+            frame(state).chosen.push((side_player(*side, owner), *slot));
         }
         (
             Op::MayDiscardEnergyForBonus {

@@ -465,3 +465,129 @@ fn mill_attacks_discard_the_opponents_top_cards() {
     assert!(game.state.players[1].discard.is_empty());
     assert_eq!(game.result(), Some(GameResult::Win(0)));
 }
+
+#[test]
+fn colluding_tentacles_needs_xerosic_played_this_turn() {
+    // Malamar SFA 34: gust, then 120 to the new Active; nothing at all without Xerosic's Machinations.
+    let xerosic = print("SFA", "64");
+    let mut s = duel(print("SFA", "34"));
+    s.players[1].bench = vec![InPlay::new(froakie(), 0), InPlay::new(dragapult(), 0)];
+    s.flags.supporter = Some(xerosic);
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert!(logged(&game, EventKind::Damage).is_empty());
+    assert_eq!(
+        game.legal_actions(),
+        vec![theirs(Slot::Bench(0)), theirs(Slot::Bench(1))]
+    );
+    game.step(&theirs(Slot::Bench(1))).unwrap();
+    assert_eq!(
+        logged(&game, EventKind::Damage),
+        vec![(1, Some(dragapult()), 120)]
+    );
+    assert_eq!(game.state.turn, 4);
+
+    // No other Supporter (or none) counts: no gust, no damage.
+    for played in [None, Some(print("MEG", "114"))] {
+        s.flags.supporter = played;
+        let mut game = Game::from_state(s.clone(), 1);
+        game.step(&Action::Attack(0)).unwrap();
+        assert!(logged(&game, EventKind::Damage).is_empty());
+        assert!(logged(&game, EventKind::Switch).is_empty());
+        assert_eq!(game.state.turn, 4);
+    }
+
+    // Xerosic played but no Benched Pokémon to switch in: nothing happens.
+    s.flags.supporter = Some(xerosic);
+    s.players[1].bench.clear();
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert!(logged(&game, EventKind::Damage).is_empty());
+    assert_eq!(game.state.turn, 4);
+}
+
+#[test]
+fn goad_n_grab_lets_the_opponent_choose_then_hits_the_new_active() {
+    // Grimmsnarl SCR 96: they pick the new Active, which takes 160.
+    let mut s = duel(print("SCR", "96"));
+    s.players[1].bench = vec![InPlay::new(froakie(), 0), InPlay::new(dragapult(), 0)];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.decision_player(), 1);
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine(Slot::Bench(0)), mine(Slot::Bench(1))]
+    );
+    assert!(logged(&game, EventKind::Damage).is_empty());
+    game.step(&mine(Slot::Bench(1))).unwrap();
+    assert_eq!(
+        logged(&game, EventKind::Damage),
+        vec![(1, Some(dragapult()), 160)]
+    );
+    let opp = &game.state.players[1];
+    assert_eq!(opp.active.as_ref().unwrap().top_card(), dragapult());
+    assert_eq!(opp.bench[1].top_card(), kangaskhan());
+    assert_eq!(opp.bench[1].damage, 0);
+    assert_eq!(game.state.turn, 4);
+
+    // No Bench: no switch, so no damage.
+    s.players[1].bench.clear();
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert!(logged(&game, EventKind::Damage).is_empty());
+    assert_eq!(game.state.turn, 4);
+}
+
+#[test]
+fn switch_then_the_opponent_picks_the_new_active() {
+    // Palkia 30C 20 Wormhole (100) and Iron Bundle TWM 62 Interjet (60): the damage hits the old Active,
+    // then I switch, then THEY choose their new Active.
+    for (card, damage) in [(print("30C", "20"), 100), (print("TWM", "62"), 60)] {
+        let mut s = setup(
+            with_energy(card, &[EnergyType::Water; 3]),
+            InPlay::new(kangaskhan(), 0),
+        );
+        s.players[0].bench = vec![InPlay::new(froakie(), 0)];
+        s.players[1].bench = vec![InPlay::new(froakie(), 0), InPlay::new(dragapult(), 0)];
+        let mut game = Game::from_state(s.clone(), 1);
+        game.step(&Action::Attack(0)).unwrap();
+        assert_eq!(game.decision_player(), 0);
+        assert_eq!(game.legal_actions(), vec![mine(Slot::Bench(0))]);
+        game.step(&mine(Slot::Bench(0))).unwrap();
+        assert_eq!(game.decision_player(), 1);
+        assert_eq!(
+            game.legal_actions(),
+            vec![mine(Slot::Bench(0)), mine(Slot::Bench(1))]
+        );
+        game.step(&mine(Slot::Bench(1))).unwrap();
+        assert_eq!(
+            logged(&game, EventKind::Damage),
+            vec![(1, Some(kangaskhan()), damage)]
+        );
+        let (me, opp) = (&game.state.players[0], &game.state.players[1]);
+        assert_eq!(me.active.as_ref().unwrap().top_card(), froakie());
+        assert_eq!(me.bench[0].top_card(), card);
+        assert_eq!(opp.active.as_ref().unwrap().top_card(), dragapult());
+        assert_eq!(opp.bench[1].damage, damage as u16);
+        assert_eq!(game.state.turn, 4);
+
+        // Nothing on my Bench: no switch of either side (the damage still lands).
+        s.players[0].bench.clear();
+        let mut game = Game::from_state(s.clone(), 1);
+        game.step(&Action::Attack(0)).unwrap();
+        assert_eq!(game.state.turn, 4);
+        assert!(logged(&game, EventKind::Switch).is_empty());
+
+        // Nothing on theirs: only my own switch.
+        s.players[0].bench = vec![InPlay::new(froakie(), 0)];
+        s.players[1].bench.clear();
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Attack(0)).unwrap();
+        game.step(&mine(Slot::Bench(0))).unwrap();
+        assert_eq!(
+            logged(&game, EventKind::Switch),
+            vec![(0, Some(froakie()), 0)]
+        );
+        assert_eq!(game.state.turn, 4);
+    }
+}
