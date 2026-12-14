@@ -976,6 +976,18 @@ fn upthrusting_horns_may_put_2_energy_of_a_stage_2_into_their_hand() {
     let mut game = go(s, 0);
     game.step(&Action::Done).unwrap();
     assert_eq!(game.state.players[1].hand.len(), 1);
+    // "2 Energy" counts units: Neo Upper Energy on a Stage 2 provides 2, so it alone is the 2.
+    let neo_upper = print("TEF", "162");
+    let fire = energy(EnergyType::Fire);
+    let mut defender = with_energy(dragapult(), &[]);
+    defender.energy = vec![neo_upper, fire];
+    let mut game = go(setup(tauros.clone(), defender), 0);
+    game.step(&Action::Yes).unwrap();
+    pick(&mut game, neo_upper);
+    assert!(game.state.effects.is_empty());
+    let opp = &game.state.players[1];
+    assert_eq!(opp.active.as_ref().unwrap().energy, vec![fire]);
+    assert!(opp.hand.contains(&neo_upper));
     // A Basic Pokémon: no question.
     let s = setup(tauros, with_energy(latias(), &[EnergyType::Fire]));
     let game = go(s, 0);

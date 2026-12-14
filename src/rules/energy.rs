@@ -268,7 +268,8 @@ pub(crate) fn count(state: &State, owner: usize, mon: &InPlay, filter: Filter) -
 /// Does the card `e` attached to `mon` (a Pokémon of `owner`) pass `filter`? A type filter reads
 /// the types its units can pay, like `count`: Prism Energy on a Basic Pokémon is a
 /// Grass Energy for "Discard a Grass Energy from this Pokémon". Any other filter reads the card.
-/// The one test for a filter on attached Energy; how many cards go stays card-based.
+/// The one test for a filter on attached Energy; how many go is counted by the op (units for a
+/// fixed N, cards for "up to N").
 pub(crate) fn attached_fits(
     state: &State,
     owner: usize,

@@ -988,8 +988,9 @@ pub enum Op {
         bonus: u16,
         ops: u8,
     },
-    /// Choice: `n` Energy cards of the opponent's Active go to their hand (public), one at a
-    /// time (fewer when fewer are attached). Nothing when their Active is protected.
+    /// Choice: `n` Energy of the opponent's Active go to their hand (public), one card at a time
+    /// (fewer when fewer are attached), paid in units (`DiscardEnergyThis`). Nothing when their
+    /// Active is protected.
     OppEnergyToHand(u8),
     // Knock Out by effect and the win attack (`rules/effect/board.rs`, `rules/effect/mod.rs`).
     /// No choice: `This`, the opponent's Active or the Attacking Pokémon gets damage equal to its

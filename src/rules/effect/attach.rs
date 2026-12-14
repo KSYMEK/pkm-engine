@@ -1116,6 +1116,7 @@ pub(super) fn apply(
             f.count += 1;
         }
         (Op::OppEnergyToHand(_), Action::ChooseCard(e)) => {
+            let units = units_of(state, 1 - owner, Slot::Active, *e);
             let opp = &mut state.players[1 - owner];
             let active = opp.active.as_mut().expect("their Active exists");
             let pos = active.energy.iter().position(|x| x == e);
@@ -1123,7 +1124,9 @@ pub(super) fn apply(
             opp.hand.push(*e);
             let event = public_event(EventKind::ToHand, 1 - owner, Some(*e), 0);
             push_event(state, event);
-            frame(state).count += 1;
+            // Units, like a discard of N Energy.
+            let f = frame(state);
+            f.count = f.count.saturating_add(units);
         }
         (Op::MayDiscardEnergyThis { .. }, Action::ChooseCard(e)) => {
             discard_attacker_energy(state, owner, *e);

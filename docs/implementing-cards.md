@@ -270,13 +270,13 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
 
 ## 9. Energy (one path each)
 
-- **Energy in units.** Attached Energy is counted in units (`energy::card_units`): Basic Grass under Meganium's Wild
-  Growth is 2, Prism / Neo Upper / Luminous / Legacy can pay any type, Ignition is 3 Colorless on an
-  Evolution, Team Rocket's Energy is Psychic + Darkness twice. Costs, counts and retreat read
-  `energy::units`, `energy::count` and `energy::can_pay` and NEVER `mon.energy.len()` (that counts cards; keep
-  it only for "discard / move / shuffle N Energy", which stays card-based). Units depend on the board and are
-  recomputed on every decision; never cache them. Anything that changes units (`changes_units`) must be
-  covered by `units_follow_the_board`.
+- **Energy in units.** Attached Energy is counted in units (`energy::card_units`): Basic Grass under Meganium's
+  Wild Growth is 2, Prism / Neo Upper / Luminous / Legacy can pay any type, Ignition is 3 Colorless on an
+  Evolution, Team Rocket's Energy is Psychic + Darkness twice. Costs, counts and retreat read `energy::units`,
+  `energy::count` and `energy::can_pay` and NEVER `mon.energy.len()` (that counts cards). A fixed or per-heads
+  "discard / move / shuffle / put into the hand N Energy" counts units too (section 13); only "up to N" and "for
+  each card" count cards. Units depend on the board and are recomputed on every decision; never cache them.
+  Anything that changes units (`changes_units`) must be covered by `units_follow_the_board`.
 - **Filters on attached Energy.** "a Grass Energy", "all Lightning Energy" on a Pokémon in play: always
   `energy::attached_fits` (in `src/rules/effect/` through `has_energy`, `energy_of`, `slots_with_energy`), never
   `fits(filter, e)` on `mon.energy`. A type filter reads the units' mask, so Prism on a Basic IS a Grass Energy.
@@ -565,7 +565,8 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
 
 - An every-type Energy counts ONCE for "each X Energy and each Y Energy".
 - An every-type Energy (Prism on a Basic, Luminous, Legacy, Neo Upper on a Stage 2) IS "a <Type> Energy" for a
-  typed discard or move from a Pokémon; how many go stays card-based.
+  typed discard or move from a Pokémon; how many go is counted in units for a fixed or per-heads N, in cards for
+  "up to N" and "for each card".
 - Legacy Energy is spent at the first Knock Out of its holder by an attack, even worth 0 Prize cards.
 - Ignition Energy is discarded at the end of the turn, before Pokémon Checkup.
 - Festival Lead: if the first attack Knocks Out the Active, Prizes are taken and the OPPONENT promotes first, then the
@@ -585,10 +586,11 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   Pokémon" is `AttachToEach` with `min` = `targets`: Mud Stock). "Choose 1 or both" (`Op::ChooseOneOrBoth`: Great
   Haul Net, Pyro Dance, Buddy Boost) never chooses neither. A "shuffle into your deck" that took no card does not
   shuffle the deck (`StopUnless(Cond::HoldsCards)` before `HeldIntoDeck`).
-- "Discard / move / shuffle N Energy" with a fixed N, or one per heads, is paid like a Retreat Cost (Rulings
-  Compendium #652, #1673, #2340): each card counts its units (`energy::card_units`), one Team Rocket's Energy pays 2
-  of the N and the effect ends there; a one-unit card first leaves room for one more card, which may overpay.
-  "Up to N" and "for each card discarded" count cards.
+- "Discard / move / shuffle / put into the hand N Energy" with a fixed N, or one per heads, is paid like a Retreat
+  Cost (Rulings Compendium #652, #1673, #2340): each card counts its units (`energy::card_units`), one Team
+  Rocket's Energy (or Neo Upper Energy on a Stage 2) pays 2 of the N and the effect ends there; a one-unit card
+  first leaves room for one more card, which may overpay. Only "up to N" and "for each card discarded" count
+  cards.
 - Harden is checked on the final damage, then Drednaw's "N or more", last. Retaliate counters land after the attack. Recoil ("also does N
   damage to itself") comes AFTER the damage to the opponent; KOs resolve together.
 - "Search your deck for … and attach them to your Benched Pokémon in any way you like. Then, shuffle your deck."
