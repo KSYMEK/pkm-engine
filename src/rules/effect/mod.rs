@@ -616,6 +616,17 @@ pub fn shown_hidden(state: &State) -> (usize, bool) {
     }
 }
 
+/// The face-down card of the open decision and its owner: Tyme's named Pokémon while the
+/// opponent guesses its HP. Only its name is known, so `Game::determinize` may swap it with a
+/// hidden card of the same name for a player who is not its owner.
+pub fn face_down(state: &State) -> Option<(usize, CardId)> {
+    let f = open_frame(state)?;
+    match current_op(state) {
+        Op::TymeGuess => f.held.first().map(|&c| (f.owner, c)),
+        _ => None,
+    }
+}
+
 /// What the open effect decision asks for; `None` when the next decision is not an effect's.
 pub fn effect_prompt(state: &State) -> Option<EffectPrompt> {
     let p = state.pending.last()?;

@@ -327,7 +327,9 @@ Search:
   hand, deck and Prize cards are shuffled together, and so are `player`'s deck and Prize cards.
   Every zone keeps its size. Kept where they are: `player`'s hand, the top of their deck they know
   (`deck_top`, `deck_top_2` and deeper), and what their open decision shows (their whole deck in a
-  search, the top cards they look at, the opponent's revealed hand). When `player` decides now, the
+  search, the top cards they look at, the opponent's revealed hand). The opponent's face-down card
+  (the Pokémon Tyme names, known only by its name) may change places with any card of that name
+  among the opponent's hidden cards. When `player` decides now, the
   decision keeps its legal actions and `player`'s observation does not change. The game's random
   generator is seeded again too, so coin flips and shuffles to come are not the real ones.
   `ValueError` in turn 0 (the setup is face down), for a finished game, or for a player other than

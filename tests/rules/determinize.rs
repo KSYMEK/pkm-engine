@@ -3,9 +3,12 @@
 use std::collections::BTreeSet;
 use std::fs;
 
+use crate::common::{play_trainer, trainer_base, water};
+use pkm_engine::actions::Action;
 use pkm_engine::deck::Deck;
 use pkm_engine::game::Game;
 use pkm_engine::observe::effect_prompt;
+use pkm_engine::testing::print;
 use rand::{RngExt, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 
@@ -99,4 +102,37 @@ fn determinize_refuses_the_setup_and_a_bad_player() {
     let before = game.state.clone();
     assert!(game.determinize(2, 1).is_err());
     assert_eq!(game.state, before);
+}
+
+/// Tyme: while the opponent guesses, the named Pokémon is face down and only its name is known, so
+/// a new deal for the guesser may swap it with a hidden card of the same name; the owner, who saw
+/// it, keeps it. The guesser's legal actions and observation stay.
+#[test]
+fn determinize_deals_tymes_face_down_pokemon_again_for_the_guesser() {
+    let (tyme, froakie_70, froakie_60) =
+        (print("SSP", "190"), print("CRI", "20"), print("TWM", "56"));
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![tyme, froakie_70];
+    s.players[0].deck = vec![water(), froakie_60, water()];
+    let mut game = Game::from_state(s, 1);
+    play_trainer(&mut game, tyme);
+    game.step(&Action::ChooseCard(froakie_70)).unwrap();
+    assert_eq!(game.decision_player(), 1);
+    let held = |g: &Game| g.state.effects.last().unwrap().held.clone();
+    let mut seen = BTreeSet::new();
+    for seed in 0..20 {
+        let mut copy = game.clone();
+        copy.determinize(1, seed).unwrap();
+        assert_eq!(copy.legal_actions(), game.legal_actions());
+        assert_eq!(copy.observe(1), game.observe(1));
+        assert_eq!(
+            sorted(copy.state.cards_of(0)),
+            sorted(game.state.cards_of(0))
+        );
+        seen.insert(held(&copy)[0]);
+        let mut owner = game.clone();
+        owner.determinize(0, seed).unwrap();
+        assert_eq!(held(&owner), vec![froakie_70]);
+    }
+    assert_eq!(seen, BTreeSet::from([froakie_70, froakie_60]));
 }

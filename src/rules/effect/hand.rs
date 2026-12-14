@@ -79,8 +79,7 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         }
         // Tyme: the owner names a Pokémon of their hand; once it is face down (`held`), the
         // opponent guesses its HP in tens (`chooser`), from 10 to 600 whatever the name.
-        // ponytail: `Game::determinize` keeps the face-down card, so a search by the guessing
-        // player knows its HP; redeal it among same-name cards if a search agent plays Tyme.
+        // `Game::determinize` deals it again for them (`face_down`).
         Op::TymeGuess if f.held.is_empty() => {
             choose(distinct(&me.hand, |c| fits(Filter::Pokemon, c)), false)
         }

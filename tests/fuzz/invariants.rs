@@ -198,10 +198,11 @@ pub fn check_invariants(game: &Game, decks: &[Vec<CardId>; 2]) {
                 );
             }
             // Hand picks: "your opponent discards" offers the decider's own hand, looking at
-            // the revealed hand offers the other player's hand.
+            // the revealed hand offers the other player's hand, Pleasing Present the opponent's own.
             let hand_of = match kind {
                 Some(PromptKind::OppDiscardsFromHand) => Some(p.player),
                 Some(PromptKind::ChooseFromOppHand) => Some(1 - p.player),
+                Some(PromptKind::AttachFromHand) if p.player != f.owner => Some(p.player),
                 _ => None,
             };
             if let Some(owner) = hand_of {

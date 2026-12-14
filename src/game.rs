@@ -7,6 +7,7 @@ use crate::actions::Action;
 use crate::cards::{CardId, card};
 use std::error::Error;
 use std::fmt;
+use std::mem;
 
 use crate::deck::{Deck, InvalidDecks};
 use crate::encode;
@@ -237,6 +238,8 @@ impl Game {
             (0, false)
         };
         let search = deciding && rules::deck_search_owner(&self.state) == Some(player);
+        // A face-down card of the opponent (Tyme): `player` knows only its name.
+        let face_down = rules::face_down(&self.state).filter(|&(owner, _)| owner != player);
         let mut rng = ChaCha8Rng::seed_from_u64(seed);
         let [a, b] = &mut self.state.players;
         let (me, opp) = if player == 0 { (a, b) } else { (b, a) };
@@ -257,6 +260,24 @@ impl Game {
                 &mut rng,
                 &mut [&mut opp.hand, &mut opp.deck, &mut opp.prizes],
             );
+        }
+        // It may be any of the same-name cards the opponent hides, itself included.
+        if let Some((_, c)) = face_down {
+            let name = &card(c).name;
+            let mut same: Vec<&mut CardId> = (opp.hand.iter_mut())
+                .chain(opp.deck.iter_mut())
+                .chain(opp.prizes.iter_mut())
+                .filter(|x| card(**x).name == *name)
+                .collect();
+            let k = rng.random_range(0..=same.len());
+            if k < same.len() {
+                let frame = self
+                    .state
+                    .effects
+                    .last_mut()
+                    .expect("a face-down card's frame");
+                mem::swap(&mut frame.held[0], same[k]);
+            }
         }
         self.rng = rng;
         self.state.forced_coins.clear();
