@@ -538,6 +538,9 @@ pub enum Cond {
     /// The effect's Pokémon itself used an attack with this name during the owner's last turn
     /// (`InPlay::used_attacks`): "if this Pokémon used ...".
     ThisUsedAttackLastTurn(&'static str),
+    /// A Pokémon of the target can get damage counters from this effect (none shielded or under
+    /// Battle Cage; `targets::reachable_counters`). Re-Brew stops on it: no counter, no shuffle.
+    CountersReach(Target),
 }
 
 /// Where found cards go. `Held` keeps them in the effect frame for a later operation.

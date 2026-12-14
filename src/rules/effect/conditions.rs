@@ -2,7 +2,7 @@
 
 use std::iter::once;
 
-use super::targets::has_subtype;
+use super::targets::{has_subtype, reachable_counters};
 use super::{
     PRIZE_COUNT, candy_slots, energy, evolve, evolves_onto, fits, has_energy, heal_slots, passive,
     players, recoverable, removable_cards, target_slots, zone,
@@ -55,6 +55,9 @@ pub(super) fn holds(state: &State, owner: usize, source: &Source, cond: Cond) ->
         }
         Cond::ThisUsedAttackLastTurn(name) => this_pokemon(state, owner, *source)
             .is_some_and(|m| m.used_attacks.contains(&(state.turn.wrapping_sub(2), name))),
+        Cond::CountersReach(t) => state.effects.last().is_some_and(|f| {
+            !reachable_counters(state, f, target_slots(state, owner, t, |_| true)).is_empty()
+        }),
         Cond::KoNamedLastTurn(prefix) => state.ko_cards_last[owner]
             .iter()
             .any(|&c| card(c).name.starts_with(prefix)),

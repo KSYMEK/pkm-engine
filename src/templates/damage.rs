@@ -268,7 +268,14 @@ pub(super) fn template(key: &str, p: &[u16]) -> Option<(&'static str, Vec<Op>)> 
                 per: Some(Count::InZone(Who::Me, Zone::Discard, filter)),
                 target: Target::OppAny,
             };
-            let ops = vec![Op::AttackDamage, counters, Op::DiscardIntoDeck(filter)];
+            // No counter placed (every target shielded): the Energy is not shuffled in either.
+            let reach = Op::StopUnless(Cond::CountersReach(Target::OppAny));
+            let ops = vec![
+                Op::AttackDamage,
+                reach,
+                counters,
+                Op::DiscardIntoDeck(filter),
+            ];
             (COUNTERS_ONE, ops)
         }
         ("Put # damage counters on each of your opponent's Pokémon.", [n]) => {

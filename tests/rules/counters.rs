@@ -116,6 +116,18 @@ fn counter_attacks_pick_one_target() {
     assert_eq!(game.state.players[0].deck.len(), 13);
     assert_eq!(game.state.players[0].discard, vec![wet]);
     assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    // Their only Pokémon under Mist Energy: no counter is placed, so the Energy is not shuffled
+    // in either (https://compendium.pokegym.net/ruling/1979/).
+    let mut misty = s.clone();
+    misty.players[1].active.as_mut().unwrap().energy = vec![mist()];
+    let game = go(misty, 0);
+    assert!(counters(&game).is_empty());
+    assert!(logged(&game, EventKind::Shuffle).is_empty());
+    assert_eq!(
+        game.state.players[0].discard,
+        vec![grass, grass, grass, wet]
+    );
+    assert_eq!(game.state.turn, 4);
     s.players[0].discard = vec![wet];
     let game = go(s, 0);
     assert!(counters(&game).is_empty());

@@ -213,7 +213,9 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   Supporters, some also their Items), so a Trainer op on the opponent's Pokémon goes through
   `blocked` / `reachable` too. A Supporter whose effect an attack uses (`EffectFrame::by_attack`, section 10)
   is the attack's effect: attack shields stop it, and Trainer shields, which say "plays … from their hand",
-  don't apply. Damage counters put by an effect: `counters_blocked` (shields and Battle Cage). A new shield
+  don't apply. Damage counters put by an effect: `counters_blocked` (shields and Battle Cage);
+  `Cond::CountersReach(target)` asks whether any Pokémon of the target can still get them (Sinistcha ex's Re-Brew
+  stops on it: no counter placed, no Energy shuffled in, ruling 1979). A new shield
   is an arm in one of these checks; never test a shield inline in an op.
   A gust or switch-out that moves nothing ends its effect, an attack's too (section 13).
 - **Reactions.** Damage reactions (Spiky Energy, Shell Spikes-like Abilities) run from `damage::react`
