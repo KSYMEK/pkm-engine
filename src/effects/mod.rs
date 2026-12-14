@@ -650,8 +650,8 @@ pub enum Op {
     FlipCoinsTimes(u8),
     /// Bonus op: flip until tails; the printed damage counts once per heads.
     FlipUntilTailsTimes,
-    /// `amount` damage to each Pokémon of `target`: `This` and `MyBench` hurt the owner's own
-    /// side (no Weakness, Resistance or modifiers); `OppBench` and `OppAny` hit the opponent's
+    /// `amount` damage to each Pokémon of `target`: `This`, `MyBench` and `MyNamed` hurt the owner's
+    /// own side (no Weakness, Resistance or modifiers); `OppBench` and `OppAny` hit the opponent's
     /// (the Active takes Weakness and Resistance, a Benched Pokémon neither).
     DamageEach {
         amount: u16,
@@ -785,7 +785,8 @@ pub enum Op {
     /// Choice: the owner discards from their own hand until they hold `n`.
     DiscardDownTo(u8),
     /// Choice: up to `max` cards passing the filter from the opponent's hand (revealed by an
-    /// earlier `RevealHand`) go to `dest` (`Discard`, `DeckBottom`); `Done` once `min` are taken.
+    /// earlier `RevealHand`) go to `dest` (`Discard`, `DeckBottom`, or `OppBench`: onto their
+    /// Bench, no decision when it is full); `Done` once `min` are taken.
     FromOppHand {
         max: u8,
         min: u8,
@@ -2466,6 +2467,8 @@ mod tests {
                     | Op::StopUnless(_)
                     | Op::AttackFirstTurn
                     | Op::CantUseIf(_)
+                    // Gorebyss: "before doing damage, you may attach ...".
+                    | Op::AttachAny { .. }
             )
     }
 

@@ -266,3 +266,38 @@ fn stealthy_slash_damages_by_the_counters_on_the_chosen_pokemon() {
     game.step(&theirs(Slot::Active)).unwrap();
     assert_eq!(damage_on(&game, 1, Slot::Active), 80);
 }
+
+#[test]
+fn tar_cannon_needs_ten_basic_fighting_energy_in_the_discard_pile() {
+    // Coalossal ASC 120 Tar Cannon: 140 to 1 chosen Pokémon (a Benched one takes no Weakness), but
+    // only with 10 or more Basic Fighting Energy cards in my discard pile.
+    let bench = vec![mon(charmander())];
+    let mut s = duel(print("ASC", "120"), &[Fighting], bench);
+    s.players[0].discard = vec![energy(Fighting); 10];
+    let mut game = go(s.clone(), 0);
+    assert_eq!(
+        game.legal_actions(),
+        vec![theirs(Slot::Active), theirs(Slot::Bench(0))]
+    );
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(charmander()), 140)]);
+    assert_eq!(game.state.players[0].discard.len(), 10);
+    // The Active takes 140 too.
+    let mut game = go(s.clone(), 0);
+    game.step(&theirs(Slot::Active)).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 140)]);
+    // 9 of them, or 10 cards where one is not a Basic Fighting Energy: nothing happens.
+    s.players[0].discard[0] = energy(Water);
+    let game = go(s.clone(), 0);
+    assert!(hits(&game, 1).is_empty());
+    assert!(
+        game.legal_actions()
+            .iter()
+            .all(|a| *a != theirs(Slot::Active))
+    );
+    assert_eq!(game.state.turn, 4);
+    s.players[0].discard = vec![energy(Fighting); 9];
+    let game = go(s, 0);
+    assert!(hits(&game, 1).is_empty());
+    assert_eq!(game.state.turn, 4);
+}

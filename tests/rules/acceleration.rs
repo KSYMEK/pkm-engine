@@ -590,3 +590,31 @@ fn return_charge_attaches_up_to_two_lightning_then_switches() {
     assert_eq!(on_active(&game), vec![lightning]);
     assert_eq!(game.state.turn, 4);
 }
+
+#[test]
+fn crescendo_wave_attaches_water_from_the_hand_before_counting() {
+    // Gorebyss DRI 56: before the damage, any number of Basic Water Energy from my hand go on it;
+    // then 30 per Water Energy attached. 1 + 2 attached = 90; Fire is not offered.
+    let (w, fire) = (energy(Water), energy(Fire));
+    let mut s = duel(print("DRI", "56"), &[Water]);
+    s.players[0].hand = vec![w, fire, w, w];
+    let mut game = go(s.clone(), 0);
+    assert_eq!(options(&game), (vec![w], true));
+    pick(&mut game, w);
+    pick(&mut game, w);
+    done(&mut game);
+    assert_eq!(on_active(&game), vec![w; 3]);
+    assert_eq!(game.state.players[0].hand, vec![fire, w]);
+    assert_eq!(attaches(&game), vec![w, w]);
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 90)]);
+    // Done at once: only the Energy already there counts.
+    let mut game = go(s.clone(), 0);
+    done(&mut game);
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 30)]);
+    assert_eq!(game.state.players[0].hand.len(), 4);
+    // No Basic Water Energy in the hand: nothing is asked.
+    s.players[0].hand = vec![fire];
+    let game = go(s, 0);
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 30)]);
+    assert_eq!(game.state.players[0].hand, vec![fire]);
+}

@@ -202,6 +202,13 @@ pub(super) fn template(key: &str, p: &[u16]) -> Option<(&'static str, Vec<Op>)> 
             [n],
         ) => (EXTRA, hits_each(n, Target::OppBench)),
         (
+            "This attack does # damage to each of your opponent's Benched Pokémon. (Don't apply Weakness and Resistance for Benched Pokémon.)",
+            [n],
+        ) => (
+            "wide_blast_hits_each_benched_pokemon_without_weakness",
+            hits_each(n, Target::OppBench),
+        ),
+        (
             "This attack does # damage to each of your opponent's Pokémon. (Don't apply Weakness and Resistance for Benched Pokémon.)",
             [n],
         ) => (EXTRA, hits_each(n, Target::OppAny)),

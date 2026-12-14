@@ -90,6 +90,10 @@ fn pick(game: &mut Game, c: CardId) {
     game.step(&Action::ChooseCard(c)).unwrap();
 }
 
+fn done(game: &mut Game) {
+    game.step(&Action::Done).unwrap();
+}
+
 #[test]
 fn composed_condition_and_draw_attacks() {
     // Arbok TEF 101 Panic Poison: their Active is Burned, Confused and Poisoned.
@@ -1503,4 +1507,172 @@ fn volt_switch_swaps_only_with_a_benched_lightning_pokemon() {
     let active = game.state.players[0].active.as_ref().unwrap();
     assert_eq!(active.top_card(), print("SCR", "53"));
     assert_eq!(game.state.turn, 4);
+}
+
+#[test]
+fn chilling_wings_hurts_each_of_their_pokemon_and_puts_the_active_to_sleep() {
+    // Frosmoth MEG 43: 20 to each of their Pokémon (the Active takes Weakness: Charmander is weak
+    // to Water), none for a Benched one; their Active is Asleep.
+    let frosmoth = print("MEG", "43");
+    let mut s = setup(
+        with_energy(frosmoth, &[EnergyType::Water]),
+        InPlay::new(charmander(), 0),
+    );
+    s.players[1].bench = vec![InPlay::new(froakie(), 0), InPlay::new(charmander(), 0)];
+    let game = go_tails(s.clone(), 0);
+    assert_eq!(
+        hits(&game, 1),
+        vec![
+            (Some(charmander()), 40),
+            (Some(froakie()), 20),
+            (Some(charmander()), 20)
+        ]
+    );
+    assert_eq!(specials(&game, 1), (false, false, Some(Rotation::Asleep)));
+    assert!(hits(&game, 0).is_empty());
+    // No Bench: only the Active; it still falls asleep.
+    s.players[1].bench.clear();
+    let game = go_tails(s, 0);
+    assert_eq!(hits(&game, 1), vec![(Some(charmander()), 40)]);
+    assert_eq!(specials(&game, 1).2, Some(Rotation::Asleep));
+}
+
+#[test]
+fn hydro_turn_counts_water_energy_then_switches() {
+    // Lapras ex POR 22 Hydro Turn 30x per Water Energy (2 of 3 attached = 60), then I switch.
+    let lapras = print("POR", "22");
+    let mut s = setup(
+        with_energy(
+            lapras,
+            &[EnergyType::Water, EnergyType::Water, EnergyType::Fire],
+        ),
+        InPlay::new(dragapult(), 0),
+    );
+    s.players[0].bench = vec![InPlay::new(charmander(), 0)];
+    let mut game = go(s.clone(), 0);
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 60)]);
+    assert_eq!(game.legal_actions(), vec![mine(Slot::Bench(0))]);
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert_eq!(
+        game.state.players[0].active.as_ref().unwrap().top_card(),
+        charmander()
+    );
+    assert_eq!(game.state.players[0].bench[0].top_card(), lapras);
+    // No Bench: the damage, no switch.
+    s.players[0].bench.clear();
+    let game = go(s.clone(), 0);
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 60)]);
+    assert_eq!(
+        game.state.players[0].active.as_ref().unwrap().top_card(),
+        lapras
+    );
+}
+
+#[test]
+fn kaboom_needles_hurts_each_of_their_pokemon_then_itself() {
+    // Ferrothorn 30C 104 (index 1): 50 to each of their Pokémon (Weakness only on the Active:
+    // Dragapult has none), then 130 to itself (its 130 HP), after the damage to them.
+    let ferrothorn = print("30C", "104");
+    let mut s = setup(
+        with_energy(ferrothorn, &[EnergyType::Metal; 2]),
+        InPlay::new(dragapult(), 0),
+    );
+    s.players[0].bench = vec![InPlay::new(charmander(), 0)];
+    s.players[1].bench = vec![InPlay::new(froakie(), 0), InPlay::new(charmander(), 0)];
+    let game = go(s.clone(), 1);
+    assert_eq!(
+        hits(&game, 1),
+        vec![
+            (Some(dragapult()), 50),
+            (Some(froakie()), 50),
+            (Some(charmander()), 50)
+        ]
+    );
+    let order: Vec<u8> = game
+        .state
+        .events
+        .iter()
+        .filter(|e| e.kind == EventKind::Damage)
+        .map(|e| e.player)
+        .collect();
+    assert_eq!(order, vec![1, 1, 1, 0]);
+    assert_eq!(hits(&game, 0), vec![(Some(ferrothorn), 130)]);
+    // Its own 130 Knocks it Out: it is in the discard pile, they take a Prize card.
+    assert!(game.state.players[0].discard.contains(&ferrothorn));
+    assert_eq!(game.state.players[1].prizes.len(), 5);
+    // Each of their Pokémon takes it also with an empty Bench.
+    s.players[1].bench.clear();
+    let game = go(s, 1);
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 50)]);
+}
+
+#[test]
+fn inviting_flowers_benches_any_number_of_basic_lillies_pokemon() {
+    // Lillie's Comfey JTG 68: search for Basic Lillie's Pokémon (not the Stage 1, not Charmander),
+    // onto my Bench, then shuffle. The Bench holds 5.
+    let (cutiefly, clefairy) = (print("JTG", "66"), print("JTG", "56"));
+    let ribombee = print("JTG", "67");
+    let mut s = setup(
+        with_energy(print("JTG", "68"), &[EnergyType::Water]),
+        InPlay::new(dragapult(), 0),
+    );
+    s.players[0].deck = vec![
+        water(),
+        charmander(),
+        ribombee,
+        cutiefly,
+        clefairy,
+        cutiefly,
+    ];
+    s.players[0].bench = vec![InPlay::new(charmander(), 0)];
+    let mut game = go(s.clone(), 0);
+    assert_eq!(options(&game), (sorted(vec![cutiefly, clefairy]), true));
+    pick(&mut game, cutiefly);
+    pick(&mut game, clefairy);
+    pick(&mut game, cutiefly);
+    // Every Basic is out (the deck is hidden: `Done` is still offered); the Bench has 4.
+    assert_eq!(options(&game), (vec![], true));
+    done(&mut game);
+    assert_eq!(game.state.players[0].bench.len(), 4);
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    assert_eq!(game.state.players[0].deck.len(), 3);
+    // Done takes fewer.
+    let mut game = go(s.clone(), 0);
+    pick(&mut game, clefairy);
+    done(&mut game);
+    assert_eq!(game.state.players[0].bench.len(), 2);
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    // A full Bench: nothing to put there, nothing is asked.
+    s.players[0].bench = vec![InPlay::new(charmander(), 0); 5];
+    let game = go(s, 0);
+    assert_eq!(game.state.players[0].bench.len(), 5);
+    assert_eq!(game.state.turn, 4);
+}
+
+#[test]
+fn dream_calling_takes_any_number_of_fennel_and_reveals_them() {
+    // Musharna BLK 36: any number of Fennel, revealed, into my hand; then shuffle.
+    let fennel = print("BLK", "82");
+    let mut s = setup(
+        with_energy(print("BLK", "36"), &[EnergyType::Water]),
+        InPlay::new(dragapult(), 0),
+    );
+    s.players[0].deck = vec![water(), fennel, ultra_ball(), fennel, fennel];
+    let mut game = go(s.clone(), 0);
+    assert_eq!(options(&game), (vec![fennel], true));
+    pick(&mut game, fennel);
+    pick(&mut game, fennel);
+    pick(&mut game, fennel);
+    done(&mut game);
+    assert_eq!(sorted(game.state.players[0].hand.clone()), vec![fennel; 3]);
+    assert_eq!(sorted(public_reveals(&game)), vec![fennel; 3]);
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    assert_eq!(game.state.players[0].deck.len(), 2);
+    // None in the deck: a search that finds nothing still shuffles.
+    s.players[0].deck = vec![water(), ultra_ball()];
+    let mut game = go(s, 0);
+    assert_eq!(options(&game), (vec![], true));
+    done(&mut game);
+    assert!(game.state.players[0].hand.is_empty());
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
 }

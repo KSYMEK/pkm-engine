@@ -7,7 +7,7 @@ use pkm_engine::cards::EnergyType::{
     self, Darkness, Fighting, Fire, Grass, Lightning, Psychic, Water,
 };
 use pkm_engine::game::Game;
-use pkm_engine::state::{EventKind, InPlay, Rotation, State};
+use pkm_engine::state::{EventKind, InPlay, Rotation, Slot, State};
 use pkm_engine::testing::{energy, logged, options, print};
 
 fn mon(card: CardId) -> InPlay {
@@ -571,4 +571,147 @@ fn colorful_harmony_counts_basic_types() {
     );
     assert_eq!(hit(&s, 0), Some(100));
     assert_eq!(hit(&make(&[psychic; 3], vec![]), 0), Some(50));
+}
+
+#[test]
+fn roaring_moon_counts_ancient_cards_in_the_discard_pile() {
+    // Roaring Moon TEF 109 Vengeance Fletching 70+: 10 more per Ancient card (a Pokémon, a
+    // Supporter, an Item and a Tool all carry the subtype) in MY discard pile.
+    let moon = print("TEF", "109");
+    let mut s = vs(moon, &[Darkness; 2], mon(dragapult()));
+    assert_eq!(hit(&s, 0), Some(70));
+    s.players[0].discard = vec![
+        print("TEF", "119"),
+        print("TEF", "147"),
+        print("TEF", "141"),
+        print("PAR", "159"),
+        charmander(),
+        water(),
+    ];
+    s.players[1].discard = vec![print("TEF", "119"); 3];
+    assert_eq!(hit(&s, 0), Some(110));
+    // The other printing reads the same text.
+    let mut s = vs(print("PRE", "65"), &[Darkness; 2], mon(dragapult()));
+    s.players[0].discard = vec![print("TEF", "147")];
+    assert_eq!(hit(&s, 0), Some(80));
+}
+
+#[test]
+fn koraidon_counts_my_ancient_pokemon_in_play() {
+    // Koraidon TEF 119 Primordial Beatdown 30x: itself is Ancient, so 30 alone; a Benched
+    // Scream Tail (Ancient) and Charmander (not) make it 60.
+    let mut s = vs(print("TEF", "119"), &[Fighting, Water], mon(dragapult()));
+    assert_eq!(hit(&s, 0), Some(30));
+    s.players[0].bench = vec![mon(print("TEF", "77")), mon(charmander())];
+    s.players[1].bench = vec![mon(print("TEF", "96"))];
+    assert_eq!(hit(&s, 0), Some(60));
+    // The promo printing with three more Ancient Pokémon: 4 x 30.
+    let mut s = vs(print("PR-SV", "91"), &[Fighting, Water], mon(dragapult()));
+    s.players[0].bench = vec![
+        mon(print("TEF", "77")),
+        mon(print("PR-SV", "97")),
+        mon(print("TEF", "120")),
+    ];
+    assert_eq!(hit(&s, 0), Some(120));
+}
+
+#[test]
+fn raticate_counts_counters_on_benched_rattata_only() {
+    // Raticate POR 61 Retaliatory Incisors (index 1) 40x per damage counter on my Benched Rattata:
+    // 3 + 2 counters = 200. Team Rocket's Rattata, a Benched Charmander and its own damage don't count.
+    let rattata = print("POR", "60");
+    let mut s = vs(print("POR", "61"), &[Water], mon(dragapult()));
+    s.players[0].active.as_mut().unwrap().damage = 40;
+    s.players[0].bench = vec![
+        damaged(rattata, 30),
+        damaged(rattata, 20),
+        damaged(print("DRI", "147"), 40),
+        damaged(charmander(), 30),
+    ];
+    assert_eq!(hit(&s, 1), Some(200));
+    // No damaged Rattata: nothing to count, no damage.
+    s.players[0].bench = vec![mon(rattata), damaged(charmander(), 30)];
+    assert_eq!(hit(&s, 1), None);
+}
+
+#[test]
+fn erikas_victreebel_counts_my_erikas_pokemon() {
+    // Erika's Victreebel ASC 6 40x: itself + Erika's Oddish + Erika's Tangela = 120; Charmander no.
+    let mut s = vs(print("ASC", "6"), &[Grass, Water], mon(dragapult()));
+    s.players[0].bench = vec![
+        mon(print("ASC", "1")),
+        mon(charmander()),
+        mon(print("ASC", "7")),
+    ];
+    s.players[1].bench = vec![mon(print("ASC", "1"))];
+    assert_eq!(hit(&s, 0), Some(120));
+    // Alone it still counts itself.
+    s.players[0].bench.clear();
+    assert_eq!(hit(&s, 0), Some(40));
+}
+
+#[test]
+fn pika_chain_counts_pikachu_and_pikachu_ex() {
+    // Pikachu 30C 34 Pika Chain 40x: itself + Benched Pikachu ex (two different cards) + a Pikachu.
+    let mut s = vs(print("30C", "34"), &[Lightning; 3], mon(dragapult()));
+    assert_eq!(hit(&s, 0), Some(40));
+    s.players[0].bench = vec![
+        mon(print("SSP", "57")),
+        mon(charmander()),
+        mon(print("30C", "34")),
+        mon(print("30C", "53")),
+    ];
+    s.players[1].bench = vec![mon(print("SSP", "57"))];
+    assert_eq!(hit(&s, 0), Some(160));
+}
+
+#[test]
+fn drifblim_hurts_my_drifloon_and_drifblim_for_a_count() {
+    // Drifblim SCR 61 Everyone Explode Now 50x per Drifloon and Drifblim in play (itself, two
+    // Benched Drifloon = 150), then 30 damage to each of them (no Weakness); Charmander is spared.
+    let drifloon = print("SCR", "60");
+    let mut s = vs(print("SCR", "61"), &[Psychic], mon(dragapult()));
+    s.players[0].bench = vec![mon(drifloon), mon(charmander()), mon(print("30C", "73"))];
+    let game = attack(&s, 0);
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 150)]);
+    assert_eq!(damage_on(&game, 0, Slot::Active), 30);
+    assert_eq!(damage_on(&game, 0, Slot::Bench(0)), 30);
+    assert_eq!(damage_on(&game, 0, Slot::Bench(1)), 0);
+    assert_eq!(damage_on(&game, 0, Slot::Bench(2)), 30);
+    // The recoil comes after the damage to their Pokémon.
+    let damage: Vec<u8> = game
+        .state
+        .events
+        .iter()
+        .filter(|e| e.kind == EventKind::Damage)
+        .map(|e| e.player)
+        .collect();
+    assert_eq!(damage, vec![1, 0, 0, 0]);
+    // A Benched Drifloon at 50 damage is Knocked Out by the 30 (70 HP), after the attack.
+    let mut s2 = s.clone();
+    s2.players[0].bench[0].damage = 50;
+    let game = attack(&s2, 0);
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 150)]);
+    assert_eq!(game.state.players[0].bench.len(), 2);
+    assert_eq!(game.state.players[0].discard, vec![drifloon]);
+    // Alone (nothing else named Drifloon or Drifblim): 50 and only its own 30.
+    s.players[0].bench = vec![mon(charmander())];
+    let game = attack(&s, 0);
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 50)]);
+    assert_eq!(damage_on(&game, 0, Slot::Active), 30);
+    assert_eq!(damage_on(&game, 0, Slot::Bench(0)), 0);
+}
+
+#[test]
+fn circuit_cannon_counts_benched_charjabug() {
+    // Vikavolt TEF 56 Circuit Cannon (index 1) 120+80 per Benched Charjabug (any printing): 280.
+    let mut s = vs(print("TEF", "56"), &[Lightning; 2], mon(dragapult()));
+    assert_eq!(hit(&s, 1), Some(120));
+    s.players[0].bench = vec![
+        mon(print("TEF", "55")),
+        mon(charmander()),
+        mon(print("SCR", "52")),
+        mon(print("DRI", "75")),
+    ];
+    assert_eq!(hit(&s, 1), Some(280));
 }

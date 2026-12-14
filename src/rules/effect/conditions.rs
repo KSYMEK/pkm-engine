@@ -453,7 +453,9 @@ fn count_more(state: &State, owner: usize, source: &Source, c: Count) -> u16 {
                 | Filter::Stage2
                 | Filter::NamePrefix(_)
                 | Filter::NameContains(_)
-                | Filter::HasSubtype(_) => fits(f, m.top_card()),
+                | Filter::HasSubtype(_)
+                // Several names ("Drifloon and Drifblim"): `fits` tries each filter on the card.
+                | Filter::AnyOf(_) => fits(f, m.top_card()),
                 other => panic!("{other:?} is not counted for Pokémon"),
             };
             mons.iter().filter(passes).count() as u16

@@ -442,3 +442,27 @@ fn both_benches_take_damage_from_sky_wave_and_disperse_drool() {
         assert!(hits(&game, 0).is_empty());
     }
 }
+
+#[test]
+fn wide_blast_hits_each_benched_pokemon_without_weakness() {
+    // Salamence ex JTG 114 Wide Blast: 50 to each of their Benched Pokémon (Charmander is weak to
+    // Water, a Benched Tera takes nothing), none to the Active, which stays unhurt.
+    let mut s = duel(print("JTG", "114"), &[Fire, Water, Water]);
+    s.players[1].bench = vec![
+        InPlay::new(charmander(), 0),
+        InPlay::new(froakie(), 0),
+        InPlay::new(print("TWM", "25"), 0),
+    ];
+    let game = attack(&s, 0);
+    assert_eq!(
+        hits(&game, 1),
+        vec![(Some(charmander()), 50), (Some(froakie()), 50)]
+    );
+    assert!(hits(&game, 0).is_empty());
+    assert_eq!(game.state.turn, 4);
+    // No Benched Pokémon: nothing happens.
+    s.players[1].bench.clear();
+    let game = attack(&s, 0);
+    assert!(hits(&game, 1).is_empty());
+    assert_eq!(game.state.turn, 4);
+}

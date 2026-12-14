@@ -396,3 +396,65 @@ fn meddling_memo_sends_their_hand_under_their_deck_and_they_draw_as_many() {
     assert!(logged(&game, EventKind::Shuffle).is_empty());
     assert_eq!(game.state.players[1].deck.len(), 10);
 }
+
+#[test]
+fn tongue_pull_benches_up_to_two_basic_pokemon_from_their_hand() {
+    // Lickitung TEF 124 Tongue Pull: their hand is revealed; up to 2 Basic Pokémon found there go
+    // onto THEIR Bench (public Bench events); the rest stays.
+    let theirs = [
+        charmander(),
+        froakie(),
+        ultra_ball(),
+        luxray(),
+        charmander(),
+    ];
+    let mut game = before(print("TEF", "124"), &theirs);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(logged(&game, EventKind::Reveal).len(), 5);
+    assert_eq!(
+        options(&game),
+        (sorted(vec![charmander(), froakie()]), true)
+    );
+    assert_eq!(prompt(&game).0, PromptKind::ChooseFromOppHand);
+    game.step(&Action::ChooseCard(froakie())).unwrap();
+    game.step(&Action::ChooseCard(charmander())).unwrap();
+    // Two taken: the attack is over.
+    let bench: Vec<_> = game.state.players[1]
+        .bench
+        .iter()
+        .map(|m| m.top_card())
+        .collect();
+    assert_eq!(bench, vec![froakie(), charmander()]);
+    assert_eq!(
+        hand_of(&game, 1),
+        sorted(vec![charmander(), ultra_ball(), luxray()])
+    );
+    assert_eq!(logged(&game, EventKind::Bench).len(), 2);
+    assert_eq!(game.state.turn, 4);
+    // Done takes fewer; no Basic Pokémon in their hand: nothing is asked.
+    let mut game = before(print("TEF", "124"), &theirs);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&Action::ChooseCard(charmander())).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert_eq!(game.state.players[1].bench.len(), 1);
+    let game = attacked(print("TEF", "124"), 0, &[ultra_ball(), luxray()]);
+    assert!(game.state.players[1].bench.is_empty());
+    assert_eq!(game.state.turn, 4);
+    // A Bench with one free spot takes one card only.
+    let mut s = setup(armed(print("TEF", "124")), InPlay::new(kangaskhan(), 0));
+    s.players[1].hand = vec![charmander(), froakie()];
+    s.players[1].bench = vec![InPlay::new(charmander(), 0); 4];
+    s.players[1].deck = vec![metal(); 10];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&Action::ChooseCard(froakie())).unwrap();
+    assert_eq!(game.state.players[1].bench.len(), 5);
+    assert_eq!(game.state.turn, 4);
+    assert!(hand_of(&game, 1).contains(&charmander()));
+    // A full Bench: nothing is asked (the hand is only revealed).
+    s.players[1].bench = vec![InPlay::new(charmander(), 0); 5];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.state.turn, 4);
+    assert_eq!(game.state.players[1].bench.len(), 5);
+}

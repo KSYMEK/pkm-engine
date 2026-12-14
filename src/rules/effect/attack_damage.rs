@@ -294,6 +294,25 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
                         deal_attack_damage(state, rng, owner, Slot::Bench(i), amount, ignore);
                     }
                 }
+                // Every own Pokémon (Active or Bench) whose name starts with the prefix.
+                Target::MyNamed(prefix) => {
+                    let mut slots = Vec::new();
+                    if mine
+                        .active
+                        .as_ref()
+                        .is_some_and(|m| m.top().name.starts_with(prefix))
+                    {
+                        slots.push(Slot::Active);
+                    }
+                    for (i, m) in mine.bench.iter().enumerate() {
+                        if m.top().name.starts_with(prefix) {
+                            slots.push(Slot::Bench(i as u8));
+                        }
+                    }
+                    for slot in slots {
+                        deal_own_damage(state, owner, slot, amount);
+                    }
+                }
                 other => panic!("{other:?} is not hurt by DamageEach"),
             }
         }

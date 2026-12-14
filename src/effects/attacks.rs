@@ -5,7 +5,7 @@ use super::{
     attack, search,
 };
 use crate::cards::EnergyType;
-use crate::cards::EnergyType::{Darkness, Fire, Grass, Lightning, Psychic, Water};
+use crate::cards::EnergyType::{Darkness, Fighting, Fire, Grass, Lightning, Psychic, Water};
 use crate::state::Special;
 
 /// "Has Team Rocket in its name": every current card uses the "Team Rocket's " prefix.
@@ -2510,6 +2510,231 @@ pub(super) fn add_all(m: &mut Table) {
             },
             Op::FlipOrStop,
             Op::KnockOut(Target::OppActive),
+        ]),
+    );
+    // Roaring Moon: Vengeance Fletching
+    add(
+        m,
+        "roaring_moon_counts_ancient_cards_in_the_discard_pile",
+        "This attack does 10 more damage for each Ancient card in your discard pile.",
+        attack(vec![
+            Op::BonusPer(
+                10,
+                Count::InZone(Who::Me, Zone::Discard, Filter::HasSubtype("Ancient")),
+            ),
+            Op::AttackDamage,
+        ]),
+    );
+    // Coalossal: Tar Cannon
+    add(
+        m,
+        "tar_cannon_needs_ten_basic_fighting_energy_in_the_discard_pile",
+        "This attack does 140 damage to 1 of your opponent's Pokémon. If you don't have 10 or more Basic Fighting Energy cards in your discard pile, this attack does nothing. (Don't apply Weakness and Resistance for Benched Pokémon.)",
+        attack(vec![
+            Op::StopUnless(Cond::CountAtLeast(
+                Count::InZone(Who::Me, Zone::Discard, Filter::BasicEnergyOfType(Fighting)),
+                10,
+            )),
+            Op::AttackDamage,
+            Op::DamageTo {
+                amount: 140,
+                targets: 1,
+                target: Target::OppAny,
+            },
+        ]),
+    );
+    // Frosmoth: Chilling Wings
+    add(
+        m,
+        "chilling_wings_hurts_each_of_their_pokemon_and_puts_the_active_to_sleep",
+        "This attack does 20 damage to each of your opponent's Pokémon. (Don't apply Weakness and Resistance for Benched Pokémon.) Your opponent's Active Pokémon is now Asleep.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::DamageEach {
+                amount: 20,
+                target: Target::OppAny,
+            },
+            Op::Inflict(Special::Asleep, Target::OppActive),
+        ]),
+    );
+    // Gorebyss: Crescendo Wave
+    add(
+        m,
+        "crescendo_wave_attaches_water_from_the_hand_before_counting",
+        "This attack does 30 damage for each Water Energy attached to this Pokémon. Before doing damage, you may attach any number of Basic Water Energy cards from your hand to this Pokémon.",
+        attack(vec![
+            Op::AttachAny {
+                zone: Zone::Hand,
+                max: 60,
+                min: 0,
+                filter: Filter::BasicEnergyOfType(Water),
+                target: Target::This,
+            },
+            Op::Times(Count::Energy(Target::This, Filter::EnergyOfType(Water))),
+            Op::AttackDamage,
+        ]),
+    );
+    // Lapras ex: Hydro Turn
+    add(
+        m,
+        "hydro_turn_counts_water_energy_then_switches",
+        "This attack does 30 damage for each Water Energy attached to this Pokémon. Switch this Pokémon with 1 of your Benched Pokémon.",
+        attack(vec![
+            Op::Times(Count::Energy(Target::This, Filter::EnergyOfType(Water))),
+            Op::AttackDamage,
+            Op::SwitchMine(Target::MyBench),
+        ]),
+    );
+    // Koraidon: Primordial Beatdown
+    add(
+        m,
+        "koraidon_counts_my_ancient_pokemon_in_play",
+        "This attack does 30 damage for each of your Ancient Pokémon in play.",
+        attack(vec![
+            Op::Times(Count::Pokemon(Target::MyAny, Filter::HasSubtype("Ancient"))),
+            Op::AttackDamage,
+        ]),
+    );
+    // Raticate: Retaliatory Incisors
+    add(
+        m,
+        "raticate_counts_counters_on_benched_rattata_only",
+        "This attack does 40 damage for each damage counter on all of your Benched Rattata.",
+        attack(vec![
+            Op::Times(Count::DamageCounters(Target::MyBenchNamed("Rattata"))),
+            Op::AttackDamage,
+        ]),
+    );
+    // Erika's Victreebel: Flower Garden Rondo
+    add(
+        m,
+        "erikas_victreebel_counts_my_erikas_pokemon",
+        "This attack does 40 damage for each of your Erika's Pokémon in play.",
+        attack(vec![
+            Op::Times(Count::Pokemon(
+                Target::MyAny,
+                Filter::NamePrefix("Erika's "),
+            )),
+            Op::AttackDamage,
+        ]),
+    );
+    // Pikachu: Pika Chain
+    add(
+        m,
+        "pika_chain_counts_pikachu_and_pikachu_ex",
+        "This attack does 40 damage for each of your Pikachu and Pikachu ex in play.",
+        attack(vec![
+            Op::Times(Count::Pokemon(Target::MyAny, Filter::NamePrefix("Pikachu"))),
+            Op::AttackDamage,
+        ]),
+    );
+    // Drifblim: Everyone Explode Now
+    add(
+        m,
+        "drifblim_hurts_my_drifloon_and_drifblim_for_a_count",
+        "This attack does 50 damage for each of your Drifloon and Drifblim in play. This attack also does 30 damage to each of your Drifloon and Drifblim. (Don't apply Weakness and Resistance for Benched Pokémon.)",
+        attack(vec![
+            Op::Times(Count::Pokemon(
+                Target::MyAny,
+                Filter::AnyOf(&[
+                    Filter::NamePrefix("Drifloon"),
+                    Filter::NamePrefix("Drifblim"),
+                ]),
+            )),
+            Op::AttackDamage,
+            Op::DamageEach {
+                amount: 30,
+                target: Target::MyNamed("Drifloon"),
+            },
+            Op::DamageEach {
+                amount: 30,
+                target: Target::MyNamed("Drifblim"),
+            },
+        ]),
+    );
+    // Ferrothorn: Kaboom Needles
+    add(
+        m,
+        "kaboom_needles_hurts_each_of_their_pokemon_then_itself",
+        "This attack does 50 damage to each of your opponent's Pokémon. (Don't apply Weakness and Resistance for Benched Pokémon.) This Pokémon also does 130 damage to itself.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::DamageEach {
+                amount: 50,
+                target: Target::OppAny,
+            },
+            Op::DamageEach {
+                amount: 130,
+                target: Target::This,
+            },
+        ]),
+    );
+    // Vikavolt: Circuit Cannon
+    add(
+        m,
+        "circuit_cannon_counts_benched_charjabug",
+        "This attack does 80 more damage for each of your Benched Charjabug.",
+        attack(vec![
+            Op::BonusPer(
+                80,
+                Count::Pokemon(Target::MyBench, Filter::NamePrefix("Charjabug")),
+            ),
+            Op::AttackDamage,
+        ]),
+    );
+    // Poliwrath: Jumping Uppercut
+    add(
+        m,
+        "jumping_uppercut_shuffles_this_pokemon_for_more_damage",
+        "You may do 120 more damage. If you do, shuffle this Pokémon and all attached cards into your deck.",
+        attack(vec![
+            Op::MayFor { bonus: 120, ops: 0 },
+            Op::AttackDamage,
+            Op::StopUnless(Cond::MayYes),
+            Op::ShuffleThisIntoDeck,
+        ]),
+    );
+    // Lillie's Comfey: Inviting Flowers
+    add(
+        m,
+        "inviting_flowers_benches_any_number_of_basic_lillies_pokemon",
+        "You may search your deck for any number of Basic Lillie's Pokémon and put them onto your Bench. Then, shuffle your deck.",
+        attack(vec![
+            Op::AttackDamage,
+            search(
+                Zone::Deck,
+                Filter::AllOf(&[Filter::BasicPokemon, Filter::NamePrefix("Lillie's ")]),
+                8,
+                Dest::Bench,
+            ),
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Musharna: Dream Calling
+    add(
+        m,
+        "dream_calling_takes_any_number_of_fennel_and_reveals_them",
+        "You may search your deck for any number of Fennel cards, reveal them, and put them into your hand. Then, shuffle your deck.",
+        attack(vec![
+            Op::AttackDamage,
+            search(Zone::Deck, Filter::NamePrefix("Fennel"), 4, Dest::Hand),
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Lickitung: Tongue Pull
+    add(
+        m,
+        "tongue_pull_benches_up_to_two_basic_pokemon_from_their_hand",
+        "Your opponent reveals their hand. Put up to 2 Basic Pokémon you find there onto your opponent's Bench.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::RevealHand(Who::Opp),
+            Op::FromOppHand {
+                max: 2,
+                min: 0,
+                filter: Filter::BasicPokemon,
+                dest: Dest::OppBench,
+            },
         ]),
     );
 }

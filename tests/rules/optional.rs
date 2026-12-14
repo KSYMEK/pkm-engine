@@ -393,3 +393,30 @@ fn colorful_whip_counts_the_different_types_of_revealed_pokemon() {
     assert!(hits(&game, 1).is_empty());
     assert_eq!(game.state.turn, 4);
 }
+
+#[test]
+fn jumping_uppercut_shuffles_this_pokemon_for_more_damage() {
+    // Poliwrath TWM 43 Jumping Uppercut (index 1) 120+: Yes is 240, then Poliwrath and its Energy
+    // go into the deck (one shuffle); Done is 120 and it stays.
+    let make = || {
+        let mut s = duel(print("TWM", "43"), &[Water, Water]);
+        s.players[0].bench = vec![mon(charmander())];
+        s
+    };
+    let mut game = go(make(), 1);
+    yes_or_done(&game);
+    assert!(hits(&game, 1).is_empty());
+    game.step(&Action::Yes).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 240)]);
+    assert_eq!(game.state.players[0].deck.len(), 13);
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    assert_eq!(game.state.players[0].bench.len(), 1);
+    // Poliwrath left the Active Spot (the Charmander must be promoted).
+    assert!(game.state.players[0].active.is_none());
+    let mut game = go(make(), 1);
+    game.step(&Action::Done).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 120)]);
+    assert_eq!(attached(&game, 0).len(), 2);
+    assert_eq!(game.state.players[0].deck.len(), 10);
+    assert!(logged(&game, EventKind::Shuffle).is_empty());
+}
