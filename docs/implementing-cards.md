@@ -174,15 +174,17 @@ Every rule has ONE function; a new card only adds a source to it, never a second
 - A reaction from ANY Pokémon in play (Spiteful Swirl) adds to the same `Source::Retaliate` queue that
   `damage::react` builds (`passive::team_dark_retaliate`), so one frame and one counters event cover all holders.
 - Prize cards face up: `deck::turn_prize_up`, picked by the taker in `knockout::take_prizes` (a
-  `RuleStep::TakePrize` frame), kept by `determinize`. `PlayerState::prizes_up` counts the last Prize cards that are face up
-  (`face_up_prizes`; the observation key `prizes`); `prizes` stays the one Prize zone, so every count of Prize cards is unchanged.
+  `RuleStep::TakePrize` frame), kept by `determinize`. `PlayerState::prizes_up` counts the last Prize cards that
+  are face up (`face_up_prizes`; the observation key `prizes`); `prizes` stays the one Prize zone, so every count
+  of Prize cards is unchanged.
   `Game::set_hidden` refuses new Prize cards that don't end with the face-up ones; Redeemable Ticket
   (`Op::PrizesToDeckAndBack`) turns them all face down, and `Op::LookOppPrize` offers only the face-down ones.
 - Pokémon Tools: `InPlay::tools`, oldest first. How many a Pokémon may have: `passive::tool_limit` (2 for a Pokémon
   named like a working `Passive::TwoToolsNamed` Ability of its owner, Rotom ex's Multi Adapter; else 1), asked by
   `AttachTool` and `Op::HeldToolToThis`. When the limit drops (Rotom ex leaves play or loses its Ability),
   `effect::discard_extra_tools`, called by `rules::advance_steps` once no frame or decision is open (like a Bench over
-  its limit; after a Knock Out's Prize cards, before the promotions), opens a Multi Adapter frame where the owner discards Tools down to it (`Op::DiscardToolsToLimit`, kind 9).
+  its limit; after a Knock Out's Prize cards, before the promotions), opens a Multi Adapter frame where the owner
+  discards Tools down to it (`Op::DiscardToolsToLimit`, kind 9).
   Every Tool hook reads both Tools through `passive::tool_passives`; the observation shows both (`pokemon`
   index 3 and 4).
 - Texts of one shape: add a template arm in `src/templates/` first (the family file of the text's
@@ -249,9 +251,11 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   Pokémon leaves play.
   `knockout::take_prize` is the only path that takes a Prize card (Okidogi's count reads it).
   `MarkerKind::ExtraPrizes(n)` (Ribombee's Plentiful Pollen) is read there too, for any Knock Out of the marked
-  Pokémon during that turn (an Ability's counters too, Cursed Blast), not at the Pokémon Checkup after it. `Passive::KoToHand` (Gengar) is handled in `knockout::discard_knocked_out`: its whole stack goes to the
+  Pokémon during that turn (an Ability's counters too, Cursed Blast), not at the Pokémon Checkup after it.
+  `Passive::KoToHand` (Gengar) is handled in `knockout::discard_knocked_out`: its whole stack goes to the
   hand, Gastly and Haunter too (https://compendium.pokegym.net/ruling/2308/).
-  `Trigger::OnKnockedOut` reactions (Maractus, Pecharunt, and a working Tool such as Amulet of Hope) are frames pushed by `resolve_knockouts`;
+  `Trigger::OnKnockedOut` reactions (Maractus, Pecharunt, and a working Tool such as Amulet of Hope) are frames
+  pushed by `resolve_knockouts`;
   Flygon's `Trigger::OnEvolveOrKnockedOut` is offered like `OnEvolveFromHand` and runs there like
   `OnKnockedOut { active_only: true }`; its program's leading `MayFor` asks the owner then (an offer's
   `Yes` skips it, and the gone Pokémon is never marked used).
@@ -423,9 +427,10 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   (`effect::finish`; Knock Outs wait for it). An attack that copies an attack may be copied too and copies by its
   own text. Engine guard, not a rule: a copying op nested `attack_damage::MAX_COPIES` (3) deep does nothing, so a
   chain always ends. A copy is refused only by the copied attack's own text or a missing program
-  (`attack_damage::locked_attack`); a lock on the copier (`CantUseAttack`) does not count. Whether a Supporter's effect can be used is
-  `effect::can_use_trainer` (its `Require`s as when played from the hand); the card stays where it is and is not the
-  turn's Supporter. Such a frame has `EffectFrame::by_attack` (not observed), which the shields read (section 8).
+  (`attack_damage::locked_attack`); a lock on the copier (`CantUseAttack`) does not count. Whether a Supporter's
+  effect can be used is `effect::can_use_trainer` (its `Require`s as when played from the hand); the card stays
+  where it is and is not the turn's Supporter. Such a frame has `EffectFrame::by_attack` (not observed), which the
+  shields read (section 8).
   An effect that ends the game closes every frame with `effect::close_frames` (held cards go to their owners'
   discard piles).
 
@@ -466,12 +471,13 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   `Op::DevolveOpp`, `Op::DevolveToHand`, `Op::DevolveChosenToHand`, and any new devolve op) calls
   `turn::end_conditions_on_stage_change` once its top
   card changed, never `InPlay::clear_conditions` or `end_attack_effects` itself: Special Conditions end, the
-  attacks it used are forgotten (`InPlay::used_attacks`: it is a new Pokémon), evolving keeps a Trainer's protection (`SafeFromEx`), devolving ends every marker, and a Confused
-  Pokémon stays Confused under Dizzying Valley, with its Confusion damage counters. Poison and Confusion
-  end only through `InPlay::set_poisoned` / `set_rotation` (`recover_all` calls them), which drop the
-  damage counters `Op::ConditionCounters` set (`InPlay::poison_counters` / `confusion_counters`, columns
-  32 / 33). A plain Poison or Confusion on a Pokémon that already has it replaces it: `effect::inflict` drops the
-  counters (rulings 1044, 2014); Pecharunt's extra Poison counters are its own and stay.
+  attacks it used are forgotten (`InPlay::used_attacks`: it is a new Pokémon), evolving keeps a Trainer's
+  protection (`SafeFromEx`), devolving ends every marker, and a Confused Pokémon stays Confused under Dizzying
+  Valley, with its Confusion damage counters. Poison and Confusion end only through `InPlay::set_poisoned` /
+  `set_rotation` (`recover_all` calls them), which drop the damage counters `Op::ConditionCounters` set
+  (`InPlay::poison_counters` / `confusion_counters`, columns 32 / 33). A plain Poison or Confusion on a Pokémon
+  that already has it replaces it: `effect::inflict` drops the counters (rulings 1044, 2014); Pecharunt's extra
+  Poison counters are its own and stay.
 - **Moving any amount of Energy.** `Op::MoveEnergyAny(filter)` (Delcatty, Forretress; kind 17, Pokémon, card,
   Pokémon; `Done` only while picking the source, the destination has none) ends by itself after as many
   moves as the owner has matching Energy cards, so an agent can't shuffle the same card back and forth
@@ -700,9 +706,9 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   card or action that moved the Pokémon is over, only in its owner's turn (not for the opponent's gust, not for
   a promotion after a Knock Out in the opponent's turn or at Pokémon Checkup). A move made by the owner's own
   attack counts: the Ability is offered once the attack and its Knock Outs are over, before the end of the turn
-  (https://compendium.pokegym.net/ruling/44/). A promotion in the owner's own turn counts. When one move triggers several, the owner picks the order,
-  and may decline the rest. "Whenever your opponent's Active Pokémon moves to the Bench
-  during their turn" (Team Rocket's Dugtrio, each one; Magcargo) also counts a move made by their attack.
+  (https://compendium.pokegym.net/ruling/44/). A promotion in the owner's own turn counts. When one move triggers
+  several, the owner picks the order, and may decline the rest. "Whenever your opponent's Active Pokémon moves to
+  the Bench during their turn" (Team Rocket's Dugtrio, each one; Magcargo) also counts a move made by their attack.
 - Nighttime Mine makes every Tera Pokémon's attacks cost 1 Colorless more; Enamorus's Incarnate Solidarity then
   removes all Colorless from its cost.
 - Patrat stops moving damage counters (not placing them); a Trainer or an Ability that only moves counters is
@@ -738,9 +744,9 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   Training) moves nothing. Haughty Order offers only Pokémon with an attack that could be used, attacks that copy an
   attack themselves included.
 - Backtrack Badge: the Confusion coin and an `AttackFlip` marker's coin are not "coins for an attack"; flipping again
-  starts the op over (a bonus counts from zero); `Done` keeps the Badge for later in the turn. All the coins of an attack
-  are flipped again (ruling 2416), so `DamageFlipEach` and `DamageToFlips` flip every coin before dealing damage and
-  the Badge asks in between (Tauros's Target Together keeps its chosen Pokémon).
+  starts the op over (a bonus counts from zero); `Done` keeps the Badge for later in the turn. All the coins of an
+  attack are flipped again (ruling 2416), so `DamageFlipEach` and `DamageToFlips` flip every coin before dealing
+  damage and the Badge asks in between (Tauros's Target Together keeps its chosen Pokémon).
 - Face-up Prize cards (Team Rocket's Bother-Bot, Crescent Purge): face-down Prize cards look alike, so "turn 1 of
   … face-down Prize cards face up" turns a random one, with no decision. While the taker has a face-up Prize card
   and any other, they pick each Prize card they take, one at a time (`PromptKind::TakePrize`; not when they take
