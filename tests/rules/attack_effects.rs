@@ -657,6 +657,12 @@ fn send_flowers_attaches_an_energy_to_a_benched_grass_pokemon() {
     assert_eq!(game.state.players[0].deck.len(), 3);
     assert!(logged(&game, EventKind::Shuffle).is_empty());
     assert_eq!(game.state.turn, 4);
+
+    // Team Rocket's Energy goes only onto a Team Rocket's Pokémon: Shaymin does not offer it.
+    let mut game = make(vec![InPlay::new(shaymin, 0)]);
+    game.state.players[0].deck = vec![grass, print("DRI", "182")];
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(options(&game), (vec![grass], true));
 }
 
 #[test]

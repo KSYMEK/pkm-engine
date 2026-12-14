@@ -267,8 +267,14 @@ pub(super) fn add_all(m: &mut Table) {
         attack(vec![
             Op::AttackDamage,
             Op::StopUnless(Cond::HasTarget(Target::MyBenchOfType(EnergyType::Grass))),
-            search(Zone::Deck, Filter::Energy, 1, Dest::Held),
-            Op::HeldAttachTo(Target::MyBenchOfType(EnergyType::Grass)),
+            // The card, then the Pokémon: only an Energy that may go onto one is offered.
+            Op::AttachAny {
+                zone: Zone::Deck,
+                max: 1,
+                min: 0,
+                filter: Filter::Energy,
+                target: Target::MyBenchOfType(EnergyType::Grass),
+            },
             Op::ShuffleDeck,
         ]),
     );

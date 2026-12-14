@@ -430,17 +430,9 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             Some((p, s)) => choose(energy_of(state, p, s, Filter::Energy), false),
             None => Vec::new(),
         },
-        // A Pokémon every held card may go onto. With none (a Team Rocket's Energy found for
-        // other Pokémon), any Pokémon: `energy::sweep` then discards that card.
+        // Only Basic Energy is held here (Team Rocket's Energy is attached through `AttachAny`).
         Op::HeldAttachTo(t) if !f.held.is_empty() => {
-            let slots = target_slots(state, f.owner, t, |_| true);
-            let fitting: Vec<(Side, Slot)> = (slots.iter().copied())
-                .filter(|&(side, s)| {
-                    let p = side_player(side, f.owner);
-                    f.held.iter().all(|&c| fits_on(state, p, s, c))
-                })
-                .collect();
-            slot_actions(if fitting.is_empty() { slots } else { fitting })
+            slot_actions(target_slots(state, f.owner, t, |_| true))
         }
         // One card per `times`, from a Pokémon that needs no choice (the opponent's Active).
         Op::DiscardEnergyFromTimes(t, filter) => match energy_owner(state, f, t) {
