@@ -195,9 +195,10 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
 - **Reactions.** Damage reactions (Spiky Energy, Shell Spikes-like Abilities) run from `damage::react`
   after the damage step. "The Attacking Pokémon" is found by `effect::attacker_slot` through
   `InPlay.attacked_turn`, so it still resolves after the attacker switched to the Bench. Use
-  `Target::Attacker` in the program. A reaction program has no `Require` (guard test). `MarkerKind::RetaliateEqual` (Zamazenta's Strong Bash: counters
-  equal to the damage done) and `Passive::NamedActiveRetaliate` (Wishiwashi, per holder) are queued in `damage::react`
-  as well; the counters go through `effect::counters_blocked`.
+  `Target::Attacker` in the program. A reaction program has no `Require` (guard test).
+  `MarkerKind::RetaliateEqual` (Zamazenta's Strong Bash: counters equal to the damage done) and
+  `Passive::NamedActiveRetaliate` (Wishiwashi, per holder) are queued in `damage::react` as well; the
+  counters go through `effect::counters_blocked`.
 - **Markers.** `DealsMore`, `AttackDealsMore` (damage step 2, all "more" before `DealsLess`), `TakesMore`
   (step 4, first, only when d > 0, skipped by `Ignore::DefenderEffects`), `PreventDamageUpTo` (Harden:
   the threshold is compared to the damage after attacker effects + Weakness + Resistance, AFTER every
@@ -234,8 +235,9 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   defender-side source: damage in `passive::damage_taken` (step 4) and attack effects in `damage::shielded`.
   It is not an attack effect, so it stays through a move to the Bench and evolving (`InPlay::end_attack_effects`)
   and ends only with its turn or a devolve.
-- **Leaving play without a Knock Out.** `Op::DiscardPokemon` and `MarkerKind::DiscardAtEnd` (Jynx) go through
-  `board::discard_in_play`: no Prize card, no Knock Out effects. `MarkerKind::CountersAtEnd` (Glaceon) puts its
+- **Leaving play without a Knock Out.** `Op::DiscardPokemon`, `MarkerKind::DiscardAtEnd` (Jynx), a fossil
+  discarded by its owner and a Bench over its limit go through `effect::discard_in_play` (the Tool first, through
+  `discard_tool`): no Prize card, no Knock Out effects. `MarkerKind::CountersAtEnd` (Glaceon) puts its
   counters in `marker::knock_out_at_end`; a Knock Out from them comes at the Checkup. Health and HP:
   `Passive::TeamHpPlus` and `HpWithEnergy` are arms of `max_hp`.
 - **`KnockOut`, `KnockOutChosen`, `KnockOutEachHpAtMost` and `WinGame`.** Damage becomes max HP, the KO resolves after
@@ -340,9 +342,9 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   `attack_forbidden` / `attack::blocker` too.) `Op::TeamAttackLock { opp, max_energy }` pushes onto
   `State::attack_locks` (turn, most Energy units); `passive::attack_forbidden` (so `legal_actions` and
   `attack_blockers`) refuses every Pokémon of that player at or under the limit, new ones too (not
-  observed). `MarkerKind::NoEnergyFromHand` is read only by `energy::hand_attach_blocked` (the turn's
-  attachment and effect attaches from the hand); `MarkerKind::HandAttachCounters(n)` and `HandAttachEndsTurn` ends the turn in
-  `effect::attach_from_hand`; `AttackFlipBoth` is two coins in `attack::begin_attack`.
+  observed). `MarkerKind::NoEnergyFromHand` is read only by `energy::hand_attach_blocked` (section 9).
+  `MarkerKind::HandAttachCounters(n)` puts its counters in `effect::attach_from_hand`, and
+  `HandAttachEndsTurn` ends the turn there. `AttackFlipBoth` is two coins in `attack::begin_attack`.
 - **Torment.** `Op::LockOppAttack` asks the attacker (kind 25, answered with `Attack(i)`, public); the marker
   `CantUseAttack` ends when that Pokémon leaves the Active Spot or evolves. A shield (Mist Energy) skips the question.
 - **An attack's own "can't be used".** `Op::CantUseIf(conds)` runs as nothing; `attack::blocker` (and a copy's
@@ -365,10 +367,9 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
 
 - **Playing cards from the hand.** Whether the opponent's Ability bars a card: `passive::hand_locked`
   (`Passive::OppNoPlay`: Items, Stadiums, Pokémon with an Ability). It covers `PlayBasic`, Evolve, Rare Candy
-  (`effect::candy_slots`) and Stadiums, so a new way to play a card from the hand asks it too. Supporter
-  effects that do nothing to a Pokémon (`Passive::SupporterEffectsPrevented`, Rhyperior) are
-  `passive::supporter_blocked`, called from `effect::blocked` and `effect::counters_blocked`, the first
-  Trainer-side shield. A Trainer-side effect never tests it inline.
+  (`effect::candy_slots`) and Stadiums, so a new way to play a card from the hand asks it too. Rhyperior's
+  Wide Wall (`Passive::SupporterEffectsPrevented`) is an arm of `passive::trainer_effects_prevented`, the
+  Trainer shield of section 8.
 - **Hand effects.** The opponent's revealed hand is the public `Reveal`; the effect's owner picks with
   `ChooseFromOppHand` (kind 23). "Your opponent discards" is `OppDiscardsFromHand` (kind 24): the
   OPPONENT decides and only they see the `choices`. Test it with `observe(0)` vs `observe(1)`.
@@ -381,13 +382,15 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   attack frame (`attack_damage::frame_coins`, `FlipBranch`); `Yes` puts back the frame's `CoinStart` (pc, stopped,
   bonus, times, mode_end) and flips again, once per turn (`TurnFlags::coins_reflipped`, not observed).
 - **Devolving.** `Op::DevolveToHand` and `Op::DevolveChosenToHand` (Espeon, Archeops) move the top card of
-  the stack to its owner's hand (`evolve::top_to_hand`); the Pokémon keeps damage, Energy and Tool.
+  the stack to its owner's hand through `evolve::top_to_hand`; the Pokémon keeps damage, Energy and Tool
+  (what ends: "What ends on an evolve or devolve" below).
   `Passive::EvolveEarlyWithInPlay` (Shelmet) is an arm of `passive::evolves_early`, read by `evolve_window`.
   `Op::EvolveThisSkipFromDeck` and `EvolveFromDeck` end in `turn::evolve`.
 - **Evolving.** Every evolution (Evolve action, Rare Candy, from the deck) goes through
   `turn::evolve`; it ends what the next item says and offers `OnEvolveFromHand` Abilities.
 - **What ends on an evolve or devolve.** Every evolve and devolve path (`turn::evolve`, `Op::Devolve`,
-  `Op::DevolveOpp`, `Op::DevolveToHand`, and any new devolve op) calls `turn::end_conditions_on_stage_change` once its top
+  `Op::DevolveOpp`, `Op::DevolveToHand`, `Op::DevolveChosenToHand`, and any new devolve op) calls
+  `turn::end_conditions_on_stage_change` once its top
   card changed, never `InPlay::clear_conditions` or `end_attack_effects` itself: Special Conditions end,
   evolving keeps a Trainer's protection (`SafeFromEx`), devolving ends every marker, and a Confused
   Pokémon stays Confused under Dizzying Valley, with its Confusion damage counters. Poison and Confusion
@@ -442,13 +445,13 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
 - **New ops and conditions.** `Op::FlipAfter(n)` flips after the damage and stores the heads in `frame.times`;
   `Cond::HeadsBetween(lo, hi)` reads them (no coin yet counts as 0). `Op::FlipBonusByHeads { coins, bonus }` is
   a bonus op: `bonus[heads]`, at most 3 coins (the table has 4 entries). Other ops: `KeepOppBench`,
-  `AttachOppDiscard`, `ThisToDeckTop`, `DiscardDeckBottom`, `TeamAttackLock`, `MayDiscardEnergyThis`,
-  `MayDiscardEnergyMineUpTo`, `DiscardTopBothForBonus`. Conditions and counts: `Cond::ThisOnBench`, `OppHasEvolved`,
+  `AttachOppDiscard`, `ThisToDeckTop`, `DiscardDeckBottom`, `TeamAttackLock`, `MayDiscardEnergyMineUpTo`,
+  `DiscardTopBothForBonus`. Conditions and counts: `Cond::ThisOnBench`, `OppHasEvolved`,
   `OtherPokemonHasEnergy`, `ThisHpAtMost`, `DiscardedTool` (reads `frame.discarded`), `Count::DiscardedThisAttack`;
-  `Filter::NameContains`, `Target::MySubtype`. `EvolveFromDeck`'s "a different Pokémon" reads `frame.attached`.
-  Pokémon Checkup counters on Basics from an Ability (Team Rocket's Tyranitar): `checkup::sand_stream`, which uses
+  `EvolveFromDeck`'s "a different Pokémon" reads `frame.attached`. Pokémon Checkup counters on Basics from an
+  Ability (Team Rocket's Tyranitar, `Passive::CheckupCountersOnOppBasics`): `checkup::sand_stream`, which uses
   `effect::counters_blocked_by` like the hand-attach counters. `Passive::ConfuseOppNewActive` is an arm of
-  `turn::swap_active`; `Passive::BenchStage2NoAbilities` (Gastrodon) of `passive::abilities_on`.
+  `effect::active_benched`; `Passive::BenchStage2NoAbilities` (Gastrodon) of `passive::abilities_on`.
 - **Counting.** `Cond::CountAtLeast` / `Cond::CountAtMost` with `Count::Pokemon`, `Count::Damaged`,
   `Count::PrizesLeft` (and `Count::Energy`, never `mon.energy.len()`). "Basic Pokémon" uses the
   plays-as-basic rule (fossils are Basic in play).
@@ -539,6 +542,16 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
 - Nighttime Mine makes every Tera Pokémon's attacks cost 1 Colorless more; Enamorus's Incarnate Solidarity then
   removes all Colorless from its cost.
 - Patrat stops moving damage counters (not placing them); a card that only moves counters is not playable.
+- Cursed Roots stops every Energy card attached from the hand to the marked Pokémon, the turn's attachment and an
+  effect's alike. An Ability or Trainer that attaches from the hand is not offered when every Pokémon it could
+  attach to is stopped (Emboar's Inferno Fandango alone in play is not offered again and again).
+- Sand Stream puts its counters at Pokémon Checkup, after Froslass's Freezing Shroud and before Poison and Burn,
+  on each of the opponent's Pokémon that plays as Basic, only while Team Rocket's Tyranitar is Active with a
+  working Ability. They are an Ability's counters: Battle Cage stops them on the Bench.
+- Bring Down compares the HP left (max HP minus damage) of every Pokémon in play but the attacker, both players';
+  on a tie the attacker's owner chooses. A Pokémon with 0 HP left still counts. The least HP left is found
+  before the shields: a shielded one among them can't be chosen, and when all of them are shielded nothing is
+  Knocked Out. It is a Knock Out by an effect: a normal Prize card, no "damage from an attack" effects.
 - Spiteful Swirl puts its counters after the attack, once per Spiritomb with a working Ability, only when the
   owner's Active is Darkness. Spiritual End needs 13 or more "Hide 'n' Sneak" Pokémon in the owner's discard pile
   and is an effect, not damage (an effect shield blocks it).
