@@ -65,10 +65,12 @@ pub struct InPlay {
     /// (`turn::after_swap`), waiting for `turn::offer_on_move`. Not observed.
     pub move_offer: [bool; 2],
     /// Damage counters Poison puts on this Pokémon in Pokémon Checkup; 0 = the usual 1. Set by
-    /// `Op::ConditionCounters`; reset with the condition (`set_poisoned`). Observed in column 32.
+    /// `Op::ConditionCounters`; reset with the condition (`set_poisoned`) and by a plain Poison
+    /// (`effect::inflict`). Observed in column 32.
     pub poison_counters: u8,
     /// Damage counters Confusion puts on this Pokémon on tails; 0 = the usual 3. Set by
-    /// `Op::ConditionCounters`; reset with the condition (`set_rotation`). Observed in column 33.
+    /// `Op::ConditionCounters`; reset with the condition (`set_rotation`) and by a plain Confusion
+    /// (`effect::inflict`). Observed in column 33.
     pub confusion_counters: u8,
     /// (turn, name) of each attack this Pokémon used during its owner's last turn and this one,
     /// not the ones it copied (`attack::begin_attack`, after the coins; "if this Pokémon used ...

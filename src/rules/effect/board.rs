@@ -403,13 +403,19 @@ pub(crate) fn inflict(state: &mut State, player: usize, slot: Slot, s: Special) 
         Special::Confused => mon.rotation == Some(Rotation::Confused),
         Special::Paralyzed => matches!(mon.rotation, Some(Rotation::Paralyzed { .. })),
     };
+    // A plain Poison or Confusion replaces one with more counters (`Op::ConditionCounters` sets
+    // them again after its `Inflict`).
     match s {
-        Special::Poisoned => mon.poisoned = true,
+        Special::Poisoned => {
+            mon.poisoned = true;
+            mon.poison_counters = 0;
+        }
         Special::Burned => mon.burned = true,
         Special::Asleep => mon.set_rotation(Some(Rotation::Asleep)),
-        // A Pokémon that is Confused already keeps its counters.
-        Special::Confused if had => {}
-        Special::Confused => mon.set_rotation(Some(Rotation::Confused)),
+        Special::Confused => {
+            mon.set_rotation(Some(Rotation::Confused));
+            mon.confusion_counters = 0;
+        }
         Special::Paralyzed => mon.set_rotation(Some(Rotation::Paralyzed { since_turn: turn })),
     }
     if !had {

@@ -417,7 +417,8 @@ fn poison_counters_replace_the_one_counter_of_the_checkup() {
         assert_eq!(theirs.poison_counters, counters);
         assert_eq!(theirs.damage, damage);
     }
-    // Plain Poison still puts 1 counter, and a second Poison from a plain attack keeps the count.
+    // Plain Poison still puts 1 counter, and a plain Poison on a Pokémon Poisoned with more
+    // counters replaces it: 1 counter again (https://compendium.pokegym.net/ruling/1044/).
     let plain = attack_into(haunter(), &[Darkness, Darkness], 0, kangaskhan());
     assert_eq!(
         (their(&plain).poison_counters, their(&plain).damage),
@@ -427,8 +428,8 @@ fn poison_counters_replace_the_one_counter_of_the_checkup() {
     sick.poisoned = true;
     sick.poison_counters = 4;
     let game = attack_into(haunter(), &[Darkness, Darkness], 0, sick);
-    assert_eq!(their(&game).poison_counters, 4);
-    assert_eq!(their(&game).damage, 30 + 40);
+    assert_eq!(their(&game).poison_counters, 0);
+    assert_eq!(their(&game).damage, 30 + 10);
     // Ariados with no energy cannot attack.
     let s = setup(InPlay::new(print("DLR", "59"), 0), kangaskhan());
     let game = Game::from_state(s, 1);
@@ -477,12 +478,14 @@ fn confusion_counters_replace_the_thirty_damage_of_a_tails() {
         assert_eq!(mine_active(&game).damage, hurt);
         assert_eq!(their(&game).damage, 0);
     }
-    // Confused again (a plain Confusion on a Confused Pokémon) keeps the stored counters.
+    // A plain Confusion on a Pokémon Confused with counters replaces it: the usual 3 again (Mr.
+    // Mime TEF 63 Eerie Wave).
     let mut dizzy = kangaskhan();
-    dizzy.set_rotation(Some(Rotation::Confused));
+    dizzy.rotation = Some(Rotation::Confused);
     dizzy.confusion_counters = 8;
-    dizzy.set_rotation(Some(Rotation::Confused));
-    assert_eq!(dizzy.confusion_counters, 8);
+    let game = attack_into(print("TEF", "63"), &[EnergyType::Psychic], 1, dizzy);
+    assert_eq!(their(&game).rotation, Some(Rotation::Confused));
+    assert_eq!(their(&game).confusion_counters, 0);
     // Asleep replaces Confused: the counters go with it, and the next Confusion is plain.
     let mut dizzy = kangaskhan();
     dizzy.rotation = Some(Rotation::Confused);

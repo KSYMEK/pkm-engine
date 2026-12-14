@@ -443,7 +443,8 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   Pokémon stays Confused under Dizzying Valley, with its Confusion damage counters. Poison and Confusion
   end only through `InPlay::set_poisoned` / `set_rotation` (`recover_all` calls them), which drop the
   damage counters `Op::ConditionCounters` set (`InPlay::poison_counters` / `confusion_counters`, columns
-  32 / 33).
+  32 / 33). A plain Poison or Confusion on a Pokémon that already has it replaces it: `effect::inflict` drops the
+  counters (rulings 1044, 2014); Pecharunt's extra Poison counters are its own and stay.
 - **Moving any amount of Energy.** `Op::MoveEnergyAny(filter)` (Delcatty, Forretress; kind 17, Pokémon, card,
   Pokémon; `Done` only while picking the source, the destination has none) ends by itself after as many
   moves as the owner has matching Energy cards, so an agent can't shuffle the same card back and forth
