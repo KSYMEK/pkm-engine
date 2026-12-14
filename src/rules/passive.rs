@@ -125,22 +125,20 @@ fn printed_types(mon: &InPlay) -> &'static [EnergyType] {
 
 /// The types of `mon`, the one function every type check reads: the printed types, or those an
 /// Ability gives it while the Ability works (`abilities_on`; Carbink, Scovillain ex) or while a
-/// working Tool is attached (Iron Treads). A Pokémon outside `state` has its printed types.
+/// Tool is attached (Iron Treads; Jamming Tower does not matter, the Ability only asks for the Tool). A Pokémon outside `state` has its printed types.
 pub(crate) fn types(state: &State, mon: &InPlay) -> &'static [EnergyType] {
-    let Some((owner, slot)) = locate(state, mon) else {
-        return printed_types(mon);
-    };
     for p in passives(mon) {
         let given = match *p {
             Passive::IsTypes(t) => t,
-            Passive::IsTypesWithTool(name, t)
-                if tools_work(state) && mon.tool.is_some_and(|c| card(c).name == name) =>
-            {
+            // "Has the Tool attached" is the Ability's own condition: Jamming Tower does not lift it.
+            Passive::IsTypesWithTool(name, t) if mon.tool.is_some_and(|c| card(c).name == name) => {
                 t
             }
             _ => continue,
         };
-        if abilities_on(state, owner, slot) {
+        if let Some((owner, slot)) = locate(state, mon)
+            && abilities_on(state, owner, slot)
+        {
             return given;
         }
     }
@@ -154,6 +152,16 @@ pub(crate) fn fits_mon(state: &State, f: Filter, mon: &InPlay) -> bool {
         Filter::AnyOf(list) => list.iter().any(|&g| fits_mon(state, g, mon)),
         Filter::AllOf(list) => list.iter().all(|&g| fits_mon(state, g, mon)),
         Filter::PokemonOfType(t) => types(state, mon).contains(&t),
+        Filter::BasicPokemonOfType(t) => {
+            fits(Filter::BasicPokemon, mon.top_card()) && types(state, mon).contains(&t)
+        }
+        Filter::EvolutionOfType(t) => {
+            fits(Filter::Evolution, mon.top_card()) && types(state, mon).contains(&t)
+        }
+        Filter::MegaExOfType(t) => {
+            let top = mon.top();
+            top.has_subtype("MEGA") && top.has_subtype("ex") && types(state, mon).contains(&t)
+        }
         // Every Pokémon in play is a Pokémon, an Antique fossil too.
         Filter::Pokemon => true,
         Filter::WithSpecialEnergy => mon.energy.iter().any(|&e| fits(Filter::SpecialEnergy, e)),
@@ -469,7 +477,8 @@ pub(crate) fn abilities_on(state: &State, owner: usize, slot: Slot) -> bool {
     let me = info(mon);
     match stadium_passive(state) {
         Some(Passive::EvolutionsNoAbilities) if me.evolution => return false,
-        // Team Rocket's Watchtower: a fossil in play is Colorless too (`types`).
+        // Team Rocket's Watchtower: a fossil in play is Colorless too. Printed types only: the
+        // derived ones (`types`) would ask `abilities_on` again and recurse.
         Some(Passive::ColorlessNoAbilities)
             if printed_types(mon).contains(&EnergyType::Colorless) =>
         {

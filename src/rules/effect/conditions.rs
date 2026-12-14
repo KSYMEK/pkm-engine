@@ -13,11 +13,7 @@ use crate::state::{InPlay, PlayerState, Rotation, Slot, Source, Special, State};
 
 /// Is `m` an evolved Pokémon (more than one card) passing `filter` (a type reads `passive::types`)?
 pub(super) fn evolved_fits(state: &State, filter: Filter, m: &InPlay) -> bool {
-    m.cards.len() > 1
-        && match filter {
-            Filter::PokemonOfType(t) => passive::types(state, m).contains(&t),
-            _ => fits(filter, m.top_card()),
-        }
+    m.cards.len() > 1 && passive::fits_mon(state, filter, m)
 }
 
 fn in_play(p: &PlayerState) -> Vec<&InPlay> {
@@ -219,9 +215,8 @@ pub(super) fn holds(state: &State, owner: usize, source: &Source, cond: Cond) ->
             .is_some_and(|f| f.attached == Some((owner, Slot::Active))),
         Cond::CountAtMost(c, n) => count(state, owner, source, c) <= n as u16,
         Cond::OppActiveFits(f) => opp.active.as_ref().is_some_and(|m| match f {
-            Filter::PokemonOfType(t) => passive::types(state, m).contains(&t),
             Filter::BasicPokemon => passive::plays_as_basic(m),
-            _ => fits(f, m.top_card()),
+            _ => passive::fits_mon(state, f, m),
         }),
         Cond::OppActiveAffected(s) => opp.active.as_ref().is_some_and(|m| affected(m, s)),
         Cond::ThisAffected(s) => {

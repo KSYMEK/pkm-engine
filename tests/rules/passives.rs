@@ -1191,7 +1191,7 @@ fn slaking_ex_cannot_attack_without_an_opposing_pokemon_ex() {
     assert!(!Game::from_state(s, 1).legal_actions().contains(&attack));
 }
 
-/// Player 0 attacks with `attack` into `defender`; the damage player 1's Active takes.
+/// Player 0 attacks in `s` with attack `attack`; the damage player 1's Active takes.
 fn hit_for(s: State, attack: u8) -> i16 {
     let mut game = Game::from_state(s, 1);
     game.step(&Action::Attack(attack)).unwrap();
@@ -1260,8 +1260,9 @@ fn iron_treads_is_fighting_and_metal_with_a_future_booster_capsule() {
     // Without the capsule Iron Treads is Metal only.
     let s = setup(bare, InPlay::new(pikachu_ex(), 0));
     assert_eq!(hit_for(s, 0), 60);
-    // Under Jamming Tower the capsule does nothing: no type, no extra damage.
+    // Under Jamming Tower the capsule's +20 is off, but "has it attached" still holds: the type
+    // stays (60 x 2).
     let mut s = setup(capsule, InPlay::new(pikachu_ex(), 0));
     s.stadium = Some((print("TWM", "153"), 1));
-    assert_eq!(hit_for(s, 0), 60);
+    assert_eq!(hit_for(s, 0), 120);
 }

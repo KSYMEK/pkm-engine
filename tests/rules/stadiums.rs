@@ -796,6 +796,26 @@ fn latias() -> CardId {
 }
 
 #[test]
+fn mystery_garden_counts_a_pokemon_that_is_psychic_by_its_ability() {
+    // Carbink (printed Fighting) is Fighting and Psychic type in play: 1 Psychic Pokémon.
+    let psychic = energy(EnergyType::Psychic);
+    let make = |bench: CardId| {
+        let mut s = trainer_base(3);
+        s.stadium = Some((mystery_garden(), 1));
+        s.players[0].bench = vec![InPlay::new(bench, 0)];
+        s.players[0].hand = vec![psychic];
+        Game::from_state(s, 1)
+    };
+    let mut game = make(print("ASC", "117"));
+    game.step(&Action::UseStadium).unwrap();
+    game.step(&Action::ChooseCard(psychic)).unwrap();
+    assert_eq!(game.state.players[0].hand, vec![water()]);
+    // Without it no Psychic Pokémon is in play: nothing to draw, not offered.
+    let game = make(charmander());
+    assert!(!game.legal_actions().contains(&Action::UseStadium));
+}
+
+#[test]
 fn mystery_garden_draws_to_psychic_count() {
     let psychic = energy(EnergyType::Psychic);
     // Player 0 has 3 Psychic Pokémon in play (and a Charmander) and holds `hand`.
