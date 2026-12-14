@@ -146,12 +146,13 @@ fn opponent_active_deals_less_before_weakness() {
         dealt(jet(), 0, InPlay::new(pikachu, 0)),
         vec![(Some(pikachu), 50)]
     );
-    // Cruel Arrow: 100 − 30 into Pyroar itself, the full 100 into their Benched Charmander.
+    // Cruel Arrow: 100 − 30 into Pyroar itself, and into their Benched Charmander too
+    // (https://compendium.pokegym.net/ruling/158/).
     let bench = vec![InPlay::new(charmander(), 0)];
     let game = arrow_at(pyroar_mon.clone(), bench.clone(), Slot::Active);
     assert_eq!(hits(&game, 1), vec![(Some(pyroar()), 70)]);
     let game = arrow_at(pyroar_mon, bench, Slot::Bench(0));
-    assert_eq!(hits(&game, 1), vec![(Some(charmander()), 100)]);
+    assert_eq!(hits(&game, 1), vec![(Some(charmander()), 70)]);
 }
 
 #[test]

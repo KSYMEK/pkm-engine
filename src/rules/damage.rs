@@ -17,7 +17,8 @@ use crate::state::{EventKind, Slot, Source, State, public_event, push_event};
 /// 2. only on the Active: the attacker's side (+ Black Belt's Training against an ex, + Binding
 ///    Mochi while Poisoned, + Voltaic Energy, + `passive::attack_bonus`: this turn's Gladion's
 ///    Final Battle and Premium Power Pro, Brave Bangle and Maximum Belt against an ex, Iron Crown
-///    ex, Lose Cool; + its `DealsMore` / `AttackDealsMore` markers, − its `DealsLess` markers, − the defending Active's "do N less" Abilities, `passive::opp_deals_less`);
+///    ex, Lose Cool; + its `DealsMore` / `AttackDealsMore` markers, then − `deals_less`: its
+///    `DealsLess` markers and the opponent's "do N less" Abilities); on the Bench only `deals_less`;
 /// 3. only on the Active: Weakness ×2 (×3 under Illumise, `passive::weakness_factor`), then Resistance;
 /// 4. the defender's side, all in `passive::damage_taken`: markers, Abilities, Tool, Bench
 ///    shields, Stadium;
@@ -78,18 +79,15 @@ pub(crate) fn deal_attack_damage(
         }
         d += passive::attack_bonus(state, owner, target);
         // Every "more" adds before any "less" subtracts.
-        let mut less = 0;
         for kind in now(atk, turn) {
             match kind {
-                MarkerKind::DealsLess(n) => less += n,
                 // "Do N more damage" during the next turn (all attacks, or one by name).
                 MarkerKind::DealsMore(n) => d += n,
                 MarkerKind::AttackDealsMore(name, n) if attack_name(state) == Some(name) => d += n,
                 _ => {}
             }
         }
-        d = d.saturating_sub(less);
-        d = d.saturating_sub(passive::opp_deals_less(state, owner));
+        d = d.saturating_sub(deals_less(state, owner));
         let types = passive::types(state, atk);
         // Effects that change Weakness still count when the attack ignores the defender's effects:
         // they are not "any effects" (ruling 876).
@@ -109,6 +107,9 @@ pub(crate) fn deal_attack_damage(
         {
             d = d.saturating_sub(r.amount);
         }
+    } else {
+        // "Attacks do N less damage" cuts the damage to the Bench too (rulings 158, 2345).
+        d = d.saturating_sub(deals_less(state, owner));
     }
     let tera_on_bench = matches!(slot, Slot::Bench(_)) && defender.has_subtype("Tera");
     let mut used = Vec::new();
@@ -242,6 +243,21 @@ pub(crate) fn shielded(state: &State, by: usize, player: usize, slot: Slot, abil
                 .any(|p| matches!(p, Passive::PreventEffectsForType(_)))
             || passive::team_prevents_effects(state, player, slot)
             || passive::bench_safe(state, player, slot))
+}
+
+/// How much less damage every attack of `owner`'s Active does, to any Pokémon (rulings 158, 1822,
+/// 2345): its `DealsLess` markers and the opponent's "do N less" Abilities
+/// (`passive::opp_deals_less`).
+pub(crate) fn deals_less(state: &State, owner: usize) -> u16 {
+    let markers: u16 = state.players[owner].active.as_ref().map_or(0, |atk| {
+        now(atk, state.turn)
+            .map(|kind| match kind {
+                MarkerKind::DealsLess(n) => n,
+                _ => 0,
+            })
+            .sum()
+    });
+    markers + passive::opp_deals_less(state, owner)
 }
 
 /// The only path for an attack hurting its own side (self-damage, Confusion). Target: player

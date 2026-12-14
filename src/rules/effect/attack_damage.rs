@@ -13,6 +13,7 @@ use super::{
 use crate::actions::{Action, Side};
 use crate::cards::{CardId, EnergyType, card};
 use crate::effects::{Filter, Op, Target};
+use crate::rules::damage::deals_less;
 use crate::state::{InPlay, Slot, Source, State};
 
 /// Bench slots of `owner` with an attack `Op::CopyBenchAttack(prefix)` may use, as `AttackWith`.
@@ -220,10 +221,17 @@ pub(super) fn frame_coins(op: Op) -> bool {
     )
 }
 
+/// Attack damage to the owner's own Pokémon: only "attacks do N less damage" changes it
+/// (`damage::deals_less`).
+fn hurt_own(state: &mut State, owner: usize, slot: Slot, amount: u16) {
+    let less = deals_less(state, owner);
+    deal_own_damage(state, owner, slot, amount.saturating_sub(less));
+}
+
 /// `amount` damage to each Pokémon of `target`: `This`, `MyBench`, `MyBenchDamaged` and `MyNamed`
-/// hurt the owner's own side (no Weakness, Resistance or modifiers); `OppBench`, `OppBenchDamaged`,
-/// `OppAny`, `OppAnyDamaged` and `OppAnyEx` hit the opponent's (the Active takes Weakness and
-/// Resistance, a Benched Pokémon neither).
+/// hurt the owner's own side (`hurt_own`); `OppBench`, `OppBenchDamaged`, `OppAny`,
+/// `OppAnyDamaged` and `OppAnyEx` hit the opponent's (the Active takes Weakness and Resistance, a
+/// Benched Pokémon neither).
 fn damage_each(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, amount: u16, target: Target) {
     let ignore = frame(state).ignore;
     let (mine, theirs) = (&state.players[owner], &state.players[1 - owner]);
@@ -238,11 +246,11 @@ fn damage_each(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, amount: u1
     match target {
         Target::This => {
             let slot = this_slot(frame(state));
-            deal_own_damage(state, owner, slot, amount);
+            hurt_own(state, owner, slot, amount);
         }
         Target::MyBench => {
             for i in 0..my_bench {
-                deal_own_damage(state, owner, Slot::Bench(i), amount);
+                hurt_own(state, owner, Slot::Bench(i), amount);
             }
         }
         Target::MyBenchDamaged => {
@@ -250,7 +258,7 @@ fn damage_each(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, amount: u1
                 .filter(|&i| mine.bench[i as usize].damage > 0)
                 .collect();
             for i in damaged {
-                deal_own_damage(state, owner, Slot::Bench(i), amount);
+                hurt_own(state, owner, Slot::Bench(i), amount);
             }
         }
         Target::OppBench
@@ -288,7 +296,7 @@ fn damage_each(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, amount: u1
                 }
             }
             for slot in slots {
-                deal_own_damage(state, owner, slot, amount);
+                hurt_own(state, owner, slot, amount);
             }
         }
         other => panic!("{other:?} is not hurt by DamageEach"),
@@ -549,7 +557,7 @@ pub(super) fn apply(
         (Op::DamageTo { amount, .. }, Action::ChooseSlot { side, slot }) => {
             // Their Pokémon take attack damage; the owner's own Benched Pokémon take none of its modifiers.
             if *side == Side::Mine {
-                deal_own_damage(state, owner, *slot, amount);
+                hurt_own(state, owner, *slot, amount);
             } else {
                 let ignore = frame(state).ignore;
                 deal_attack_damage(state, rng, owner, *slot, amount, ignore);

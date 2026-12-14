@@ -151,6 +151,9 @@ Every rule has ONE function; a new card only adds a source to it, never a second
   `src/effects/mod.rs` plus its check in `src/rules/passive.rs`. Every defender-side modifier goes in
   `passive::damage_taken` (step 4, skipped as a whole by `Ignore::DefenderEffects`); "do N less"
   of the defending Active in `opp_deals_less` (step 2); full-HP survival in `survives` (step 6).
+  "Attacks used by ... do N less damage" (`damage::deals_less`: `DealsLess` markers and `opp_deals_less`)
+  cuts every damage of the attack: to the Active (step 2), to a Benched Pokémon and to the attacker's own
+  side (`attack_damage::hurt_own`; rulings 158, 1822, 2345). Confusion damage is not an attack's.
   A Tool leaving play on its own: `effect::discard_tool` (it names the Tool).
   The new sources follow the same rule: `TeamPreventFrom` (Miraidon), `PreventDamageFromBurned` (Heatran),
   `TakesLessWithEnergy`, `TakesLessAtFullHp`, `TeamTakesLessWithEnergy`, `BenchTeamTakesLessNamed`,

@@ -860,6 +860,33 @@ fn garbodor_cuts_twenty_from_an_opposing_active_with_a_tool() {
     assert!(hits(&game, 1).is_empty());
 }
 
+/// "Attacks do N less damage" cuts all damage of the attack, also to the Bench and to the
+/// attacker itself (https://compendium.pokegym.net/ruling/2345/, /1822/, /158/).
+#[test]
+fn deals_less_cuts_bench_damage_and_self_damage() {
+    // Keldeo CRI 19 Shoot Through (20, and 20 to 1 Benched Pokémon) with a Tool, against
+    // Garbodor's Gloomy Garbage (20 less): nothing to the Bench either.
+    let mut keldeo = with_energy(print("CRI", "19"), &[EnergyType::Water]);
+    keldeo.tools = vec![heros_cape()];
+    let mut s = setup(keldeo, InPlay::new(kangaskhan(), 0));
+    s.players[1].bench = vec![InPlay::new(garbodor(), 0), InPlay::new(charmander(), 0)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&theirs(Slot::Bench(1))).unwrap();
+    assert!(hits(&game, 1).is_empty());
+    assert_eq!(game.state.turn, 4);
+
+    // Rapidash TEF 27 Inferno Onrush (120, and 30 to itself) against Pyroar MEG 24's
+    // Intimidating Fang (30 less): 90 to Pyroar, nothing to Rapidash.
+    let rapidash = with_energy(print("TEF", "27"), &[EnergyType::Fire, EnergyType::Fire]);
+    let s = setup(rapidash, InPlay::new(print("MEG", "24"), 0));
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(print("MEG", "24")), 90)]);
+    assert!(hits(&game, 0).is_empty());
+    assert_eq!(game.state.players[0].active.as_ref().unwrap().damage, 0);
+}
+
 /// Walking Wake ex TEF 50: Azure Seas; Catharsis Roar 120 for [W, C, C].
 fn walking_wake() -> CardId {
     print("TEF", "50")
