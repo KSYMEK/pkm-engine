@@ -60,7 +60,7 @@ use conditions::{count, counted, evolved_fits, holds};
 pub(super) use targets::counters_blocked_by;
 use targets::{
     blocked, counters_blocked, energy_owner, heal_slots, move_source, reachable,
-    reachable_counters, slot_actions, target_slots,
+    reachable_counters, slot_actions, source_blocked, target_slots,
 };
 
 /// The card text whose program `source` runs.
@@ -380,6 +380,19 @@ fn hand_targets_closed(state: &State, owner: usize, source: &Source, target: Tar
 
 /// True when every leading `Require` holds.
 pub(crate) fn can_start(state: &State, owner: usize, source: &Source, ops: &[Op]) -> bool {
+    // An Ability whose gust reaches no Benched Pokémon would change nothing, so it can't be
+    // used (Florges, Ledian). A Trainer's gust is played and does nothing.
+    let reaches_none = |op: Op| {
+        let slots = target_slots(state, owner, board::gust_target(op), |_| true);
+        let blocked = |s| source_blocked(state, owner, source, false, 1 - owner, s);
+        slots.iter().all(|&(_, s)| blocked(s))
+    };
+    let gust = |op: &Op| matches!(op, Op::Gust | Op::GustBasic | Op::GustHpAtMost(_));
+    if matches!(source, Source::Ability { .. })
+        && ops.iter().any(|&op| gust(&op) && reaches_none(op))
+    {
+        return false;
+    }
     for op in ops {
         match op {
             Op::Require(cond) if !holds(state, owner, source, *cond) => return false,

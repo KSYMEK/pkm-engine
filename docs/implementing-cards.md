@@ -571,10 +571,15 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   with an empty Bench does nothing and does not shuffle (`StopUnless(HasTarget(MyBench))` first, like "to 1 of
   your Benched Pokémon").
 - King's Order (Kingdra ex) puts any Water Pokémon, Evolutions too, onto the Bench (the text does not say Basic).
-- A gust from an attack is stopped by an effect shield on the Active; damage-only protection does not stop it.
-- A gust from a Trainer or an Ability that switches nothing in (the Active or every Benched target is
+- "Switch in 1 of your opponent's Benched Pokémon" is an effect on the chosen Benched Pokémon. No shield on the
+  Active stops it, whatever the source. A Benched Pokémon shielded against that source can't be chosen. An
+  Ability whose gust reaches no Benched Pokémon is not offered (Florges, Ledian); a Trainer's is played and
+  does nothing.
+- "Switch out your opponent's Active Pokémon" (`OppChoosesNewActive`) is an effect on the Active: its shield of
+  the matching kind stops it. Damage-only protection stops neither.
+- A gust from a Trainer or an Ability that switches nothing in (every Benched target is
   shielded) ends that effect: its "If you do" and "the new Active Pokémon" steps don't run (Lisia's Appeal,
-  Prime Catcher, Florges). The card is still played, or the Ability used. An attack's gust goes on, so its
+  Prime Catcher). The card is still played. An attack's gust goes on, so its
   damage hits the Active that stays. A Supporter an attack uses is a Trainer here: its effect ends, and the
   attack that used it goes on. The rule lives in `effect::run`, for every gust op.
 - Psyduck's Damp switches off every Ability whose program Knocks Out its own Pokémon, for both players, as long as

@@ -18,6 +18,16 @@ use crate::cards::{CardId, card};
 use crate::effects::{Filter, MarkerKind, Op, Target, When, Zone};
 use crate::state::{EventKind, Rotation, Slot, Source, Special, State, private_event};
 
+/// The Benched Pokémon a gust op (`Gust`, `GustBasic`, `GustHpAtMost`) may switch in, before
+/// shields.
+pub(super) fn gust_target(op: Op) -> Target {
+    match op {
+        Op::GustBasic => Target::OppBenchBasic,
+        Op::GustHpAtMost(hp) => Target::OppBenchHpAtMost(hp),
+        _ => Target::OppBench,
+    }
+}
+
 /// Options of a board choice op right now.
 pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
     let me = &state.players[f.owner];
@@ -32,19 +42,11 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         Op::MarkChosen { target, .. } if f.count == 0 => {
             slot_actions(target_slots(state, f.owner, target, |_| true))
         }
-        // A gust moves both Pokémon, so it is an effect on the Active too: an Active protected
-        // from effects of attacks stops it, and a protected Benched Pokémon
+        // "Switch in 1 of your opponent's Benched Pokémon" is an effect on the chosen Pokémon
+        // only: no shield on the Active stops it, and a Benched Pokémon its source can't reach
         // can't be chosen.
         Op::Gust | Op::GustBasic | Op::GustHpAtMost(_) if f.count == 0 => {
-            if blocked(state, f, 1 - f.owner, Slot::Active) {
-                return Vec::new();
-            }
-            let target = match op {
-                Op::GustBasic => Target::OppBenchBasic,
-                Op::GustHpAtMost(hp) => Target::OppBenchHpAtMost(hp),
-                _ => Target::OppBench,
-            };
-            let slots = target_slots(state, f.owner, target, |_| true);
+            let slots = target_slots(state, f.owner, gust_target(op), |_| true);
             slot_actions(reachable(state, f, slots))
         }
         // A Benched Pokémon the attack's effects reach.

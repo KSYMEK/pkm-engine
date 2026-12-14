@@ -862,22 +862,38 @@ fn a_used_supporter_checks_its_conditions_as_if_played_from_the_hand() {
     assert_eq!(game.state.turn, 4);
 }
 
-/// The Supporter's effect is the attack's: Mist Energy on their Active stops the gust of Boss's
-/// Orders (which a played Boss's Orders always does).
+/// The Supporter's effect is the attack's: Mist Energy on their only Benched Pokémon stops the
+/// gust of a used Boss's Orders (a played one may choose it). Mist Energy on their Active doesn't:
+/// the gust is an effect on the Benched Pokémon only.
 #[test]
 fn a_used_supporter_is_an_effect_of_the_attack() {
-    let mut defender = InPlay::new(charmander(), 0);
-    defender.energy = vec![mist_energy()];
-    let attacker = with_energy(mr_mime(), &[EnergyType::Psychic]);
-    let mut s = setup(attacker, defender);
+    let misty = |card: CardId| {
+        let mut m = InPlay::new(card, 0);
+        m.energy = vec![mist_energy()];
+        m
+    };
+    let attacker = || with_energy(mr_mime(), &[EnergyType::Psychic]);
+    let mut s = setup(attacker(), InPlay::new(charmander(), 0));
     s.players[1].hand = vec![boss()];
-    s.players[1].bench = vec![InPlay::new(froakie(), 0)];
+    s.players[1].bench = vec![misty(froakie())];
     let mut game = attacked(s);
     game.step(&Action::ChooseCard(boss())).unwrap();
     // No gust question: the turn is over, their Active stays.
     assert_eq!(game.state.turn, 4);
     let active = game.state.players[1].active.as_ref().unwrap();
     assert_eq!(active.top_card(), charmander());
+
+    // Their Active has the Mist Energy: the Benched Froakie is switched in.
+    let mut s = setup(attacker(), misty(charmander()));
+    s.players[1].hand = vec![boss()];
+    s.players[1].bench = vec![InPlay::new(froakie(), 0)];
+    let mut game = attacked(s);
+    game.step(&Action::ChooseCard(boss())).unwrap();
+    assert_eq!(game.legal_actions(), vec![attack_theirs(Slot::Bench(0))]);
+    game.step(&attack_theirs(Slot::Bench(0))).unwrap();
+    assert_eq!(game.state.turn, 4);
+    let active = game.state.players[1].active.as_ref().unwrap();
+    assert_eq!(active.top_card(), froakie());
 }
 
 /// A used Supporter is the attack's effect, not a card played from the hand: a Pokémon with Mist

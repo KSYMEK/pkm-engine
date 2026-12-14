@@ -2124,28 +2124,28 @@ fn florges_gusts_and_confuses_the_new_active_on_heads() {
     assert_eq!(opp.bench[1].top_card(), charmander());
     assert_eq!(opp.bench[1].rotation, None);
 
-    // An Active that effects of Abilities can't reach (Shuppet): no switch and no Confusion.
+    // An Active that effects of Abilities can't reach (Shuppet) doesn't stop the gust, an effect
+    // on the Benched Pokémon; the new Active is Confused, Shuppet is not.
     let mut s = s;
     s.players[1].active = Some(InPlay::new(shuppet(), 0));
     let mut game = Game::from_state(s, heads);
     game.step(&use_ability(Slot::Bench(0))).unwrap();
+    game.step(&choose_slot(Side::Theirs, Slot::Bench(1)))
+        .unwrap();
     assert!(in_main(&game));
     let opp = &game.state.players[1];
-    assert_eq!(opp.active.as_ref().unwrap().top_card(), shuppet());
-    assert_eq!(opp.active.as_ref().unwrap().rotation, None);
-    assert!(opp.bench.iter().all(|m| m.rotation.is_none()));
+    assert_eq!(opp.active.as_ref().unwrap().top_card(), kangaskhan());
+    assert_eq!(
+        opp.active.as_ref().unwrap().rotation,
+        Some(Rotation::Confused)
+    );
+    assert_eq!(opp.bench[1].top_card(), shuppet());
+    assert_eq!(opp.bench[1].rotation, None);
 
-    // Their only Benched Pokémon is out of reach of Abilities (Mega Clefable ex): nothing is
-    // switched in, so the Active that stays is not Confused.
+    // Their only Benched Pokémon is out of reach of Abilities (Mega Clefable ex): the Ability
+    // would change nothing, so it is not offered.
     let s = board(vec![InPlay::new(print("POR", "31"), 0)]);
-    let heads = coin_seed(&s, &use_ability(Slot::Bench(0)), true);
-    let mut game = Game::from_state(s, heads);
-    game.step(&use_ability(Slot::Bench(0))).unwrap();
-    assert!(in_main(&game));
-    assert!(logged(&game, EventKind::Switch).is_empty());
-    let active = game.state.players[1].active.as_ref().unwrap();
-    assert_eq!(active.top_card(), charmander());
-    assert_eq!(active.rotation, None);
+    assert!(!can_use(&Game::from_state(s, 1), Slot::Bench(0)));
 }
 
 #[test]

@@ -707,23 +707,84 @@ fn with_mist(mut mon: InPlay) -> InPlay {
     mon
 }
 
+fn florges() -> CardId {
+    print("TWM", "88")
+}
+
+/// "Switch in 1 of your opponent's Benched Pokémon" is an effect on the chosen Benched Pokémon
+/// only (rulings 2154 and 1074): no shield on the Active stops it, whatever the gust's source.
 #[test]
-fn gust_is_stopped_by_a_protected_active_and_skips_a_protected_bench_target() {
-    // The gust moves the Active too, so its protection stops the switch.
-    let pull = || with_energy(pangoro(), &[Darkness]);
+fn a_shield_on_the_active_does_not_stop_a_gust() {
+    // Boss's Orders against a Mist Energy Active, an Active Cetitan ex and an Active Antique
+    // Sail Fossil (both stop the effects of their opponent's Supporters).
+    let cetitan_ex = print("DRI", "65");
+    let actives = [
+        with_mist(InPlay::new(froakie(), 0)),
+        InPlay::new(cetitan_ex, 0),
+        InPlay::new(sail_fossil(), 0),
+    ];
+    for active in actives {
+        let top = active.top_card();
+        let mut game = gust_card(boss(), active, false, true);
+        assert_eq!(game.legal_actions(), vec![theirs(Slot::Bench(0))]);
+        game.step(&theirs(Slot::Bench(0))).unwrap();
+        assert!(in_main(&game));
+        let opp = &game.state.players[1];
+        assert_eq!(opp.active.as_ref().unwrap().top_card(), charmander());
+        assert_eq!(opp.bench[0].top_card(), top);
+    }
+    // Pokémon Catcher (an Item) against an Active Cetitan ex.
+    let mut game = gust_card(catcher(), InPlay::new(cetitan_ex, 0), false, true);
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    let top = game.state.players[1].active.as_ref().unwrap().top_card();
+    assert_eq!(top, charmander());
+    // An attack's gust (Pangoro) against a Mist Energy Active or one under Hide's marker.
     let mut hidden = InPlay::new(froakie(), 0);
     hidden.markers.push(marker(MarkerKind::PreventEffects));
     for active in [with_mist(InPlay::new(froakie(), 0)), hidden] {
-        let mut s = setup(pull(), active);
+        let mut s = setup(with_energy(pangoro(), &[Darkness]), active);
         s.players[1].bench = vec![InPlay::new(charmander(), 0)];
         let mut game = Game::from_state(s, 1);
         game.step(&Action::Attack(0)).unwrap();
-        assert!(logged(&game, EventKind::Switch).is_empty());
-        assert_eq!(game.state.turn, 4);
+        game.step(&theirs(Slot::Bench(0))).unwrap();
         let top = game.state.players[1].active.as_ref().unwrap().top_card();
-        assert_eq!(top, froakie());
+        assert_eq!(top, charmander());
+        assert_eq!(game.state.turn, 4);
     }
-    // Without protection the gust works.
+    // An Ability's gust (Florges, heads) against an Active Mega Clefable ex, which stops the
+    // effects of Abilities.
+    let florges_board = |active: CardId, bench: CardId| {
+        let mut s = setup(InPlay::new(charmander(), 0), InPlay::new(active, 0));
+        s.players[0].bench = vec![InPlay::new(florges(), 0)];
+        s.players[1].bench = vec![InPlay::new(bench, 0)];
+        s
+    };
+    let s = florges_board(clefable(), charmander());
+    let heads = coin_seed(&s, &use_ability(Slot::Bench(0)), true);
+    let mut game = Game::from_state(s, heads);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    let opp = &game.state.players[1];
+    assert_eq!(opp.active.as_ref().unwrap().top_card(), charmander());
+    assert_eq!(opp.bench[0].top_card(), clefable());
+    // With only a Benched Mega Clefable ex, the Ability would change nothing: not offered.
+    let game = Game::from_state(florges_board(froakie(), clefable()), 1);
+    assert!(!can_use(&game, Slot::Bench(0)));
+    // A Trainer is still played, and does nothing: Boss's Orders with only a Benched Cetitan ex.
+    let mut s = setup(InPlay::new(charmander(), 0), InPlay::new(froakie(), 0));
+    s.players[0].hand = vec![boss()];
+    s.players[1].bench = vec![InPlay::new(cetitan_ex, 0)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(boss())).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].discard, vec![boss()]);
+    let top = game.state.players[1].active.as_ref().unwrap().top_card();
+    assert_eq!(top, froakie());
+}
+
+#[test]
+fn gust_skips_a_protected_bench_target() {
+    let pull = || with_energy(pangoro(), &[Darkness]);
     let mut s = setup(pull(), InPlay::new(froakie(), 0));
     s.players[1].bench = vec![InPlay::new(charmander(), 0)];
     let mut game = Game::from_state(s, 1);
@@ -1231,13 +1292,9 @@ fn protective_sail_stops_the_effects_of_their_supporters_only() {
     // Boss's Orders: the fossil on the Bench is not a target, the other Pokémon is.
     let game = gust_card(boss(), InPlay::new(sail_fossil(), 0), true, true);
     assert_eq!(game.legal_actions(), vec![theirs(Slot::Bench(1))]);
-    // The fossil as the Active: the gust is stopped, nothing is asked.
+    // The fossil as the Active doesn't stop it: the gust is an effect on the Benched Pokémon.
     let game = gust_card(boss(), InPlay::new(sail_fossil(), 0), false, true);
-    assert!(in_main(&game));
-    assert_eq!(
-        game.state.players[1].active.as_ref().unwrap().top_card(),
-        sail_fossil()
-    );
+    assert_eq!(game.legal_actions(), vec![theirs(Slot::Bench(0))]);
     // An Item is not a Supporter: Pokémon Catcher may pick the Benched fossil.
     let game = gust_card(catcher(), InPlay::new(sail_fossil(), 0), true, true);
     assert_eq!(
@@ -1254,13 +1311,9 @@ fn snow_camouflage_stops_the_effects_of_their_items_and_supporters() {
         assert_eq!(game.legal_actions(), vec![theirs(Slot::Bench(1))]);
         let game = gust_card(catcher(), InPlay::new(card, 0), true, true);
         assert_eq!(game.legal_actions(), vec![theirs(Slot::Bench(1))]);
-        // As the Active, it stops the Item's gust altogether.
+        // As the Active, it doesn't stop the gust: that is an effect on the Benched Pokémon.
         let game = gust_card(catcher(), InPlay::new(card, 0), false, true);
-        assert!(in_main(&game));
-        assert_eq!(
-            game.state.players[1].active.as_ref().unwrap().top_card(),
-            card
-        );
+        assert_eq!(game.legal_actions(), vec![theirs(Slot::Bench(0))]);
         // Tails: the Item does nothing anyway.
         let game = gust_card(catcher(), InPlay::new(card, 0), true, false);
         assert!(in_main(&game));
