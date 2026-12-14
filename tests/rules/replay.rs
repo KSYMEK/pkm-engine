@@ -120,6 +120,35 @@ fn forced_random_pick_takes_the_chosen_card() {
 }
 
 #[test]
+fn forced_random_pick_turns_up_the_chosen_prize() {
+    // Cresselia SFA 21 Crescent Purge: Yes turns 1 of my face-down Prize cards face up (Fezandipiti
+    // is face up already).
+    let mut s = setup(
+        with_energy(print("SFA", "21"), &[Psychic; 3]),
+        InPlay::new(kangaskhan(), 0),
+    );
+    s.players[0].prizes = vec![froakie(), latias(), fezandipiti()];
+    s.players[0].prizes_up = 1;
+    for seed in 0..12 {
+        let purge = |forced: &[CardId]| {
+            let mut game = Game::from_state(s.clone(), seed);
+            game.force_random_cards(forced);
+            game.step(&Action::Attack(1)).unwrap();
+            game.step(&Action::Yes).unwrap();
+            game
+        };
+        for c in [froakie(), latias()] {
+            let game = purge(&[c]);
+            assert_eq!(game.state.players[0].face_up_prizes(), [c, fezandipiti()]);
+        }
+        // A face-up card, or one that is not a Prize card, falls back to the seeded pick.
+        let plain = purge(&[]);
+        assert_eq!(purge(&[fezandipiti()]).state, plain.state);
+        assert_eq!(purge(&[water()]).state, plain.state);
+    }
+}
+
+#[test]
 fn set_hidden_orders_the_deck_and_moves_cards_between_zones() {
     let (fire, ultra) = (energy(Fire), print("MEG", "131"));
     let mut s = azumarill_duel();

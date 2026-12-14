@@ -19,5 +19,5 @@ pub mod vec_env;
 pub use game::Game;
 pub use rules::{
     MAX_ACTIONS_PER_TURN, MAX_BENCH, MAX_BENCH_SLOTS, MAX_TURNS, OPENING_HAND, PRIZE_COUNT,
-    bench_limit, condition_immune, deck_search_owner, knocked_out, max_hp,
+    bench_limit, condition_immune, deck_search_owner, knocked_out, max_hp, tool_limit,
 };

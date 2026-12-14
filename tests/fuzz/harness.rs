@@ -52,6 +52,12 @@ pub fn ns_zoroark() -> Deck {
     Deck::parse(&text).unwrap()
 }
 
+/// The N's Zoroark ex list with 2 Team Rocket's Bother-Bot, which turns Prize cards face up.
+pub fn ns_zoroark_bother_bot() -> Deck {
+    let text = fs::read_to_string("tests/fixtures/ns-zoroark.txt").unwrap();
+    Deck::parse(&text).unwrap()
+}
+
 /// Blowtorch, Transformation Tome, Hero's Cape, Lucky Helmet and a Stadium to discard.
 pub fn items_and_tools() -> Deck {
     let text = fs::read_to_string("tests/fixtures/items-and-tools.txt").unwrap();

@@ -29,7 +29,7 @@ pub use effect::{deck_search_owner, effect_prompt, face_down, shown_hidden};
 pub(crate) use energy::{card_units, changes_units};
 pub(crate) use marker::column as marker_column;
 pub(crate) use passive::absent;
-pub use passive::{bench_limit, condition_immune, knocked_out, max_hp};
+pub use passive::{bench_limit, condition_immune, knocked_out, max_hp, tool_limit};
 
 pub const MAX_BENCH: usize = 5;
 pub const PRIZE_COUNT: usize = 6;
@@ -125,12 +125,9 @@ fn advance_steps(state: &mut State, rng: &mut ChaCha8Rng) {
         match state.step {
             TurnStep::StartNextTurn => start_turn(state),
             TurnStep::Checkup => {
-                // End of the turn, before Pokémon Checkup: Powerglass may ask its owner.
-                if !state.flags.end_of_turn_done {
-                    state.flags.end_of_turn_done = true;
-                    if effect::end_of_turn_tool(state, rng) {
-                        continue;
-                    }
+                // End of the turn, before Pokémon Checkup: each Powerglass may ask its owner.
+                if effect::end_of_turn_tool(state, rng) {
+                    continue;
                 }
                 marker::knock_out_at_end(state);
                 turn::close_turn(state);

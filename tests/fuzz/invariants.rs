@@ -10,7 +10,9 @@ use pkm_engine::game::Game;
 use pkm_engine::observe::{effect_prompt, token};
 use pkm_engine::state::{Decision, Event, EventKind, Slot, Source};
 use pkm_engine::testing::print;
-use pkm_engine::{MAX_BENCH_SLOTS, MAX_TURNS, bench_limit, condition_immune, deck_search_owner};
+use pkm_engine::{
+    MAX_BENCH_SLOTS, MAX_TURNS, bench_limit, condition_immune, deck_search_owner, tool_limit,
+};
 
 pub fn check_invariants(game: &Game, decks: &[Vec<CardId>; 2]) {
     let s = &game.state;
@@ -36,16 +38,20 @@ pub fn check_invariants(game: &Game, decks: &[Vec<CardId>; 2]) {
             pl.prizes_up as usize <= pl.prizes.len(),
             "face-up Prize cards, player {p}"
         );
-        // At most 2 Tools, and only a Rotom has 2 (Rotom ex's Multi Adapter) once no effect is
-        // open (a swapped-in card waits for the Multi Adapter discard frame).
-        for m in pl.active.iter().chain(&pl.bench) {
-            let rotom = m.top().name.contains("Rotom") || !s.effects.is_empty();
-            assert!(
-                m.tools.len() <= 1 || (m.tools.len() == 2 && rotom),
-                "{} Tools on {}, player {p}",
-                m.tools.len(),
-                m.top().name
-            );
+        // At most 2 Tools, and no more than the limit (2 only on a Rotom while a Rotom ex's Multi
+        // Adapter works) once no effect or decision is open (the Multi Adapter discard frame).
+        let active = pl.active.iter().map(|m| (Slot::Active, m));
+        let benched = pl.bench.iter().enumerate();
+        for (slot, m) in active.chain(benched.map(|(i, m)| (Slot::Bench(i as u8), m))) {
+            assert!(m.tools.len() <= 2, "{} Tools, player {p}", m.tools.len());
+            if s.effects.is_empty() && s.pending.is_empty() && !game.is_over() {
+                assert!(
+                    m.tools.len() <= tool_limit(s, p, slot),
+                    "{} Tools on {}, player {p}",
+                    m.tools.len(),
+                    m.top().name
+                );
+            }
         }
         // Only an open effect (Bench-filling Abilities) or a pending discard may exceed the limit.
         if s.effects.is_empty() && s.pending.is_empty() && !game.is_over() {

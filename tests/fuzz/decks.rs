@@ -1,9 +1,12 @@
 //! Fuzz tests on fixed meta decks and decks built around one kind of card.
 
+use crate::coverage::trainer_key;
 use crate::harness::{
     Mode, abilities, decks, dragapult, evolution, festival, fuzz, fuzz_attacking,
-    fuzz_attacking_with, items_and_tools, meta, modes, ns_zoroark, seeds, slowking, special_energy,
+    fuzz_attacking_with, items_and_tools, meta, modes, ns_zoroark, ns_zoroark_bother_bot, seeds,
+    slowking, special_energy,
 };
+use pkm_engine::testing::print;
 
 #[test]
 fn dragapult_mirror_keeps_invariants() {
@@ -78,6 +81,15 @@ fn ns_zoroark_mirror_keeps_invariants() {
 fn attacking_ns_zoroark_mirror_keeps_invariants() {
     let deck = ns_zoroark();
     fuzz_attacking(&deck, &deck, seeds(200, 10000));
+}
+
+#[test]
+fn ns_zoroark_with_bother_bot_mirror_keeps_invariants() {
+    // Bother-Bot turns Prize cards face up, so the face-up Prize invariant is checked for real.
+    let deck = ns_zoroark_bother_bot();
+    let stats = fuzz(&deck, &deck, seeds(100, 1000), Mode::Uniform);
+    let bother_bot = trainer_key(print("DRI", "172")).unwrap();
+    assert!(stats.ran.0.contains(&bother_bot), "Bother-Bot never played");
 }
 
 #[test]

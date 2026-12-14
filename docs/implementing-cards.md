@@ -161,16 +161,16 @@ Every rule has ONE function; a new card only adds a source to it, never a second
   step 2. A bonus never gets its own check in the damage path.
 - A reaction from ANY Pokémon in play (Spiteful Swirl) adds to the same `Source::Retaliate` queue that
   `damage::react` builds (`passive::team_dark_retaliate`), so one frame and one counters event cover all holders.
-- Prize cards face up: `deck::turn_prize_up`, taken first by `knockout::take_prize`, kept by `determinize`.
-  `PlayerState::prizes_up` counts the last Prize cards that are face up (`face_up_prizes`; not observed);
-  `prizes` stays the one Prize zone, so every count of Prize cards is unchanged. `Game::set_hidden` refuses
-  new Prize cards that don't end with the face-up ones; Redeemable Ticket (`Op::PrizesToDeckAndBack`) turns
-  them all face down, and `Op::LookOppPrize` offers only the face-down ones.
+- Prize cards face up: `deck::turn_prize_up`, taken first by `knockout::take_prize` (the oldest turned up
+  first), kept by `determinize`. `PlayerState::prizes_up` counts the last Prize cards that are face up
+  (`face_up_prizes`; not observed); `prizes` stays the one Prize zone, so every count of Prize cards is unchanged.
+  `Game::set_hidden` refuses new Prize cards that don't end with the face-up ones; Redeemable Ticket
+  (`Op::PrizesToDeckAndBack`) turns them all face down, and `Op::LookOppPrize` offers only the face-down ones.
 - Pokémon Tools: `InPlay::tools`, oldest first. How many a Pokémon may have: `passive::tool_limit` (2 for a Pokémon
   named like a working `Passive::TwoToolsNamed` Ability of its owner, Rotom ex's Multi Adapter; else 1), asked by
   `AttachTool` and `Op::HeldToolToThis`. When the limit drops (Rotom ex leaves play or loses its Ability),
-  `effect::discard_extra_tools`, called by `rules::advance` once no frame or decision is open (like a Bench over its
-  limit), opens a Multi Adapter frame where the owner discards Tools down to it (`Op::DiscardToolsToLimit`, kind 9).
+  `effect::discard_extra_tools`, called by `rules::advance_steps` once no frame or decision is open (like a Bench over
+  its limit), opens a Multi Adapter frame where the owner discards Tools down to it (`Op::DiscardToolsToLimit`, kind 9).
   Every Tool hook reads both Tools through `passive::tool_passives`; only the first is observed.
 - Texts of one shape: add a template arm in `src/templates/` first (the family file of the text's
   shape, section 2; `ability_template` for Ability texts); `status --cards` prints
@@ -190,7 +190,7 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
 
 - **Defender step.** `damage::deal_attack_damage` calls `passive::damage_taken` exactly once, inside the
   single `if` for `Ignore::DefenderEffects | All`. Markers, the defender's Ability ("takes N less"),
-  its Tool (Berries), a pinned Special Energy, team effects (`State::team_takes_less`: Iron Defender,
+  its Tools (Berries), a pinned Special Energy, team effects (`State::team_takes_less`: Iron Defender,
   Jasmine's Gaze; entries are (turn, filter, amount)), the Stadium and Bench shields all live
   there, so an attack that "isn't affected by any effects on your opponent's Active" skips every one.
   A new defender-side source is an arm in `damage_taken`, plus one case in
@@ -216,7 +216,7 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
 - **Markers.** `DealsMore`, `AttackDealsMore` (damage step 2, all "more" before `DealsLess`), `TakesMore`
   (step 4, first, only when d > 0, skipped by `Ignore::DefenderEffects`), `PreventDamageUpTo` (Harden:
   the threshold is compared to the damage after attacker effects + Weakness + Resistance, AFTER every
-  other defender-side increase and reduction: TakesMore/TakesLess markers, Abilities, Stadium, Tool
+  other defender-side increase and reduction: TakesMore/TakesLess markers, Abilities, Stadium, Tools
   incl. Berries; a prevented hit uses up no Berry). Drednaw's `PreventDamageAtLeast` ("N or more")
   compares the same final damage and is the one check after Harden, the last in `damage_taken`.
   Retaliate counters resolve after the attack (`damage::react` queues `Source::Retaliate`, like Rocky
@@ -321,7 +321,7 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   Retreat Cost" wins, Toedscruel/Zoroark/Ariados/Gravity Gemstone/Magnetic Metal Energy/Archaludon included. Attacks
   that read a Retreat Cost call it too.
 - **Attack costs.** An attack is the Pokémon's own for cost changes (`passive::own_attack`) when it is printed on one
-  of its cards or on its attached Tool (Mega Rayquaza Cap); attacks borrowed from the Bench (Memory Helix) keep the
+  of its cards or on one of its Tools (Mega Rayquaza Cap); attacks borrowed from the Bench (Memory Helix) keep the
   printed cost. Sparkling Crystal's 1-Energy discount is applied last in `attack_cost`. Abilities that change a cost
   (`OppBasicAttacksCostMore`, `ColorlessLessPerOppBench`, `IgnoreColorlessIfOppHand`) are arms of `attack_cost`;
   the ones for one named attack (`AttackCostWithTera`, `NoCostIfSameHand`) are in `passive::ability_cost`.
@@ -334,7 +334,8 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   Damage counters put on every Pokémon with an Ability (Froslass's Freezing Shroud) are `checkup::freezing_shroud`,
   after those extras; "has an Ability" is `passive::has_working_ability`, one definition, shared with Law of the Underworld; Battle Cage stops the opponent's holders' counters on a Benched Pokémon.
 - **End of the turn.** A Tool with `Trigger::EndOfTurnActive` (Powerglass) runs from `effect::end_of_turn_tool`
-  once per turn when the turn ends (after an attack or `EndTurn`), before Pokémon Checkup, while its holder is Active.
+  once per turn when the turn ends (after an attack or `EndTurn`), before Pokémon Checkup, while its holder is Active;
+  two such Tools on one Pokémon run one after the other, in the order attached (`TurnFlags::end_of_turn_tools`).
 - **Locks and costs from attacks.** `Op::LockStadiumsNextTurn` / `Op::LockEvolveNextTurn` /
   `Op::LockSupportersNextTurn` set `State::stadium_lock_turn` / `evolve_lock_turn` / `supporter_lock_turn`
   (checked in `turn::can_play_trainer`, the Evolve
@@ -404,7 +405,7 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   attack frame (`attack_damage::frame_coins`, `FlipBranch`); `Yes` puts back the frame's `CoinStart` (pc, stopped,
   bonus, times, mode_end) and flips again, once per turn (`TurnFlags::coins_reflipped`, not observed).
 - **Devolving.** `Op::DevolveToHand` and `Op::DevolveChosenToHand` (Espeon, Archeops) move the top card of
-  the stack to its owner's hand through `evolve::top_to_hand`; the Pokémon keeps damage, Energy and Tool
+  the stack to its owner's hand through `evolve::top_to_hand`; the Pokémon keeps damage, Energy and Tools
   (what ends: "What ends on an evolve or devolve" below).
   `Passive::EvolveEarlyWithInPlay` (Shelmet) is an arm of `passive::evolves_early`, read by `evolve_window`.
   `Op::EvolveThisSkipFromDeck` and `EvolveFromDeck` end in `turn::evolve`.
@@ -575,7 +576,7 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   can reach the next Active. "Retreat Cost of exactly 4" is the current one (`passive::retreat_cost`); "in the
   Active Spot" is checked where the Pokémon is at the Knock Out. The ruling is where it was when the damage was
   done; the two differ only if an effect moves a damaged Active before the Knock Out resolves, which no current card
-  does. Known gap: Quaquaval ex's Exciting Dance (not implemented) would need the slot at damage time. On one Pokémon, the Tool's move resolves first, then its Abilities',
+  does. Known gap: Quaquaval ex's Exciting Dance (not implemented) would need the slot at damage time. On one Pokémon, the Tools' moves resolve first (in the order attached), then its Abilities',
   then Diver's Catch with what is left; Diver's Catch asks once per Knocked Out Water Pokémon, however many
   Huntail are in play.
 - Cursed Blast is a Knock Out by an effect, not by attack damage: normal Prize cards, no Briar, Unown or "was hit
@@ -611,7 +612,7 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
 - Spiteful Swirl puts its counters after the attack, once per Spiritomb with a working Ability, only when the
   owner's Active is Darkness. Spiritual End needs 13 or more "Hide 'n' Sneak" Pokémon in the owner's discard pile
   and is an effect, not damage (an effect shield blocks it).
-- Strange Timepiece keeps damage, Energy and Tool, clears conditions and markers, and can't evolve that Pokémon
+- Strange Timepiece keeps damage, Energy and Tools, clears conditions and markers, and can't evolve that Pokémon
   again this turn; if damage is at least the new max HP it is Knocked Out.
 - Acerola's Mischief needs the opponent to have 2 or fewer Prize cards; the chosen Pokémon is unaffected by
   the opponent's `ex` attacks (damage and effects) for the opponent's next turn, also after moving to the Bench.
@@ -631,13 +632,16 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   between coins (`DamageFlipEach`, `DamageToFlips`) never ask.
 - Face-up Prize cards (Team Rocket's Bother-Bot, Crescent Purge) [C]: face-down Prize cards look alike, so "turn 1 of
   … face-down Prize cards face up" turns a random one, with no decision. A face-up card is taken first, with no
-  decision (in the game the player taking it chooses; it is almost always the one they want). Redeemable Ticket puts
-  every Prize card, face-up ones too, into the deck, and the new ones are face down. Bother-Bot needs a face-down Prize
-  card of the opponent; with an empty opponent's hand it only turns one up; the hand card switched in stays face up;
-  Trainer shields (Cetitan ex, Fraxure) protect Pokémon in play, not Prize cards or the hand, so they don't stop it.
+  decision, and of several the oldest turned up first (in the game the player taking it chooses; it is almost
+  always the one they want). Redeemable Ticket puts every Prize card, face-up ones too, into the deck, and the new
+  ones are face down. Bother-Bot needs a face-down Prize card of the opponent; with an empty opponent's hand it only
+  turns one up; the hand card switched in stays face up; Trainer shields (Cetitan ex, Fraxure) protect Pokémon in
+  play, not Prize cards or the hand, so they don't stop it.
 - Rotom ex's Multi Adapter [C]: both Tools work and add up, two copies of one Tool too, but two copies of a
   Technical Machine give its attack once. "For each Pokémon Tool attached" (Gadget Show) counts every Tool; Tool
-  Scrapper and Minccino may take both Tools of one Pokémon. When the Ability goes away, the owner chooses the Tool
-  to discard; a lower HP (Hero's Cape) then Knocks Out at once. Two `EndOfTurnActive` Tools on one Pokémon run once.
+  Scrapper and Minccino may take both Tools of one Pokémon; Ruffian asks which Tool before the Special Energy.
+  Every damage-reducing Berry is used while the damage is still above 0, but only the first Survival Brace. When
+  the Ability goes away, the owner chooses the Tool to discard; a lower HP (Hero's Cape) then Knocks Out at once.
+  When Rotom ex itself is Knocked Out, that discard comes after its owner promotes a new Active Pokémon [C].
 - For a rules doubt, check the rules compendium at https://compendium.pokegym.net/ first, then ask the
   maintainers; never guess.

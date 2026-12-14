@@ -113,6 +113,26 @@ fn bother_bot_with_an_empty_opponent_hand_only_turns_up_a_prize() {
 }
 
 #[test]
+fn bother_bot_with_a_prize_already_face_up_switches_the_new_one() {
+    // Fezandipiti is already face up; Bother-Bot turns up another and switches it with the hand card.
+    let h = dragapult();
+    let mut s = bother_bot_state(vec![h]);
+    s.players[1].prizes_up = 1;
+    let mut game = Game::from_state(s, 1);
+    play_trainer(&mut game, bother_bot());
+    let up = game.state.players[1].face_up_prizes().to_vec();
+    assert_eq!(up.len(), 2);
+    let p = up[0];
+    assert!([froakie(), latias()].contains(&p));
+    assert_eq!(up[1], fezandipiti());
+    game.step(&Action::Yes).unwrap();
+    let opp = &game.state.players[1];
+    assert_eq!(opp.face_up_prizes(), [h, fezandipiti()]);
+    assert_eq!(opp.prizes_up, 2);
+    assert_eq!(opp.hand, vec![p]);
+}
+
+#[test]
 fn bother_bot_needs_a_face_down_opponent_prize() {
     let mut s = bother_bot_state(vec![dragapult()]);
     s.players[1].prizes_up = 3;
@@ -158,6 +178,20 @@ fn crescent_purge_turns_up_a_prize_for_eighty_more() {
     assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 80)]);
     assert_eq!(game.state.players[0].prizes_up, 0);
     assert!(logged(&game, EventKind::Reveal).is_empty());
+}
+
+#[test]
+fn crescent_purge_with_a_prize_already_face_up_turns_up_another() {
+    let mut game = Game::from_state(crescent_purge_state(1), 1);
+    game.step(&Action::Attack(1)).unwrap();
+    game.step(&Action::Yes).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 160)]);
+    let me = &game.state.players[0];
+    assert_eq!(me.prizes_up, 2);
+    let up = me.face_up_prizes();
+    assert!([froakie(), latias()].contains(&up[0]));
+    assert_eq!(up[1], fezandipiti());
+    assert_eq!(logged(&game, EventKind::Reveal), vec![(0, Some(up[0]), 0)]);
 }
 
 #[test]

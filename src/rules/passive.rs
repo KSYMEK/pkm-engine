@@ -329,7 +329,7 @@ pub(crate) fn tools_work(state: &State) -> bool {
 
 /// The passives of the Tools on `mon`, in the order attached (entry `i` is `mon.tools[i]`'s):
 /// `None` for a Tool whose text is not one, for no Tool, and for every Tool when Tools don't
-/// work. Every Tool hook reads both, so two Tools add up (two Hero's Capes: +200 HP).
+/// work. Every Tool hook reads both, so two Tools add up (two Air Balloons: a Retreat Cost 4 less).
 pub(crate) fn tool_passives(state: &State, mon: &InPlay) -> [Option<Passive>; 2] {
     let passive = |i: usize| match rule_effect(*mon.tools.get(i)?)?.trigger {
         Trigger::Passive(p) if tools_work(state) => Some(p),
@@ -342,7 +342,7 @@ pub(crate) fn tool_passives(state: &State, mon: &InPlay) -> [Option<Passive>; 2]
 /// contains the text of a working `TwoToolsNamed` Ability of a Pokémon of `player` in play (Rotom
 /// ex's Multi Adapter, on itself too), else 1. The one place that knows the limit: `AttachTool`,
 /// `Op::HeldToolToThis` and `effect::discard_extra_tools` ask it.
-pub(crate) fn tool_limit(state: &State, player: usize, slot: Slot) -> usize {
+pub fn tool_limit(state: &State, player: usize, slot: Slot) -> usize {
     let pl = &state.players[player];
     let Some(mon) = pl.slot(slot) else {
         return 1;

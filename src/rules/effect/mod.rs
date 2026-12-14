@@ -255,9 +255,9 @@ pub(crate) fn over_tool_limit(state: &State, player: usize) -> Option<Slot> {
 /// "If this Ability goes away, discard Pokémon Tools ... until only 1 remains" (Rotom ex's Multi
 /// Adapter left play or lost its Ability): opens a frame of Multi Adapter (`DiscardToolsToLimit`)
 /// for each player with a Pokémon over its Tool limit, where its owner picks the Tools to discard;
-/// the current player answers first. Asked by `rules::advance` once no frame or decision is open,
-/// like a Bench over its limit; a lower HP (Hero's Cape) Knocks Out when the frame ends. True if a
-/// frame opened.
+/// the current player answers first. Asked by `rules::advance_steps` once no frame or decision is
+/// open, like a Bench over its limit; a lower HP (Hero's Cape) Knocks Out when the frame ends. True
+/// if a frame opened.
 pub(crate) fn discard_extra_tools(state: &mut State) -> bool {
     if state.is_over() {
         return false;
@@ -1509,19 +1509,21 @@ fn requires(source: &Source) -> u8 {
         .count() as u8
 }
 
-/// Pushes a new frame for `source` and runs it, past the `Require`s `can_start` checked.
-/// Powerglass: at the end of the current player's turn, the first working Tool of their Active
-/// with an `EndOfTurnActive` program that can start runs. True if one started.
+/// Powerglass: at the end of the current player's turn, each working Tool of their Active with an
+/// `EndOfTurnActive` program that can start runs, one frame at a time in the order attached
+/// (`TurnFlags::end_of_turn_tools` counts the Tools already asked). True if one started.
 pub(crate) fn end_of_turn_tool(state: &mut State, rng: &mut ChaCha8Rng) -> bool {
-    // ponytail: two EndOfTurnActive Tools on one Pokémon run once; a per-Tool flag if it matters
     let owner = state.current;
-    let Some(active) = state.players[owner].active.as_ref() else {
-        return false;
-    };
     if !passive::tools_work(state) {
         return false;
     }
-    for &tool in &active.tools {
+    loop {
+        let i = state.flags.end_of_turn_tools as usize;
+        let active = state.players[owner].active.as_ref();
+        let Some(tool) = active.and_then(|m| m.tools.get(i).copied()) else {
+            return false;
+        };
+        state.flags.end_of_turn_tools += 1;
         let Some(e) = rule_effect(tool).filter(|e| e.trigger == Trigger::EndOfTurnActive) else {
             continue;
         };
@@ -1531,9 +1533,9 @@ pub(crate) fn end_of_turn_tool(state: &mut State, rng: &mut ChaCha8Rng) -> bool 
             return true;
         }
     }
-    false
 }
 
+/// Pushes a new frame for `source` and runs it, past the `Require`s `can_start` checked.
 pub(crate) fn start(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, source: Source) {
     push_frame(state, owner, source);
     frame(state).pc = requires(&source);

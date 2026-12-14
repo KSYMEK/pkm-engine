@@ -2055,3 +2055,120 @@ fn two_copies_of_a_technical_machine_give_one_attack() {
         vec![(0, Some(fluorite()), 0), (0, Some(fluorite()), 0)]
     );
 }
+
+#[test]
+fn two_powerglass_on_an_active_rotom_each_attach_an_energy() {
+    // My Active Rotom ex with two Powerglass ends its turn with 2 Basic Energy in the discard pile.
+    let fire = energy(Fire);
+    let rotom = holding_two(InPlay::new(rotom_ex(), 0), powerglass(), powerglass());
+    let mut s = board(rotom, InPlay::new(charmander(), 0));
+    s.players[0].discard = vec![fire, water()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::EndTurn).unwrap();
+    game.step(&Action::ChooseCard(water())).unwrap();
+    // The second Powerglass asks after the first is done.
+    assert_eq!(
+        game.legal_actions(),
+        vec![Action::ChooseCard(fire), Action::Done]
+    );
+    game.step(&Action::ChooseCard(fire)).unwrap();
+    let active = game.state.players[0].active.as_ref().unwrap();
+    assert_eq!(active.energy, vec![water(), fire]);
+    assert_eq!(game.state.turn, 4);
+}
+
+#[test]
+fn zapping_short_discards_both_tools_of_a_rotom() {
+    // Their Active Rotom has Hero's Cape and Air Balloon; their Rotom ex is on the Bench.
+    let joltik = with_energy(print("JTG", "49"), &[Lightning, Lightning]);
+    let rotom = holding_two(InPlay::new(gadget_rotom(), 0), cape(), balloon());
+    let mut s = board(joltik, rotom);
+    s.players[1].bench.push(InPlay::new(rotom_ex(), 0));
+    let game = attack_with(s, 0);
+    assert_eq!(
+        discards(&game),
+        vec![(1, Some(cape()), 0), (1, Some(balloon()), 0)]
+    );
+    let active = game.state.players[1].active.as_ref().unwrap();
+    assert!(active.tools.is_empty());
+    assert!(matches!(active.rotation, Some(Rotation::Paralyzed { .. })));
+}
+
+/// Player 0 holds `trainer` and a Fire Energy; their Active Rotom has Air Balloon, Lucky Helmet
+/// and Jet Energy, and their Rotom ex is on the Bench.
+fn two_tools_target(trainer: CardId) -> Game {
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![trainer, energy(Fire)];
+    let mut rotom = holding_two(InPlay::new(gadget_rotom(), 0), balloon(), helmet());
+    rotom.energy = vec![energy(Fire), print("SSP", "252")];
+    s.players[1].active = Some(rotom);
+    s.players[1].bench = vec![InPlay::new(rotom_ex(), 0)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(trainer)).unwrap();
+    game
+}
+
+#[test]
+fn blowtorch_offers_both_tools_of_a_rotom() {
+    let mut game = two_tools_target(print("PFL", "86"));
+    game.step(&Action::ChooseCard(energy(Fire))).unwrap();
+    game.step(&theirs(Slot::Active)).unwrap();
+    let jet = print("SSP", "252");
+    assert_eq!(
+        options(&game),
+        (sorted(vec![balloon(), helmet(), jet]), false)
+    );
+    game.step(&Action::ChooseCard(helmet())).unwrap();
+    assert!(in_main(&game));
+    let active = game.state.players[1].active.as_ref().unwrap();
+    assert_eq!(active.tools, vec![balloon()]);
+    assert_eq!(game.state.players[1].discard, vec![helmet()]);
+}
+
+#[test]
+fn ruffian_asks_which_tool_then_the_special_energy() {
+    let jet = print("SSP", "252");
+    let mut game = two_tools_target(print("JTG", "157"));
+    assert_eq!(game.legal_actions(), vec![theirs(Slot::Active)]);
+    game.step(&theirs(Slot::Active)).unwrap();
+    assert_eq!(options(&game), (sorted(vec![balloon(), helmet()]), false));
+    assert_eq!(
+        effect_prompt(&game.state).map(|p| p.kind),
+        Some(PromptKind::DiscardEnergy)
+    );
+    game.step(&Action::ChooseCard(helmet())).unwrap();
+    assert_eq!(game.legal_actions(), vec![Action::ChooseCard(jet)]);
+    game.step(&Action::ChooseCard(jet)).unwrap();
+    assert!(in_main(&game));
+    let active = game.state.players[1].active.as_ref().unwrap();
+    assert_eq!(
+        (active.tools.clone(), active.energy.clone()),
+        (vec![balloon()], vec![energy(Fire)])
+    );
+    assert_eq!(game.state.players[1].discard, vec![helmet(), jet]);
+}
+
+#[test]
+fn a_berry_in_the_second_tool_slot_works() {
+    // Dragapult ex's Jet Headbutt (70) against their Rotom; their Rotom ex is on the Bench.
+    let haban = print("PRE", "111");
+    let hit = |first: CardId| {
+        let rotom = holding_two(InPlay::new(gadget_rotom(), 0), first, haban);
+        let mut s = board(with_energy(dragapult(), &[Water]), rotom);
+        s.players[1].bench.push(InPlay::new(rotom_ex(), 0));
+        attack_with(s, 0)
+    };
+    // Air Balloon, then Haban Berry (Dragon): 60 less, and only the Berry goes.
+    let game = hit(balloon());
+    assert_eq!(hits(&game, 1), vec![(Some(gadget_rotom()), 10)]);
+    assert_eq!(discards(&game), vec![(1, Some(haban), 0)]);
+    let active = game.state.players[1].active.as_ref().unwrap();
+    assert_eq!(active.tools, vec![balloon()]);
+    // Two Haban Berries: the second is used too while there is damage left, so no damage.
+    let game = hit(haban);
+    assert!(hits(&game, 1).is_empty());
+    assert_eq!(
+        discards(&game),
+        vec![(1, Some(haban), 0), (1, Some(haban), 0)]
+    );
+}
