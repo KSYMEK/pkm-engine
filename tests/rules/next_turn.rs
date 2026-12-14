@@ -1164,6 +1164,24 @@ fn cursed_roots_stops_energy_attached_from_their_hand_to_the_defending_pokemon()
 }
 
 #[test]
+fn cursed_roots_hides_an_ability_with_no_open_target() {
+    // Emboar WHT 13 (Inferno Fandango, as often as you like) is alone in play and carries the
+    // marker: its only target is stopped, so the Ability is not offered (no endless no-op).
+    let mut emboar = mon(print("WHT", "13"));
+    emboar.markers.push(Marker {
+        kind: MarkerKind::NoEnergyFromHand,
+        turn: 3,
+    });
+    let mut s = setup(emboar, mon(dragapult()));
+    s.players[0].hand = vec![energy(Fire)];
+    let game = Game::from_state(s.clone(), 1);
+    assert!(!can_use(&game, Slot::Active));
+    // With a Benched Pokémon it may attach there.
+    s.players[0].bench = vec![mon(charmander())];
+    assert!(can_use(&Game::from_state(s, 1), Slot::Active));
+}
+
+#[test]
 fn daydream_ends_their_turn_when_they_attach_energy_from_hand_to_the_defending_pokemon() {
     // Hypno SFA 17 Daydream ([P][C], 80).
     let (water, fire) = (energy(Water), energy(Fire));

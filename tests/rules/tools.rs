@@ -1316,6 +1316,14 @@ fn technical_machine_fluorite_gives_its_attack_and_discards_at_end_of_turn() {
     assert!(game.state.players[0].discard.contains(&fluorite()));
     assert_eq!(discards(&game), vec![(0, Some(fluorite()), 0)]);
 
+    // On a Benched Pokémon it is discarded too.
+    let mut s = setup(InPlay::new(charmander(), 0), InPlay::new(froakie(), 0));
+    s.players[0].bench = vec![holding(InPlay::new(froakie(), 0), fluorite())];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::EndTurn).unwrap();
+    assert_eq!(game.state.players[0].bench[0].tool, None);
+    assert!(game.state.players[0].discard.contains(&fluorite()));
+
     // On the opponent's Pokémon it stays through my turn.
     let mut s = setup(
         InPlay::new(charmander(), 0),
