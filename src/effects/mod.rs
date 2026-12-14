@@ -1074,6 +1074,25 @@ pub enum Op {
         max: u8,
         filter: Filter,
     },
+    /// No choice: each Pokémon of `target` (`OppAny`) that its effects reach
+    /// (`reachable_counters`: a shield, Battle Cage on the Bench) gets `factor` times its damage
+    /// counters, one Counters event each. Not damage (N's Vanilluxe's Snow Coating).
+    MultiplyCountersEach {
+        factor: u8,
+        target: Target,
+    },
+    /// Choice (`PromptKind::MoveEnergy`): 1 Pokémon of `to` (`MyBench`), then up to `n` Energy
+    /// cards of this Pokémon move to it, one at a time, no `Done` (all of them when it has `n`
+    /// or fewer). Nothing is asked when this Pokémon has no Energy (Yanmega ex's Jet Cyclone).
+    MoveEnergyToOne {
+        n: u8,
+        to: Target,
+    },
+    /// No choice: during the opponent's next turn, each Trainer card they try to play from their
+    /// hand (an Item, a Supporter, a Stadium, a Tool, a fossil) first costs a coin; tails, it is
+    /// discarded instead of used (`State::trainer_coin_turn`, `turn::trainer_coin_stops`; not
+    /// observed) (Seismitoad's Quaking Fist).
+    TrainerCoinNextTurn,
 }
 
 /// What an effect decision asks for (`decision[2]` = kind + 1, see docs/interface.md). The order
@@ -1239,6 +1258,7 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         Op::HandToDeckBottomOne => PromptKind::HandToDeckTop,
         Op::DiscardToolAndSpecialChosen => PromptKind::DiscardEnergy,
         Op::SwitchMoveEnergy(_) => PromptKind::SwitchMine,
+        Op::MoveEnergyToOne { .. } => PromptKind::MoveEnergy,
         Op::Require(_)
         | Op::FirstTurnSupporter
         | Op::ShuffleDeck
@@ -1337,6 +1357,8 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         | Op::CountersOnAbilities(_)
         | Op::FlipAllOrStop(_)
         | Op::TeamTakesLessNextTurn(..)
+        | Op::MultiplyCountersEach { .. }
+        | Op::TrainerCoinNextTurn
         | Op::DiscardTopTimes(..) => return None,
     };
     Some(kind)

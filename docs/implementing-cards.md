@@ -260,6 +260,9 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   `passive::attack_cost` and `passive::retreat_cost` (a card that prints it clears
   `Absent::retreat_sources`); `Op::NoCostWhenAffected` empties an attack's cost in `passive::attack_cost`.
   `Count::OppPrizesTakenLastTurn` reads `State::prizes_taken_last`, set in `turn::close_turn`.
+- **A coin on every Trainer.** `Op::TrainerCoinNextTurn` (Seismitoad) sets `State::trainer_coin_turn`; `turn::apply` asks
+  `trainer_coin_stops` before a `PlayTrainer`, `AttachTool` or fossil `PlayBasic`: tails discards the card (both halves of a
+  Legendary Stadium), still uses the turn's Supporter / Stadium, and nothing else happens. Not observed.
 - **Torment.** `Op::LockOppAttack` asks the attacker (kind 25, answered with `Attack(i)`, public); the marker
   `CantUseAttack` ends when that Pokémon leaves the Active Spot or evolves. A shield (Mist Energy) skips the question.
 - **An attack's own "can't be used".** `Op::CantUseIf(conds)` runs as nothing; `attack::blocker` (and a copy's

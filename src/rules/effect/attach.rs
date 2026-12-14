@@ -238,6 +238,17 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
                 }
             }
         }
+        // A Pokémon of `to` (only when this one has Energy), then this Pokémon's cards one at a
+        // time, no `Done`; with fewer than `n` Energy the cards run out first.
+        Op::MoveEnergyToOne { n, to } if f.count < n => {
+            let cards = energy_of(state, f.owner, this_slot(f), Filter::Energy);
+            match f.target {
+                None if cards.is_empty() => Vec::new(),
+                None => slot_actions(target_slots(state, f.owner, to, |_| true)),
+                Some(_) => choose(cards, false),
+            }
+        }
+        Op::MoveEnergyToOne { .. } => Vec::new(),
         // The Pokémon the last `HealChosen` healed: one of its Energy cards.
         Op::DiscardEnergyFromHealed if f.count == 0 => match f.attached {
             Some((p, s)) => choose(energy_of(state, p, s, Filter::Energy), false),
@@ -637,6 +648,20 @@ pub(super) fn apply(
             f.target = None;
             f.count += 1;
         }
+        (Op::MoveEnergyToOne { .. }, Action::ChooseSlot { slot, .. }) => {
+            frame(state).target = Some((owner, *slot));
+        }
+        (Op::MoveEnergyToOne { .. }, Action::ChooseCard(e)) => {
+            let (_, to) = frame(state).target.expect("a Pokémon was chosen");
+            let from = this_slot(frame(state));
+            let mon = state.players[owner].slot_mut(from).expect("in play");
+            let pos = mon.energy.iter().position(|x| x == e);
+            mon.energy.remove(pos.expect("energy is attached"));
+            let dest = state.players[owner].slot_mut(to).expect("in play");
+            dest.energy.push(*e);
+            push_event(state, public_event(EventKind::Attach, owner, Some(*e), 0));
+            frame(state).count += 1;
+        }
         (Op::HeldAttachAny { .. }, Action::ChooseCard(c)) => frame(state).discarded = Some(*c),
         (Op::HeldAttachAny { .. }, Action::ChooseSlot { side, slot }) => {
             let f = frame(state);
@@ -764,6 +789,8 @@ pub(super) fn prompt(f: &EffectFrame, op: Op) -> (u8, u8) {
         Op::AttachAny { max, .. } => (2 * f.count + f.discarded.is_some() as u8, 2 * max),
         Op::MoveEnergyAnyToThis(_) | Op::MoveEnergyToActive(_) => (chosen(f.target), 2),
         Op::OppEnergyToHand(n) => (f.count, n),
+        // A Pokémon, then up to `n` cards.
+        Op::MoveEnergyToOne { n, .. } => (chosen(f.target) + f.count, 1 + n),
         _ => (0, 1),
     }
 }

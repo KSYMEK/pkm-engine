@@ -6,7 +6,7 @@ use pkm_engine::effects::{MarkerKind, PromptKind};
 use pkm_engine::game::Game;
 use pkm_engine::observe::effect_prompt;
 use pkm_engine::state::{Decision, EventKind, InPlay, Marker, Rotation, Slot, State};
-use pkm_engine::testing::{energy, logged, print};
+use pkm_engine::testing::{coin_seed, energy, logged, print};
 
 use crate::common::{
     attack_theirs, cant_attack_marker, charmander, choose_slot, damage_on, froakie, kangaskhan,
@@ -554,4 +554,91 @@ fn a_copied_chaos_crawler_counts_and_is_blocked() {
     assert_eq!(damage_on(&game, 1, Slot::Active), 120);
     let attacks = logged(&game, EventKind::Attack);
     assert_eq!(attacks[2..], [(0, Some(slowking()), 0)]);
+}
+
+#[test]
+fn metronome_copies_opponent_attack() {
+    // Clefable TWM 79 Metronome (index 0, [C, C]): use one of their Active's attacks, no cost.
+    let clefable = print("TWM", "79");
+    let attacker = || with_energy(clefable, &[EnergyType::Water; 2]);
+    let mut game = Game::from_state(setup(attacker(), InPlay::new(dragapult(), 0)), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(
+        effect_prompt(&game.state).unwrap().kind,
+        PromptKind::ChooseAttack
+    );
+    assert_eq!(
+        game.legal_actions(),
+        vec![Action::Attack(0), Action::Attack(1)]
+    );
+    game.step(&Action::Attack(0)).unwrap(); // Jet Headbutt
+    assert_eq!(
+        logged(&game, EventKind::Damage),
+        vec![(1, Some(dragapult()), 70)]
+    );
+    assert_eq!(
+        logged(&game, EventKind::Attack),
+        vec![(0, Some(clefable), 0), (0, Some(dragapult()), 0)]
+    );
+    assert_eq!(game.state.turn, 4);
+
+    // Wooper PR-SV 155: Scoop Water has no program, so only Headbutt is offered.
+    let wooper = print("PR-SV", "155");
+    let mut game = Game::from_state(setup(attacker(), InPlay::new(wooper, 0)), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.legal_actions(), vec![Action::Attack(1)]);
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(
+        logged(&game, EventKind::Damage),
+        vec![(1, Some(wooper), 10)]
+    );
+
+    // Zoroark WHT 62 Foul Play (index 1, [C, C, C]) has the same text.
+    let zoroark = print("WHT", "62");
+    let mut game = Game::from_state(
+        setup(
+            with_energy(zoroark, &[EnergyType::Darkness; 3]),
+            InPlay::new(dragapult(), 0),
+        ),
+        1,
+    );
+    game.step(&Action::Attack(1)).unwrap();
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(
+        logged(&game, EventKind::Damage),
+        vec![(1, Some(dragapult()), 70)]
+    );
+}
+
+#[test]
+fn try_to_imitate_copies_on_heads() {
+    // Ethan's Sudowoodo DRI 93 Try to Imitate (index 1, [C, C]): heads, copy; tails, nothing.
+    let sudowoodo = print("DRI", "93");
+    let s = setup(
+        with_energy(sudowoodo, &[EnergyType::Fighting; 2]),
+        InPlay::new(dragapult(), 0),
+    );
+    let go = |heads: bool| {
+        let seed = coin_seed(&s, &Action::Attack(1), heads);
+        let mut game = Game::from_state(s.clone(), seed);
+        game.step(&Action::Attack(1)).unwrap();
+        game
+    };
+    let mut game = go(true);
+    assert_eq!(
+        effect_prompt(&game.state).unwrap().kind,
+        PromptKind::ChooseAttack
+    );
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(
+        logged(&game, EventKind::Damage),
+        vec![(1, Some(dragapult()), 70)]
+    );
+    assert_eq!(game.state.turn, 4);
+
+    let game = go(false);
+    assert!(effect_prompt(&game.state).is_none());
+    assert!(logged(&game, EventKind::Damage).is_empty());
+    assert_eq!(logged(&game, EventKind::Attack).len(), 1);
+    assert_eq!(game.state.turn, 4);
 }

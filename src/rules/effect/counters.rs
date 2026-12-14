@@ -117,6 +117,17 @@ fn counter_slots(state: &State, owner: usize, target: Target) -> Vec<(Side, Slot
     reachable_counters(state, f, target_slots(state, owner, target, |_| true))
 }
 
+/// The damage counters on player `p`'s Pokémon at `slot` become `factor` times as many. Not
+/// damage: no Weakness, Resistance or Tera, only more counters.
+fn multiply_counters(state: &mut State, p: usize, slot: Slot, factor: u8) {
+    let mon = state.players[p].slot_mut(slot).expect("in play");
+    let more = mon.damage * (factor as u16 - 1);
+    mon.damage += more;
+    if more > 0 {
+        log_counters(state, p, slot, more as i16);
+    }
+}
+
 /// A counters op that needs no choice.
 pub(super) fn execute(state: &mut State, owner: usize, op: Op) {
     match op {
@@ -130,6 +141,11 @@ pub(super) fn execute(state: &mut State, owner: usize, op: Op) {
                 .collect();
             for (p, s) in slots {
                 put_counters(state, p, s, n as u16);
+            }
+        }
+        Op::MultiplyCountersEach { factor, target } => {
+            for (side, slot) in counter_slots(state, owner, target) {
+                multiply_counters(state, side_player(side, owner), slot, factor);
             }
         }
         Op::CountersOnAbilities(n) => {
@@ -342,14 +358,8 @@ pub(super) fn apply(state: &mut State, owner: usize, op: Op, action: &Action) {
             next_op(state);
         }
         (Op::MultiplyCounters { factor, .. }, Action::ChooseSlot { side, slot }) => {
-            // Not damage: no Weakness, Resistance or Tera, only more counters.
             let p = side_player(*side, owner);
-            let mon = state.players[p].slot_mut(*slot).expect("in play");
-            let more = mon.damage * (factor as u16 - 1);
-            mon.damage += more;
-            if more > 0 {
-                log_counters(state, p, *slot, more as i16);
-            }
+            multiply_counters(state, p, *slot, factor);
             frame(state).chosen.push((p, *slot));
         }
         (Op::CountersOnChosen { n, .. }, Action::ChooseSlot { side, slot }) => {

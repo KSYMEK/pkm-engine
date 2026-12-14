@@ -566,3 +566,125 @@ fn mimikyu_ex_counters_on_two() {
     game.step(&theirs(Slot::Active)).unwrap();
     assert_eq!(counters(&game).len(), 1);
 }
+
+#[test]
+fn snow_coating_doubles_each_opponent() {
+    // N's Vanilluxe ASC 51 Snow Coating (index 0, [C, C]): every Pokémon of theirs has twice
+    // the counters, no choice.
+    let vanilluxe = print("ASC", "51");
+    let board = || {
+        let mut s = duel(
+            vanilluxe,
+            &[Water, Water],
+            vec![damaged(kangaskhan(), 50), mon(froakie())],
+        );
+        s.players[1].active.as_mut().unwrap().damage = 30;
+        s
+    };
+    let game = go(board(), 0);
+    assert!(in_main(&game));
+    assert_eq!(game.state.turn, 4);
+    assert_eq!(damage_on(&game, 1, Slot::Active), 60);
+    assert_eq!(damage_on(&game, 1, Slot::Bench(0)), 100);
+    assert_eq!(damage_on(&game, 1, Slot::Bench(1)), 0);
+    assert_eq!(
+        counters(&game),
+        vec![(1, Some(kangaskhan()), 30), (1, Some(kangaskhan()), 50)]
+    );
+    assert!(logged(&game, EventKind::Damage).is_empty());
+
+    // Five counters become ten.
+    let mut s = board();
+    s.players[1].active.as_mut().unwrap().damage = 50;
+    let game = go(s, 0);
+    assert_eq!(damage_on(&game, 1, Slot::Active), 100);
+
+    // Battle Cage keeps the Bench as it is.
+    let mut s = board();
+    s.stadium = Some((battle_cage(), 1));
+    let game = go(s, 0);
+    assert_eq!(damage_on(&game, 1, Slot::Active), 60);
+    assert_eq!(damage_on(&game, 1, Slot::Bench(0)), 50);
+
+    // An effect shield (Mist Energy) keeps its Pokémon as it is.
+    let mut s = board();
+    s.players[1].active.as_mut().unwrap().energy.push(mist());
+    let game = go(s, 0);
+    assert_eq!(damage_on(&game, 1, Slot::Active), 30);
+    assert_eq!(damage_on(&game, 1, Slot::Bench(0)), 100);
+
+    // Counters past the HP Knock the Pokémon Out after the attack.
+    let mut s = board();
+    s.players[1].bench[1].damage = 40;
+    let game = go(s, 0);
+    assert_eq!(game.state.players[1].bench.len(), 1);
+    assert_eq!(game.state.players[0].prizes.len(), 5);
+}
+
+#[test]
+fn damage_collection_moves_to_active() {
+    // Sableye TEF 107 Damage Collection (index 1, [C, C]): any number of counters from their
+    // Bench to their Active.
+    let sableye = print("TEF", "107");
+    let board = || {
+        duel(
+            sableye,
+            &[Darkness, Darkness],
+            vec![damaged(charmander(), 30), damaged(froakie(), 20)],
+        )
+    };
+    let mut game = go(board(), 1);
+    assert_eq!(
+        effect_prompt(&game.state).unwrap().kind,
+        PromptKind::MoveCounters
+    );
+    assert_eq!(
+        game.legal_actions(),
+        vec![theirs(Slot::Bench(0)), theirs(Slot::Bench(1)), Action::Done]
+    );
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    assert_eq!(game.legal_actions(), vec![theirs(Slot::Active)]);
+    game.step(&theirs(Slot::Active)).unwrap();
+    assert_eq!(
+        game.legal_actions(),
+        (1..=3).map(Action::ChooseNumber).collect::<Vec<_>>()
+    );
+    game.step(&Action::ChooseNumber(3)).unwrap();
+    assert_eq!(damage_on(&game, 1, Slot::Active), 30);
+    assert_eq!(damage_on(&game, 1, Slot::Bench(0)), 0);
+    // Only a damaged Benched Pokémon is a source; the last one ends the choice with its move.
+    assert_eq!(
+        game.legal_actions(),
+        vec![theirs(Slot::Bench(1)), Action::Done]
+    );
+    game.step(&theirs(Slot::Bench(1))).unwrap();
+    game.step(&theirs(Slot::Active)).unwrap();
+    game.step(&Action::ChooseNumber(2)).unwrap();
+    assert_eq!(damage_on(&game, 1, Slot::Active), 50);
+    assert_eq!(damage_on(&game, 1, Slot::Bench(1)), 0);
+    assert!(in_main(&game));
+    assert_eq!(game.state.turn, 4);
+
+    // `Done` right away moves nothing.
+    let mut game = go(board(), 1);
+    game.step(&Action::Done).unwrap();
+    assert_eq!(damage_on(&game, 1, Slot::Active), 0);
+    assert_eq!(damage_on(&game, 1, Slot::Bench(0)), 30);
+    assert_eq!(game.state.turn, 4);
+
+    // Patrat CRI 70 stops moving counters: nothing is asked.
+    let mut s = board();
+    s.players[1].bench.push(mon(print("CRI", "70")));
+    let game = go(s, 1);
+    assert!(effect_prompt(&game.state).is_none());
+    assert_eq!(damage_on(&game, 1, Slot::Bench(0)), 30);
+    assert_eq!(game.state.turn, 4);
+
+    // Nothing damaged on their Bench: nothing is asked.
+    let game = go(
+        duel(sableye, &[Darkness, Darkness], vec![mon(froakie())]),
+        1,
+    );
+    assert!(effect_prompt(&game.state).is_none());
+    assert_eq!(game.state.turn, 4);
+}

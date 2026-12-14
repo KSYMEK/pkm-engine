@@ -484,6 +484,9 @@ pub struct State {
     pub stadium_lock_turn: [u16; 2],
     /// The player cannot play Pokémon from their hand to evolve on this turn number; 0 = none.
     pub evolve_lock_turn: [u16; 2],
+    /// The player flips a coin for each Trainer card they try to play from their hand on this turn
+    /// number (`Op::TrainerCoinNextTurn`, `turn::trainer_coin_stops`); 0 = none. Not observed.
+    pub trainer_coin_turn: [u16; 2],
     /// By owner: (turn number, filter, amount) entries; that player's Pokémon passing the filter
     /// take `amount` less damage from attacks on that turn (`Op::TeamTakesLessNextTurn`, read by
     /// `passive::damage_taken`). Not observed.

@@ -5,6 +5,7 @@ use std::mem::{replace, take};
 
 use rand_chacha::ChaCha8Rng;
 
+use super::checkup::flip_coin;
 use super::effect::{
     ability_trigger, attach_from_hand, can_start, discard_tool, mark_used, offer, program, start,
     trainer_trigger,
@@ -365,6 +366,17 @@ pub(super) fn payment_actions(state: &State) -> Vec<Action> {
 /// Main-phase action (no decision is open).
 pub(super) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
     let cur = state.current;
+    // A Trainer card from the hand: Seismitoad's coin may discard it instead.
+    let trainer = match action {
+        Action::PlayTrainer(c) | Action::AttachTool { card: c, .. } => Some(*c),
+        Action::PlayBasic(c) if passive::fossil_hp(*c).is_some() => Some(*c),
+        _ => None,
+    };
+    if let Some(c) = trainer
+        && trainer_coin_stops(state, rng, c)
+    {
+        return;
+    }
     match action {
         Action::PlayBasic(c) => {
             let from_hand = from_hand_ability(state, *c).filter(|_| !card(*c).is_basic_pokemon());
@@ -538,6 +550,29 @@ pub(crate) fn stadium_to_discard(state: &mut State, c: CardId, owner: usize) {
             public_event(EventKind::Discard, owner, Some(half), 0),
         );
     }
+}
+
+/// Seismitoad's Quaking Fist (`State::trainer_coin_turn`): in the turn it covers, a Trainer card
+/// the current player tries to play from their hand costs a coin. Tails: it goes to the discard
+/// pile instead (a Legendary Stadium with its other half), no effect, but the try still uses up
+/// the turn's Supporter or Stadium. Returns true then.
+fn trainer_coin_stops(state: &mut State, rng: &mut ChaCha8Rng, c: CardId) -> bool {
+    let cur = state.current;
+    if state.trainer_coin_turn[cur] != state.turn || flip_coin(state, rng, cur) {
+        return false;
+    }
+    for half in iter::once(c).chain(other_half(c)) {
+        remove_from_hand(state, cur, half);
+        state.players[cur].discard.push(half);
+        push_event(state, public_event(EventKind::Discard, cur, Some(half), 0));
+    }
+    if card(c).has_subtype("Supporter") {
+        state.flags.supporter = Some(c);
+    }
+    if card(c).has_subtype("Stadium") {
+        state.flags.stadium_played = true;
+    }
+    true
 }
 
 /// Items and Supporters go to the discard at once, a Stadium replaces the one in play.

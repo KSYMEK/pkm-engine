@@ -343,6 +343,8 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
         Op::LockStadiumsNextTurn => state.stadium_lock_turn[1 - owner] = state.turn + 1,
         Op::LockEvolveNextTurn => state.evolve_lock_turn[1 - owner] = state.turn + 1,
         // ponytail: no event, so the observation does not show it (contract v6).
+        Op::TrainerCoinNextTurn => state.trainer_coin_turn[1 - owner] = state.turn + 1,
+        // ponytail: no event, so the observation does not show it (contract v6).
         Op::TeamTakesLessNextTurn(filter, n) => {
             let turn = state.turn;
             let mine = &mut state.team_takes_less[owner];

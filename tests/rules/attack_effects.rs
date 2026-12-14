@@ -1188,3 +1188,254 @@ fn unified_beatdown_counts_bench_not_turn_one_second() {
     let game = Game::from_state(s, 1);
     assert!(game.legal_actions().contains(&Action::Attack(0)));
 }
+
+#[test]
+fn lure_out_benches_basics_from_opponent_top() {
+    // Sableye DLR 60 Lure Out (index 0, [D]): reveal their top 5; Basics go onto their Bench.
+    let (wet, fire) = (water(), energy(EnergyType::Fire));
+    let board = |bench: usize| {
+        let mut s = setup(
+            with_energy(print("DLR", "60"), &[EnergyType::Darkness]),
+            InPlay::new(kangaskhan(), 0),
+        );
+        // The top is the deck's last card: Froakie, Charmander, Froakie and two Energy.
+        let mut deck = vec![wet; 4];
+        deck.extend([froakie(), wet, charmander(), fire, froakie()]);
+        s.players[1].deck = deck;
+        s.players[1].bench = vec![InPlay::new(kangaskhan(), 0); bench];
+        s
+    };
+    let mut game = Game::from_state(board(0), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    // Public: all five are revealed.
+    assert_eq!(logged(&game, EventKind::Reveal).len(), 5);
+    assert_eq!(
+        options(&game),
+        (sorted(vec![froakie(), charmander()]), true)
+    );
+    game.step(&Action::ChooseCard(froakie())).unwrap();
+    game.step(&Action::ChooseCard(charmander())).unwrap();
+    game.step(&Action::Done).unwrap();
+    let opp = &game.state.players[1];
+    let benched: Vec<CardId> = opp.bench.iter().map(|m| m.top_card()).collect();
+    assert_eq!(benched, vec![froakie(), charmander()]);
+    // The other three (a Froakie and two Energy) went back, shuffled: the deck and the hand
+    // (they drew one for the turn) hold 4 + 3 cards.
+    assert_eq!(opp.deck.len() + opp.hand.len(), 4 + 3);
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+    assert_eq!(game.state.turn, 4);
+
+    // A full Bench: nothing is chosen, all five go back.
+    let mut game = Game::from_state(board(5), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert!(effect_prompt(&game.state).is_none());
+    let opp = &game.state.players[1];
+    assert_eq!(opp.bench.len(), 5);
+    assert_eq!(opp.deck.len() + opp.hand.len(), 9);
+    assert_eq!(game.state.turn, 4);
+}
+
+#[test]
+fn angelite_shuffles_two_benched() {
+    // Sylveon ex PRE 41 Angelite (index 1, [W, L, P]): 2 of their Benched Pokémon and all
+    // attached cards go into their deck; it can't be used in the turn after.
+    let sylveon = print("PRE", "41");
+    let board = || {
+        let attacker = with_energy(sylveon, &[Water, Lightning, Psychic]);
+        let mut s = setup(attacker, InPlay::new(kangaskhan(), 0));
+        let mut wet = InPlay::new(charmander(), 0);
+        wet.energy = vec![water()];
+        s.players[1].bench = vec![InPlay::new(froakie(), 0), wet, InPlay::new(kangaskhan(), 0)];
+        s
+    };
+    let mut game = Game::from_state(board(), 1);
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(
+        game.legal_actions(),
+        (0..3).map(|i| theirs(Slot::Bench(i))).collect::<Vec<_>>()
+    );
+    game.step(&theirs(Slot::Bench(1))).unwrap();
+    // The other two are still on the Bench.
+    assert_eq!(
+        game.legal_actions(),
+        vec![theirs(Slot::Bench(0)), theirs(Slot::Bench(1))]
+    );
+    game.step(&theirs(Slot::Bench(1))).unwrap();
+    let opp = &game.state.players[1];
+    assert_eq!(opp.bench.len(), 1);
+    assert_eq!(opp.bench[0].top_card(), froakie());
+    // Charmander, its Energy and Kangaskhan: the deck and the hand (they drew) hold all 13.
+    let held: Vec<CardId> = opp.deck.iter().chain(&opp.hand).copied().collect();
+    assert_eq!(held.len(), 10 + 3);
+    assert!(held.contains(&charmander()) && held.contains(&kangaskhan()));
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 2);
+    assert_eq!(game.state.turn, 4);
+
+    // Their turn, then mine: Angelite is not offered; the turn after, it is.
+    game.step(&Action::EndTurn).unwrap();
+    assert!(!game.legal_actions().contains(&Action::Attack(1)));
+    game.step(&Action::EndTurn).unwrap();
+    game.step(&Action::EndTurn).unwrap();
+    assert_eq!(game.state.turn, 7);
+    assert!(game.legal_actions().contains(&Action::Attack(1)));
+
+    // One Benched Pokémon: just that one. A shielded one (Mist Energy) is not offered at all.
+    let mut s = board();
+    s.players[1].bench.truncate(1);
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(1)).unwrap();
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    assert!(game.state.players[1].bench.is_empty());
+    assert_eq!(game.state.turn, 4);
+    let mut s = board();
+    s.players[1].bench[0].energy = vec![print("TEF", "161")];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(
+        game.legal_actions(),
+        vec![theirs(Slot::Bench(1)), theirs(Slot::Bench(2))]
+    );
+}
+
+#[test]
+fn assassins_return_puts_crobat_in_hand() {
+    // Team Rocket's Crobat ex DRI 122 (index 0, [D, D]): 120, then you may discard everything
+    // attached and put the Pokémon (its whole stack) into your hand.
+    let (zubat, golbat, crobat) = (
+        print("DRI", "120"),
+        print("DRI", "121"),
+        print("DRI", "122"),
+    );
+    let (dark, cape) = (energy(EnergyType::Darkness), print("TEF", "152"));
+    let board = || {
+        let mut attacker = evolved(&[zubat, golbat, crobat], &[dark, dark]);
+        attacker.tool = Some(cape);
+        let mut s = setup(attacker, InPlay::new(kangaskhan(), 0));
+        s.players[0].bench = vec![InPlay::new(froakie(), 0)];
+        s
+    };
+    let mut game = Game::from_state(board(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(damage_on(&game, 1, Slot::Active), 120);
+    assert_eq!(
+        effect_prompt(&game.state).unwrap().kind,
+        PromptKind::UseAbility
+    );
+    assert_eq!(game.legal_actions(), vec![Action::Yes, Action::Done]);
+    game.step(&Action::Yes).unwrap();
+    let me = &game.state.players[0];
+    assert_eq!(sorted(me.hand.clone()), sorted(vec![zubat, golbat, crobat]));
+    assert_eq!(sorted(me.discard.clone()), sorted(vec![dark, dark, cape]));
+    assert!(me.active.is_none());
+    assert_eq!(game.decision_player(), 0);
+    assert_eq!(game.legal_actions(), vec![mine(Slot::Bench(0))]);
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert_eq!(
+        game.state.players[0].active.as_ref().unwrap().top_card(),
+        froakie()
+    );
+    assert_eq!(game.state.turn, 4);
+
+    // Done: it stays, with everything attached.
+    let mut game = Game::from_state(board(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&Action::Done).unwrap();
+    let me = &game.state.players[0];
+    let active = me.active.as_ref().unwrap();
+    assert_eq!((active.energy.len(), active.tool), (2, Some(cape)));
+    assert!(me.hand.is_empty() && me.discard.is_empty());
+    assert_eq!(game.state.turn, 4);
+
+    // No Benched Pokémon to promote: it loses.
+    let mut s = board();
+    s.players[0].bench.clear();
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&Action::Yes).unwrap();
+    assert_eq!(game.result(), Some(GameResult::Win(1)));
+}
+
+#[test]
+fn ground_crasher_hits_bench_and_discards_stadium() {
+    // Ting-Lu TWM 110 Ground Crasher (index 0, [F]): 30, and with a Stadium in play 30 to each
+    // of their Benched Pokémon (no Weakness) and the Stadium is discarded.
+    let tower = print("TWM", "153");
+    let board = |stadium: bool| {
+        let mut s = setup(
+            with_energy(print("TWM", "110"), &[EnergyType::Fighting]),
+            InPlay::new(charmander(), 0),
+        );
+        // Mega Kangaskhan ex is weak to Fighting: on the Bench it takes 30, not 60.
+        s.players[1].bench = vec![InPlay::new(kangaskhan(), 0), InPlay::new(froakie(), 0)];
+        s.stadium = stadium.then_some((tower, 1));
+        s
+    };
+    let mut game = Game::from_state(board(true), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(damage_on(&game, 1, Slot::Active), 30);
+    assert_eq!(damage_on(&game, 1, Slot::Bench(0)), 30);
+    assert_eq!(damage_on(&game, 1, Slot::Bench(1)), 30);
+    assert!(game.state.stadium.is_none());
+    assert_eq!(game.state.players[1].discard, vec![tower]);
+    assert_eq!(game.state.turn, 4);
+
+    let mut game = Game::from_state(board(false), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(damage_on(&game, 1, Slot::Active), 30);
+    assert_eq!(damage_on(&game, 1, Slot::Bench(0)), 0);
+    assert_eq!(damage_on(&game, 1, Slot::Bench(1)), 0);
+    assert_eq!(game.state.turn, 4);
+}
+
+#[test]
+fn jet_cyclone_moves_three_to_one() {
+    // Yanmega ex DRI 3 Jet Cyclone ([G, G, G, C]): 210, then 3 Energy to 1 Benched Pokémon.
+    let (grass, wet) = (energy(EnergyType::Grass), water());
+    let board = |bench: Vec<InPlay>| {
+        let attacker = with_energy(print("DRI", "3"), &[EnergyType::Grass; 3]);
+        let mut attacker = attacker;
+        attacker.energy.push(wet);
+        let mut s = setup(attacker, InPlay::new(kangaskhan(), 0));
+        s.players[0].bench = bench;
+        s
+    };
+    let mut game = Game::from_state(
+        board(vec![
+            InPlay::new(froakie(), 0),
+            InPlay::new(charmander(), 0),
+        ]),
+        1,
+    );
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(damage_on(&game, 1, Slot::Active), 210);
+    assert_eq!(
+        effect_prompt(&game.state).unwrap().kind,
+        PromptKind::MoveEnergy
+    );
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine(Slot::Bench(0)), mine(Slot::Bench(1))]
+    );
+    game.step(&mine(Slot::Bench(1))).unwrap();
+    // Cards, one at a time, no `Done`: 3 of the 4.
+    for card in [grass, grass, wet] {
+        assert_eq!(options(&game), (sorted(vec![grass, wet]), false));
+        game.step(&Action::ChooseCard(card)).unwrap();
+    }
+    let me = &game.state.players[0];
+    assert_eq!(me.active.as_ref().unwrap().energy, vec![grass]);
+    assert_eq!(me.bench[1].energy, vec![grass, grass, wet]);
+    assert!(me.bench[0].energy.is_empty());
+    assert_eq!(logged(&game, EventKind::Attach).len(), 3);
+    assert_eq!(game.state.turn, 4);
+
+    // An empty Bench: nothing is moved.
+    let mut game = Game::from_state(board(Vec::new()), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert!(effect_prompt(&game.state).is_none());
+    assert_eq!(
+        game.state.players[0].active.as_ref().unwrap().energy.len(),
+        4
+    );
+    assert_eq!(game.state.turn, 4);
+}

@@ -416,6 +416,7 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         | Op::MoveEnergy { .. }
         | Op::MoveEnergyAnyToThis(_)
         | Op::MoveEnergyToActive(_)
+        | Op::MoveEnergyToOne { .. }
         | Op::HeldAttachTo(_)
         | Op::DiscardEnergyFrom(..)
         | Op::HeldAttachAny { .. }
@@ -583,6 +584,7 @@ pub fn effect_prompt(state: &State) -> Option<EffectPrompt> {
         | Op::MoveEnergy { .. }
         | Op::MoveEnergyAnyToThis(_)
         | Op::MoveEnergyToActive(_)
+        | Op::MoveEnergyToOne { .. }
         | Op::AttachAny { .. }
         | Op::AttachAnyTimes { .. }
         | Op::AttachToEachFromDeck(..)
@@ -829,6 +831,7 @@ fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
         | Op::HealDealt
         | Op::CountersOnAttackerThenDiscardTool(_)
         | Op::CountersOn { .. }
+        | Op::MultiplyCountersEach { .. }
         | Op::CountersOnAbilities(_) => counters::execute(state, owner, op),
         Op::FlipOrStop
         | Op::FlipOrStopOnHeads
@@ -858,6 +861,7 @@ fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
         | Op::InflictTwo(..)
         | Op::LockItemsNextTurn
         | Op::LockStadiumsNextTurn
+        | Op::TrainerCoinNextTurn
         | Op::LockEvolveNextTurn
         | Op::TeamTakesLessNextTurn(..)
         | Op::NoCostWhenAffected
@@ -1161,6 +1165,7 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             | Op::MoveEnergy { .. }
             | Op::MoveEnergyAnyToThis(_)
             | Op::MoveEnergyToActive(_)
+            | Op::MoveEnergyToOne { .. }
             | Op::HeldAttachAny { .. }
             | Op::MayDiscardEnergyFromMine(_)
             | Op::MayDiscardBenchEnergy { .. }

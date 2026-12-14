@@ -1485,4 +1485,127 @@ pub(super) fn add_all(m: &mut Table) {
             Op::AttackDamage,
         ]),
     );
+    // Clefable: Metronome; Zoroark: Foul Play
+    add(
+        m,
+        "metronome_copies_opponent_attack",
+        "Choose 1 of your opponent's Active Pokémon's attacks and use it as this attack.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::CopyOppActiveAttack(Filter::Pokemon),
+        ]),
+    );
+    // Ethan's Sudowoodo: Try to Imitate
+    add(
+        m,
+        "try_to_imitate_copies_on_heads",
+        "Flip a coin. If heads, choose 1 of your opponent's Active Pokémon's attacks and use it as this attack.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::FlipOrStop,
+            Op::CopyOppActiveAttack(Filter::Pokemon),
+        ]),
+    );
+    // N's Vanilluxe: Snow Coating
+    add(
+        m,
+        "snow_coating_doubles_each_opponent",
+        "Double the number of damage counters on each of your opponent's Pokémon.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::MultiplyCountersEach {
+                factor: 2,
+                target: Target::OppAny,
+            },
+        ]),
+    );
+    // Sableye DLR 60: Lure Out
+    add(
+        m,
+        "lure_out_benches_basics_from_opponent_top",
+        "Reveal the top 5 cards of your opponent's deck. You may choose any number of Basic Pokémon you find there and put those Pokémon onto their Bench. Your opponent shuffles the other cards back into their deck.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::RevealOppTop(5),
+            Op::HeldBasicsToOppBench,
+            Op::HeldIntoOppDeck,
+        ]),
+    );
+    // Sableye TEF 107: Damage Collection
+    add(
+        m,
+        "damage_collection_moves_to_active",
+        "You may move any number of damage counters from your opponent's Benched Pokémon to their Active Pokémon.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::MoveCounters {
+                max: u8::MAX,
+                from: Target::OppBench,
+                to: Target::OppActive,
+                repeat: true,
+            },
+        ]),
+    );
+    // Sylveon ex: Angelite (the hook is `attack::blocker`)
+    add(
+        m,
+        "angelite_shuffles_two_benched",
+        "Choose 2 of your opponent's Benched Pokémon. Shuffle those Pokémon and all attached cards into your opponent's deck. If 1 of your Pokémon used Angelite during your last turn, this attack can't be used.",
+        attack(vec![
+            Op::CantUseIf(&[Cond::UsedAttackLastTurn("Angelite")]),
+            Op::AttackDamage,
+            Op::ShuffleOppBenchedIntoDeck,
+            Op::ShuffleOppBenchedIntoDeck,
+        ]),
+    );
+    // Team Rocket's Crobat ex: Assassin's Return
+    add(
+        m,
+        "assassins_return_puts_crobat_in_hand",
+        "You may put this Pokémon into your hand. (Discard all cards attached to this Pokémon.)",
+        attack(vec![
+            Op::AttackDamage,
+            Op::MayFor { bonus: 0, ops: 2 },
+            Op::DiscardAttached {
+                target: Target::MyActive,
+                filter: Filter::Any,
+            },
+            Op::ReturnThisToHand,
+        ]),
+    );
+    // Ting-Lu: Ground Crasher
+    add(
+        m,
+        "ground_crasher_hits_bench_and_discards_stadium",
+        "If a Stadium is in play, this attack also does 30 damage to each of your opponent's Benched Pokémon, and discard that Stadium. (Don't apply Weakness and Resistance for Benched Pokémon.)",
+        attack(vec![
+            Op::AttackDamage,
+            Op::StopUnless(Cond::StadiumInPlay),
+            Op::DamageEach {
+                amount: 30,
+                target: Target::OppBench,
+            },
+            Op::DiscardStadium,
+        ]),
+    );
+    // Yanmega ex: Jet Cyclone
+    add(
+        m,
+        "jet_cyclone_moves_three_to_one",
+        "Move 3 Energy from this Pokémon to 1 of your Benched Pokémon.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::MoveEnergyToOne {
+                n: 3,
+                to: Target::MyBench,
+            },
+        ]),
+    );
+    // Seismitoad: Quaking Fist (the hook is `turn::trainer_coin_stops`)
+    add(
+        m,
+        "quaking_fist_trainer_coin",
+        "During your opponent's next turn, whenever they try to use a Trainer card from their hand, they flip a coin. If tails, your opponent discards that Trainer card instead of using it.",
+        attack(vec![Op::AttackDamage, Op::TrainerCoinNextTurn]),
+    );
 }

@@ -10,7 +10,7 @@ use pkm_engine::cards::EnergyType::{
 use pkm_engine::effects::MarkerKind;
 use pkm_engine::game::Game;
 use pkm_engine::state::{EventKind, InPlay, Marker, Slot, State};
-use pkm_engine::testing::{coin_seed, energy, logged, print};
+use pkm_engine::testing::{coin_seed, energy, in_main, logged, print};
 
 fn mon(card: CardId) -> InPlay {
     InPlay::new(card, 0)
@@ -504,4 +504,75 @@ fn next_turn_protection_and_locks() {
     assert_eq!(active(&game, 0).energy.len(), 2);
     assert_eq!(kinds(&game, 0), vec![MarkerKind::TakesLess(100)]);
     assert_eq!(markers(&game), vec![(0, Some(donphan), 3)]);
+}
+
+#[test]
+fn quaking_fist_trainer_coin() {
+    // Seismitoad 30C 84 Quaking Fist (index 0, [F]): in their next turn every Trainer they try to
+    // play from their hand starts with a coin; tails, it is discarded instead of used.
+    let seismitoad = print("30C", "84");
+    let (boss, lillie) = (print("MEG", "114"), print("MEG", "119"));
+    let (cape, ball, fossil) = (
+        print("TEF", "152"),
+        print("MEG", "131"),
+        print("SCR", "129"),
+    );
+    let mut s = setup(with_energy(seismitoad, &[Fighting]), mon(charmander()));
+    s.players[0].bench = vec![mon(froakie())];
+    s.players[1].hand = vec![boss, lillie, cape, ball, fossil];
+    let game = attack(s, 0);
+    assert_eq!(hits(&game, 1), vec![(Some(charmander()), 60)]);
+    assert!(can_play(&game, boss) && can_play(&game, lillie));
+    let go = |action: Action, heads: bool| flipped(&game.state, &action, heads);
+
+    // A Supporter, tails: discarded, no effect, and the turn's Supporter is used up.
+    let tails = go(Action::PlayTrainer(lillie), false);
+    assert_eq!(logged(&tails, EventKind::CoinFlip), vec![(1, None, 0)]);
+    assert!(in_main(&tails));
+    // They drew a Water Energy for the turn.
+    let rest = vec![boss, cape, ball, fossil, water()];
+    assert_eq!(tails.state.players[1].hand, rest);
+    assert_eq!(tails.state.players[1].discard, vec![lillie]);
+    assert!(logged(&tails, EventKind::PlayTrainer).is_empty());
+    assert_eq!(
+        logged(&tails, EventKind::Discard),
+        vec![(1, Some(lillie), 0)]
+    );
+    assert!(!can_play(&tails, boss));
+    // Heads: it works (Boss's Orders asks which Benched Pokémon).
+    let mut heads = go(Action::PlayTrainer(boss), true);
+    assert_eq!(logged(&heads, EventKind::CoinFlip), vec![(1, None, 1)]);
+    assert_eq!(heads.legal_actions(), vec![theirs(Slot::Bench(0))]);
+    heads.step(&theirs(Slot::Bench(0))).unwrap();
+    assert_eq!(active(&heads, 0).top_card(), froakie());
+
+    // An Item, tails: discarded, the deck is not searched.
+    let tails = go(Action::PlayTrainer(ball), false);
+    assert_eq!(tails.state.players[1].discard, vec![ball]);
+    assert_eq!(tails.state.players[1].hand.len(), 5);
+    assert!(in_main(&tails));
+    // A Tool, tails: not attached. Heads: attached.
+    let attach = Action::AttachTool {
+        card: cape,
+        target: Slot::Active,
+    };
+    let tails = go(attach.clone(), false);
+    assert_eq!(tails.state.players[1].discard, vec![cape]);
+    assert_eq!(active(&tails, 1).tool, None);
+    assert_eq!(active(&go(attach, true), 1).tool, Some(cape));
+    // A fossil, tails: not benched. Heads: benched.
+    let tails = go(Action::PlayBasic(fossil), false);
+    assert_eq!(tails.state.players[1].discard, vec![fossil]);
+    assert!(tails.state.players[1].bench.is_empty());
+    let heads = go(Action::PlayBasic(fossil), true);
+    assert_eq!(heads.state.players[1].bench.len(), 1);
+
+    // The turn after (mine, then theirs again): no coin.
+    let mut later = Game::from_state(game.state.clone(), 1);
+    later.step(&Action::EndTurn).unwrap();
+    later.step(&Action::EndTurn).unwrap();
+    assert_eq!((later.state.turn, later.state.current), (6, 1));
+    later.step(&Action::PlayTrainer(lillie)).unwrap();
+    assert!(logged(&later, EventKind::CoinFlip).is_empty());
+    assert!(!can_play(&later, boss));
 }
