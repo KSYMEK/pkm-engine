@@ -1662,10 +1662,12 @@ fn inviting_flowers_benches_any_number_of_basic_lillies_pokemon() {
     done(&mut game);
     assert_eq!(game.state.players[0].bench.len(), 2);
     assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
-    // A full Bench: nothing to put there, nothing is asked.
+    // A full Bench: nothing to put there, nothing is asked, and the deck is not searched or
+    // shuffled.
     s.players[0].bench = vec![InPlay::new(charmander(), 0); 5];
     let game = go(s, 0);
     assert_eq!(game.state.players[0].bench.len(), 5);
+    assert!(logged(&game, EventKind::Shuffle).is_empty());
     assert_eq!(game.state.turn, 4);
 }
 

@@ -2751,13 +2751,14 @@ pub(super) fn add_all(m: &mut Table) {
             Op::ShuffleThisIntoDeck,
         ]),
     );
-    // Lillie's Comfey: Inviting Flowers
+    // Lillie's Comfey: Inviting Flowers (a full Bench: no search, no shuffle)
     add(
         m,
         "inviting_flowers_benches_any_number_of_basic_lillies_pokemon",
         "You may search your deck for any number of Basic Lillie's Pokémon and put them onto your Bench. Then, shuffle your deck.",
         attack(vec![
             Op::AttackDamage,
+            Op::StopUnless(Cond::MyBenchSpace),
             search(
                 Zone::Deck,
                 Filter::AllOf(&[Filter::BasicPokemon, Filter::NamePrefix("Lillie's ")]),
