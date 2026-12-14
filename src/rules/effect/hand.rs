@@ -377,6 +377,10 @@ pub(super) fn apply(
                 Dest::OppBench => {
                     put_on_bench(state, opp, InPlay::new(*c, state.turn));
                 }
+                Dest::DeckShuffle => {
+                    state.players[opp].deck.push(*c);
+                    shuffle_deck(state, rng, opp);
+                }
                 _ => unreachable!("FromOppHand discards, goes under the deck or onto the Bench"),
             }
             frame(state).count += 1;

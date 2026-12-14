@@ -540,6 +540,8 @@ pub enum Dest {
     DeckBottom,
     /// On the opponent's Bench, as a new Basic Pokémon (`FromOppHand` only).
     OppBench,
+    /// Into the opponent's deck, which is shuffled (`FromOppHand` only).
+    DeckShuffle,
 }
 
 /// One step of an effect program.
@@ -1498,6 +1500,8 @@ pub enum Op {
     /// Heal `amount` damage from each of the owner's Pokémon that can be healed; the turn ends
     /// only when something was healed (Celebratory Fanfare).
     HealMineThenEndTurn(u16),
+    /// Like `FlipAfter`, with one coin per `count` (Maushold's Family Fun).
+    FlipAfterPer(Count),
 }
 
 /// What an effect decision asks for (`decision[2]` = kind + 1, see docs/interface.md). The order
@@ -1827,7 +1831,8 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         | Op::DiscardTopBothForBonus { .. }
         | Op::TeamAttackLock { .. }
         | Op::FlipBonusByHeads { .. }
-        | Op::FlipAfter(_) => return None,
+        | Op::FlipAfter(_)
+        | Op::FlipAfterPer(_) => return None,
     };
     Some(kind)
 }

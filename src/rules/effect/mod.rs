@@ -1062,6 +1062,7 @@ fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
         | Op::FlipUntilTailsHeads
         | Op::FlipBonusByHeads { .. }
         | Op::FlipAfter(_)
+        | Op::FlipAfterPer(_)
         | Op::DamageEach { .. }
         | Op::DamageEachPer { .. }
         | Op::DamageFlipEach(_)

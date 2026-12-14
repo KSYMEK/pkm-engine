@@ -583,15 +583,16 @@ fn metronome_copies_opponent_attack() {
     );
     assert_eq!(game.state.turn, 4);
 
-    // Sharpedo TEF 43: Chew Off has no program, so only Jet Headbutt is offered.
-    let sharpedo = print("TEF", "43");
-    let mut game = Game::from_state(setup(attacker(), InPlay::new(sharpedo, 0)), 1);
+    // Cresselia SFA 21: Crescent Purge has no program, so only Healing Pirouette is offered.
+    let cresselia = print("SFA", "21");
+    let mut game = Game::from_state(setup(attacker(), InPlay::new(cresselia, 0)), 1);
     game.step(&Action::Attack(0)).unwrap();
-    assert_eq!(game.legal_actions(), vec![Action::Attack(1)]);
-    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(game.legal_actions(), vec![Action::Attack(0)]);
+    game.step(&Action::Attack(0)).unwrap();
+    assert!(logged(&game, EventKind::Damage).is_empty());
     assert_eq!(
-        logged(&game, EventKind::Damage),
-        vec![(1, Some(sharpedo), 100)]
+        logged(&game, EventKind::Attack),
+        vec![(0, Some(clefable), 0), (0, Some(cresselia), 0)]
     );
 
     // Zoroark WHT 62 Foul Play (index 1, [C, C, C]) has the same text.

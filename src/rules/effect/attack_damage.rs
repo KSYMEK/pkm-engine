@@ -412,6 +412,12 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
             let heads = flip_coins(state, rng, owner, coins);
             frame(state).times = Some(heads);
         }
+        Op::FlipAfterPer(c) => {
+            let source = frame(state).source;
+            let coins = total(state, owner, &source, c).min(u8::MAX as u16) as u8;
+            let heads = flip_coins(state, rng, owner, coins);
+            frame(state).times = Some(heads);
+        }
         Op::UseDiscardedSupporter => {
             if let Some(c) = frame(state).discarded
                 && fits(Filter::Supporter, c)

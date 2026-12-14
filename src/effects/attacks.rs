@@ -3499,6 +3499,112 @@ pub(super) fn add_all(m: &mut Table) {
             Op::DiscardEnergyFrom(Target::OppActive, Filter::Energy),
         ]),
     );
+    // Klawf, Centiskorch
+    add(
+        m,
+        "flip_two_coins_discards_their_energy_per_heads",
+        "Flip 2 coins. For each heads, discard an Energy from your opponent's Active Pokémon.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::FlipAfter(2),
+            Op::DiscardEnergyFromTimes(Target::OppActive, Filter::Energy),
+        ]),
+    );
+    // Crawdaunt
+    add(
+        m,
+        "flip_two_coins_mills_a_card_per_heads",
+        "Flip 2 coins. For each heads, discard the top card of your opponent's deck.",
+        attack(vec![Op::AttackDamage, Op::FlipAfter(2), Op::MillOppTimes]),
+    );
+    // Heatmor: one discard per tails, so the guards count the heads down from 2.
+    add(
+        m,
+        "flip_three_coins_discards_own_energy_per_tails",
+        "Flip 3 coins. For each tails, discard an Energy from this Pokémon.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::FlipAfter(3),
+            Op::StopUnless(Cond::HeadsBetween(0, 2)),
+            Op::DiscardEnergyFrom(Target::This, Filter::Energy),
+            Op::StopUnless(Cond::HeadsBetween(0, 1)),
+            Op::DiscardEnergyFrom(Target::This, Filter::Energy),
+            Op::StopUnless(Cond::HeadsBetween(0, 0)),
+            Op::DiscardEnergyFrom(Target::This, Filter::Energy),
+        ]),
+    );
+    // Sharpedo
+    add(
+        m,
+        "flip_three_coins_discards_random_cards_from_their_hand_per_heads",
+        "Flip 3 coins. For each heads, discard a random card from your opponent's hand.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::FlipAfter(3),
+            Op::StopUnless(Cond::HeadsBetween(1, 3)),
+            Op::DiscardRandom(1),
+            Op::StopUnless(Cond::HeadsBetween(2, 3)),
+            Op::DiscardRandom(1),
+            Op::StopUnless(Cond::HeadsBetween(3, 3)),
+            Op::DiscardRandom(1),
+        ]),
+    );
+    // Stoutland: "up to" is the search's own Done.
+    add(
+        m,
+        "flip_three_coins_returns_discarded_cards_per_heads",
+        "Flip 3 coins. Put a number of cards up to the number of heads from your discard pile into your hand.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::FlipAfter(3),
+            Op::StopUnless(Cond::HeadsBetween(1, 3)),
+            search(Zone::Discard, Filter::Any, 1, Dest::Hand),
+            Op::StopUnless(Cond::HeadsBetween(2, 3)),
+            search(Zone::Discard, Filter::Any, 1, Dest::Hand),
+            Op::StopUnless(Cond::HeadsBetween(3, 3)),
+            search(Zone::Discard, Filter::Any, 1, Dest::Hand),
+        ]),
+    );
+    // Watchog
+    add(
+        m,
+        "flip_three_coins_shuffles_chosen_cards_of_their_revealed_hand_into_their_deck",
+        "Flip 3 coins. If any of them are heads, your opponent reveals their hand. For each heads, choose a card you find there and shuffle it into your opponent's deck.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::FlipAfter(3),
+            Op::StopUnless(Cond::HeadsBetween(1, 3)),
+            Op::RevealHand(Who::Opp),
+            pick_into_deck(),
+            Op::StopUnless(Cond::HeadsBetween(2, 3)),
+            pick_into_deck(),
+            Op::StopUnless(Cond::HeadsBetween(3, 3)),
+            pick_into_deck(),
+        ]),
+    );
+    // Maushold
+    add(
+        m,
+        "flip_a_coin_per_maushold_mills_two_cards_per_heads",
+        "Flip a coin for each Maushold you have in play. For each heads, discard the top 2 cards of your opponent's deck.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::FlipAfterPer(Count::InPlayNamed("Maushold")),
+            Op::MillOppTimes,
+            Op::MillOppTimes,
+        ]),
+    );
+    // Houndstone
+    add(
+        m,
+        "flip_until_tails_shuffles_random_cards_of_their_hand_into_their_deck",
+        "Flip a coin until you get tails. For each heads, choose a random card from your opponent's hand. Your opponent reveals those cards and shuffles them into their deck.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::FlipUntilTailsHeads,
+            Op::RandomToDeckTimes,
+        ]),
+    );
     // Team Rocket's Exeggutor: Tri Kinesis
     add(
         m,
@@ -3798,4 +3904,14 @@ pub(super) fn add_all(m: &mut Table) {
             ),
         ]),
     );
+}
+
+/// One card of their revealed hand, shuffled into their deck (Watchog).
+fn pick_into_deck() -> Op {
+    Op::FromOppHand {
+        max: 1,
+        min: 1,
+        filter: Filter::Any,
+        dest: Dest::DeckShuffle,
+    }
 }

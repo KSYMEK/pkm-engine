@@ -947,3 +947,137 @@ fn three_headed_bite_discards_an_energy_per_heads() {
     assert_eq!(theirs_energy(&game), 0);
     assert_eq!(game.state.turn, 4);
 }
+
+/// Answers every open choice of player 0 with its first option; returns how many were asked.
+fn answer_first(game: &mut Game) -> usize {
+    let mut asked = 0;
+    while game.decision_player() == 0 && game.state.turn == 3 {
+        let first = game.legal_actions()[0].clone();
+        game.step(&first).unwrap();
+        asked += 1;
+    }
+    asked
+}
+
+#[test]
+fn flip_two_coins_discards_their_energy_per_heads() {
+    // Klawf JTG 90 Rolling Stomp and Centiskorch MEG 30 Fire Blast share the text. Each heads: I
+    // choose an Energy of their Active.
+    let types = [Water, Fire, Grass];
+    for (card, own) in [(print("JTG", "90"), Fighting), (print("MEG", "30"), Fire)] {
+        let mut s = duel(card, &[own, own]);
+        s.players[1].active = Some(with_energy(kangaskhan(), &types));
+        for h in 0..=2 {
+            let mut game = Game::from_state(s.clone(), seed_with_heads(&s, 0, h));
+            game.step(&Action::Attack(0)).unwrap();
+            assert_eq!(answer_first(&mut game), h as usize, "{h} heads");
+            let left = game.state.players[1].active.as_ref().unwrap().energy.len();
+            assert_eq!(left, 3 - h as usize);
+            assert_eq!(game.state.players[1].discard.len(), h as usize);
+        }
+    }
+    // No Energy to discard: nothing is asked.
+    let mut bare = duel(print("JTG", "90"), &[Fighting, Fighting]);
+    bare.players[1].active = Some(with_energy(kangaskhan(), &[]));
+    let mut game = Game::from_state(bare.clone(), seed_with_heads(&bare, 0, 2));
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.state.turn, 4);
+    assert!(game.state.players[1].discard.is_empty());
+}
+
+#[test]
+fn flip_two_coins_mills_a_card_per_heads() {
+    // Crawdaunt TWM 48 Razor Fin (40): the top card of their deck is discarded per heads.
+    let s = duel(print("TWM", "48"), &[Water, Water]);
+    for h in 0..=2 {
+        let (game, flips) = run(&s, 0, seed_with_heads(&s, 0, h));
+        assert_eq!(flips.len(), 2);
+        assert_eq!(damage_to_kangaskhan(&game), Some(40));
+        assert_eq!(game.state.players[1].discard.len(), h as usize, "{h} heads");
+    }
+    // An empty deck: nothing to discard, no error.
+    let mut empty = s.clone();
+    empty.players[1].deck.clear();
+    let (game, _) = run(&empty, 0, seed_with_heads(&empty, 0, 2));
+    assert!(game.state.players[1].discard.is_empty());
+}
+
+#[test]
+fn flip_three_coins_discards_own_energy_per_tails() {
+    // Heatmor TEF 31 Fire Blast (index 1, 130): each tails, I choose an Energy of this Pokémon.
+    let s = duel(print("TEF", "31"), &[Fire, Fire, Water, Grass]);
+    for h in 0..=3 {
+        let mut game = Game::from_state(s.clone(), seed_with_heads(&s, 1, h));
+        game.step(&Action::Attack(1)).unwrap();
+        let tails = 3 - h as usize;
+        assert_eq!(answer_first(&mut game), tails, "{h} heads");
+        let left = game.state.players[0].active.as_ref().unwrap().energy.len();
+        assert_eq!(left, 4 - tails);
+        assert_eq!(game.state.players[0].discard.len(), tails);
+    }
+    // Only 3 Energy and 3 tails: all are discarded, nothing more is asked.
+    let three = duel(print("TEF", "31"), &[Fire, Fire, Fire]);
+    let mut game = Game::from_state(three.clone(), seed_with_heads(&three, 1, 0));
+    game.step(&Action::Attack(1)).unwrap();
+    answer_first(&mut game);
+    assert!(
+        game.state.players[0]
+            .active
+            .as_ref()
+            .unwrap()
+            .energy
+            .is_empty()
+    );
+    // Three heads: nothing is discarded.
+    let (game, _) = run(&three, 1, seed_with_heads(&three, 1, 3));
+    assert!(game.state.players[0].discard.is_empty());
+}
+
+#[test]
+fn flip_three_coins_returns_discarded_cards_per_heads() {
+    // Stoutland WHT 76 Pick Up (index 0): up to the heads of cards from the discard pile into my
+    // hand (the pick is mine).
+    let s = duel(print("WHT", "76"), &[Water, Water]);
+    let pile = [
+        energy(Water),
+        energy(Fire),
+        energy(Grass),
+        energy(Lightning),
+    ];
+    for h in 0..=3 {
+        let mut with_pile = s.clone();
+        with_pile.players[0].discard = pile.to_vec();
+        let hand = with_pile.players[0].hand.len();
+        let mut game = Game::from_state(with_pile.clone(), seed_with_heads(&with_pile, 0, h));
+        game.step(&Action::Attack(0)).unwrap();
+        assert_eq!(answer_first(&mut game), h as usize, "{h} heads");
+        assert_eq!(game.state.players[0].hand.len(), hand + h as usize);
+        assert_eq!(game.state.players[0].discard.len(), 4 - h as usize);
+    }
+    // An empty discard pile: nothing is asked.
+    let (game, _) = run(&s, 0, seed_with_heads(&s, 0, 3));
+    assert_eq!(game.state.turn, 4);
+    assert!(game.state.players[0].discard.is_empty());
+}
+
+#[test]
+fn flip_a_coin_per_maushold_mills_two_cards_per_heads() {
+    // Maushold 30C 125 Family Fun? (index 0): one coin per Maushold in play, 2 cards per heads.
+    let maushold = print("30C", "125");
+    let alone = duel(maushold, &[Water]);
+    let mut crowd = alone.clone();
+    for _ in 0..2 {
+        crowd.players[0].bench.push(InPlay::new(maushold, 0));
+    }
+    for (s, coins) in [(&alone, 1), (&crowd, 3)] {
+        for h in 0..=coins {
+            let (game, flips) = run(s, 0, seed_with_heads(s, 0, h));
+            assert_eq!(flips.len(), coins as usize);
+            assert_eq!(game.state.players[1].discard.len(), 2 * h as usize, "{h}");
+        }
+    }
+    // A Pokémon that is not a Maushold on the Bench is not counted.
+    let mut other = alone.clone();
+    other.players[0].bench.push(InPlay::new(froakie(), 0));
+    assert_eq!(run(&other, 0, 0).1.len(), 1);
+}
