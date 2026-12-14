@@ -287,9 +287,10 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   effect (`effect::counters_blocked_by`).
   Whether a Pokémon may get Energy from the hand at all is `energy::hand_attach_blocked`
   (`MarkerKind::NoEnergyFromHand`, Glimmora), which `attach_from_hand` itself enforces (the card stays in the
-  hand). The offers (the turn's attachment in `turn.rs`, `AttachFromHand` / `AttachAny` from the hand,
-  `can_start`) go through it and `open_to_hand_energy`, so an Ability whose every target is stopped is not
-  offered; a Trainer is played and does nothing.
+  hand). The offers (the turn's attachment in `turn.rs`, `AttachFromHand` / `AttachAny` from the hand) go
+  through it and `open_to_hand_energy`: a Trainer or an Ability whose every target is stopped is used and does
+  nothing, and an Ability's "If you attached Energy in this way" steps don't run (Teal Dance; `effect::run`).
+  See section 13 for blocked effects and the one engine guard.
 - **Attaching and sweeping.** Whether a card may be attached from the hand: `energy::can_attach`. Energy
   that sits on the wrong Pokémon (Team Rocket's Energy moved by a fan) is discarded by `energy::sweep` at the
   end of every `apply` and `advance`; Ignition goes in `energy::end_of_turn`, before Pokémon Checkup.
@@ -447,20 +448,19 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   of a finished game; `AskOppPrizes` and Wonder Kiss's coin Prize, `knockout::coin_prizes`, use the same
   path).
 - **Moving damage counters.** `Op::MoveCounters` does nothing while an Ability with
-  `Passive::CountersCantMove` (Patrat) is in play: an Ability whose only effect it is is not offered, a Trainer
-  is played and does nothing. The check is `passive::counters_cant_move`, called from the counters executor and
-  from `can_start`.
+  `Passive::CountersCantMove` (Patrat) is in play: a Trainer or an Ability whose only effect it is is used and
+  does nothing (section 13). The check is `passive::counters_cant_move`, called from the counters executor and
+  from `can_start` (the engine guard of section 13).
 - **From play into the hand.** `passive::in_play_to_hand_locked(state, player)` (Milotic's
   `Passive::OppInPlayNoHand`) is the one check of every path that puts a Pokémon in play or its attached
   cards into its owner's hand: Scoop Up, `ReturnThisToHand`, devolving into the hand, Energy to the hand
   (`EnergyToHand`, `EnergyThisTo(Hand)`, `EnergyToHandFrom`, `OppEnergyToHand`, Wally's Compassion), Diver's
-  Catch and Infinite Shadow. `effect::to_locked_hand` (the ops a program starts with or a `MayFor`
-  covers today): an Ability that starts with such an op, or a coin and then one (Dustox), is not offered (like
-  Patrat), a Trainer is played and
-  does nothing (Scoop Up Cyclone, Strange Timepiece, Chill Teaser Toy; ruling 2129). A `MayFor` with no bonus
-  covering one is not asked and skips its ops (Crobat ex keeps its cards); one with a bonus is asked, and `Yes`
-  gives the damage while the cards stay (Ninja Spinner, ruling 2370). Nitro Fire and Boomerang Energy
-  come back from the discard pile, so they are not stopped.
+  Catch and Infinite Shadow. A Trainer or an Ability that would do so is used and does nothing (Scoop Up
+  Cyclone, Strange Timepiece, Chill Teaser Toy, Archeops, Dustox; ruling 2129, section 13).
+  `effect::to_locked_hand` (the ops a `MayFor` covers today): a `MayFor` with no bonus covering one is not asked
+  and skips its ops (Crobat ex keeps its cards); one with a bonus is asked, and `Yes` gives the damage while the
+  cards stay (Ninja Spinner, ruling 2370). Nitro Fire and Boomerang Energy come back from the discard pile, so
+  they are not stopped.
 - **Entering play.** `passive::may_enter_play(card, by)` is the one check of every way a card is put into
   play: setup and the mulligan (`setup::is_basic`), `PlayBasic`, evolving (`turn::evolves_onto`, the Evolve
   action, Rare Candy, Pidove), and effects that put a card onto a Bench or in place of a Pokémon
@@ -575,22 +575,33 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   with an empty Bench does nothing and does not shuffle (`StopUnless(HasTarget(MyBench))` first, like "to 1 of
   your Benched Pokémon").
 - King's Order (Kingdra ex) puts any Water Pokémon, Evolutions too, onto the Bench (the text does not say Basic).
+- Game state or another effect. When the game state prevents an effect (a leading `Require` fails, or there is
+  no target at all), the card can't be played and the Ability is not offered (`effect::can_start`). When
+  another effect blocks it (a shield on the target, Milotic, Patrat, Cursed Roots), the card is played and the
+  Ability is used: it counts as used, its cost is paid, its coins are flipped, and the blocked part does
+  nothing. Trainers: rulings 906 and 284. Abilities: Rampardos ex against Hide 'n' Sneak,
+  https://compendium.pokegym.net/ruling/2393/, and a blocked Ability "is considered to be already used",
+  https://compendium.pokegym.net/ruling/307/.
+  Engine guard, not a rule: an Ability usable as often as you like whose whole effect another effect blocks is
+  not offered, as a use that changes nothing could repeat without end. In the pool that is Emboar, Iono's
+  Bellibolt ex and Oricorio ex when every Pokémon they could attach to is stopped (Cursed Roots, Glimmora), and
+  Team Rocket's Orbeetle under Patrat; a new unlimited Ability another effect can block needs an arm there.
 - "Switch in 1 of your opponent's Benched Pokémon" is an effect on the chosen Benched Pokémon. No shield on the
   Active stops it, whatever the source. A Trainer card played from the hand may choose a Benched Pokémon its
   shield covers, and the effect is then blocked: nothing is switched in (Boss's Orders, Team Rocket's
   Giovanni against Cetitan ex; rulings 2154 and 1074). An attack or an Ability (and a Supporter an attack
-  uses) can't choose one it can't reach. An Ability with no cost whose gust reaches no Benched Pokémon is not
-  offered (Florges, Ledian; a coin first counts as no cost); one with a cost (Meowstic's Beckoning Tail) is
-  used and does nothing. `board::options` and `apply` for the gust ops.
+  uses) can't choose one it can't reach; with no other target it is used and switches nothing (Florges,
+  Ledian, Meowstic). `board::options` and `apply` for the gust ops.
 - "Switch out your opponent's Active Pokémon" (`OppChoosesNewActive`) is an effect on the Active: its shield of
-  the matching kind stops it, and an Ability with no cost is then not offered (Arboliva's Slippery Oil).
-  Damage-only protection stops neither.
+  the matching kind stops it (Arboliva's Slippery Oil is used and switches nothing). Damage-only protection
+  stops neither.
 - A gust or switch-out that moves nothing (no Bench, every Benched target shielded, a Trainer's choice of a
   shielded one, or a shielded Active for a switch-out) ends that effect, for every source: its "If you do" and
   "the new Active Pokémon" steps don't run (Lisia's Appeal, Prime Catcher), and an attack's "the new Active
-  Pokémon" damage is not dealt (Goad 'n' Grab, Syrup Catcher; ruling 2025). The card is still played, and the attack still used. A Supporter an attack uses ends there
-  too, and the attack that used it goes on. The rule lives in `effect::run`, for every gust op and
-  `OppChoosesNewActive`, and in the gust ops' `apply` for a Trainer's shielded choice.
+  Pokémon" damage is not dealt (Goad 'n' Grab, Syrup Catcher; ruling 2025). The card is still played, and the
+  attack still used. A Supporter an attack uses ends there too, and the attack that used it goes on. The rule
+  lives in `effect::run`, for every gust op and `OppChoosesNewActive`, and in the gust ops' `apply` for a
+  Trainer's shielded choice.
 - Psyduck's Damp switches off every Ability whose program Knocks Out its own Pokémon, for both players, as long as
   a Psyduck with a working Damp is in play.
 - Heavy Baton and Photon Cord move Energy before their owner promotes (the Prize cards are already taken), so it
@@ -620,12 +631,11 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   during their turn" (Team Rocket's Dugtrio, each one; Magcargo) also counts a move made by their attack.
 - Nighttime Mine makes every Tera Pokémon's attacks cost 1 Colorless more; Enamorus's Incarnate Solidarity then
   removes all Colorless from its cost.
-- Patrat stops moving damage counters (not placing them); a Trainer that only moves counters is played and does
-  nothing, an Ability that only moves them is not offered.
+- Patrat stops moving damage counters (not placing them); a Trainer or an Ability that only moves counters is
+  used and does nothing (Team Rocket's Orbeetle: the engine guard above).
 - Cursed Roots stops every Energy card attached from the hand to the marked Pokémon, the turn's attachment and an
-  effect's alike. A Trainer that attaches from the hand is played and does nothing when every Pokémon it could
-  attach to is stopped (ruling 906: a card blocked by another effect is played and fizzles). An Ability with no
-  cost is not offered then (Emboar's Inferno Fandango alone in play is not offered again and again).
+  effect's alike. A Trainer or an Ability that attaches from the hand is used and does nothing when every
+  Pokémon it could attach to is stopped (Emboar's Inferno Fandango alone in play: the engine guard above).
 - Sand Stream puts its counters at Pokémon Checkup, after Froslass's Freezing Shroud and before Poison and Burn,
   on each of the opponent's Pokémon that plays as Basic, only while Team Rocket's Tyranitar is Active with a
   working Ability. They are an Ability's counters: Battle Cage stops them on the Bench.

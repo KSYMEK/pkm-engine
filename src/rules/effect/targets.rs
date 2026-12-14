@@ -189,23 +189,11 @@ pub(super) fn slot_actions(slots: Vec<(Side, Slot)>) -> Vec<Action> {
 /// (`effect::use_effect`) is the attack's effect: it was not played from the hand, so only the
 /// attack's shields stop it.
 pub(super) fn blocked(state: &State, f: &EffectFrame, player: usize, slot: Slot) -> bool {
-    source_blocked(state, f.owner, &f.source, f.by_attack, player, slot)
-}
-
-/// `blocked` for an effect of `source` that `owner` starts, before its frame exists (`can_start`).
-pub(super) fn source_blocked(
-    state: &State,
-    owner: usize,
-    source: &Source,
-    by_attack: bool,
-    player: usize,
-    slot: Slot,
-) -> bool {
-    match *source {
-        Source::Attack { .. } => shielded(state, owner, player, slot, false),
-        Source::Ability { .. } => shielded(state, owner, player, slot, true),
-        Source::Trainer(_) if by_attack => shielded(state, owner, player, slot, false),
-        Source::Trainer(c) => trainer_blocked(state, owner, c, player, slot),
+    match f.source {
+        Source::Attack { .. } => shielded(state, f.owner, player, slot, false),
+        Source::Ability { .. } => shielded(state, f.owner, player, slot, true),
+        Source::Trainer(_) if f.by_attack => shielded(state, f.owner, player, slot, false),
+        Source::Trainer(c) => trainer_blocked(state, f.owner, c, player, slot),
         Source::Retaliate(..) => false,
     }
 }

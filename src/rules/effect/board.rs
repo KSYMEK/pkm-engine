@@ -20,7 +20,7 @@ use crate::state::{EventKind, Rotation, Slot, Source, Special, State, private_ev
 
 /// The Benched Pokémon a gust op (`Gust`, `GustBasic`, `GustHpAtMost`) may switch in, before
 /// shields.
-pub(super) fn gust_target(op: Op) -> Target {
+fn gust_target(op: Op) -> Target {
     match op {
         Op::GustBasic => Target::OppBenchBasic,
         Op::GustHpAtMost(hp) => Target::OppBenchHpAtMost(hp),

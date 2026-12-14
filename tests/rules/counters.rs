@@ -255,8 +255,10 @@ fn damage_to_a_damaged_benched_pokemon() {
     assert_eq!(hits(&game, 1).len(), 1);
 }
 
-/// Patrat CRI 70: damage counters can't be moved, whoever owns it. Munkidori's Adrena-Brain
-/// (a move and nothing else) is not offered.
+/// Patrat CRI 70: damage counters can't be moved, whoever owns it. Munkidori's Adrena-Brain (a
+/// move and nothing else) is still used, moves nothing and counts as used
+/// (https://compendium.pokegym.net/ruling/307/). Team Rocket's Orbeetle's Rocket Brain, usable as
+/// often as you like, is not offered: a use that changes nothing could repeat without end.
 #[test]
 fn patrat_stops_counter_moves() {
     let munkidori = print("TWM", "95");
@@ -273,7 +275,22 @@ fn patrat_stops_counter_moves() {
     for player in [0, 1] {
         let mut s = board();
         s.players[player].bench.push(mon(patrat));
-        assert!(!can_use(&Game::from_state(s, 1), Slot::Bench(0)));
+        let mut game = Game::from_state(s, 1);
+        game.step(&use_ability(Slot::Bench(0))).unwrap();
+        assert!(in_main(&game));
+        assert_eq!(game.state.players[0].bench[0].damage, 10);
+        assert_eq!(game.state.players[1].active.as_ref().unwrap().damage, 0);
+        assert!(!can_use(&game, Slot::Bench(0)));
+    }
+
+    let orbeetle = || damaged(print("DRI", "89"), 10);
+    let mut s = setup(orbeetle(), mon(kangaskhan()));
+    s.players[0].bench = vec![mon(charmander())];
+    assert!(can_use(&Game::from_state(s.clone(), 1), Slot::Active));
+    for player in [0, 1] {
+        let mut s = s.clone();
+        s.players[player].bench.push(mon(patrat));
+        assert!(!can_use(&Game::from_state(s, 1), Slot::Active));
     }
 }
 

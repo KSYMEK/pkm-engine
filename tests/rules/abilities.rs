@@ -2178,10 +2178,20 @@ fn florges_gusts_and_confuses_the_new_active_on_heads() {
     assert_eq!(opp.bench[1].top_card(), shuppet());
     assert_eq!(opp.bench[1].rotation, None);
 
-    // Their only Benched Pokémon is out of reach of Abilities (Mega Clefable ex): the Ability
-    // would change nothing, so it is not offered.
+    // Their only Benched Pokémon is out of reach of Abilities (Mega Clefable ex): another effect
+    // blocks the gust, so the Ability is still used (https://compendium.pokegym.net/ruling/2393/);
+    // on heads nothing is switched in, no one is Confused, and it counts as used.
     let s = board(vec![InPlay::new(print("POR", "31"), 0)]);
-    assert!(!can_use(&Game::from_state(s, 1), Slot::Bench(0)));
+    let heads = coin_seed(&s, &use_ability(Slot::Bench(0)), true);
+    let mut game = Game::from_state(s, heads);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(logged(&game, EventKind::CoinFlip).len(), 1);
+    assert!(logged(&game, EventKind::Switch).is_empty());
+    let active = game.state.players[1].active.as_ref().unwrap();
+    assert_eq!(active.top_card(), charmander());
+    assert_eq!(active.rotation, None);
+    assert!(!can_use(&game, Slot::Bench(0)));
 }
 
 #[test]
@@ -2719,17 +2729,44 @@ fn beckoning_tail_is_used_when_its_gust_reaches_no_benched_pokemon() {
     assert!(!can_use(&game, Slot::Bench(0)));
 }
 
-/// An Ability with no cost that would change nothing can't be used: Slippery Oil against an
-/// Active out of reach of Abilities (Mega Clefable ex, Shuppet's Hide 'n' Sneak).
+/// Slippery Oil against an Active out of reach of Abilities (Mega Clefable ex, Shuppet's Hide 'n'
+/// Sneak): another effect blocks it, so it is still used, switches nothing and counts as used
+/// (https://compendium.pokegym.net/ruling/2393/, https://compendium.pokegym.net/ruling/307/).
 #[test]
-fn slippery_oil_is_not_offered_against_an_active_out_of_its_reach() {
+fn slippery_oil_is_used_against_an_active_out_of_its_reach_and_does_nothing() {
     for active in [print("POR", "31"), shuppet()] {
         let mut s = ability_base();
         s.players[0].bench = vec![InPlay::new(arboliva(), 0)];
         s.players[1].active = Some(InPlay::new(active, 0));
         s.players[1].bench = vec![InPlay::new(froakie(), 0)];
-        assert!(!can_use(&Game::from_state(s, 1), Slot::Bench(0)));
+        let mut game = Game::from_state(s, 1);
+        game.step(&use_ability(Slot::Bench(0))).unwrap();
+        assert!(in_main(&game));
+        assert!(logged(&game, EventKind::Switch).is_empty());
+        let opp = &game.state.players[1];
+        assert_eq!(opp.active.as_ref().unwrap().top_card(), active);
+        assert!(!can_use(&game, Slot::Bench(0)));
     }
+}
+
+/// Destructive Headbutting against Shuppet's Hide 'n' Sneak: "You can use the Destructive
+/// Headbutting Ability but Hide 'n' Sneak will prevent Energy from getting discarded"
+/// (https://compendium.pokegym.net/ruling/2393/). The coin is flipped, nothing is discarded on
+/// heads, and the Ability counts as used.
+#[test]
+fn destructive_headbutting_is_used_against_hide_n_sneak_and_discards_nothing() {
+    let mut s = ability_base();
+    s.players[0].active = Some(InPlay::new(print("PBL", "45"), 0));
+    s.players[1].active = Some(in_play(shuppet(), &[water()]));
+    let heads = coin_seed(&s, &use_ability(Slot::Active), true);
+    let mut game = Game::from_state(s, heads);
+    game.step(&use_ability(Slot::Active)).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(logged(&game, EventKind::CoinFlip).len(), 1);
+    let theirs = &game.state.players[1];
+    assert_eq!(theirs.active.as_ref().unwrap().energy, vec![water()]);
+    assert!(theirs.discard.is_empty());
+    assert!(!can_use(&game, Slot::Active));
 }
 
 fn feraligatr() -> CardId {
@@ -3705,13 +3742,19 @@ fn mentally_calm_keeps_the_opponents_pokemon_out_of_their_hand() {
         sorted(vec![froakie(), water(), water()])
     );
 
-    // Archeops's Ancient Wing can't start against my own Milotic's lock on their hand.
+    // Archeops's Ancient Wing next to my own Milotic: another effect blocks it, so it is still
+    // used, devolves nothing and counts as used.
     let mut s = ability_base();
     s.players[0].active = Some(InPlay::new(print("WHT", "51"), 0));
-    s.players[1].active = Some(evolved(&[dreepy, drakloak], &[]));
-    assert!(can_use(&Game::from_state(s.clone(), 1), Slot::Active));
     s.players[0].bench = vec![milotic()];
-    assert!(!can_use(&Game::from_state(s, 1), Slot::Active));
+    s.players[1].active = Some(evolved(&[dreepy, drakloak], &[]));
+    let mut game = Game::from_state(s, 1);
+    game.step(&use_ability(Slot::Active)).unwrap();
+    assert!(in_main(&game));
+    let theirs = &game.state.players[1];
+    assert_eq!(theirs.active.as_ref().unwrap().top_card(), drakloak);
+    assert!(theirs.hand.is_empty());
+    assert!(!can_use(&game, Slot::Active));
 }
 
 #[test]
@@ -3749,14 +3792,20 @@ fn mentally_calm_keeps_energy_and_evolution_cards_out_of_the_hand() {
             .contains(&Action::PlayTrainer(timepiece))
     );
 
-    // Dustox's Boisterous Wind (a coin, then their Energy into their hand) next to my own
-    // Milotic: the coin alone changes nothing, so it is not offered.
+    // Dustox's Boisterous Wind next to my own Milotic: it is used and the coin is flipped, but
+    // nothing moves on heads (https://compendium.pokegym.net/ruling/2393/).
     let mut s = ability_base();
-    s.players[0].bench = vec![InPlay::new(dustox(), 0)];
+    s.players[0].bench = vec![InPlay::new(dustox(), 0), milotic()];
     s.players[1].active.as_mut().unwrap().energy = vec![water()];
-    assert!(can_use(&Game::from_state(s.clone(), 1), Slot::Bench(0)));
-    s.players[0].bench.push(milotic());
-    assert!(!can_use(&Game::from_state(s, 1), Slot::Bench(0)));
+    let heads = coin_seed(&s, &use_ability(Slot::Bench(0)), true);
+    let mut game = Game::from_state(s, heads);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(logged(&game, EventKind::CoinFlip).len(), 1);
+    let theirs = &game.state.players[1];
+    assert_eq!(theirs.active.as_ref().unwrap().energy, vec![water()]);
+    assert!(theirs.hand.is_empty());
+    assert!(!can_use(&game, Slot::Bench(0)));
 
     // Swoobat's Happy Return: no Benched Pokémon to choose; Froakie stays.
     let mut s = setup(

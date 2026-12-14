@@ -768,9 +768,8 @@ fn a_shield_on_the_active_does_not_stop_a_gust() {
     let opp = &game.state.players[1];
     assert_eq!(opp.active.as_ref().unwrap().top_card(), charmander());
     assert_eq!(opp.bench[0].top_card(), clefable());
-    // With only a Benched Mega Clefable ex, the Ability would change nothing: not offered.
-    let game = Game::from_state(florges_board(froakie(), clefable()), 1);
-    assert!(!can_use(&game, Slot::Bench(0)));
+    // With only a Benched Mega Clefable ex it is used and does nothing:
+    // `abilities::florges_gusts_and_confuses_the_new_active_on_heads`.
 }
 
 /// A Trainer card may choose a Benched Pokémon its shield covers, and its effect is then blocked

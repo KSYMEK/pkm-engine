@@ -60,7 +60,7 @@ use conditions::{count, counted, evolved_fits, holds};
 pub(super) use targets::counters_blocked_by;
 use targets::{
     blocked, counters_blocked, energy_owner, heal_slots, move_source, reachable,
-    reachable_counters, slot_actions, source_blocked, target_slots,
+    reachable_counters, slot_actions, target_slots,
 };
 
 /// The card text whose program `source` runs.
@@ -378,42 +378,42 @@ fn hand_targets_closed(state: &State, owner: usize, source: &Source, target: Tar
     }
 }
 
-/// True when every leading `Require` holds. An Ability with no cost that another effect stops
-/// from doing anything can't be used either (it would change nothing, and could be used again and
-/// again); a cost op ends the scan. A Trainer such an effect stops is played and does nothing.
+/// True when every leading `Require` holds: the game state allows the effect. Another effect that
+/// blocks it (a shield, Milotic, Patrat, Cursed Roots) does not stop a card or an Ability from
+/// being used: the blocked part does nothing, and the Ability counts as used.
+/// Engine guard, not a rule: an Ability usable as often as you like whose whole effect another
+/// effect blocks is not offered, as a use that changes nothing could repeat without end.
+// ponytail: the guard knows the two blocks an unlimited Ability in the pool meets (every hand
+// target closed, Patrat); a new unlimited Ability another effect can block needs an arm here.
 pub(crate) fn can_start(state: &State, owner: usize, source: &Source, ops: &[Op]) -> bool {
-    let ability = matches!(source, Source::Ability { .. });
-    let out_of_reach = |s| source_blocked(state, owner, source, false, 1 - owner, s);
-    let reaches_none = |op: Op| {
-        let slots = target_slots(state, owner, board::gust_target(op), |_| true);
-        slots.iter().all(|&(_, s)| out_of_reach(s))
+    let unlimited = match *source {
+        Source::Ability { card, index, .. } => matches!(
+            ability_trigger(card, index),
+            Some(Trigger::Activated {
+                once_per_turn: false,
+                ..
+            })
+        ),
+        _ => false,
     };
     for op in ops {
         match op {
             Op::Require(cond) if !holds(state, owner, source, *cond) => return false,
-            // A coin flipped first changes nothing by itself (Florges, Dustox).
-            Op::Require(_) | Op::FirstTurnSupporter | Op::FlipOrStop => {}
-            // A gust that reaches no Benched Pokémon (Florges, Ledian).
-            Op::Gust | Op::GustBasic | Op::GustHpAtMost(_) if ability && reaches_none(*op) => {
-                return false;
-            }
-            // A switch-out of an Active it can't reach (Arboliva).
-            Op::OppChoosesNewActive if ability && out_of_reach(Slot::Active) => return false,
-            // Glimmora's marker: every Pokémon it could attach to from the hand is stopped.
+            Op::Require(_) | Op::FirstTurnSupporter => {}
+            // Emboar, Iono's Bellibolt ex, Oricorio ex: every Pokémon they could attach to from
+            // the hand is stopped (Cursed Roots, Glimmora).
             Op::AttachFromHand { target, .. }
             | Op::AttachAny {
                 zone: Zone::Hand,
                 target,
                 ..
-            } if ability && hand_targets_closed(state, owner, source, *target) => {
+            } if unlimited && hand_targets_closed(state, owner, source, *target) => {
                 return false;
             }
-            // Patrat: it only moves damage counters.
-            Op::MoveCounters { .. } if ability && passive::counters_cant_move(state) => {
+            // Team Rocket's Orbeetle: Patrat stops it moving damage counters.
+            Op::MoveCounters { .. } if unlimited && passive::counters_cant_move(state) => {
                 return false;
             }
-            // Milotic: it starts by putting cards from play into a locked hand.
-            op if ability && to_locked_hand(state, owner, *op) => return false,
             _ => break,
         }
     }
@@ -427,8 +427,8 @@ pub(crate) fn knocks_itself_out(ops: &[Op]) -> bool {
 }
 
 /// Would `op` put cards from play into a hand Milotic locks (`passive::in_play_to_hand_locked`)?
-/// For `can_start` (Abilities) and `MayFor` (with no bonus); the ops check the lock themselves too.
-// ponytail: only the ops a program starts with or a `MayFor` covers today; `DevolveToHand`,
+/// For a `MayFor` with no bonus, which is then not asked; the ops check the lock themselves too.
+// ponytail: only the ops a `MayFor` covers or could cover today; `DevolveToHand`,
 // `HealChosen { energy_to_hand }`, `MayHeldToHand` and the `My*` targets of `EnergyToHandFrom` /
 // `DevolveChosenToHand` are gated only in their own op. Add an arm when a program needs one.
 fn to_locked_hand(state: &State, owner: usize, op: Op) -> bool {
@@ -1395,6 +1395,13 @@ pub(crate) fn run(state: &mut State, rng: &mut ChaCha8Rng) {
             } else if let Op::MayFor { ops, .. } = op {
                 // A "you may" that is not asked (Milotic): like `Done`, its ops don't run.
                 frame(state).pc += ops;
+            } else if matches!(op, Op::AttachFromHand { .. })
+                && f.count == 0
+                && matches!(f.source, Source::Ability { .. })
+            {
+                // An Ability's attach from the hand that another effect stopped (Cursed Roots):
+                // its "If you attached Energy in this way" steps don't run (Teal Dance).
+                frame(state).stopped = true;
             } else if matches!(op, Op::MayShuffleEnergyThis(_)) {
                 // Too few Energy to pay: the rest of the attack does not happen.
                 frame(state).stopped = true;

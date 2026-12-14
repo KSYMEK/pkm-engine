@@ -1180,9 +1180,10 @@ fn ledian_switches_in_a_benched_pokemon_with_90_hp_or_less_remaining() {
         charmander()
     );
 
-    // A Benched Pokémon with 90 or less HP left because of damage counts; a protected one does
-    // not (Mega Clefable ex stops the effects of Abilities). With no other target the Ability
-    // would change nothing, so it is not offered.
+    // A Benched Pokémon with 90 or less HP left because of damage counts; a protected one can't
+    // be chosen (Mega Clefable ex stops the effects of Abilities). With no other target another
+    // effect blocks the gust: the Ability is still offered and used, and switches nothing
+    // (https://compendium.pokegym.net/ruling/2393/).
     s.players[1].bench[1].damage = 250;
     let mut game = Game::from_state(s.clone(), 1);
     game.step(&play).unwrap();
@@ -1191,7 +1192,9 @@ fn ledian_switches_in_a_benched_pokemon_with_90_hp_or_less_remaining() {
     s.players[1].bench = vec![hurt(clefable(), &[], 250)];
     let mut game = Game::from_state(s, 1);
     game.step(&play).unwrap();
+    game.step(&Action::Yes).unwrap();
     assert!(in_main(&game));
+    assert!(logged(&game, EventKind::Switch).is_empty());
     assert_eq!(game.state.players[1].bench[0].top_card(), clefable());
 }
 

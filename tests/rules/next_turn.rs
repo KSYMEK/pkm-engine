@@ -1182,6 +1182,29 @@ fn cursed_roots_hides_an_ability_with_no_open_target() {
     assert!(can_use(&Game::from_state(s, 1), Slot::Active));
 }
 
+/// Teal Mask Ogerpon ex TWM 25 (Teal Dance, once during your turn) with the marker: another effect
+/// blocks the attach, so the Ability is still used (https://compendium.pokegym.net/ruling/2393/,
+/// https://compendium.pokegym.net/ruling/307/). Nothing is attached, so no card is drawn.
+#[test]
+fn cursed_roots_lets_a_once_per_turn_ability_be_used_for_nothing() {
+    let mut ogerpon = mon(print("TWM", "25"));
+    ogerpon.markers.push(Marker {
+        kind: MarkerKind::NoEnergyFromHand,
+        turn: 3,
+    });
+    let mut s = setup(ogerpon, mon(dragapult()));
+    s.players[0].hand = vec![energy(Grass)];
+    s.players[0].deck = vec![energy(Water)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&use_ability(Slot::Active)).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert!(me.active.as_ref().unwrap().energy.is_empty());
+    assert_eq!(me.hand, vec![energy(Grass)]);
+    assert_eq!(me.deck, vec![energy(Water)]);
+    assert!(!can_use(&game, Slot::Active));
+}
+
 #[test]
 fn daydream_ends_their_turn_when_they_attach_energy_from_hand_to_the_defending_pokemon() {
     // Hypno SFA 17 Daydream ([P][C], 80).
