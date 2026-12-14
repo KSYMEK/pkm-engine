@@ -39,8 +39,6 @@ pub(crate) fn pokemon_checkup(state: &mut State, rng: &mut ChaCha8Rng) {
             put_counters(state, owner, Slot::Active, extra / 10);
         }
     }
-    freezing_shroud(state);
-    sand_stream(state);
     for owner in [current, 1 - current] {
         let Some(mon) = &state.players[owner].active else {
             continue;
@@ -68,25 +66,32 @@ pub(crate) fn pokemon_checkup(state: &mut State, rng: &mut ChaCha8Rng) {
             _ => {}
         }
     }
-    // Snorlax: still Asleep after the coin, it heals all damage.
-    if !state.absent.checkup_extras {
-        for owner in [current, 1 - current] {
-            let asleep = state.players[owner]
-                .active
-                .as_ref()
-                .is_some_and(|m| m.rotation == Some(Rotation::Asleep));
-            // Not one that Slow Crunch will Knock Out: it is not healed away.
-            let doomed = state.players[owner]
-                .active
-                .as_ref()
-                .is_some_and(|m| has(m, state.turn, MarkerKind::KnockOutAtEnd));
-            if asleep
-                && !doomed
-                && has_passive(state, owner, Slot::Active, Passive::HealAllIfAsleep)
-            {
-                heal(state, owner, Slot::Active, u16::MAX);
-            }
-        }
+    // The player whose turn is next orders the rest: Snorlax's heal against the Ability counters.
+    // Theirs is healed after the counters, the other one before them.
+    // ponytail: that order is the best one for them whatever the board, so there is no decision;
+    // a `PromptKind::ChooseNextEffect` decision if a card makes it a real choice
+    good_sleep(state, current);
+    freezing_shroud(state);
+    sand_stream(state);
+    good_sleep(state, 1 - current);
+}
+
+/// Snorlax's Good Sleep: `owner`'s Active, still Asleep after the coin, heals all damage.
+fn good_sleep(state: &mut State, owner: usize) {
+    if state.absent.checkup_extras {
+        return;
+    }
+    let asleep = state.players[owner]
+        .active
+        .as_ref()
+        .is_some_and(|m| m.rotation == Some(Rotation::Asleep));
+    // Not one that Slow Crunch will Knock Out: it is not healed away.
+    let doomed = state.players[owner]
+        .active
+        .as_ref()
+        .is_some_and(|m| has(m, state.turn, MarkerKind::KnockOutAtEnd));
+    if asleep && !doomed && has_passive(state, owner, Slot::Active, Passive::HealAllIfAsleep) {
+        heal(state, owner, Slot::Active, u16::MAX);
     }
 }
 

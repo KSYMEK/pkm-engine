@@ -350,6 +350,27 @@ fn good_sleep_heals_before_the_checkup_knock_out_check() {
 }
 
 #[test]
+fn the_next_player_orders_good_sleep_against_sand_stream() {
+    // My Snorlax (Good Sleep) stays Asleep at the Checkup after my turn; their Active is Team
+    // Rocket's Tyranitar DRI 96 (Sand Stream). They play next and order the Checkup: the heal
+    // first, then Sand Stream's 2 counters, which stay.
+    let tyranitar = InPlay::new(print("DRI", "96"), 0);
+    let mut sleepy = InPlay::new(snorlax(), 0);
+    sleepy.rotation = Some(Rotation::Asleep);
+    sleepy.damage = 30;
+    let s = setup(sleepy.clone(), tyranitar.clone());
+    let game = end_turn(s.clone(), coin_seed(&s, &Action::EndTurn, false));
+    assert_eq!(mine_active(&game).rotation, Some(Rotation::Asleep));
+    assert_eq!(mine_active(&game).damage, 20);
+    // Their Snorlax at the Checkup after my turn, my Tyranitar: they play next, so the counters
+    // come first and the heal takes them too.
+    let s = setup(tyranitar, sleepy);
+    let game = end_turn(s.clone(), coin_seed(&s, &Action::EndTurn, false));
+    assert_eq!(their(&game).rotation, Some(Rotation::Asleep));
+    assert_eq!(their(&game).damage, 0);
+}
+
+#[test]
 fn two_magmortars_stack_in_checkup() {
     // Burned Pokémon: 20 burn + 30 + 30; a Bench Magmortar counts from the Bench.
     let mut burned = InPlay::new(print("MEG", "104"), 0);

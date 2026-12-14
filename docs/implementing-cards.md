@@ -612,7 +612,10 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   coin stopped (Sand Attack, Confusion) still gives a second try, which flips again (ruling 2430).
 - Torment may lock any attack of the opponent's Active, even one it cannot pay for.
 - Pokémon Checkup is between turns. Magma Surge puts +3 counters together with the Burn counters, before the flip;
-  two Magmortars stack. Good Sleep heals before the Checkup KO check.
+  two Magmortars stack. Good Sleep heals before the Checkup KO check. The player whose turn is next orders the
+  Checkup effects (https://compendium.pokegym.net/ruling/2302/); the one order that matters in this format is
+  Good Sleep against Ability counters (Freezing Shroud, Sand Stream) on the same Snorlax, so the engine asks
+  nothing and takes their best order: their own Snorlax heals after the counters, the opponent's before them.
 - "Up to X" depends on the source (rulebook update of February 2026): an attack, or a Supporter an attack uses
   (Supernatural Shapeshifter), may choose 0 to X; a Trainer, a Tool or an Ability chooses 1 to X while there is at
   least 1 to choose (Gwynn, Perrin, Eri, Tool Scrapper, N's Plan, Heavy Baton, Photon Cord). A search of the deck
@@ -705,7 +708,7 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
 - Cursed Roots stops every Energy card attached from the hand to the marked Pokémon, the turn's attachment and an
   effect's alike. A Trainer or an Ability that attaches from the hand is used and does nothing when every
   Pokémon it could attach to is stopped (Emboar's Inferno Fandango alone in play: the engine guard above).
-- Sand Stream puts its counters at Pokémon Checkup, after Froslass's Freezing Shroud and before Poison and Burn,
+- Sand Stream puts its counters at Pokémon Checkup, after Froslass's Freezing Shroud and after Poison and Burn,
   on each of the opponent's Pokémon that plays as Basic, only while Team Rocket's Tyranitar is Active with a
   working Ability. They are an Ability's counters: Battle Cage stops them on the Bench.
 - Bring Down compares the HP left (max HP minus damage) of every Pokémon in play but the attacker, both players';
