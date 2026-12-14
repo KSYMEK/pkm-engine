@@ -5,11 +5,10 @@
 //! Effects that discard, move or shuffle "N Energy" count cards and stay in `effect.rs`.
 
 use super::effect::fits;
-use super::marker;
 use super::passive;
 use crate::cards::{CardId, EnergyType, Stage, card, provides};
-use crate::effects::{Filter, MarkerKind, Passive, Trigger, rule_effect};
-use crate::state::{EventKind, InPlay, Slot, State, public_event, push_event};
+use crate::effects::{Filter, Passive, Trigger, rule_effect};
+use crate::state::{EventKind, InPlay, State, public_event, push_event};
 
 /// One unit of Energy: bit `t as u16` set = it can pay type `t`.
 pub(crate) type Unit = u16;
@@ -97,16 +96,6 @@ pub(crate) fn can_attach(e: CardId, mon: &InPlay) -> bool {
         Some(Trigger::Passive(Passive::OnlyOnNamed(prefix))) => mon.top().name.starts_with(prefix),
         _ => true,
     }
-}
-
-/// Is Energy from the hand stopped from going to the Pokémon of `player` at `slot` right now
-/// (Glimmora's Corrosive Shards)? The one check for the turn's attachment and for effects that
-/// attach from the hand; the Pokémon's own marker decides, so it needs the turn (`can_attach`
-/// does not know it, and `sweep` must not read it).
-pub(crate) fn hand_attach_blocked(state: &State, player: usize, slot: Slot) -> bool {
-    state.players[player]
-        .slot(slot)
-        .is_some_and(|m| marker::has(m, state.turn, MarkerKind::NoEnergyFromHand))
 }
 
 /// Every attached Energy that `can_attach` rejects (moved by Handheld Fan, attached by an effect)

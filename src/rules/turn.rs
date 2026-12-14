@@ -8,7 +8,7 @@ use rand_chacha::ChaCha8Rng;
 use super::checkup::flip_coin;
 use super::effect::{
     ability_trigger, active_benched, attach_from_hand, can_start, counters_on_evolve, discard_tool,
-    mark_used, offer, program, start, trainer_trigger,
+    hand_energy_blocked, mark_used, offer, program, start, trainer_trigger,
 };
 use super::knockout::resolve_knockouts;
 use super::{MAX_TURNS, attack, bench, energy, marker, passive, setup::remove_from_hand};
@@ -362,8 +362,8 @@ pub(super) fn legal_actions(state: &State) -> Vec<Action> {
             card(c).supertype == Supertype::Energy && allowed(c)
         }) {
             for target in in_play_slots(state) {
-                let fits = me.slot(target).is_some_and(|m| energy::can_attach(c, m));
-                if !fits || energy::hand_attach_blocked(state, state.current, target) {
+                let ok = me.slot(target).is_some_and(|m| energy::can_attach(c, m));
+                if !ok || hand_energy_blocked(state, state.current, target) {
                     continue;
                 }
                 out.push(Action::AttachEnergy { card: c, target });

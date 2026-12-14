@@ -36,8 +36,8 @@ use super::{PRIZE_COUNT, bench, shuffle};
 use crate::actions::{Action, Side};
 use crate::cards::{CardId, EnergyType, Stage, Supertype, basics_of, card, provides};
 use crate::effects::{
-    EffectPrompt, Filter, Op, Passive, PromptKind, Target, Trigger, Who, Zone, ability_effect,
-    attack_effect_at, choice_kind, effect, rule_effect,
+    EffectPrompt, Filter, MarkerKind, Op, Passive, PromptKind, Target, Trigger, Who, Zone,
+    ability_effect, attack_effect_at, choice_kind, effect, rule_effect,
 };
 use crate::state::{
     CoinStart, Decision, EffectFrame, EventKind, GameResult, InPlay, Pending, Slot, Source,
@@ -307,16 +307,11 @@ fn chooser(op: Op, owner: usize) -> usize {
 /// Is every Pokémon an attach from the hand could go to stopped by `NoEnergyFromHand`?
 fn hand_targets_closed(state: &State, owner: usize, source: &Source, target: Target) -> bool {
     match (target, source) {
-        (Target::This, Source::Ability { slot, .. }) => {
-            energy::hand_attach_blocked(state, owner, *slot)
-        }
+        (Target::This, Source::Ability { slot, .. }) => hand_energy_blocked(state, owner, *slot),
         (Target::This, _) => false,
         _ => {
             let slots = target_slots(state, owner, target, |_| true);
-            let closed = |&(side, slot): &(Side, Slot)| {
-                energy::hand_attach_blocked(state, side_player(side, owner), slot)
-            };
-            !slots.is_empty() && slots.iter().all(closed)
+            !slots.is_empty() && open_to_hand_energy(state, owner, slots).is_empty()
         }
     }
 }
@@ -718,11 +713,36 @@ fn log_counters(state: &mut State, player: usize, slot: Slot, hp: i16) {
     );
 }
 
+/// THE rule "Energy can't be attached from the hand to that Pokémon" (Glimmora's
+/// `NoEnergyFromHand` marker, for the turn in progress). Every offer of a hand attach reads it
+/// (`open_to_hand_energy`, `can_start`, the action list) and `attach_from_hand` enforces it.
+pub(crate) fn hand_energy_blocked(state: &State, player: usize, slot: Slot) -> bool {
+    state.players[player]
+        .slot(slot)
+        .is_some_and(|m| marker::has(m, state.turn, MarkerKind::NoEnergyFromHand))
+}
+
+/// `slots` (of the frame owner's choice, sides relative to `owner`) without the Pokémon that may
+/// not get Energy from the hand.
+pub(super) fn open_to_hand_energy(
+    state: &State,
+    owner: usize,
+    slots: Vec<(Side, Slot)>,
+) -> Vec<(Side, Slot)> {
+    let open =
+        |&(side, slot): &(Side, Slot)| !hand_energy_blocked(state, side_player(side, owner), slot);
+    slots.into_iter().filter(open).collect()
+}
+
 /// The only path for an Energy card `c` that `player` attaches from their hand to their Pokémon
-/// at `slot`, as the turn's attachment or by an effect (public). Then the opponent's Gnawing Curse
-/// puts its damage counters on that Pokémon (not on a Benched one under Battle Cage); a Knock Out
-/// resolves after the action.
+/// at `slot`, as the turn's attachment or by an effect (public). A Pokémon that may not get
+/// Energy from the hand (`hand_energy_blocked`) gets nothing and the card stays in the hand.
+/// Then the opponent's Gnawing Curse puts its damage counters on that Pokémon (not on a Benched
+/// one under Battle Cage); a Knock Out resolves after the action.
 pub(crate) fn attach_from_hand(state: &mut State, player: usize, c: CardId, slot: Slot) {
+    if hand_energy_blocked(state, player, slot) {
+        return;
+    }
     remove_from_hand(state, player, c);
     let mon = state.players[player].slot_mut(slot).expect("in play");
     mon.energy.push(c);

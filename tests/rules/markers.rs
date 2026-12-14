@@ -859,3 +859,26 @@ fn corrosive_shards_also_stops_attach_effects_from_the_hand() {
     let game = make(vec![]);
     assert!(!can_use(&game, Slot::Active));
 }
+
+#[test]
+fn no_energy_from_hand_also_stops_an_attack_that_attaches_from_the_hand() {
+    // Gorebyss DRI 56 (Crescendo Wave) carries the marker during this turn: its `AttachAny` from
+    // the hand asks nothing, the hand stays, only the Energy already attached counts (30).
+    let marker = Marker {
+        kind: MarkerKind::NoEnergyFromHand,
+        turn: 3,
+    };
+    let mut gorebyss = with_energy(print("DRI", "56"), &[Water]);
+    gorebyss.markers.push(marker);
+    let mut s = setup(gorebyss, InPlay::new(kangaskhan(), 0));
+    s.players[0].hand = vec![water(), water()];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.state.players[0].hand, vec![water(), water()]);
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 30)]);
+    // The same Pokémon without the marker is asked (see the Crescendo Wave test).
+    s.players[0].active.as_mut().unwrap().markers.clear();
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert!(!game.legal_actions().is_empty() && game.state.pending.len() == 1);
+}

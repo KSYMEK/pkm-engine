@@ -199,7 +199,7 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
             let times = frame(state).times.unwrap_or(0).min(u8::MAX as u16) as u8;
             execute(state, rng, owner, Op::RandomToDeck(times));
         }
-        // Their hand was revealed first, so these discards show nothing new.
+        // Meant to follow `RevealHand(Opp)`: the hand is already public, so these show nothing new.
         Op::OppHandDiscardAll(filter) => {
             let opp = 1 - owner;
             for c in state.players[opp].hand.clone() {

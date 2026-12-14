@@ -229,7 +229,7 @@ pub enum MarkerKind {
     /// Its Weakness is this type (`passive::weakness`; a defender effect, Pikachu's Overwriting Bolt).
     WeaknessIs(EnergyType),
     /// Energy cards can't be attached from the hand to it, by the owner's attachment for the turn
-    /// or by an effect (`energy::hand_attach_blocked`).
+    /// or by an effect (`effect::hand_energy_blocked`).
     NoEnergyFromHand,
 }
 
@@ -1371,8 +1371,8 @@ pub enum Op {
     /// filter, one of those cards, then another Pokémon of the owner it moves to; repeat, `Done`
     /// any time. It ends by itself after as many moves as there are such cards (Delcatty).
     MoveEnergyAny(Filter),
-    /// Choice (`PromptKind::OppDiscardsFromHand`): the OPPONENT picks up to `n` cards of their own
-    /// hand; they go into their deck at once (no event, nobody sees which), and the deck is
+    /// Choice (`PromptKind::OppDiscardsFromHand`): the OPPONENT picks `n` cards of their own
+    /// hand (all of it if fewer; no `Done`); they go into their deck at once (no event, nobody sees which), and the deck is
     /// shuffled after the last one (Banette's Cursed Words).
     OppHandToDeck(u8),
     /// Bonus op: the opponent flips a coin for each thing `count` counts; the frame's `times` is

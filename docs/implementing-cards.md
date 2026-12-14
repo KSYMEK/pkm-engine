@@ -349,15 +349,16 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   Pokémon, `Done` any time) ends by itself after as many moves as the owner has matching Energy cards, so an
   agent can't shuffle the same card back and forth until the action limit. `Op::TimesToBonus(n)` turns the
   count of a `DiscardUpTo` into `n` more damage each without multiplying the printed damage.
-- **Their hand to their deck / discard.** `Op::OppHandToDeck(n)` (Banette; kind 24): THEY pick up to `n` cards, which go
+- **Their hand to their deck / discard.** `Op::OppHandToDeck(n)` (Banette; kind 24): THEY pick `n` cards (their whole hand if fewer), which go
   into their deck with no event and are shuffled after the last one. `Op::OppHandDiscardAll(filter)` (Rotom's Crushing
   Pulse, after `RevealHand(Opp)`) discards every matching card at once, a public Discard each.
 - **Coins that count tails.** `Op::FlipPerTails(count)` (Hypno): the opponent flips one coin per `count`, `times` = tails.
 - **Taking Prize cards.** `Op::TakePrizes(n)` goes through `knockout::take_prize` (a public Prizes event each) and
   ends the game when a player's Prize cards run out (`board::end_if_won`, shared with `AskOppPrizes`).
-- **No Energy from the hand.** `MarkerKind::NoEnergyFromHand` (Glimmora) is read only by `energy::hand_attach_blocked`:
-  the turn's attachment (`turn.rs`), `AttachFromHand` / `AttachAny` from the hand (`attach.rs`), and `can_start`, so an
-  Ability whose every target is stopped is not offered.
+- **No Energy from the hand.** `MarkerKind::NoEnergyFromHand` (Glimmora) is read only by `effect::hand_energy_blocked`,
+  which `attach_from_hand` itself enforces (the card stays in the hand). The offers (the turn's attachment in `turn.rs`,
+  `AttachFromHand` / `AttachAny` from the hand, `can_start`) go through it and `open_to_hand_energy`, so an Ability or
+  Trainer whose every target is stopped is not offered.
 - **Moving damage counters.** `Op::MoveCounters` does nothing, and a card whose only effect it is cannot be
   played, while an Ability with `Passive::CountersCantMove` (Patrat) is in play; the check is
   `passive::counters_cant_move`, called from the counters executor and from playability.
