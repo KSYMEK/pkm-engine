@@ -3,13 +3,13 @@
 
 use crate::common::*;
 use pkm_engine::actions::{Action, Side};
-use pkm_engine::cards::CardId;
-use pkm_engine::cards::EnergyType::{Psychic, Water};
-use pkm_engine::effects::PromptKind;
+use pkm_engine::cards::EnergyType::{Fighting, Lightning, Metal, Psychic, Water};
+use pkm_engine::cards::{CardId, EnergyType};
+use pkm_engine::effects::{MarkerKind, PromptKind};
 use pkm_engine::game::Game;
 use pkm_engine::observe::effect_prompt;
-use pkm_engine::state::{EventKind, InPlay, Rotation, Slot, State};
-use pkm_engine::testing::{coin_seed, in_main, logged, options, print};
+use pkm_engine::state::{EventKind, InPlay, Marker, Rotation, Slot, State};
+use pkm_engine::testing::{coin_seed, energy, in_main, logged, options, print};
 
 fn abra() -> CardId {
     print("MEG", "54")
@@ -870,4 +870,128 @@ fn surprisingly_transform_swaps_ditto_for_a_searched_pokemon() {
     );
     assert!(game.state.players[0].active.is_none());
     assert_eq!(game.state.players[1].prizes.len(), 5);
+}
+
+/// Damage attack 0 of the top card of `stack` does to Mega Kangaskhan ex in turn 3, when the
+/// stack was built on turn `played`; `None` when it did none.
+fn evolved_hit(stack: &[CardId], cost: EnergyType, played: u16) -> Option<i16> {
+    let mut attacker = evolved(stack, &[energy(cost)]);
+    attacker.turn_played = played;
+    let mut game = Game::from_state(setup(attacker, InPlay::new(kangaskhan(), 0)), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    hits(&game, 1).first().map(|d| d.1)
+}
+
+#[test]
+fn strike_it_rich_adds_90_after_evolving_from_gimmighoul() {
+    // Gholdengo SSP 131 Strike It Rich: 30, and 90 more if it evolved from Gimmighoul this turn.
+    let (gimmighoul, gholdengo) = (print("SSP", "97"), print("SSP", "131"));
+    assert_eq!(evolved_hit(&[gimmighoul, gholdengo], Metal, 3), Some(120));
+    // Evolved on an earlier turn, or with nothing under it: no bonus.
+    assert_eq!(evolved_hit(&[gimmighoul, gholdengo], Metal, 1), Some(30));
+    assert_eq!(evolved_hit(&[gholdengo], Metal, 3), Some(30));
+    // The Evolve action itself counts.
+    let mut s = setup(
+        with_energy(gimmighoul, &[Metal]),
+        InPlay::new(kangaskhan(), 0),
+    );
+    s.players[0].hand = vec![gholdengo];
+    let mut game = Game::from_state(s, 1);
+    game.step(&evolve(gholdengo, Slot::Active)).unwrap();
+    assert!(in_main(&game));
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(hits(&game, 1)[0].1, 120);
+}
+
+#[test]
+fn upper_spark_adds_120_after_evolving_from_magneton_not_with_rare_candy() {
+    // Magnezone MEG 47 Upper Spark: 50, and 120 more if it evolved from Magneton this turn.
+    let (magnemite, magneton) = (print("MEG", "45"), print("MEG", "46"));
+    let magnezone = print("MEG", "47");
+    let stack = [magnemite, magneton, magnezone];
+    assert_eq!(evolved_hit(&stack, Lightning, 3), Some(170));
+    assert_eq!(evolved_hit(&stack, Lightning, 1), Some(50));
+    // Rare Candy from Magnemite: it did not evolve from Magneton.
+    assert_eq!(evolved_hit(&[magnemite, magnezone], Lightning, 3), Some(50));
+}
+
+#[test]
+fn abrupt_flash_adds_80_after_evolving_from_misty_staryu() {
+    // Misty's Starmie DRI 47 Abrupt Flash: 60, and 80 more if it evolved from Misty's Staryu this turn.
+    let (staryu, starmie) = (print("DRI", "46"), print("DRI", "47"));
+    assert_eq!(evolved_hit(&[staryu, starmie], Water, 3), Some(140));
+    assert_eq!(evolved_hit(&[staryu, starmie], Water, 2), Some(60));
+    assert_eq!(evolved_hit(&[starmie], Water, 3), Some(60));
+}
+
+#[test]
+fn raid_adds_90_after_evolving_from_wattrel() {
+    // Kilowattrel DLR 41 Raid: 30, and 90 more if it evolved from Wattrel this turn.
+    let (wattrel, kilowattrel) = (print("DLR", "40"), print("DLR", "41"));
+    assert_eq!(
+        evolved_hit(&[wattrel, kilowattrel], Lightning, 3),
+        Some(120)
+    );
+    assert_eq!(evolved_hit(&[wattrel, kilowattrel], Lightning, 2), Some(30));
+    assert_eq!(evolved_hit(&[kilowattrel], Lightning, 3), Some(30));
+}
+
+#[test]
+fn devolution_ray_puts_the_highest_stage_card_in_their_hand() {
+    // Claydol CRI 47 Devolution Ray (50 for [F]; 20 on Alakazam, which resists Fighting).
+    let claydol = || with_energy(print("CRI", "47"), &[Fighting]);
+    let mut target = evolved(&[abra(), kadabra(), alakazam()], &[water()]);
+    target.damage = 30;
+    target.poisoned = true;
+    let mut s = setup(claydol(), target);
+    s.players[1].bench = vec![evolved(&[abra(), kadabra()], &[])];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    let opp = &game.state.players[1];
+    let now = opp.active.as_ref().unwrap();
+    // The top card is in their hand (public); damage and Energy stay, conditions end.
+    assert_eq!(now.cards, vec![abra(), kadabra()]);
+    assert_eq!((now.damage, now.poisoned, now.energy.len()), (50, false, 1));
+    // (plus the card they draw for their turn)
+    assert_eq!(opp.hand, vec![alakazam(), water()]);
+    assert_eq!(
+        logged(&game, EventKind::ToHand),
+        vec![(1, Some(alakazam()), 0)]
+    );
+    // Only the Active Spot: the evolved Benched Pokémon keeps its stack.
+    assert_eq!(opp.bench[0].cards.len(), 2);
+
+    // Too much damage for the lower stage: Knocked Out after the attack (Kadabra has 80 HP).
+    let mut doomed = s.clone();
+    doomed.players[1].active.as_mut().unwrap().damage = 60;
+    let mut game = Game::from_state(doomed, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert!(game.state.players[1].active.is_none());
+    assert_eq!(logged(&game, EventKind::KnockOut).len(), 1);
+    assert_eq!(game.state.players[1].hand, vec![alakazam()]);
+    assert_eq!(game.state.players[0].prizes.len(), 5);
+
+    // An effect shield keeps the stack (the damage still lands).
+    let mut shielded = s;
+    shielded.players[1]
+        .active
+        .as_mut()
+        .unwrap()
+        .markers
+        .push(Marker {
+            kind: MarkerKind::PreventEffects,
+            turn: 3,
+        });
+    let mut game = Game::from_state(shielded, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    let now = game.state.players[1].active.as_ref().unwrap();
+    assert_eq!(now.cards.len(), 3);
+    assert_eq!(game.state.players[1].hand, vec![water()]);
+
+    // A Basic Pokémon is no evolved Pokémon: only the damage.
+    let mut game = Game::from_state(setup(claydol(), InPlay::new(charmander(), 0)), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(hits(&game, 1)[0].1, 50);
+    assert_eq!(game.state.players[1].hand, vec![water()]);
+    assert!(logged(&game, EventKind::ToHand).is_empty());
 }

@@ -88,6 +88,10 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             choose_or_done(distinct(&me.deck, open), left && !me.deck.is_empty())
         }
         Op::LookTopTakeOne(n) => choose(distinct(top_cards(&me.deck, n), |_| true), false),
+        // Any of their face-down Prize cards, by position.
+        Op::LookOppPrize if f.count == 0 => (0..state.players[1 - f.owner].prizes.len() as u8)
+            .map(Action::ChooseNumber)
+            .collect(),
         Op::HeldOneToHand if f.count == 0 => choose(distinct(&f.held, |_| true), false),
         // The held cards are the opponent's, revealed (public): any Basic that fits their Bench.
         Op::HeldToDeckTopChosen if f.held.len() >= 2 => choose(distinct(&f.held, |_| true), false),
@@ -377,6 +381,12 @@ pub(super) fn apply(state: &mut State, owner: usize, source: Source, op: Op, act
                 state.players[owner].hand.push(c);
                 push_event(state, public_event(EventKind::ToHand, owner, Some(c), 0));
             }
+            next_op(state);
+        }
+        (Op::LookOppPrize, Action::ChooseNumber(i)) => {
+            // Only the owner sees the card; it stays in its place.
+            let seen = state.players[1 - owner].prizes[*i as usize];
+            push_event(state, private_event(owner, seen));
             next_op(state);
         }
         (_, Action::Done) => next_op(state),

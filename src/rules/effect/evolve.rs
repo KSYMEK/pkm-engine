@@ -3,7 +3,7 @@
 use super::{
     EffectFrame, candy_slots, choose, choose_or_done, counted, distinct,
     end_conditions_on_stage_change, evolve, evolved_fits, evolves_onto, fits, frame, next_op,
-    passive, remove_from_hand, slot_actions, take, target_slots, this_slot,
+    passive, reachable, remove_from_hand, side_player, slot_actions, take, target_slots, this_slot,
 };
 use crate::actions::{Action, Side};
 use crate::cards::CardId;
@@ -111,6 +111,27 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             choose(distinct(&me.hand, |c| evolves_onto(c, mon)), false)
         }
         _ => Vec::new(),
+    }
+}
+
+/// An evolve op that needs no choice: each evolved Pokémon of the target the effect reaches loses
+/// its top card into its owner's hand (a public ToHand). Like `Op::Devolve`: damage, Energy and
+/// Tool stay, conditions end, and too much damage Knocks it Out after the effect.
+pub(super) fn execute(state: &mut State, owner: usize, op: Op) {
+    let Op::DevolveToHand(target) = op else {
+        panic!("{op:?} is not interpreted yet")
+    };
+    let f = state.effects.last().expect("an effect is running");
+    let evolved = target_slots(state, owner, target, |m| m.cards.len() > 1);
+    for (side, slot) in reachable(state, f, evolved) {
+        let p = side_player(side, owner);
+        let mon = state.players[p].slot_mut(slot).expect("in play");
+        let top = mon.cards.pop().expect("an evolved Pokémon");
+        // A different top card: its Abilities have not been used yet this turn.
+        mon.ability_used_turn = [0; 2];
+        end_conditions_on_stage_change(state, p, slot, true);
+        state.players[p].hand.push(top);
+        push_event(state, public_event(EventKind::ToHand, p, Some(top), 0));
     }
 }
 

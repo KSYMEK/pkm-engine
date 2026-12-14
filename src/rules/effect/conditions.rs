@@ -38,6 +38,16 @@ pub(super) fn holds(state: &State, owner: usize, source: &Source, cond: Cond) ->
     match cond {
         Cond::AllInPlay(f) => in_play(me).iter().all(|m| fits(f, m.top_card())),
         Cond::All(conds) => conds.iter().all(|&c| holds(state, owner, source, c)),
+        Cond::AnyOf(conds) => conds.iter().any(|&c| holds(state, owner, source, c)),
+        // The card under the top one, in the turn it was put on.
+        Cond::ThisEvolvedFrom(name) => this_pokemon(state, owner, *source).is_some_and(|m| {
+            let under = m.cards.len().checked_sub(2).map(|i| m.cards[i]);
+            m.turn_played == state.turn && under.is_some_and(|c| card(c).name == name)
+        }),
+        Cond::OppActiveKnockedOut => opp
+            .active
+            .as_ref()
+            .is_some_and(|m| passive::knocked_out(state, m)),
         Cond::AllBenchDamaged => !me.bench.is_empty() && me.bench.iter().all(|m| m.damage > 0),
         Cond::BonusAdded => state.effects.last().is_some_and(|f| f.bonus > 0),
         // `attacked_turn` 0 is "never"; the owner's last turn was two turns ago.
@@ -354,6 +364,22 @@ pub(super) fn count(state: &State, owner: usize, source: &Source, c: Count) -> u
     n as u16
 }
 
+/// Does `mon` have the Special Condition `s` (`None`: any of the five)?
+fn affected(mon: &InPlay, s: Option<Special>) -> bool {
+    match s {
+        Some(s) => has_special(mon, s),
+        None => [
+            Special::Poisoned,
+            Special::Burned,
+            Special::Asleep,
+            Special::Confused,
+            Special::Paralyzed,
+        ]
+        .iter()
+        .any(|&s| has_special(mon, s)),
+    }
+}
+
 /// Does `mon` have the Special Condition `s`?
 fn has_special(mon: &InPlay, s: Special) -> bool {
     match s {
@@ -362,21 +388,6 @@ fn has_special(mon: &InPlay, s: Special) -> bool {
         Special::Asleep => mon.rotation == Some(Rotation::Asleep),
         Special::Confused => mon.rotation == Some(Rotation::Confused),
         Special::Paralyzed => matches!(mon.rotation, Some(Rotation::Paralyzed { .. })),
-    }
-}
-
-/// Does `mon` have the Special Condition `s` (`None`: any of the five)?
-fn affected(mon: &InPlay, s: Option<Special>) -> bool {
-    let five = [
-        Special::Poisoned,
-        Special::Burned,
-        Special::Asleep,
-        Special::Confused,
-        Special::Paralyzed,
-    ];
-    match s {
-        Some(s) => has_special(mon, s),
-        None => five.iter().any(|&s| has_special(mon, s)),
     }
 }
 

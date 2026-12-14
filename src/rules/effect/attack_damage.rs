@@ -13,7 +13,7 @@ use super::{
 use crate::actions::{Action, Side};
 use crate::cards::{CardId, EnergyType, card};
 use crate::effects::{Filter, MarkerKind, Op, Target};
-use crate::state::{Slot, Source, State};
+use crate::state::{InPlay, Slot, Source, State};
 
 /// Bench slots of `owner` with an attack `Op::CopyBenchAttack(prefix)` may use, as `AttackWith`.
 fn bench_attacks(state: &State, owner: usize, prefix: &str) -> Vec<Action> {
@@ -60,6 +60,7 @@ fn copyable_attacks(state: &State, owner: usize, c: CardId) -> Vec<Action> {
             op,
             Op::CopyBenchAttack(_)
                 | Op::CopyOppActiveAttack(_)
+                | Op::CopyOppAnyAttack
                 | Op::CopyAttack
                 | Op::CopyHeldAttack
         )
@@ -131,6 +132,18 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             let usable = |c| fits(Filter::Supporter, c) && can_use_trainer(state, f.owner, c);
             choose(distinct(&state.players[1 - f.owner].hand, usable), true)
         }
+        // A Pokémon of theirs with an attack to copy, then which one.
+        Op::CopyOppAnyAttack => match f.target {
+            None => {
+                let has_one =
+                    |m: &InPlay| !copyable_attacks(state, f.owner, m.top_card()).is_empty();
+                slot_actions(target_slots(state, f.owner, Target::OppAny, has_one))
+            }
+            Some((p, s)) => {
+                let top = state.players[p].slot(s).expect("in play").top_card();
+                copyable_attacks(state, f.owner, top)
+            }
+        },
         // Even a single attack is a question (the card is public, so is the choice).
         Op::CopyAttack => match f.discarded {
             Some(c) if fits(Filter::PokemonNoRuleBox, c) => (0..card(c).attacks.len() as u8)
@@ -446,6 +459,18 @@ pub(super) fn apply(
             };
             use_effect(state, owner, source);
         }
+        (Op::CopyOppAnyAttack, Action::ChooseSlot { slot, .. }) => {
+            frame(state).target = Some((1 - owner, *slot));
+        }
+        (Op::CopyOppAnyAttack, Action::Attack(i)) => {
+            let (p, slot) = frame(state).target.expect("a Pokémon was chosen");
+            let copied = state.players[p].slot(slot).expect("in play").top_card();
+            let source = Source::Attack {
+                card: copied,
+                index: *i,
+            };
+            use_effect(state, owner, source);
+        }
         (Op::CopyBenchAttack(_), Action::AttackWith { bench, index }) => {
             let copied = state.players[owner].bench[*bench as usize].top_card();
             let source = Source::Attack {
@@ -480,6 +505,8 @@ pub(super) fn prompt(f: &EffectFrame, op: Op) -> (u8, u8) {
             (f.chosen.len() as u8, 1)
         }
         Op::DamageRepeat { times, .. } => (f.chosen.len() as u8, times),
+        // The Pokémon, then the attack.
+        Op::CopyOppAnyAttack => (f.target.is_some() as u8, 2),
         _ => (0, 1),
     }
 }

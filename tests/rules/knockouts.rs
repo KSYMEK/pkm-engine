@@ -742,3 +742,101 @@ fn swinging_sphene_knocks_out_a_basic_pokemon_by_coin() {
     game.step(&Action::Attack(1)).unwrap();
     assert_eq!(kos(&game), 0);
 }
+
+#[test]
+fn euclase_knocks_out_a_chosen_pokemon_with_exactly_6_damage_counters() {
+    // Glaceon ex PRE 26 Euclase (index 1, [G, W, D], no damage): Active or Bench, 60 damage exactly.
+    let glaceon = || with_energy(print("PRE", "26"), &[Grass, Water, Darkness]);
+    let hurt = |damage: u16| {
+        let mut target = mon(charmander());
+        target.damage = damage;
+        target
+    };
+    let mut s = setup(glaceon(), hurt(60));
+    s.players[1].bench = vec![hurt(50), hurt(60), hurt(70)];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(
+        game.legal_actions(),
+        vec![
+            choose_slot(Side::Theirs, Slot::Active),
+            choose_slot(Side::Theirs, Slot::Bench(1))
+        ]
+    );
+    game.step(&choose_slot(Side::Theirs, Slot::Bench(1)))
+        .unwrap();
+    assert_eq!(kos(&game), 1);
+    assert_eq!(prizes_taken(&game, 0), vec![1]);
+    let opp = &game.state.players[1];
+    assert_eq!(opp.bench.len(), 2);
+    assert_eq!(opp.active.as_ref().unwrap().damage, 60);
+    assert_eq!(game.state.ko_by_attack, [false, false]);
+
+    // The Active may be the one.
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(1)).unwrap();
+    game.step(&choose_slot(Side::Theirs, Slot::Active)).unwrap();
+    assert_eq!(kos(&game), 1);
+    assert!(game.state.players[1].active.is_none());
+    assert_eq!(game.state.players[1].bench.len(), 3);
+
+    // An effect shield (Mist Energy) leaves a Pokémon out of the options.
+    let mut shielded = s.clone();
+    shielded.players[1].bench[1].energy = vec![mist()];
+    let mut game = Game::from_state(shielded, 1);
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(
+        game.legal_actions(),
+        vec![choose_slot(Side::Theirs, Slot::Active)]
+    );
+
+    // No Pokémon with exactly 6 counters: nothing is asked and nothing happens.
+    let mut none = s;
+    none.players[1].active = Some(hurt(70));
+    none.players[1].bench = vec![hurt(50), hurt(0)];
+    let mut game = Game::from_state(none, 1);
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(kos(&game), 0);
+    assert_eq!(game.state.turn, 4);
+}
+
+#[test]
+fn soul_destroyer_knocks_out_each_pokemon_with_50_hp_or_less_left() {
+    // Yveltal ex POR 53 Soul Destroyer (index 0, [D, D, C], no damage of its own).
+    let yveltal = || with_energy(print("POR", "53"), &[Darkness; 3]);
+    let hurt = |card: CardId, damage: u16| {
+        let mut target = mon(card);
+        target.damage = damage;
+        target
+    };
+    // Charmander has 80 HP, Froakie 60, Dragapult ex 320.
+    let mut shielded = hurt(froakie(), 10);
+    shielded.energy = vec![mist()];
+    let mut s = setup(yveltal(), hurt(charmander(), 30));
+    s.players[1].bench = vec![
+        hurt(froakie(), 0),
+        hurt(charmander(), 40),
+        hurt(dragapult(), 0),
+        hurt(froakie(), 10),
+        shielded,
+    ];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    // The Active (50 left), and the Benched Pokémon with 40 and 50 left; one Prize card each.
+    assert_eq!(kos(&game), 3);
+    assert_eq!(game.state.players[0].prizes.len(), 3);
+    let opp = &game.state.players[1];
+    assert!(opp.active.is_none());
+    let left: Vec<CardId> = opp.bench.iter().map(|m| m.top_card()).collect();
+    assert_eq!(left, vec![froakie(), dragapult(), froakie()]);
+    assert!(opp.bench[2].energy == vec![mist()]);
+    assert!(logged(&game, EventKind::Damage).iter().all(|d| d.2 == 0));
+
+    // Everyone has more than 50 HP left: nothing happens.
+    let mut s = setup(yveltal(), hurt(charmander(), 20));
+    s.players[1].bench = vec![hurt(froakie(), 0)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(kos(&game), 0);
+    assert_eq!(game.state.turn, 4);
+}

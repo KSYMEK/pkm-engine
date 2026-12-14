@@ -1081,3 +1081,75 @@ fn a_used_supporter_does_not_keep_itself() {
     assert!(game.state.players[1].hand.contains(&caretaker));
     assert_eq!(game.state.turn, 4);
 }
+
+#[test]
+fn skill_thief_copies_any_attack_of_theirs_when_the_hand_is_empty() {
+    // Thievul PBL 54 Skill Thief ([C, C], no damage): with an empty hand, an attack of any of
+    // their Pokémon in play is used as this attack, without paying its cost.
+    let thievul = print("PBL", "54");
+    let attacker = || with_energy(thievul, &[EnergyType::Water; 2]);
+    let mut s = setup(attacker(), InPlay::new(charmander(), 0));
+    // Team Rocket's Mimikyu copies an attack itself, so it has none to offer.
+    s.players[1].bench = vec![
+        InPlay::new(dragapult(), 0),
+        InPlay::new(thievul, 0),
+        InPlay::new(mimikyu(), 0),
+    ];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(effect_prompt(&game.state).unwrap().kind, PromptKind::Heal);
+    assert_eq!(
+        game.legal_actions(),
+        vec![
+            choose_slot(Side::Theirs, Slot::Active),
+            choose_slot(Side::Theirs, Slot::Bench(0)),
+            choose_slot(Side::Theirs, Slot::Bench(1)),
+        ]
+    );
+    // Another Thievul: its own Skill Thief is not offered, Sharp Fang is.
+    game.step(&choose_slot(Side::Theirs, Slot::Bench(1)))
+        .unwrap();
+    assert_eq!(
+        effect_prompt(&game.state).unwrap().kind,
+        PromptKind::ChooseAttack
+    );
+    assert_eq!(game.legal_actions(), vec![Action::Attack(1)]);
+
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&choose_slot(Side::Theirs, Slot::Bench(0)))
+        .unwrap();
+    assert_eq!(
+        game.legal_actions(),
+        vec![Action::Attack(0), Action::Attack(1)]
+    );
+    game.step(&Action::Attack(0)).unwrap(); // Jet Headbutt, cost not paid
+    assert_eq!(
+        logged(&game, EventKind::Damage),
+        vec![(1, Some(charmander()), 70)]
+    );
+    assert_eq!(
+        logged(&game, EventKind::Attack),
+        vec![(0, Some(thievul), 0), (0, Some(dragapult()), 0)]
+    );
+    assert_eq!(game.state.turn, 4);
+
+    // A card in hand: the attack does nothing.
+    let mut full = s.clone();
+    full.players[0].hand = vec![water()];
+    let mut game = Game::from_state(full, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert!(effect_prompt(&game.state).is_none());
+    assert!(logged(&game, EventKind::Damage).is_empty());
+    assert_eq!(game.state.turn, 4);
+
+    // Nothing to copy (only Mimikyu in play): nothing is asked.
+    let mut bare = s;
+    bare.players[1].active = Some(InPlay::new(mimikyu(), 0));
+    bare.players[1].bench.clear();
+    let mut game = Game::from_state(bare, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert!(effect_prompt(&game.state).is_none());
+    assert_eq!(logged(&game, EventKind::Attack).len(), 1);
+    assert_eq!(game.state.turn, 4);
+}

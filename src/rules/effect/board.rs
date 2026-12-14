@@ -256,6 +256,29 @@ fn devolve_opp(state: &mut State, rng: &mut ChaCha8Rng, owner: usize) {
     }
 }
 
+/// Each of the opponent's Pokémon the effect reaches with at most `n` HP left (also one that
+/// already has none) is Knocked Out by the effect: damage = max HP, the Knock Out resolves after
+/// the frame, like `Op::KnockOut`.
+fn knock_out_each_hp_at_most(state: &mut State, owner: usize, n: u16) {
+    let opp = 1 - owner;
+    let f = state.effects.last().expect("an effect is running");
+    let bench = (0..state.players[opp].bench.len()).map(|i| Slot::Bench(i as u8));
+    let slots: Vec<Slot> = once(Slot::Active)
+        .chain(bench)
+        .filter(|&slot| {
+            let left = state.players[opp]
+                .slot(slot)
+                .map(|m| passive::max_hp(state, m).saturating_sub(m.damage));
+            left.is_some_and(|hp| hp <= n) && !blocked(state, f, opp, slot)
+        })
+        .collect();
+    for slot in slots {
+        let mon = state.players[opp].slot(slot).expect("in play");
+        let hp = passive::max_hp(state, mon);
+        state.players[opp].slot_mut(slot).expect("in play").damage = hp;
+    }
+}
+
 /// The one path for a Special Condition. Asleep, Confused and Paralyzed replace each other;
 /// Poisoned and Burned are independent and a second one changes nothing. A Condition event (who
 /// = the Pokémon's owner) only when the Pokémon did not have that condition yet.
@@ -399,7 +422,7 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
             mine.push((turn + 1, filter, n));
         }
         // Read by `passive::attack_cost`.
-        Op::NoCostWhenAffected => {}
+        Op::NoCostWhenAffected | Op::CostIfDamaged(_) => {}
         // Read by `attack::blocker`.
         Op::AttackFirstTurn | Op::CantUseIf(_) => {}
         Op::DevolveOpp => devolve_opp(state, rng, owner),
@@ -453,6 +476,7 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
                 .expect("in play")
                 .damage = hp;
         }
+        Op::KnockOutEachHpAtMost(n) => knock_out_each_hp_at_most(state, owner, n),
         // Like `LockThisAttack`: the frame's attack, by name, on this Pokémon.
         Op::BoostThisAttack(n) => {
             let name = attack_name(state).expect("only an attack boosts itself");

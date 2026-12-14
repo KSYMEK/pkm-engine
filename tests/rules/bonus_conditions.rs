@@ -1071,3 +1071,30 @@ fn masters_punch_needs_a_damaged_benched_pancham() {
     );
     assert_eq!(hit(&base(), 1), Some(80));
 }
+
+#[test]
+fn facade_adds_100_while_burned_or_poisoned() {
+    // Larry's Staraptor ASC 170 Facade (60+100): Burned or Poisoned, once even with both.
+    let staraptor = print("ASC", "170");
+    let board = |poisoned: bool, burned: bool| {
+        let mut attacker = with_energy(staraptor, &[Water]);
+        attacker.poisoned = poisoned;
+        attacker.burned = burned;
+        setup(attacker, with_energy(kangaskhan(), &[]))
+    };
+    assert_eq!(hit(&board(false, false), 0), Some(60));
+    assert_eq!(hit(&board(true, false), 0), Some(160));
+    assert_eq!(hit(&board(false, true), 0), Some(160));
+    assert_eq!(hit(&board(true, true), 0), Some(160));
+}
+
+#[test]
+fn smack_down_adds_50_against_fighting_resistance() {
+    // Boldore WHT 47 Smack Down (30+50, before Resistance): Swanna resists Fighting.
+    let boldore = print("WHT", "47");
+    let against = |defender: CardId| hit(&vs(boldore, &[Fighting], mon(defender)), 0);
+    assert_eq!(against(print("TWM", "140")), Some(50));
+    // No Resistance, or a Resistance to another type (Metang resists Grass): no bonus.
+    assert_eq!(against(charmander()), Some(30));
+    assert_eq!(against(print("PR-SV", "90")), Some(30));
+}

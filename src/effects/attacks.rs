@@ -26,6 +26,14 @@ const HIDERS: Count = Count::InZone(
 const BENCHED_BELDUM: Count = Count::Pokemon(Target::MyBench, Filter::NamePrefix("Beldum"));
 const BENCHED_METANG: Count = Count::Pokemon(Target::MyBench, Filter::NamePrefix("Metang"));
 
+/// "If this Pokémon evolved from <name> during this turn, this attack does <n> more damage."
+fn evolved_bonus(name: &'static str, n: u16) -> Vec<Op> {
+    vec![
+        Op::BonusDamage(n, Cond::ThisEvolvedFrom(name)),
+        Op::AttackDamage,
+    ]
+}
+
 pub(super) fn add_all(m: &mut Table) {
     // Elgyem
     add(
@@ -2116,5 +2124,128 @@ pub(super) fn add_all(m: &mut Table) {
             ),
             Op::AttackDamage,
         ]),
+    );
+    // Gholdengo: Strike It Rich
+    add(
+        m,
+        "strike_it_rich_adds_90_after_evolving_from_gimmighoul",
+        "If this Pokémon evolved from Gimmighoul during this turn, this attack does 90 more damage.",
+        attack(evolved_bonus("Gimmighoul", 90)),
+    );
+    // Magnezone: Upper Spark
+    add(
+        m,
+        "upper_spark_adds_120_after_evolving_from_magneton_not_with_rare_candy",
+        "If this Pokémon evolved from Magneton during this turn, this attack does 120 more damage.",
+        attack(evolved_bonus("Magneton", 120)),
+    );
+    // Misty's Starmie: Abrupt Flash
+    add(
+        m,
+        "abrupt_flash_adds_80_after_evolving_from_misty_staryu",
+        "If this Pokémon evolved from Misty's Staryu during this turn, this attack does 80 more damage.",
+        attack(evolved_bonus("Misty's Staryu", 80)),
+    );
+    // Kilowattrel: Raid
+    add(
+        m,
+        "raid_adds_90_after_evolving_from_wattrel",
+        "If this Pokémon evolved from Wattrel during this turn, this attack does 90 more damage.",
+        attack(evolved_bonus("Wattrel", 90)),
+    );
+    // Crawdaunt: Cutting Riposte (the hook is `passive::attack_cost`)
+    add(
+        m,
+        "cutting_riposte_costs_only_darkness_while_damaged",
+        "If this Pokémon has any damage counters on it, this attack can be used for Darkness.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::CostIfDamaged(EnergyType::Darkness),
+        ]),
+    );
+    // Grapploct: Raging Tentacles (the hook is `passive::attack_cost`)
+    add(
+        m,
+        "raging_tentacles_costs_only_fighting_while_damaged",
+        "If this Pokémon has any damage counters on it, this attack can be used for Fighting.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::CostIfDamaged(EnergyType::Fighting),
+        ]),
+    );
+    // Larry's Staraptor: Facade
+    add(
+        m,
+        "facade_adds_100_while_burned_or_poisoned",
+        "If this Pokémon is Burned or Poisoned, this attack does 100 more damage.",
+        attack(vec![
+            Op::BonusDamage(
+                100,
+                Cond::AnyOf(&[
+                    Cond::ThisAffected(Some(Special::Burned)),
+                    Cond::ThisAffected(Some(Special::Poisoned)),
+                ]),
+            ),
+            Op::AttackDamage,
+        ]),
+    );
+    // Thievul: Skill Thief
+    add(
+        m,
+        "skill_thief_copies_any_attack_of_theirs_when_the_hand_is_empty",
+        "If you have no cards in your hand, choose an attack from 1 of your opponent's Pokémon in play and use it as this attack.",
+        attack(vec![
+            Op::StopUnless(Cond::CountAtMost(Count::Hand(Who::Me), 0)),
+            Op::AttackDamage,
+            Op::CopyOppAnyAttack,
+        ]),
+    );
+    // Boldore: Smack Down
+    add(
+        m,
+        "smack_down_adds_50_against_fighting_resistance",
+        "If your opponent's Active Pokémon has Fighting Resistance, this attack does 50 more damage.",
+        attack(vec![
+            Op::BonusDamage(
+                50,
+                Cond::OppActiveFits(Filter::ResistanceTo(EnergyType::Fighting)),
+            ),
+            Op::AttackDamage,
+        ]),
+    );
+    // Claydol: Devolution Ray
+    add(
+        m,
+        "devolution_ray_puts_the_highest_stage_card_in_their_hand",
+        "If your opponent's Active Pokémon is an evolved Pokémon, devolve it by putting the highest Stage Evolution card on it into your opponent's hand.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::StopUnless(Cond::OppActiveFits(Filter::Evolution)),
+            Op::DevolveToHand(Target::OppActive),
+        ]),
+    );
+    // Glaceon ex: Euclase
+    add(
+        m,
+        "euclase_knocks_out_a_chosen_pokemon_with_exactly_6_damage_counters",
+        "Knock Out 1 of your opponent's Pokémon that has exactly 6 damage counters on it.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::KnockOutChosen(Target::OppCounters(6)),
+        ]),
+    );
+    // Yveltal ex: Soul Destroyer
+    add(
+        m,
+        "soul_destroyer_knocks_out_each_pokemon_with_50_hp_or_less_left",
+        "Knock Out each of your opponent's Pokémon that has 50 HP or less remaining.",
+        attack(vec![Op::AttackDamage, Op::KnockOutEachHpAtMost(50)]),
+    );
+    // Team Rocket's Blipbug: Searching Eyes
+    add(
+        m,
+        "searching_eyes_shows_the_chosen_prize_card_to_its_owner_only",
+        "Look at 1 of your opponent's face-down Prize cards.",
+        attack(vec![Op::AttackDamage, Op::LookOppPrize]),
     );
 }

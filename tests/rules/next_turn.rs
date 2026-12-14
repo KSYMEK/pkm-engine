@@ -672,3 +672,48 @@ fn spiky_rolling_needs_itself_last_turn() {
     assert_eq!(two_turns(togedemaru, &[Metal; 2], 1, 1), Some(160));
     assert_eq!(two_turns(togedemaru, &[Metal; 2], 0, 1), Some(80));
 }
+
+/// Markers on player 0's Active after attack 0 against `defender` (with a Benched Charmander).
+fn markers_after(attacker: InPlay, defender: InPlay) -> Vec<Marker> {
+    let mut s = setup(attacker, defender);
+    s.players[1].bench = vec![mon(charmander())];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game.state.players[0]
+        .active
+        .as_ref()
+        .unwrap()
+        .markers
+        .clone()
+}
+
+#[test]
+fn a_knock_out_by_critical_slash_or_shadowy_side_kick_shields_this_pokemon() {
+    let shield = vec![
+        Marker {
+            kind: MarkerKind::PreventDamage(None),
+            turn: 4,
+        },
+        Marker {
+            kind: MarkerKind::PreventEffects,
+            turn: 4,
+        },
+    ];
+    let hurt = |card: CardId, damage: u16| {
+        let mut target = mon(card);
+        target.damage = damage;
+        target
+    };
+    // Golisopod CRI 26 Critical Slash (30 for [W]) against a Froakie with 30 HP left.
+    let golisopod = || with_energy(print("CRI", "26"), &[Water]);
+    assert_eq!(markers_after(golisopod(), hurt(froakie(), 30)), shield);
+    // It survives at full HP, or with Hero's Cape (the Knock Out counts the raised HP): no shield.
+    assert!(markers_after(golisopod(), mon(froakie())).is_empty());
+    let mut caped = hurt(froakie(), 30);
+    caped.tool = Some(print("TEF", "152"));
+    assert!(markers_after(golisopod(), caped).is_empty());
+    // Marshadow MEG 80 Shadowy Side Kick (60 for [F, F]) against a Charmander with 50 HP left.
+    let marshadow = || with_energy(print("MEG", "80"), &[Fighting; 2]);
+    assert_eq!(markers_after(marshadow(), hurt(charmander(), 30)), shield);
+    assert!(markers_after(marshadow(), mon(charmander())).is_empty());
+}

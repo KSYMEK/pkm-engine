@@ -93,6 +93,8 @@ pub enum Filter {
     /// A Pokémon in play with a Special Energy attached (`passive::fits_mon` only; no card
     /// has it, Carracosta).
     WithSpecialEnergy,
+    /// A Pokémon card whose printed Resistance is this type (Boldore's Smack Down).
+    ResistanceTo(EnergyType),
 }
 
 /// Which Pokémon in play an operation may pick, relative to the effect's owner.
@@ -162,6 +164,8 @@ pub enum Target {
     MyBenchSubtype(&'static str),
     /// The opponent's Active Pokémon when it plays as a Basic Pokémon (`KnockOut` only).
     OppActiveBasic,
+    /// The opponent's Pokémon (Active or Bench) with exactly this many damage counters.
+    OppCounters(u8),
 }
 
 /// What a turn marker on a Pokémon does during the turn it applies (`state::Marker`).
@@ -449,6 +453,14 @@ pub enum Cond {
     /// Another Pokémon of the owner passing the filter attacked during the owner's last turn
     /// (`InPlay::attacked_turn`; it must still be in play). Not this Pokémon.
     OtherAttackedLastTurn(Filter),
+    /// At least one of the conditions holds.
+    AnyOf(&'static [Cond]),
+    /// The effect's Pokémon evolved this turn from a card with this name (the card under its top
+    /// card; Rare Candy from a Basic is not "evolved from" the Stage 1 it skipped).
+    ThisEvolvedFrom(&'static str),
+    /// The opponent's Active Pokémon has damage at least its max HP (`passive::knocked_out`):
+    /// after `AttackDamage`, before the Knock Out is resolved.
+    OppActiveKnockedOut,
 }
 
 /// Where found cards go. `Held` keeps them in the effect frame for a later operation.
@@ -1254,6 +1266,24 @@ pub enum Op {
     /// No choice: flip a coin until tails; the frame's `times` is the number of heads. Unlike
     /// `FlipUntilTailsTimes` it stands after `AttackDamage` and never multiplies the damage.
     FlipUntilTailsHeads,
+    /// Runs as nothing: while this Pokémon has damage counters on it, the attack's cost is this one
+    /// type (`passive::attack_cost`; Crawdaunt's Cutting Riposte, Grapploct's Raging Tentacles).
+    CostIfDamaged(EnergyType),
+    /// Choice (`PromptKind::Heal`, then `PromptKind::ChooseAttack`, answered `Attack(i)`): 1 of the
+    /// opponent's Pokémon in play with an attack it can copy; then one of its attacks is used as
+    /// this attack without paying its cost. Attacks that copy an attack themselves are not
+    /// offered (Thievul's Skill Thief).
+    CopyOppAnyAttack,
+    /// No choice: each evolved Pokémon of `Target` (`OppActive`) its effects reach loses its top
+    /// card into its owner's hand (public `ToHand`). Damage, Energy and Tool stay, conditions end;
+    /// too much damage Knocks it Out after the effect (Claydol's Devolution Ray).
+    DevolveToHand(Target),
+    /// No choice: each of the opponent's Pokémon its effects reach with this much HP left or less is
+    /// Knocked Out by the effect (damage = max HP; not damage from an attack) (Yveltal ex).
+    KnockOutEachHpAtMost(u16),
+    /// Choice (`PromptKind::ChooseMode`, answered `ChooseNumber(i)`): which of the opponent's
+    /// face-down Prize cards to look at; only the owner sees it (Team Rocket's Blipbug).
+    LookOppPrize,
 }
 
 /// What an effect decision asks for (`decision[2]` = kind + 1, see docs/interface.md). The order
@@ -1431,6 +1461,8 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         Op::DiscardEnergyFromTimes(..) => PromptKind::DiscardEnergy,
         Op::SearchTimes { .. } => PromptKind::Search,
         Op::KnockOutChosen(_) | Op::ShuffleOppIntoDeck(_) => PromptKind::Heal,
+        Op::CopyOppAnyAttack => PromptKind::Heal,
+        Op::LookOppPrize => PromptKind::ChooseMode,
         Op::Require(_)
         | Op::FirstTurnSupporter
         | Op::ShuffleDeck
@@ -1544,7 +1576,10 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         | Op::UseDiscardedSupporter
         | Op::MillOppTimes
         | Op::SwapThisWithHeld
-        | Op::FlipUntilTailsHeads => return None,
+        | Op::FlipUntilTailsHeads
+        | Op::CostIfDamaged(_)
+        | Op::DevolveToHand(_)
+        | Op::KnockOutEachHpAtMost(_) => return None,
     };
     Some(kind)
 }

@@ -281,3 +281,73 @@ fn if_you_go_first_attacks_work_on_the_first_turn() {
     assert!(game.state.players[0].hand.is_empty());
     assert_eq!((game.state.turn, game.state.current), (2, 1));
 }
+
+/// Is attack `index` of `attacker` legal in turn 3 against a Charmander?
+fn can_attack(attacker: InPlay, index: u8) -> bool {
+    let game = Game::from_state(setup(3, attacker, InPlay::new(charmander(), 0)), 1);
+    game.legal_actions().contains(&Action::Attack(index))
+}
+
+/// `types` attached to `card`, with 10 damage on it.
+fn damaged(card: CardId, types: &[EnergyType]) -> InPlay {
+    let mut mon = with_energy(card, types);
+    mon.damage = 10;
+    mon
+}
+
+#[test]
+fn cutting_riposte_costs_only_darkness_while_damaged() {
+    use EnergyType::{Darkness, Water};
+    // Crawdaunt MEG 85 Cutting Riposte (index 1): 130 for [D, D, C], [D] with damage counters on it.
+    let crawdaunt = print("MEG", "85");
+    assert!(can_attack(damaged(crawdaunt, &[Darkness]), 1));
+    assert!(!can_attack(with_energy(crawdaunt, &[Darkness]), 1));
+    // A wrong type does not pay it, and the full cost always does.
+    assert!(!can_attack(damaged(crawdaunt, &[Water]), 1));
+    assert!(can_attack(
+        with_energy(crawdaunt, &[Darkness, Darkness, Water]),
+        1
+    ));
+    let dragapult = print("TWM", "130");
+    let mut game = Game::from_state(
+        setup(
+            3,
+            damaged(crawdaunt, &[Darkness]),
+            InPlay::new(dragapult, 0),
+        ),
+        1,
+    );
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(
+        logged(&game, EventKind::Damage),
+        vec![(1, Some(dragapult), 130)]
+    );
+}
+
+#[test]
+fn raging_tentacles_costs_only_fighting_while_damaged() {
+    use EnergyType::{Fighting, Water};
+    // Grapploct SSP 113 Raging Tentacles (index 1): 130 for [F, F, C], [F] with damage counters on it.
+    let grapploct = print("SSP", "113");
+    assert!(can_attack(damaged(grapploct, &[Fighting]), 1));
+    assert!(!can_attack(with_energy(grapploct, &[Fighting]), 1));
+    assert!(!can_attack(damaged(grapploct, &[Water]), 1));
+    assert!(can_attack(
+        with_energy(grapploct, &[Fighting, Fighting, Water]),
+        1
+    ));
+    let dragapult = print("TWM", "130");
+    let mut game = Game::from_state(
+        setup(
+            3,
+            damaged(grapploct, &[Fighting]),
+            InPlay::new(dragapult, 0),
+        ),
+        1,
+    );
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(
+        logged(&game, EventKind::Damage),
+        vec![(1, Some(dragapult), 130)]
+    );
+}

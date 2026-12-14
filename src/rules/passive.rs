@@ -1462,6 +1462,18 @@ pub(crate) fn attack_cost(
     if free && (attacker.poisoned || attacker.burned || attacker.rotation.is_some()) {
         return Cow::Owned(Vec::new());
     }
+    // Crawdaunt's Cutting Riposte: with damage counters on it, the attack can be used for 1 type.
+    let only = attack_effect_at(text_card, index).and_then(|e| {
+        e.ops.iter().find_map(|op| match op {
+            Op::CostIfDamaged(t) => Some(*t),
+            _ => None,
+        })
+    });
+    if let Some(t) = only
+        && attacker.damage > 0
+    {
+        return Cow::Owned(vec![t]);
+    }
     cost
 }
 

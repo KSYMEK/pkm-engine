@@ -1,7 +1,7 @@
 //! Attack templates that leave a marker: next-turn locks, shields, bonuses and what the damage ignores.
 
 use super::{discards, heals, mark, small};
-use crate::effects::{Filter, Ignore, MarkerKind, Op, Target, When};
+use crate::effects::{Cond, Filter, Ignore, MarkerKind, Op, Target, When};
 use crate::state::Special;
 use crate::state::Special::{Burned, Confused, Poisoned};
 
@@ -49,6 +49,8 @@ const STEPS: &str = "next_turn_markers_follow_the_damage_steps";
 const RETALIATION: &str = "retaliation_counters_on_the_attacker";
 
 const PROTECTION: &str = "next_turn_protection_and_locks";
+
+const KO_SHIELD: &str = "a_knock_out_by_critical_slash_or_shadowy_side_kick_shields_this_pokemon";
 
 /// Attack: the damage, then no damage to this Pokémon from attackers passing the filter during
 /// the opponent's next turn.
@@ -247,6 +249,19 @@ pub(super) fn template(key: &str, p: &[u16]) -> Option<(&'static str, Vec<Op>)> 
                 mark(Target::This, MarkerKind::PreventEffects, When::OppNext),
             ];
             (PROTECTION, ops)
+        }
+        // The Knock Out is checked after the damage, before it resolves (Golisopod, Marshadow).
+        (
+            "If your opponent's Pokémon is Knocked Out by damage from this attack, during your opponent's next turn, prevent all damage from and effects of attacks done to this Pokémon.",
+            [],
+        ) => {
+            let ops = vec![
+                Op::AttackDamage,
+                Op::StopUnless(Cond::OppActiveKnockedOut),
+                mark(Target::This, MarkerKind::PreventDamage(None), When::OppNext),
+                mark(Target::This, MarkerKind::PreventEffects, When::OppNext),
+            ];
+            (KO_SHIELD, ops)
         }
         (
             "Heal # damage from this Pokémon. During your next turn, this Pokémon can't retreat.",

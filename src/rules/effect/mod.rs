@@ -199,6 +199,9 @@ pub(super) fn fits(filter: Filter, c: CardId) -> bool {
         Filter::NotSubtype(s) => !d.has_subtype(s),
         // Only a Pokémon in play has Energy attached: see `passive::fits_mon`.
         Filter::WithSpecialEnergy => false,
+        Filter::ResistanceTo(t) => {
+            pokemon && d.resistance.as_ref().is_some_and(|r| r.energy_type == t)
+        }
     }
 }
 
@@ -418,6 +421,7 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         | Op::SearchEach(_)
         | Op::LookTopTakeOne(_)
         | Op::SearchNamedLikeOpp
+        | Op::LookOppPrize
         | Op::HeldBasicsToOppBench
         | Op::HeldToDeckTopChosen
         | Op::HeldOneToHand
@@ -457,6 +461,7 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         | Op::MayDiscardEnergyForBonus { .. }
         | Op::CopyBenchAttack(_)
         | Op::CopyOppActiveAttack(_)
+        | Op::CopyOppAnyAttack
         | Op::CopyAttack
         | Op::CopyHeldAttack
         | Op::UseOppSupporter
@@ -581,6 +586,10 @@ pub fn effect_prompt(state: &State) -> Option<EffectPrompt> {
     if matches!(op, Op::Devolve(_)) && f.target.is_some() {
         kind = PromptKind::ChooseMode;
     }
+    // Skill Thief: the Pokémon first, then which of its attacks.
+    if matches!(op, Op::CopyOppAnyAttack) && f.target.is_some() {
+        kind = PromptKind::ChooseAttack;
+    }
     // Zinnia's Trust: the switch first, then the Energy that moves.
     if matches!(op, Op::SwitchMoveEnergy(_)) && f.target.is_some() {
         kind = PromptKind::MoveEnergy;
@@ -632,7 +641,8 @@ pub fn effect_prompt(state: &State) -> Option<EffectPrompt> {
         | Op::DamageToPer { .. }
         | Op::DamageToFlips { .. }
         | Op::DamageToByCounters(..)
-        | Op::DamageRepeat { .. } => attack_damage::prompt(f, op),
+        | Op::DamageRepeat { .. }
+        | Op::CopyOppAnyAttack => attack_damage::prompt(f, op),
         Op::RareCandy
         | Op::EvolveFromDeck(_)
         | Op::EvolveFromDeckWith(_)
@@ -948,16 +958,19 @@ fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
         | Op::NoCostWhenAffected
         | Op::AttackFirstTurn
         | Op::CantUseIf(_)
+        | Op::CostIfDamaged(_)
         | Op::DevolveOpp
         | Op::ShuffleThisIntoDeck
         | Op::ReturnThisToHand
         | Op::DiscardStadium
         | Op::KnockOut(_)
+        | Op::KnockOutEachHpAtMost(_)
         | Op::SwapThisWithHeld
         | Op::SwitchThisToActive
         | Op::RecoverThis
         | Op::InflictActives { .. }
         | Op::BoostThisAttack(_) => board::execute(state, rng, owner, op),
+        Op::DevolveToHand(_) => evolve::execute(state, owner, op),
         Op::EndTurn => state.step = TurnStep::Checkup,
         // `WinGame` clears the frames.
         Op::WinGame => {
@@ -1349,7 +1362,8 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             | Op::HeldBasicsToOppBench
             | Op::SearchNamedLikeOpp
             | Op::LookTopTakeOne(_)
-            | Op::MayHeldToHand(_),
+            | Op::MayHeldToHand(_)
+            | Op::LookOppPrize,
             _,
         ) => deck::apply(state, owner, source, op, action),
         (
@@ -1423,6 +1437,7 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             | Op::CopyOppActiveAttack(_)
             | Op::CopyHeldAttack
             | Op::UseOppSupporter
+            | Op::CopyOppAnyAttack
             | Op::DamageToPer { .. }
             | Op::DamageToFlips { .. }
             | Op::DamageToByCounters(..)

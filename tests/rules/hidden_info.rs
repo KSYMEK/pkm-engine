@@ -1091,3 +1091,59 @@ fn all_you_can_grab_search_is_private_to_its_owner() {
     assert_eq!(theirs.choices, [0; 64]);
     assert_eq!(a.observe(1), b.observe(1));
 }
+
+#[test]
+fn searching_eyes_shows_the_chosen_prize_card_to_its_owner_only() {
+    // Team Rocket's Blipbug DRI 15 Searching Eyes: look at 1 of their face-down Prize cards.
+    let blipbug = print("DRI", "15");
+    let types = [
+        EnergyType::Fire,
+        EnergyType::Water,
+        EnergyType::Grass,
+        EnergyType::Psychic,
+        EnergyType::Darkness,
+        EnergyType::Metal,
+    ];
+    let prizes: Vec<CardId> = types.iter().map(|&t| energy(t)).collect();
+    let reveal = EventKind::Reveal as i32 + 1;
+    let reveals = |rows: &[[i32; 4]; 32]| -> Vec<i32> {
+        rows.iter()
+            .filter(|r| r[0] == reveal)
+            .map(|r| r[2])
+            .collect()
+    };
+    let mut s = observe_base(3);
+    let mut attacker = InPlay::new(blipbug, 0);
+    attacker.energy = vec![energy(EnergyType::Water)];
+    s.players[0].active = Some(attacker);
+    s.players[1].prizes = prizes.clone();
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Attack(0)).unwrap();
+    // Any of the 6 positions, asked as a "choose 1" (kind ChooseMode); no card is shown yet.
+    assert_eq!(
+        game.legal_actions(),
+        (0..6).map(Action::ChooseNumber).collect::<Vec<_>>()
+    );
+    let (mine, theirs) = (game.observe(0), game.observe(1));
+    assert_eq!(mine.decision[2], PromptKind::ChooseMode as i32 + 1);
+    assert_eq!(theirs.decision, mine.decision);
+    assert_eq!(mine.choices, [0; 64]);
+    assert_eq!(theirs.choices, [0; 64]);
+    assert!(reveals(&mine.events).is_empty() && reveals(&theirs.events).is_empty());
+
+    game.step(&Action::ChooseNumber(2)).unwrap();
+    let (mine, theirs) = (game.observe(0), game.observe(1));
+    assert_eq!(reveals(&mine.events), vec![token(prizes[2])]);
+    assert!(reveals(&theirs.events).is_empty());
+    // The Prize cards stay where they were.
+    assert_eq!(game.state.players[1].prizes, prizes);
+    assert_eq!(game.state.turn, 4);
+
+    // No Prize cards left to look at: nothing is asked.
+    let mut none = s;
+    none.players[1].prizes.clear();
+    let mut game = Game::from_state(none, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.state.turn, 4);
+    assert!(reveals(&game.observe(0).events).is_empty());
+}

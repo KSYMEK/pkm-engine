@@ -18,7 +18,7 @@ pub(super) fn target_slots(
             panic!("{target:?} is never a choice")
         }
         Target::OppActive | Target::OppActiveBasic => (Side::Theirs, 1 - owner, true, false),
-        Target::OppAny => (Side::Theirs, 1 - owner, true, true),
+        Target::OppAny | Target::OppCounters(_) => (Side::Theirs, 1 - owner, true, true),
         Target::OppBench
         | Target::OppBenchEx
         | Target::OppBenchBasic
@@ -74,6 +74,7 @@ pub(super) fn target_slots(
                 Target::MyHpAtMost(n) | Target::OppBenchHpAtMost(n) => {
                     passive::max_hp(state, mon).saturating_sub(mon.damage) <= n
                 }
+                Target::OppCounters(n) => mon.damage == n as u16 * 10,
                 _ => true,
             }
             && match target {
