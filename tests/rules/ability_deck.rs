@@ -777,6 +777,33 @@ fn festival_grounds() -> CardId {
 }
 
 #[test]
+fn buzzing_boost_is_offered_after_its_owners_attack_moved_it() {
+    // Kilowattrel ex SSP 68's Return Charge switches in Yanmega ex: Buzzing Boost is offered
+    // after the attack, before the turn ends (https://compendium.pokegym.net/ruling/44/).
+    let grass = energy(EnergyType::Grass);
+    let mut s = ability_base();
+    s.players[0].active = Some(in_play(
+        print("SSP", "68"),
+        &[energy(EnergyType::Lightning)],
+    ));
+    s.players[0].bench = vec![InPlay::new(yanmega_ex(), 0)];
+    s.players[0].deck = vec![water(), grass, grass];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert_eq!(game.state.decision_player(), 0);
+    assert_eq!(game.legal_actions(), vec![Action::Yes, Action::Done]);
+    game.step(&Action::Yes).unwrap();
+    game.step(&Action::ChooseCard(grass)).unwrap();
+    game.step(&Action::ChooseCard(grass)).unwrap();
+    game.step(&Action::Done).unwrap();
+    // Then the turn ends.
+    assert_eq!((game.state.turn, game.state.current), (4, 1));
+    let me = &game.state.players[0];
+    assert_eq!(me.active.as_ref().unwrap().energy, vec![grass, grass]);
+}
+
+#[test]
 fn buzzing_boost_after_moving_to_active() {
     let grass = energy(EnergyType::Grass);
     let board = |deck: Vec<CardId>| {
@@ -856,9 +883,9 @@ fn buzzing_boost_after_moving_to_active() {
     game.step(&Action::Retreat { to: 0 }).unwrap();
     assert!(in_main(&game));
 
-    // Switched in by an attack (Mega Latias ex's Strafe): the attack ended the turn, nothing. Also
-    // with Festival Grounds in play, where a second attack may follow the first: no Ability after
-    // an attack (Yanmega ex has no Festival Lead, so the turn passes).
+    // Switched in by an attack (Mega Latias ex's Strafe): offered once the attack is over, before
+    // the turn ends. Also with Festival Grounds in play, where a second attack may follow the first
+    // (Yanmega ex has no Festival Lead, so the turn passes). Declined here.
     for stadium in [None, Some((festival_grounds(), 0))] {
         let mut s = board(deck.clone());
         s.players[0].active = Some(in_play(mega_latias_ex(), &[water()]));
@@ -866,6 +893,8 @@ fn buzzing_boost_after_moving_to_active() {
         let mut game = Game::from_state(s, 1);
         game.step(&Action::Attack(0)).unwrap();
         game.step(&mine(Slot::Bench(0))).unwrap();
+        assert_eq!(game.legal_actions(), vec![Action::Yes, Action::Done]);
+        game.step(&Action::Done).unwrap();
         assert_eq!(game.state.current, 1);
         let me = &game.state.players[0];
         assert_eq!(me.active.as_ref().unwrap().top_card(), yanmega_ex());
@@ -873,8 +902,8 @@ fn buzzing_boost_after_moving_to_active() {
         assert!(logged(&game, EventKind::Ability).is_empty());
     }
     // Switched in by a Supporter an attack uses (Ninetales MEG 20 discards Kieran TWM 154 from
-    // the top of the deck): its frame sits on the attack's, and nothing is offered between them
-    // or after the attack.
+    // the top of the deck): its frame sits on the attack's, and nothing is offered between them;
+    // it is offered after the attack.
     for stadium in [None, Some((festival_grounds(), 0))] {
         let mut s = board(deck.clone());
         s.players[0].active = Some(in_play(print("MEG", "20"), &[water()]));
@@ -884,6 +913,8 @@ fn buzzing_boost_after_moving_to_active() {
         game.step(&Action::Attack(0)).unwrap();
         game.step(&Action::ChooseNumber(0)).unwrap();
         game.step(&mine(Slot::Bench(0))).unwrap();
+        assert_eq!(game.legal_actions(), vec![Action::Yes, Action::Done]);
+        game.step(&Action::Done).unwrap();
         assert_eq!(game.state.current, 1);
         let me = &game.state.players[0];
         assert_eq!(me.active.as_ref().unwrap().top_card(), yanmega_ex());

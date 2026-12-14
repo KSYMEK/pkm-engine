@@ -804,12 +804,14 @@ fn note_move(state: &mut State, player: usize, moved: Slot, to_active: bool) {
 }
 
 /// The `OnMove` Abilities of the current player a move noted (`InPlay::move_offer`) that can be
-/// used now: in its owner's Main step, not after an attack (also under Festival Grounds, where the
-/// step stays Main), while it works, unused this turn and its conditions hold. Active first.
+/// used now: in its owner's turn, the Main step or right after the attack that ended it (its
+/// Knock Outs over, before the end of the turn), while it works, unused this turn and its
+/// conditions hold. Active first.
 pub(crate) fn move_offers(state: &State) -> Vec<Source> {
     let me = state.current;
     let mut out = Vec::new();
-    if state.step != TurnStep::Main || state.flags.attacks != 0 {
+    let after_attack = state.step == TurnStep::Checkup && state.flags.attacks > 0;
+    if state.step != TurnStep::Main && !after_attack {
         return out;
     }
     let bench = state.players[me].bench.len();

@@ -693,8 +693,9 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   promotion after a Knock Out. A move made before the Pokémon evolved does not count (ruling 2265).
 - "Once during your turn, when this Pokémon moves ..." Abilities (`Trigger::OnMove`) are offered after the
   card or action that moved the Pokémon is over, only in its owner's turn (not for the opponent's gust, not for
-  a promotion after a Knock Out in the opponent's turn or at Pokémon Checkup), and not once an attack ended the
-  turn. A promotion in the owner's own turn counts. When one move triggers several, the owner picks the order,
+  a promotion after a Knock Out in the opponent's turn or at Pokémon Checkup). A move made by the owner's own
+  attack counts: the Ability is offered once the attack and its Knock Outs are over, before the end of the turn
+  (https://compendium.pokegym.net/ruling/44/). A promotion in the owner's own turn counts. When one move triggers several, the owner picks the order,
   and may decline the rest. "Whenever your opponent's Active Pokémon moves to the Bench
   during their turn" (Team Rocket's Dugtrio, each one; Magcargo) also counts a move made by their attack.
 - Nighttime Mine makes every Tera Pokémon's attacks cost 1 Colorless more; Enamorus's Incarnate Solidarity then
