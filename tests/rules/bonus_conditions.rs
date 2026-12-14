@@ -977,27 +977,51 @@ fn unrelenting_onslaught_after_another_ancient_attacked() {
     // Pokémon attacked during your last turn (turn 3 now, so turn 1).
     let koraidon = print("SSP", "116");
     let base = || vs(koraidon, &[Water; 2], dragapult_ex());
-    let after = |card: CardId, turn: u16| {
-        let mut other = mon(card);
-        other.attacked_turn = turn;
-        benched(base(), 0, vec![other])
+    // The Pokémon that attacked during my last turn (`State::attacker_last`).
+    let after = |card: CardId| {
+        let mut s = base();
+        s.attacker_last[0] = Some(card);
+        s
     };
     let scream_tail = print("TEF", "77");
-    assert_eq!(hit(&after(scream_tail, 1), 0), Some(180));
-    // Another Koraidon counts as well.
-    assert_eq!(hit(&after(koraidon, 1), 0), Some(180));
-    // Not an Ancient Pokémon, not during your last turn, or never.
-    assert_eq!(hit(&after(charmander(), 1), 0), Some(30));
-    assert_eq!(hit(&after(scream_tail, 2), 0), Some(30));
-    assert_eq!(hit(&after(scream_tail, 0), 0), Some(30));
+    assert_eq!(hit(&after(scream_tail), 0), Some(180));
+    // Another Koraidon counts as well (https://compendium.pokegym.net/ruling/2060/).
+    assert_eq!(hit(&after(koraidon), 0), Some(180));
+    // Not an Ancient Pokémon, or no attack.
+    assert_eq!(hit(&after(charmander()), 0), Some(30));
     assert_eq!(
         hit(&benched(base(), 0, vec![mon(scream_tail)]), 0),
         Some(30)
     );
     // This Pokémon itself attacking last turn does not count.
-    let mut s = base();
-    s.players[0].active.as_mut().unwrap().attacked_turn = 1;
+    let mut s = after(koraidon);
+    s.players[0].active.as_mut().unwrap().used_attacks = vec![(1, "Unrelenting Onslaught")];
     assert_eq!(hit(&s, 0), Some(30));
+}
+
+/// Scream Tail attacks, then is Knocked Out in the opponent's turn: it still used an attack
+/// during my last turn (https://compendium.pokegym.net/ruling/1703/). Koraidon's own attack in
+/// my last turn does not count.
+#[test]
+fn unrelenting_onslaught_counts_an_ancient_that_left_play() {
+    let koraidon = print("SSP", "116");
+    let mut scream_tail = with_energy(print("TEF", "77"), &[Water; 2]);
+    scream_tail.damage = 30;
+    let mut s = setup(scream_tail, with_energy(dragapult(), &[Water]));
+    s.players[0].bench = vec![with_energy(koraidon, &[Water; 2])];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(1)).unwrap(); // Hyper Voice
+    game.step(&Action::Attack(0)).unwrap(); // Jet Headbutt Knocks Out Scream Tail
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert_eq!((game.state.turn, game.state.current), (5, 0));
+    // Unrelenting Onslaught is attack 0 (`gale_thrust_after` uses attack 0).
+    assert_eq!(gale_thrust_after(&mut game), Some(180));
+
+    let s = setup(with_energy(koraidon, &[Water; 2]), dragapult_ex());
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&Action::EndTurn).unwrap();
+    assert_eq!(gale_thrust_after(&mut game), Some(30));
 }
 
 #[test]

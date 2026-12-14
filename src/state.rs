@@ -70,6 +70,13 @@ pub struct InPlay {
     /// Damage counters Confusion puts on this Pokémon on tails; 0 = the usual 3. Set by
     /// `Op::ConditionCounters`; reset with the condition (`set_rotation`). Observed in column 33.
     pub confusion_counters: u8,
+    /// (turn, name) of each attack this Pokémon used during its owner's last turn and this one,
+    /// not the ones it copied (`attack::begin_attack`, after the coins; "if this Pokémon used ...
+    /// during your last turn"). Not observed.
+    pub used_attacks: Vec<(u16, &'static str)>,
+    /// The turn this Pokémon last tried to attack, also when a coin then stopped the attack
+    /// (`attack::begin_attack`; Festival Lead's second try). 0 = never. Not observed.
+    pub tried_turn: u16,
 }
 
 impl InPlay {
@@ -94,6 +101,8 @@ impl InPlay {
             attack_damage_turn: 0,
             attack_damage: 0,
             move_offer: [false; 2],
+            used_attacks: Vec::new(),
+            tried_turn: 0,
         }
     }
 
@@ -497,6 +506,9 @@ pub struct TurnFlags {
     pub end_of_turn_tools: u8,
     /// The names of the attacks used this turn, not the ones they copied (`attack::begin_attack`).
     pub attack_names: Vec<&'static str>,
+    /// The top card of the Pokémon that used an attack this turn (`attack::begin_attack`, after
+    /// the coins).
+    pub attacker: Option<CardId>,
     /// Backtrack Badge flipped an attack's coins again this turn (once per turn; not observed).
     pub coins_reflipped: bool,
 }
@@ -590,6 +602,10 @@ pub struct State {
     /// By player: the names of the attacks that player used during their last turn (set from
     /// `TurnFlags::attack_names` in `turn::close_turn`; Chaos Crawler). Not observed.
     pub attack_names_last: [Vec<&'static str>; 2],
+    /// By player: the top card of the Pokémon that used an attack during that player's last
+    /// turn, also when it left play since (set from `TurnFlags::attacker` in `turn::close_turn`;
+    /// Koraidon's Unrelenting Onslaught). Not observed.
+    pub attacker_last: [Option<CardId>; 2],
     /// Energy ids an attack's effects discarded that go back to the attacker after the attack
     /// (Boomerang Energy). The cards lie in the discard until then; this is not a zone.
     pub reattach: Vec<CardId>,

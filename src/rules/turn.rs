@@ -33,6 +33,7 @@ pub(crate) fn close_turn(state: &mut State) {
     state.ko_attack_cards_last = take(&mut state.ko_attack_cards);
     state.prizes_taken_last = state.prizes_taken_this_turn;
     state.attack_names_last[state.current] = take(&mut state.flags.attack_names);
+    state.attacker_last[state.current] = state.flags.attacker.take();
     // Team damage cuts (Iron Defender) of this turn or earlier are spent.
     let turn = state.turn;
     for list in &mut state.team_takes_less {

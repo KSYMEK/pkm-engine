@@ -183,26 +183,7 @@ fn festival_lead_ends_without_a_second_chance() {
     assert_eq!(their_damage(&game), 50);
     assert!(turn_passed(&game));
 
-    // (d) Tails on the first attack (Confusion, or an AttackFlip marker): it doesn't happen and
-    // gives no second. Festival Grounds would cure the Confusion after the first step; the coin
-    // comes first here.
-    let mut confused = in_play(dipplin(), &[grass()]);
-    confused.rotation = Some(Rotation::Confused);
-    let mut flip = in_play(dipplin(), &[grass()]);
-    flip.markers.push(Marker {
-        kind: MarkerKind::AttackFlip,
-        turn: 3,
-    });
-    for attacker in [confused, flip] {
-        let s = festival(attacker, InPlay::new(kangaskhan(), 0));
-        let seed = coin_seed(&s, &Action::Attack(0), false);
-        let mut game = Game::from_state(s, seed);
-        game.step(&Action::Attack(0)).unwrap();
-        assert_eq!(hits(&game, 1), vec![]);
-        assert!(turn_passed(&game));
-    }
-
-    // (e) The first attack Knocks Out their last Pokémon, or takes my last Prize card: I win.
+    // (d) The first attack Knocks Out their last Pokémon, or takes my last Prize card: I win.
     let s = festival(
         in_play(dipplin(), &[grass()]),
         damaged(charmander(), 40, &[]),
@@ -218,7 +199,7 @@ fn festival_lead_ends_without_a_second_chance() {
         assert!(game.legal_actions().is_empty());
     }
 
-    // (f) Handheld Fan moves my only Energy to my Bench: no attack is legal, so no second
+    // (e) Handheld Fan moves my only Energy to my Bench: no attack is legal, so no second
     // decision with only EndTurn; the turn passes once they placed the Energy.
     let mut fan = InPlay::new(kangaskhan(), 0);
     fan.tools = vec![handheld_fan()];
@@ -238,6 +219,59 @@ fn festival_lead_ends_without_a_second_chance() {
             .energy
             .is_empty()
     );
+    assert!(turn_passed(&game));
+}
+
+/// A first try a coin stopped (Sand Attack's marker, Confusion) is not an attack, but Festival
+/// Lead still gives a second try, which flips again
+/// (https://compendium.pokegym.net/ruling/2430/).
+#[test]
+fn festival_lead_tries_again_after_a_coin_stopped_attack() {
+    let mut flip = in_play(dipplin(), &[grass()]);
+    flip.markers.push(Marker {
+        kind: MarkerKind::AttackFlip,
+        turn: 3,
+    });
+    let s = festival(flip, InPlay::new(kangaskhan(), 0));
+    // Tails, then heads.
+    let seed = (0..256)
+        .find(|&seed| {
+            let mut game = Game::from_state(s.clone(), seed);
+            game.step(&Action::Attack(0)).unwrap();
+            let coins = logged(&game, EventKind::CoinFlip);
+            game.state.turn == 3
+                && coins == [(0, None, 0)]
+                && game.step(&Action::Attack(0)).is_ok()
+                && logged(&game, EventKind::CoinFlip)[1..] == [(0, None, 1)]
+        })
+        .expect("a seed flips tails, then heads");
+    let mut game = Game::from_state(s, seed);
+    game.step(&Action::Attack(0)).unwrap();
+    assert!(hits(&game, 1).is_empty());
+    assert_eq!(
+        game.legal_actions(),
+        vec![Action::Attack(0), Action::EndTurn]
+    );
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(logged(&game, EventKind::CoinFlip).len(), 2);
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 40)]);
+    assert!(turn_passed(&game));
+
+    // Confusion tails: 3 damage counters, then a second try (Festival Grounds cured it after
+    // the first one, so no coin this time).
+    let mut confused = in_play(dipplin(), &[grass()]);
+    confused.rotation = Some(Rotation::Confused);
+    let s = festival(confused, InPlay::new(kangaskhan(), 0));
+    let seed = coin_seed(&s, &Action::Attack(0), false);
+    let mut game = Game::from_state(s, seed);
+    game.step(&Action::Attack(0)).unwrap();
+    assert!(hits(&game, 1).is_empty());
+    assert_eq!(
+        game.legal_actions(),
+        vec![Action::Attack(0), Action::EndTurn]
+    );
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), 40)]);
     assert!(turn_passed(&game));
 }
 

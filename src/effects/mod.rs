@@ -476,8 +476,8 @@ pub enum Cond {
     SupporterPlayedSubtype(&'static str),
     /// The owner has at most `count` cards in hand.
     HandAtMostCount(Count),
-    /// One of the owner's Pokémon used an attack with this name (also a copied one) during the
-    /// owner's last turn (`State::attack_names_last`).
+    /// One of the owner's Pokémon used an attack with this name during the owner's last turn
+    /// (`State::attack_names_last`): not one it copied, nor one a coin stopped.
     UsedAttackLastTurn(&'static str),
     /// Not the owner's first turn (Grimsley's Move; the opposite of `MyFirstTurn`).
     NotMyFirstTurn,
@@ -500,8 +500,9 @@ pub enum Cond {
     /// The frame's attack has added bonus damage (`EffectFrame.bonus` > 0), after a coin or a
     /// condition (Floragato's Magical Leaf).
     BonusAdded,
-    /// Another Pokémon of the owner passing the filter attacked during the owner's last turn
-    /// (`InPlay::attacked_turn`; it must still be in play). Not this Pokémon.
+    /// Another Pokémon of the owner, whose top card passes the filter, used an attack during the
+    /// owner's last turn, also one that left play since (`State::attacker_last`). Not this Pokémon
+    /// (`InPlay::used_attacks`).
     OtherAttackedLastTurn(Filter),
     /// At least one of the conditions holds.
     AnyOf(&'static [Cond]),
@@ -534,6 +535,9 @@ pub enum Cond {
     /// The owner's hand has an Energy card that may go onto their Active (`energy::can_attach`;
     /// Larry's Komala).
     HandEnergyFitsActive,
+    /// The effect's Pokémon itself used an attack with this name during the owner's last turn
+    /// (`InPlay::used_attacks`): "if this Pokémon used ...".
+    ThisUsedAttackLastTurn(&'static str),
 }
 
 /// Where found cards go. `Held` keeps them in the effect frame for a later operation.

@@ -178,20 +178,20 @@ pub(super) fn log_attack(state: &mut State, player: usize, text_card: CardId, in
     push_event(state, event);
 }
 
-/// Attack event (`log_attack`), an `AttackFlip` marker's coin, Confusion, then the Source::Attack
-/// frame. The frame deals the damage (`Op::AttackDamage`); when it finishes, the attack ends
-/// (`end_attack`). Only the outermost attack starts here; a copied one is a nested frame
-/// (`Op::CopyAttack`).
+/// Attack event (`log_attack`), an `AttackFlip` marker's coin, Confusion, then the records of a
+/// used attack and the Source::Attack frame. The frame deals the damage (`Op::AttackDamage`); when
+/// it finishes, the attack ends (`end_attack`). Only the outermost attack starts here; a copied
+/// one is a nested frame (`Op::CopyAttack`). An attack a coin stops was tried (`tried_turn`:
+/// Festival Lead tries again) but not used, so it leaves no other record.
 pub(super) fn begin_attack(state: &mut State, rng: &mut ChaCha8Rng, text_card: CardId, index: u8) {
     assert!(
         state.effects.is_empty(),
         "an attack starts from the Main phase"
     );
-    let cur = state.current;
+    let (cur, turn) = (state.current, state.turn);
     log_attack(state, cur, text_card, index);
-    // Only the attack the Pokémon uses is "used" (`TurnFlags::attack_names`), not one it copies.
-    let name = card(text_card).attacks[index as usize].name.as_str();
-    state.flags.attack_names.push(name);
+    let attacker = state.players[cur].active.as_mut().expect("attacker exists");
+    attacker.tried_turn = turn;
     let attacker = state.players[cur].active.as_ref().expect("attacker exists");
     let coin = has(attacker, state.turn, MarkerKind::AttackFlip);
     let both = has(attacker, state.turn, MarkerKind::AttackFlipBoth);
@@ -206,7 +206,6 @@ pub(super) fn begin_attack(state: &mut State, rng: &mut ChaCha8Rng, text_card: C
             return;
         }
     }
-    // Tails ends the attack before `attacked_turn` is set, so Festival Lead gives no second.
     if coin && !flip_coin(state, rng, cur) {
         // Tails: the attack doesn't happen.
         end_attack(state);
@@ -219,9 +218,14 @@ pub(super) fn begin_attack(state: &mut State, rng: &mut ChaCha8Rng, text_card: C
         end_attack(state);
         return;
     }
-    let turn = state.turn;
+    // The attack is used. Only the attack the Pokémon uses counts, not one it copies.
+    let name = card(text_card).attacks[index as usize].name.as_str();
+    state.flags.attack_names.push(name);
     if let Some(a) = state.players[cur].active.as_mut() {
         a.attacked_turn = turn;
+        a.used_attacks.retain(|&(t, _)| t + 2 >= turn);
+        a.used_attacks.push((turn, name));
+        state.flags.attacker = Some(a.top_card());
     }
     let source = Source::Attack {
         card: text_card,
@@ -254,14 +258,15 @@ fn festival_grounds(state: &State) -> bool {
 }
 
 /// Festival Lead: `flags.attacks == 1`, the Stadium in play is named "Festival Grounds", the
-/// current Active has `attacked_turn == turn` and a working `AttackTwice`, and at least one
-/// attack is legal (never a Main decision with only `EndTurn`).
+/// current Active tried to attack this turn (`tried_turn`, also when a coin stopped it) and has a
+/// working `AttackTwice`, and at least one attack is legal (never a Main decision with only
+/// `EndTurn`).
 pub(super) fn attack_again(state: &State) -> bool {
     let cur = state.current;
     let attacker = state.players[cur]
         .active
         .as_ref()
-        .is_some_and(|a| a.attacked_turn == state.turn);
+        .is_some_and(|a| a.tried_turn == state.turn);
     if state.flags.attacks != 1
         || !festival_grounds(state)
         || !attacker

@@ -1806,7 +1806,7 @@ pub(super) fn add_all(m: &mut Table) {
         "all_out_attack_needs_form_ranks_last_turn",
         "If this Pokémon used Form Ranks during your last turn, this attack does 90 more damage.",
         attack(vec![
-            Op::BonusDamage(90, Cond::UsedAttackLastTurn("Form Ranks")),
+            Op::BonusDamage(90, Cond::ThisUsedAttackLastTurn("Form Ranks")),
             Op::AttackDamage,
         ]),
     );
@@ -1816,7 +1816,7 @@ pub(super) fn add_all(m: &mut Table) {
         "crazy_blast_needs_pervasive_gas_last_turn",
         "If this Pokémon used Pervasive Gas during your last turn, this attack does 120 more damage.",
         attack(vec![
-            Op::BonusDamage(120, Cond::UsedAttackLastTurn("Pervasive Gas")),
+            Op::BonusDamage(120, Cond::ThisUsedAttackLastTurn("Pervasive Gas")),
             Op::AttackDamage,
         ]),
     );
@@ -1826,7 +1826,7 @@ pub(super) fn add_all(m: &mut Table) {
         "spiky_rolling_needs_itself_last_turn",
         "If this Pokémon used Spiky Rolling during your last turn, this attack does 80 more damage.",
         attack(vec![
-            Op::BonusDamage(80, Cond::UsedAttackLastTurn("Spiky Rolling")),
+            Op::BonusDamage(80, Cond::ThisUsedAttackLastTurn("Spiky Rolling")),
             Op::AttackDamage,
         ]),
     );
@@ -3131,7 +3131,7 @@ pub(super) fn add_all(m: &mut Table) {
         "moomoo_rolling_needs_rollout_during_my_last_turn",
         "You can use this attack only if this Pokémon used Rollout during your last turn.",
         attack(vec![
-            Op::CantUseUnless(&[Cond::UsedAttackLastTurn("Rollout")]),
+            Op::CantUseUnless(&[Cond::ThisUsedAttackLastTurn("Rollout")]),
             Op::AttackDamage,
         ]),
     );

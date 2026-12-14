@@ -319,7 +319,8 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   the Checkup heal skips a Pokémon that carries it.
 - **Ending an attack and attacking again.** Every attack ends in `attack::end_attack`; Festival Lead's second
   attack is `attack::attack_again`, which offers a second Main decision only if an attack is legal
-  (never a Main decision with only `EndTurn`). `TurnFlags.attacks` is 0..=2; there is no Checkup between attacks.
+  (never a Main decision with only `EndTurn`). `TurnFlags.attacks` counts tries, 0..=2, a try a coin stopped too
+  (`InPlay::tried_turn`); there is no Checkup between attacks.
 - **Moving to the Active Spot.** `InPlay.to_active_turn` is set only in `turn::swap_active` and
   `knockout::apply_promote` (retreat, Switch effects, gusts and promotions all go through them), and cleared only
   by `turn::evolve` (the move was the old card's); never write it elsewhere. `Cond::ThisMovedToActiveThisTurn` reads it. Both call `turn::after_swap`, the one hook of a move:
@@ -383,10 +384,13 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
 - **An attack's own "can't be used".** `Op::CantUseIf(conds)` runs as nothing; `attack::blocker` (and a copy's
   choice, `attack_damage::locked_attack`) refuses the attack while every condition holds;
   `Op::CantUseUnless(conds)` refuses it unless every condition holds (Moomoo Rolling, Slowing Perfume). Every attack, copied
-  ones and ones a coin then stops, logs its Attack event once through `attack::log_attack`. Only the attack the Pokémon
-  itself used goes into `TurnFlags::attack_names` (`attack::begin_attack`), never one it copied: copying Chaos Crawler
-  is using the copying attack. `turn::close_turn` moves the names to `State::attack_names_last`
-  (`Cond::UsedAttackLastTurn`; not observed).
+  ones and ones a coin then stops, logs its Attack event once through `attack::log_attack`. An attack is used only once
+  its coins (`AttackFlip`, `AttackFlipBoth`, Confusion) passed, and only the attack the Pokémon itself used counts,
+  never one it copied (copying Chaos Crawler is using the copying attack). `attack::begin_attack` then records it:
+  its name in `TurnFlags::attack_names` (`turn::close_turn` moves them to `State::attack_names_last`,
+  `Cond::UsedAttackLastTurn`: "1 of your Pokémon used"), (turn, name) in `InPlay::used_attacks`
+  (`Cond::ThisUsedAttackLastTurn`: "this Pokémon used", that Pokémon only) and its top card in `TurnFlags::attacker`
+  (`State::attacker_last`, `Cond::OtherAttackedLastTurn`: also a Pokémon that left play since). None is observed.
 - **Using another card's effect.** An attack that uses another attack or a Supporter's effect "as this attack"
   (Seek Inspiration, Memory Helix, Haughty Order, Supernatural Shapeshifter, Look-Alike Show) calls
   `effect::use_effect`: the attack's frame moves past the op and the other program runs in a frame of the attacker
@@ -576,7 +580,8 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
 - Legacy Energy is spent at the first Knock Out of its holder by an attack, even worth 0 Prize cards.
 - Ignition Energy is discarded at the end of the turn, before Pokémon Checkup.
 - Festival Lead: if the first attack Knocks Out the Active, Prizes are taken and the OPPONENT promotes first, then the
-  second attack is offered; a Flutter Mane Knocked Out by the first attack re-enables the Ability.
+  second attack is offered; a Flutter Mane Knocked Out by the first attack re-enables the Ability. A first try that a
+  coin stopped (Sand Attack, Confusion) still gives a second try, which flips again (ruling 2430).
 - Torment may lock any attack of the opponent's Active, even one it cannot pay for.
 - Pokémon Checkup is between turns. Magma Surge puts +3 counters together with the Burn counters, before the flip;
   two Magmortars stack. Good Sleep heals before the Checkup KO check.

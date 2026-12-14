@@ -9,7 +9,7 @@ use pkm_engine::cards::EnergyType::{
 use pkm_engine::cards::{CardId, EnergyType};
 use pkm_engine::effects::{Filter, MarkerKind};
 use pkm_engine::game::Game;
-use pkm_engine::state::{EventKind, GameResult, InPlay, Marker, Slot, State};
+use pkm_engine::state::{EventKind, GameResult, InPlay, Marker, Rotation, Slot, State};
 use pkm_engine::testing::{blank_state, coin_seed, energy, in_main, logged, print};
 
 fn mon(card: CardId) -> InPlay {
@@ -656,6 +656,38 @@ fn all_out_attack_needs_form_ranks_last_turn() {
     s.attack_names_last[1] = vec!["Form Ranks"];
     let game = attack(s, 1);
     assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 30)]);
+}
+
+/// "This Pokémon used Form Ranks" is this Falinks only, not another Falinks.
+#[test]
+fn all_out_attack_counts_only_this_falinks() {
+    let falinks = print("SCR", "88");
+    let mut s = setup(with_energy(falinks, &[Water; 3]), mon(dragapult()));
+    s.players[0].bench = vec![with_energy(falinks, &[Water; 2])];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&Action::Done).unwrap();
+    end_turn(&mut game);
+    assert_eq!((game.state.turn, game.state.current), (5, 0));
+    game.step(&Action::Retreat { to: 0 }).unwrap();
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 30)]);
+}
+
+/// An attack a coin stopped (Confusion tails) was not used: Giratina may use Chaos Crawler again
+/// in its next turn (https://compendium.pokegym.net/ruling/2087/).
+#[test]
+fn a_coin_stopped_chaos_crawler_was_not_used() {
+    let giratina = print("DLR", "45");
+    let mut confused = with_energy(giratina, &[Psychic; 3]);
+    confused.rotation = Some(Rotation::Confused);
+    let s = setup(confused, mon(kangaskhan()));
+    let seed = coin_seed(&s, &Action::Attack(0), false);
+    let mut game = Game::from_state(s, seed);
+    game.step(&Action::Attack(0)).unwrap();
+    end_turn(&mut game);
+    assert_eq!((game.state.turn, game.state.current), (5, 0));
+    assert!(game.legal_actions().contains(&Action::Attack(0)));
 }
 
 #[test]

@@ -47,22 +47,14 @@ pub(super) fn holds(state: &State, owner: usize, source: &Source, cond: Cond) ->
             .is_some_and(|m| passive::knocked_out(state, m)),
         Cond::AllBenchDamaged => !me.bench.is_empty() && me.bench.iter().all(|m| m.damage > 0),
         Cond::BonusAdded => state.effects.last().is_some_and(|f| f.bonus > 0),
-        // `attacked_turn` 0 is "never"; the owner's last turn was two turns ago.
+        // One Pokémon attacks in a turn: the last one, unless it is this one.
         Cond::OtherAttackedLastTurn(f) => {
-            let this = match source {
-                Source::Ability { slot, .. } => *slot,
-                _ => Slot::Active,
-            };
-            let bench = (0..me.bench.len()).map(|i| Slot::Bench(i as u8));
-            once(Slot::Active).chain(bench).any(|slot| {
-                let attacked =
-                    |m: &InPlay| m.attacked_turn > 0 && m.attacked_turn + 2 == state.turn;
-                slot != this
-                    && me
-                        .slot(slot)
-                        .is_some_and(|m| attacked(m) && passive::fits_mon(state, f, m))
-            })
+            let this = this_pokemon(state, owner, *source)
+                .is_some_and(|m| m.used_attacks.iter().any(|&(t, _)| t + 2 == state.turn));
+            !this && state.attacker_last[owner].is_some_and(|c| fits(f, c))
         }
+        Cond::ThisUsedAttackLastTurn(name) => this_pokemon(state, owner, *source)
+            .is_some_and(|m| m.used_attacks.contains(&(state.turn.wrapping_sub(2), name))),
         Cond::KoNamedLastTurn(prefix) => state.ko_cards_last[owner]
             .iter()
             .any(|&c| card(c).name.starts_with(prefix)),
