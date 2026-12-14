@@ -1528,9 +1528,18 @@ fn flustered_leap_discards_the_deck_bottom_and_puts_psyduck_on_top() {
     assert!(me.discard.contains(&fire) && me.discard.contains(&cape));
     assert!(me.discard.contains(&water()));
     assert_eq!(me.bench.len(), 1);
-    // Psyduck is the top card of the deck, known to its owner.
+    // Psyduck is the top card of the deck, known to its owner; it left a public zone, so the
+    // Reveal is public (https://compendium.pokegym.net/ruling/787/).
     assert_eq!(me.deck, vec![water(), water(), misty_psyduck()]);
     assert_eq!(me.known_top_card(0), Some(misty_psyduck()));
+    let shown: Vec<_> = game
+        .state
+        .events
+        .iter()
+        .filter(|e| e.kind == EventKind::Reveal)
+        .map(|e| (e.card, e.private_to))
+        .collect();
+    assert_eq!(shown, vec![(Some(misty_psyduck()), None)]);
     assert_eq!(logged(&game, EventKind::Discard).len(), 3);
     // The opponent's discard pile is untouched.
     assert!(game.state.players[1].discard.is_empty());

@@ -1526,10 +1526,10 @@ fn delibird_finds_an_energy_in_the_top_six() {
     }));
 }
 
-/// Morpeko's Select a Snack: the owner alone sees the top 3 cards and which one goes to the hand;
-/// the other two are discarded in public.
+/// Morpeko's Select a Snack: the top 3 cards are discarded in public, then the one put into the
+/// hand leaves a public zone, so both players see it (https://compendium.pokegym.net/ruling/787/).
 #[test]
-fn select_a_snack_choice_is_private_and_the_rest_is_discarded() {
+fn select_a_snack_discards_three_in_public_then_one_goes_to_the_hand() {
     let morpeko = print("30C", "61");
     let (fire, water, grass) = (
         energy(EnergyType::Fire),
@@ -1537,10 +1537,13 @@ fn select_a_snack_choice_is_private_and_the_rest_is_discarded() {
         energy(EnergyType::Grass),
     );
     let rows = |rows: &[[i32; 4]; 32], kind: EventKind| -> Vec<i32> {
-        rows.iter()
+        let mut found: Vec<i32> = rows
+            .iter()
             .filter(|r| r[0] == kind as i32 + 1)
             .map(|r| r[2])
-            .collect()
+            .collect();
+        found.sort();
+        found
     };
     let mut s = observe_base(3);
     s.players[0].active = Some(InPlay::new(morpeko, 0));
@@ -1549,14 +1552,17 @@ fn select_a_snack_choice_is_private_and_the_rest_is_discarded() {
     s.players[0].deck = vec![froakie(), grass, water, fire];
     let mut game = Game::from_state(s.clone(), 1);
     game.step(&Action::Attack(0)).unwrap();
-    let (mine, theirs) = (game.observe(0), game.observe(1));
     let mut seen = vec![token(fire), token(water), token(grass)];
     seen.sort();
-    let mut looked = rows(&mine.events, EventKind::Reveal);
-    looked.sort();
-    assert_eq!(looked, seen);
-    assert!(rows(&theirs.events, EventKind::Reveal).is_empty());
+    // Both players see the three discarded cards; nothing is looked at privately.
+    for player in [0, 1] {
+        let obs = game.observe(player);
+        assert_eq!(rows(&obs.events, EventKind::Discard), seen);
+        assert!(rows(&obs.events, EventKind::Reveal).is_empty());
+    }
+    assert_eq!(game.state.players[0].discard, vec![fire, water, grass]);
     // The three cards are the owner's choices (one each, no `Done`); the opponent sees none.
+    let (mine, theirs) = (game.observe(0), game.observe(1));
     let mut offered = mine.choices[..3].to_vec();
     offered.sort();
     assert_eq!(offered, seen);
@@ -1566,17 +1572,16 @@ fn select_a_snack_choice_is_private_and_the_rest_is_discarded() {
     let me = &game.state.players[0];
     assert_eq!(me.hand, vec![water]);
     assert_eq!(me.deck, vec![froakie()]);
-    assert_eq!(me.discard.len(), 2);
-    // Both players see the two discarded cards and never the one in the hand.
+    assert_eq!(me.discard, vec![fire, grass]);
+    // Both players see which card went to the hand.
     for player in [0, 1] {
-        let mut gone = rows(&game.observe(player).events, EventKind::Discard);
-        gone.sort();
-        let mut want = vec![token(fire), token(grass)];
-        want.sort();
-        assert_eq!(gone, want);
+        assert_eq!(
+            rows(&game.observe(player).events, EventKind::ToHand),
+            vec![token(water)]
+        );
     }
 
-    // Fewer than 3 cards: the whole deck is looked at and the card taken.
+    // Fewer than 3 cards: the whole deck is discarded and one card taken.
     let mut one = s.clone();
     one.players[0].deck = vec![fire, water];
     let mut game = Game::from_state(one, 1);
@@ -1587,7 +1592,7 @@ fn select_a_snack_choice_is_private_and_the_rest_is_discarded() {
     assert!(game.state.players[0].deck.is_empty());
     assert_eq!(game.state.turn, 4);
 
-    // An empty deck: nothing to look at, nothing happens.
+    // An empty deck: nothing is discarded, nothing happens.
     let mut empty = s;
     empty.players[0].deck.clear();
     let mut game = Game::from_state(empty, 1);

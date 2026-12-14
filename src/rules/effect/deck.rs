@@ -152,6 +152,13 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         // The last card (or none) is placed without a question (`put_back_rest`).
         Op::HeldBackInOrder(_) if f.held.len() > 1 => choose(distinct(&f.held, |_| true), false),
         Op::HeldOneToHand if f.count == 0 => choose(distinct(&f.held, |_| true), false),
+        Op::DiscardedOneToHand if f.count == 0 => {
+            let n = f.times.unwrap_or(0) as usize;
+            choose(
+                distinct(&me.discard[me.discard.len() - n..], |_| true),
+                false,
+            )
+        }
         // The held cards are the opponent's, revealed (public): any Basic that fits their Bench.
         Op::HeldBasicsToOppBench => {
             let opp = 1 - f.owner;
@@ -596,6 +603,15 @@ pub(super) fn apply(
             if reveals(&source) {
                 push_event(state, public_event(EventKind::ToHand, owner, Some(*c), 0));
             }
+        }
+        // From the discard pile, a public zone: the card is shown.
+        (Op::DiscardedOneToHand, Action::ChooseCard(c)) => {
+            frame(state).count += 1;
+            let me = &mut state.players[owner];
+            let pos = me.discard.iter().rposition(|x| x == c).expect("discarded");
+            me.discard.remove(pos);
+            me.hand.push(*c);
+            push_event(state, public_event(EventKind::ToHand, owner, Some(*c), 0));
         }
         (Op::LookTopTakeOne(n), Action::ChooseCard(c)) => {
             let mut looked = state.players[owner].take_top_n(n as usize);

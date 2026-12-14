@@ -593,6 +593,7 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         | Op::HeldBasicsToOppBench
         | Op::HeldBackInOrder(_)
         | Op::HeldOneToHand
+        | Op::DiscardedOneToHand
         | Op::MayHeldToHand(_)
         | Op::MaySwapHeldWithOppPrize
         | Op::MayPrizeUpBonus(_) => deck::options(state, f, op),
@@ -1726,6 +1727,7 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             | Op::SearchEach(_)
             | Op::HeldSearch { .. }
             | Op::HeldOneToHand
+            | Op::DiscardedOneToHand
             | Op::HeldBasicsToOppBench
             | Op::SearchNamedLikeOpp
             | Op::HeldBackInOrder(_)

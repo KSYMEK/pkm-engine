@@ -3426,13 +3426,14 @@ pub(super) fn add_all(m: &mut Table) {
     // Morpeko: Select a Snack
     add(
         m,
-        "select_a_snack_choice_is_private_and_the_rest_is_discarded",
+        "select_a_snack_discards_three_in_public_then_one_goes_to_the_hand",
         "Discard the top 3 cards of your deck and put 1 of them into your hand.",
+        // The discard comes first: a bonus op stands before the (0) damage, which `times` can't
+        // change.
         attack(vec![
+            Op::DiscardTopTimes(3, Filter::Any),
             Op::AttackDamage,
-            Op::LookTop(3),
-            Op::HeldOneToHand,
-            Op::HeldToDiscard,
+            Op::DiscardedOneToHand,
         ]),
     );
     // Rabsca ex: Upside-Down Draw

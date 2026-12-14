@@ -16,7 +16,7 @@ use super::{
 use crate::actions::{Action, Side};
 use crate::cards::{CardId, card};
 use crate::effects::{Filter, MarkerKind, Op, Target, When, Zone};
-use crate::state::{EventKind, Rotation, Slot, Source, Special, State, private_event};
+use crate::state::{EventKind, Rotation, Slot, Source, Special, State};
 
 /// The Benched Pokémon a gust op (`Gust`, `GustBasic`, `GustHpAtMost`) may switch in, before
 /// shields.
@@ -333,8 +333,9 @@ fn this_to_deck_top(state: &mut State, owner: usize) {
     for c in mon.energy.into_iter().chain(cards) {
         discard_card(state, owner, c);
     }
+    // It leaves play, a public zone, so both players see it go on top.
     state.players[owner].put_known_on_top(top);
-    push_event(state, private_event(owner, top));
+    push_event(state, public_event(EventKind::Reveal, owner, Some(top), 0));
 }
 
 /// Each of the opponent's evolved Pokémon the effect reaches loses its top card into their deck

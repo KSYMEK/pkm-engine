@@ -1596,6 +1596,11 @@ pub enum Op {
     /// when its ops can do something; when none can, neither does anything (Great Haul Net, Pyro
     /// Dance: with an "up to" op each, at least 1 card in all).
     ChooseOneOrBoth,
+    /// Choice (`PromptKind::HeldToHand`): one of the cards the frame's `DiscardTopTimes` just put
+    /// in the owner's discard pile (its last `times` cards) goes into the owner's hand, a public
+    /// ToHand: the card leaves a public zone. Nothing is asked when none was discarded (Morpeko's
+    /// Select a Snack).
+    DiscardedOneToHand,
 }
 
 /// What an effect decision asks for (`decision[2]` = kind + 1, see docs/interface.md). The order
@@ -1669,7 +1674,7 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         Op::DiscardFromHand { .. } => PromptKind::DiscardFromHand,
         Op::Search { .. } => PromptKind::Search,
         Op::SearchEach(_) => PromptKind::SearchEach,
-        Op::HeldOneToHand => PromptKind::HeldToHand,
+        Op::HeldOneToHand | Op::DiscardedOneToHand => PromptKind::HeldToHand,
         Op::HeldAttachTo(_) | Op::HeldAttachAny { .. } | Op::HeldAttachToOne { .. } => {
             PromptKind::HeldAttach
         }

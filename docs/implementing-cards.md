@@ -114,7 +114,11 @@ Test: the legal options, the result in the zones, the event log, that conditions
 Candidates to choose from appear only in the DECIDING player's `choices`; private events reach only the
 owner's log. Every new kind of discovery (looking at the top of the deck, searching, a hand reveal)
 needs a test like `reveal_visibility` in `tests/rules/hidden_info.rs`: `game.observe(0)` vs
-`game.observe(1)` for `choices` and `events`. A text containing "reveal" makes the found card public.
+`game.observe(1)` for `choices` and `events`. A text containing "reveal" makes the found card public. A card
+that moves from a zone both players see to a hidden one is shown to both (ruling 787): Morpeko's Select a Snack
+discards its 3 cards in public and `Op::DiscardedOneToHand` puts one of them into the hand with a public ToHand;
+Misty's Psyduck going on top of the deck (`ThisToDeckTop`) is a public Reveal (the opponent's `determinize` does not
+keep that top card yet).
 What an open decision shows its decider is listed in `effect::shown_hidden` and `deck_search_owner`, and a
 face-down card it hides (Tyme's named Pokémon) in `effect::face_down`; `Game::determinize` reads all three, so a new
 case adds itself there.
