@@ -526,8 +526,10 @@ fn quaking_fist_trainer_coin() {
     assert!(can_play(&game, boss) && can_play(&game, lillie));
     let go = |action: Action, heads: bool| flipped(&game.state, &action, heads);
 
-    // A Supporter, tails: discarded, no effect, and the turn's Supporter is used up.
-    let tails = go(Action::PlayTrainer(lillie), false);
+    // A Supporter, tails: discarded, no effect, and not played: the turn's Supporter is not used
+    // up, so another one may be tried, with its own coin
+    // (https://compendium.pokegym.net/ruling/410/).
+    let mut tails = go(Action::PlayTrainer(lillie), false);
     assert_eq!(logged(&tails, EventKind::CoinFlip), vec![(1, None, 0)]);
     assert!(in_main(&tails));
     // They drew a Water Energy for the turn.
@@ -539,7 +541,9 @@ fn quaking_fist_trainer_coin() {
         logged(&tails, EventKind::Discard),
         vec![(1, Some(lillie), 0)]
     );
-    assert!(!can_play(&tails, boss));
+    assert!(can_play(&tails, boss));
+    tails.step(&Action::PlayTrainer(boss)).unwrap();
+    assert_eq!(logged(&tails, EventKind::CoinFlip).len(), 2);
     // Heads: it works (Boss's Orders asks which Benched Pokémon).
     let mut heads = go(Action::PlayTrainer(boss), true);
     assert_eq!(logged(&heads, EventKind::CoinFlip), vec![(1, None, 1)]);

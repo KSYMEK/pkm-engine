@@ -360,7 +360,8 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   `Count::OppPrizesTakenLastTurn` reads `State::prizes_taken_last`, set in `turn::close_turn`.
 - **A coin on every Trainer.** `Op::TrainerCoinNextTurn` (Seismitoad) sets `State::trainer_coin_turn`; `turn::apply` asks
   `trainer_coin_stops` before a `PlayTrainer`, `AttachTool` or fossil `PlayBasic`: tails discards the card (both halves of a
-  Legendary Stadium), still uses the turn's Supporter / Stadium, and nothing else happens (`global` 28).
+  Legendary Stadium) and nothing else happens; the card was not played, so the turn's Supporter / Stadium is not used up
+  and another one may be tried, with its own coin (`global` 28).
 - **End-of-turn discards and next-turn locks.** `turn::end_of_turn_discards` (from `close_turn`) discards a
   Technical Machine (`Passive::ToolAttackUntilEndOfTurn`) and the hand `Op::DiscardHandAtEnd` asked for
   (`TurnFlags::discard_hand_at_end`). `Op::LockPoisonedRetreatNextTurn` sets `State::poison_retreat_lock_turn`

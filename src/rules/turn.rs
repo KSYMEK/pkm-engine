@@ -633,8 +633,8 @@ pub(crate) fn stadium_to_discard(state: &mut State, c: CardId, owner: usize) {
 
 /// Seismitoad's Quaking Fist (`State::trainer_coin_turn`): in the turn it covers, a Trainer card
 /// the current player tries to play from their hand costs a coin. Tails: it goes to the discard
-/// pile instead (a Legendary Stadium with its other half), no effect, but the try still uses up
-/// the turn's Supporter or Stadium. Returns true then.
+/// pile instead (a Legendary Stadium with its other half), with no effect, and it was not played:
+/// the turn's Supporter or Stadium is not used up, so another one may be tried. Returns true then.
 fn trainer_coin_stops(state: &mut State, rng: &mut ChaCha8Rng, c: CardId) -> bool {
     let cur = state.current;
     if state.trainer_coin_turn[cur] != state.turn || flip_coin(state, rng, cur) {
@@ -644,12 +644,6 @@ fn trainer_coin_stops(state: &mut State, rng: &mut ChaCha8Rng, c: CardId) -> boo
         remove_from_hand(state, cur, half);
         state.players[cur].discard.push(half);
         push_event(state, public_event(EventKind::Discard, cur, Some(half), 0));
-    }
-    if card(c).has_subtype("Supporter") {
-        state.flags.supporter = Some(c);
-    }
-    if card(c).has_subtype("Stadium") {
-        state.flags.stadium_played = true;
     }
     true
 }
