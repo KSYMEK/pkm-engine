@@ -804,16 +804,43 @@ fn gust_skips_a_protected_bench_target() {
     game.step(&Action::Attack(0)).unwrap();
     assert!(logged(&game, EventKind::Switch).is_empty());
     assert_eq!(game.state.turn, 4);
-    // An attack goes on when its gust moves nothing: Mawile's Invite and Strike, with only a
-    // Benched Poltchageist, hits the Active that stays.
-    let mawile = with_energy(print("TEF", "112"), &[Metal, Metal]);
-    let mut s = setup(mawile, InPlay::new(froakie(), 0));
-    s.players[1].bench = vec![InPlay::new(poltchageist(), 0)];
+}
+
+/// A gust or a switch-out that moved nothing ends its effect, an attack's too: "the new Active
+/// Pokémon" damage is not dealt, as there is no new Active Pokémon (ruling 2025). The attack is
+/// still used.
+#[test]
+fn an_attack_whose_gust_moves_nothing_deals_no_damage_to_the_new_active() {
+    let used = |game: &Game| {
+        assert!(logged(game, EventKind::Switch).is_empty());
+        assert!(hits(game, 1).is_empty());
+        assert_eq!(logged(game, EventKind::Attack).len(), 1);
+        assert!(game.state.effects.is_empty());
+        assert_eq!(game.state.turn, 4);
+    };
+    // Grimmsnarl's Goad 'n' Grab against an Active with Mist Energy: the switch-out is stopped.
+    let grimmsnarl = with_energy(print("SCR", "96"), &[Darkness, Darkness]);
+    let mut s = setup(grimmsnarl, with_mist(InPlay::new(froakie(), 0)));
+    s.players[1].bench = vec![InPlay::new(charmander(), 0)];
     let mut game = Game::from_state(s, 1);
     game.step(&Action::Attack(0)).unwrap();
-    assert!(logged(&game, EventKind::Switch).is_empty());
-    assert_eq!(hits(&game, 1), vec![(Some(froakie()), 30)]);
-    assert_eq!(game.state.turn, 4);
+    used(&game);
+    // Dipplin's Syrup Catcher and Mawile's Invite and Strike when every Benched Pokémon is out of
+    // reach (Mist Energy, Poltchageist): the Active that stays takes nothing.
+    let dipplin = with_energy(print("TWM", "127"), &[EnergyType::Grass, Fire]);
+    let mawile = with_energy(print("TEF", "112"), &[Metal, Metal]);
+    for attacker in [dipplin, mawile] {
+        for bench in [
+            with_mist(InPlay::new(charmander(), 0)),
+            InPlay::new(poltchageist(), 0),
+        ] {
+            let mut s = setup(attacker.clone(), InPlay::new(froakie(), 0));
+            s.players[1].bench = vec![bench];
+            let mut game = Game::from_state(s, 1);
+            game.step(&Action::Attack(0)).unwrap();
+            used(&game);
+        }
+    }
 }
 
 #[test]

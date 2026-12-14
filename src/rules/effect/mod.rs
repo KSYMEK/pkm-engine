@@ -1390,13 +1390,14 @@ pub(crate) fn run(state: &mut State, rng: &mut ChaCha8Rng) {
             } else if matches!(op, Op::MayShuffleEnergyThis(_)) {
                 // Too few Energy to pay: the rest of the attack does not happen.
                 frame(state).stopped = true;
-            } else if matches!(op, Op::Gust | Op::GustBasic | Op::GustHpAtMost(_))
-                && f.count == 0
-                && !is_attack(f)
+            } else if matches!(
+                op,
+                Op::Gust | Op::GustBasic | Op::GustHpAtMost(_) | Op::OppChoosesNewActive
+            ) && f.count == 0
             {
-                // A gust of a Trainer or an Ability that switched nothing in (every target
-                // shielded) ends the effect: "If you do" and "the new Active" steps don't run. An
-                // attack goes on: its damage still hits the Active.
+                // A gust or switch-out that moved nothing (no Bench, or every target shielded)
+                // ends this frame, whatever its source: "If you do" and "the new Active Pokémon"
+                // steps don't run. A Supporter an attack uses ends, and the attack goes on.
                 frame(state).stopped = true;
             }
             next_op(state);

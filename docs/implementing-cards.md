@@ -211,7 +211,7 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   is the attack's effect: attack shields stop it, and Trainer shields, which say "plays … from their hand",
   don't apply. Damage counters put by an effect: `counters_blocked` (shields and Battle Cage). A new shield
   is an arm in one of these checks; never test a shield inline in an op.
-  A Trainer's or an Ability's gust that switches nothing in ends its effect (section 13).
+  A gust or switch-out that moves nothing ends its effect, an attack's too (section 13).
 - **Reactions.** Damage reactions (Spiky Energy, Shell Spikes-like Abilities) run from `damage::react`
   after the damage step. "The Attacking Pokémon" is found by `effect::attacker_slot` through
   `InPlay.attacked_turn`, so it still resolves after the attacker switched to the Bench. Use
@@ -577,11 +577,12 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   does nothing.
 - "Switch out your opponent's Active Pokémon" (`OppChoosesNewActive`) is an effect on the Active: its shield of
   the matching kind stops it. Damage-only protection stops neither.
-- A gust from a Trainer or an Ability that switches nothing in (every Benched target is
-  shielded) ends that effect: its "If you do" and "the new Active Pokémon" steps don't run (Lisia's Appeal,
-  Prime Catcher). The card is still played. An attack's gust goes on, so its
-  damage hits the Active that stays. A Supporter an attack uses is a Trainer here: its effect ends, and the
-  attack that used it goes on. The rule lives in `effect::run`, for every gust op.
+- A gust or switch-out that moves nothing (no Bench, every Benched target shielded, or a shielded Active for a
+  switch-out) ends that effect, for every source: its "If you do" and "the new Active Pokémon" steps don't run
+  (Lisia's Appeal, Prime Catcher), and an attack's "the new Active Pokémon" damage is not dealt (Goad 'n' Grab,
+  Syrup Catcher; ruling 2025). The card is still played, and the attack still used. A Supporter an attack uses
+  ends there too, and the attack that used it goes on. The rule lives in `effect::run`, for every gust op and
+  `OppChoosesNewActive`.
 - Psyduck's Damp switches off every Ability whose program Knocks Out its own Pokémon, for both players, as long as
   a Psyduck with a working Damp is in play.
 - Heavy Baton and Photon Cord move Energy before their owner promotes (the Prize cards are already taken), so it

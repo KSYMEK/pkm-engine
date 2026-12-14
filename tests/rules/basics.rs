@@ -309,7 +309,7 @@ fn switch_attack_swaps_after_damage() {
 #[test]
 fn gust_attack_before_damage_hits_the_new_active() {
     // Mawile: Invite and Strike (30, Metal); Cryogonal: Drag Off (20, Water: Charmander is weak).
-    for (card, damage, plain) in [(print("TEF", "112"), 30, 30), (print("BLK", "27"), 40, 20)] {
+    for (card, damage) in [(print("TEF", "112"), 30), (print("BLK", "27"), 40)] {
         let mut s = duel(card);
         s.players[1].bench = vec![InPlay::new(charmander(), 0)];
         let mut game = Game::from_state(s.clone(), 1);
@@ -323,14 +323,12 @@ fn gust_attack_before_damage_hits_the_new_active() {
         );
         assert_eq!(game.state.players[1].bench[0].damage, 0);
 
-        // No opponent Bench: the damage goes into the current Active.
+        // No opponent Bench: no new Active Pokémon, so no damage (ruling 2025).
         s.players[1].bench.clear();
         let mut game = Game::from_state(s, 1);
         game.step(&Action::Attack(0)).unwrap();
-        assert_eq!(
-            logged(&game, EventKind::Damage),
-            vec![(1, Some(kangaskhan()), plain)]
-        );
+        assert!(logged(&game, EventKind::Damage).is_empty());
+        assert_eq!(game.state.turn, 4);
     }
 }
 
