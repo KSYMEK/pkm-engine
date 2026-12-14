@@ -779,8 +779,9 @@ fn note_move(state: &mut State, player: usize, moved: Slot, to_active: bool) {
 
 /// The one place an `OnMove` Ability is offered: from `rules::advance` once no effect or decision
 /// is open, so after the frame or action that moved its Pokémon; one at a time, while it works, is
-/// unused this turn and its conditions hold. Nothing once an attack ended the turn or between
-/// turns (a promotion after Pokémon Checkup). True if it offered one.
+/// unused this turn and its conditions hold. Nothing after an attack (also under Festival Grounds,
+/// where the step stays Main) or between turns (a promotion after Pokémon Checkup). True if it
+/// offered one.
 pub(super) fn offer_on_move(state: &mut State) -> bool {
     let me = state.current;
     let bench = state.players[me].bench.len();
@@ -799,6 +800,7 @@ pub(super) fn offer_on_move(state: &mut State) -> bool {
                 index,
             };
             if state.step == TurnStep::Main
+                && state.flags.attacks == 0
                 && used != state.turn
                 && matches!(ability_trigger(c, index), Some(Trigger::OnMove { .. }))
                 && passive::abilities_on(state, me, slot)

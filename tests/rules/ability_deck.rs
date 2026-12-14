@@ -772,6 +772,10 @@ fn mega_latias_ex() -> CardId {
     print("MEG", "100")
 }
 
+fn festival_grounds() -> CardId {
+    print("TWM", "149")
+}
+
 #[test]
 fn buzzing_boost_after_moving_to_active() {
     let grass = energy(EnergyType::Grass);
@@ -852,17 +856,22 @@ fn buzzing_boost_after_moving_to_active() {
     game.step(&Action::Retreat { to: 0 }).unwrap();
     assert!(in_main(&game));
 
-    // Switched in by an attack (Mega Latias ex's Strafe): the attack ended the turn, nothing.
-    let mut s = board(deck);
-    s.players[0].active = Some(in_play(mega_latias_ex(), &[water()]));
-    let mut game = Game::from_state(s, 1);
-    game.step(&Action::Attack(0)).unwrap();
-    game.step(&mine(Slot::Bench(0))).unwrap();
-    assert_eq!(game.state.current, 1);
-    let me = &game.state.players[0];
-    assert_eq!(me.active.as_ref().unwrap().top_card(), yanmega_ex());
-    assert!(me.active.as_ref().unwrap().energy.is_empty());
-    assert!(logged(&game, EventKind::Ability).is_empty());
+    // Switched in by an attack (Mega Latias ex's Strafe): the attack ended the turn, nothing. Also
+    // with Festival Grounds in play, where a second attack may follow the first: no Ability after
+    // an attack (Yanmega ex has no Festival Lead, so the turn passes).
+    for stadium in [None, Some((festival_grounds(), 0))] {
+        let mut s = board(deck.clone());
+        s.players[0].active = Some(in_play(mega_latias_ex(), &[water()]));
+        s.stadium = stadium;
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Attack(0)).unwrap();
+        game.step(&mine(Slot::Bench(0))).unwrap();
+        assert_eq!(game.state.current, 1);
+        let me = &game.state.players[0];
+        assert_eq!(me.active.as_ref().unwrap().top_card(), yanmega_ex());
+        assert!(me.active.as_ref().unwrap().energy.is_empty());
+        assert!(logged(&game, EventKind::Ability).is_empty());
+    }
 }
 
 fn nincada() -> CardId {
