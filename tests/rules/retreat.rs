@@ -6,7 +6,7 @@ use pkm_engine::cards::CardId;
 use pkm_engine::cards::EnergyType::{Fire, Grass, Metal, Water};
 use pkm_engine::game::Game;
 use pkm_engine::state::{EventKind, InPlay, State};
-use pkm_engine::testing::{energy, in_play, logged, print};
+use pkm_engine::testing::{coin_seed, energy, in_play, logged, print};
 
 use crate::common::{charmander, froakie, latias, setup};
 
@@ -243,4 +243,59 @@ fn drum_beating_raises_attack_and_retreat_costs() {
     assert_eq!(reply(1, false), (true, true));
     assert_eq!(reply(1, true), (false, false));
     assert_eq!(reply(2, true), (true, true));
+}
+
+fn goodra() -> CardId {
+    print("CRI", "68")
+}
+
+#[test]
+fn slimy_sliding_makes_their_retreat_fail_on_tails_and_keeps_the_energy() {
+    // My Active Charmander (Retreat Cost 1) retreats into a Froakie; their Bench holds Goodra.
+    let mut s = board(in_play(charmander(), &[energy(Fire)]), &[]);
+    s.players[1].bench.push(InPlay::new(goodra(), 0));
+    let retreat = Action::Retreat { to: 0 };
+
+    // Tails: no Energy is discarded and nobody is switched; the retreat for the turn is used up.
+    let mut game = Game::from_state(s.clone(), coin_seed(&s, &retreat, false));
+    game.step(&retreat).unwrap();
+    assert!(game.state.pending.is_empty());
+    let me = &game.state.players[0];
+    assert_eq!(me.active.as_ref().unwrap().top_card(), charmander());
+    assert_eq!(me.active.as_ref().unwrap().energy, vec![energy(Fire)]);
+    assert!(logged(&game, EventKind::Discard).is_empty());
+    assert_eq!(logged(&game, EventKind::CoinFlip), vec![(0, None, 0)]);
+    assert!(
+        !game
+            .legal_actions()
+            .iter()
+            .any(|a| matches!(a, Action::Retreat { .. }))
+    );
+
+    // Heads: the retreat happens as usual.
+    let mut game = Game::from_state(s.clone(), coin_seed(&s, &retreat, true));
+    game.step(&retreat).unwrap();
+    assert_eq!(
+        game.state.players[0].active.as_ref().unwrap().top_card(),
+        froakie()
+    );
+    assert_eq!(logged(&game, EventKind::Discard).len(), 1);
+
+    // Two Goodra: the effect doesn't stack, one coin.
+    let mut two = s.clone();
+    two.players[1].bench.push(InPlay::new(goodra(), 0));
+    let mut game = Game::from_state(two, 1);
+    game.step(&retreat).unwrap();
+    assert_eq!(logged(&game, EventKind::CoinFlip).len(), 1);
+
+    // Goodra only slows their opponent: my own Goodra's retreat is not flipped for.
+    let mut own = board(in_play(charmander(), &[energy(Fire)]), &[goodra()]);
+    own.players[1].bench.clear();
+    let mut game = Game::from_state(own, 1);
+    game.step(&retreat).unwrap();
+    assert!(logged(&game, EventKind::CoinFlip).is_empty());
+    assert_eq!(
+        game.state.players[0].active.as_ref().unwrap().top_card(),
+        froakie()
+    );
 }

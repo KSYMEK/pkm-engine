@@ -7,8 +7,8 @@ use rand_chacha::ChaCha8Rng;
 
 use super::checkup::flip_coin;
 use super::effect::{
-    ability_trigger, attach_from_hand, can_start, discard_tool, mark_used, offer, program, start,
-    trainer_trigger,
+    ability_trigger, attach_from_hand, can_start, counters_on_evolve, discard_tool, mark_used,
+    offer, program, start, trainer_trigger,
 };
 use super::knockout::resolve_knockouts;
 use super::{MAX_TURNS, attack, bench, energy, marker, passive, setup::remove_from_hand};
@@ -173,6 +173,9 @@ pub(crate) fn evolve(state: &mut State, player: usize, slot: Slot, c: CardId, fr
         mon.rotation = Some(Rotation::Confused);
     }
     push_event(state, public_event(EventKind::Evolve, player, Some(c), 0));
+    if from_hand {
+        counters_on_evolve(state, player, slot);
+    }
     let mon = state.players[player].slot(slot).expect("just evolved");
     if from_hand && !passive::knocked_out(state, mon) {
         offer_abilities(state, player, slot, c, true);
@@ -477,7 +480,7 @@ pub(super) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             // A Stage 2 under Gravity Mountain may have less HP than the damage it carries.
             resolve_knockouts(state);
         }
-        Action::Retreat { to } => start_retreat(state, *to),
+        Action::Retreat { to } => start_retreat(state, rng, *to),
         Action::Attack(i) => {
             let active = state.players[cur].active.as_ref().expect("attacker exists");
             let (text_card, index) = attack::attack_list(state, cur, active)[*i as usize];
@@ -663,8 +666,14 @@ fn play_trainer(state: &mut State, rng: &mut ChaCha8Rng, c: CardId) {
 
 /// Retreat Cost is paid in units, card by card; a card may pay more than is left. Nothing to
 /// choose with a cost of 0, one distinct card, or exactly as many units as the cost.
-fn start_retreat(state: &mut State, to: u8) {
+fn start_retreat(state: &mut State, rng: &mut ChaCha8Rng, to: u8) {
     let cur = state.current;
+    // Slimy Sliding: on tails nothing is paid and nobody is switched, but the retreat is used.
+    if passive::any_in_play(state, 1 - cur, Passive::OppRetreatCoin) && !flip_coin(state, rng, cur)
+    {
+        state.flags.retreated = true;
+        return;
+    }
     let active = state.players[cur].active.as_ref().expect("active exists");
     let cost = passive::retreat_cost(state, cur, Slot::Active);
     let units = energy::count(state, cur, active, Filter::Energy);

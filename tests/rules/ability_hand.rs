@@ -4,10 +4,10 @@ use pkm_engine::actions::{Action, Side};
 use pkm_engine::cards::{CardId, EnergyType};
 use pkm_engine::game::Game;
 use pkm_engine::state::{EventKind, InPlay, Slot};
-use pkm_engine::testing::{energy, in_main, logged, options, print};
+use pkm_engine::testing::{blank_state, energy, in_main, logged, options, print};
 
 use crate::common::{
-    ability_base, can_use, charmander, choose_slot, froakie, kangaskhan, mine_slot, sorted,
+    ability_base, can_use, charmander, choose_slot, froakie, kangaskhan, mine_slot, sorted, theirs,
     use_ability, water,
 };
 
@@ -714,4 +714,475 @@ fn up_tempo_puts_a_card_under_the_deck_then_draws_to_five() {
     assert_eq!(game.state.players[0].hand.len(), 5);
     assert_eq!(game.state.players[0].deck.len(), 11);
     assert!(logged(&game, EventKind::Draw).is_empty());
+}
+
+fn infernape() -> CardId {
+    print("TWM", "33")
+}
+
+fn magmortar() -> CardId {
+    print("DLR", "21")
+}
+
+fn electivire() -> CardId {
+    print("DLR", "31")
+}
+
+fn phantump() -> CardId {
+    print("CRI", "38")
+}
+
+fn trevenant() -> CardId {
+    print("CRI", "39")
+}
+
+fn gumshoos() -> CardId {
+    print("MEG", "110")
+}
+
+fn mandibuzz() -> CardId {
+    print("WHT", "64")
+}
+
+fn vullaby() -> CardId {
+    print("WHT", "63")
+}
+
+fn aipom() -> CardId {
+    print("TWM", "137")
+}
+
+fn ambipom() -> CardId {
+    print("TWM", "138")
+}
+
+fn cutiefly() -> CardId {
+    print("JTG", "66")
+}
+
+fn ribombee() -> CardId {
+    print("JTG", "67")
+}
+
+fn fidough() -> CardId {
+    print("SCR", "66")
+}
+
+fn dachsbun() -> CardId {
+    print("SCR", "67")
+}
+
+fn cottonee() -> CardId {
+    print("TEF", "14")
+}
+
+fn whimsicott() -> CardId {
+    print("TEF", "15")
+}
+
+fn ledyba() -> CardId {
+    print("SCR", "2")
+}
+
+fn ledian() -> CardId {
+    print("SCR", "3")
+}
+
+fn charmeleon() -> CardId {
+    print("PFL", "12")
+}
+
+fn clefable() -> CardId {
+    print("POR", "31")
+}
+
+fn evolve(card: CardId, target: Slot) -> Action {
+    Action::Evolve { card, target }
+}
+
+/// A Pokémon with `energy` attached and `damage` on it.
+fn hurt(card: CardId, energy: &[CardId], damage: u16) -> InPlay {
+    let mut mon = InPlay::new(card, 0);
+    mon.energy = energy.to_vec();
+    mon.damage = damage;
+    mon
+}
+
+#[test]
+fn infernape_attaches_basic_fire_and_fighting_energy_from_the_hand() {
+    let mut s = ability_base();
+    s.players[0].bench = vec![InPlay::new(infernape(), 0), InPlay::new(froakie(), 0)];
+    s.players[0].hand = vec![fire(), fire(), fighting(), water()];
+    let mut game = Game::from_state(s.clone(), 1);
+    assert!(can_use(&game, Slot::Bench(0)));
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    // Basic Fire and Basic Fighting only, one of each; Done at any time.
+    assert_eq!(options(&game), (sorted(vec![fire()]), true));
+    game.step(&Action::ChooseCard(fire())).unwrap();
+    game.step(&mine_slot(Slot::Active)).unwrap();
+    assert_eq!(options(&game), (vec![fighting()], true));
+    game.step(&Action::ChooseCard(fighting())).unwrap();
+    game.step(&mine_slot(Slot::Bench(1))).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.active.as_ref().unwrap().energy, vec![fire()]);
+    assert_eq!(me.bench[1].energy, vec![fighting()]);
+    assert_eq!(sorted(me.hand.clone()), sorted(vec![fire(), water()]));
+    assert_eq!(logged(&game, EventKind::Attach).len(), 2);
+    // Once during the turn.
+    assert!(!can_use(&game, Slot::Bench(0)));
+
+    // Done after the first Energy: only that one is attached.
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    game.step(&Action::ChooseCard(fire())).unwrap();
+    game.step(&mine_slot(Slot::Active)).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].hand.len(), 3);
+
+    // No Basic Fire or Fighting Energy in the hand: not offered.
+    s.players[0].hand = vec![water(), grass()];
+    assert!(!can_use(&Game::from_state(s, 1), Slot::Bench(0)));
+}
+
+#[test]
+fn buddy_boost_attaches_fire_and_lightning_energy_to_electivire_and_magmortar() {
+    let mut s = ability_base();
+    s.players[0].bench = vec![
+        InPlay::new(magmortar(), 0),
+        InPlay::new(electivire(), 0),
+        InPlay::new(froakie(), 0),
+    ];
+    s.players[0].hand = vec![fire(), lightning(), grass()];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    assert_eq!(options(&game), (vec![fire()], true));
+    game.step(&Action::ChooseCard(fire())).unwrap();
+    // Only Electivire and Magmortar are Pokémon to attach to.
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine_slot(Slot::Bench(0)), mine_slot(Slot::Bench(1))]
+    );
+    game.step(&mine_slot(Slot::Bench(1))).unwrap();
+    game.step(&Action::ChooseCard(lightning())).unwrap();
+    game.step(&mine_slot(Slot::Bench(1))).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.bench[1].energy, vec![fire(), lightning()]);
+    assert!(me.active.as_ref().unwrap().energy.is_empty());
+    assert_eq!(me.hand, vec![grass()]);
+    assert!(!can_use(&game, Slot::Bench(0)));
+
+    // Only Grass in the hand: not offered.
+    s.players[0].hand = vec![grass()];
+    assert!(!can_use(&Game::from_state(s, 1), Slot::Bench(0)));
+}
+
+#[test]
+fn phantump_evolves_itself_from_the_hand_and_takes_two_counters() {
+    let mut s = ability_base();
+    s.players[0].bench = vec![InPlay::new(phantump(), 0)];
+    s.players[0].hand = vec![trevenant(), water()];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    assert_eq!(options(&game), (vec![trevenant()], false));
+    game.step(&Action::ChooseCard(trevenant())).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.bench[0].cards, vec![phantump(), trevenant()]);
+    assert_eq!(me.bench[0].damage, 20);
+    assert_eq!(me.hand, vec![water()]);
+
+    // No card in the hand that evolves from Phantump: not offered.
+    s.players[0].hand = vec![water()];
+    assert!(!can_use(&Game::from_state(s.clone(), 1), Slot::Bench(0)));
+    // Not during my first turn (turn 1 for the first player).
+    let mut first = blank_state(1, 0);
+    first.players = s.players.clone();
+    first.players[0].hand = vec![trevenant()];
+    assert!(!can_use(&Game::from_state(first, 1), Slot::Bench(0)));
+}
+
+#[test]
+fn gumshoos_swaps_a_hand_card_with_the_top_card_of_the_deck() {
+    let mut s = ability_base();
+    s.players[0].bench = vec![InPlay::new(gumshoos(), 0)];
+    s.players[0].hand = vec![fire(), grass()];
+    s.players[0].deck = vec![water(), water(), lightning()];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    assert_eq!(options(&game), (sorted(vec![fire(), grass()]), false));
+    game.step(&Action::ChooseCard(fire())).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(sorted(me.hand.clone()), sorted(vec![grass(), lightning()]));
+    // The old top card is in the hand; the chosen card is the new top card.
+    assert_eq!(me.deck, vec![water(), water(), fire()]);
+    assert!(!can_use(&game, Slot::Bench(0)));
+
+    // An empty hand or an empty deck: not offered.
+    let mut empty_hand = s.clone();
+    empty_hand.players[0].hand.clear();
+    assert!(!can_use(&Game::from_state(empty_hand, 1), Slot::Bench(0)));
+    s.players[0].deck.clear();
+    assert!(!can_use(&Game::from_state(s, 1), Slot::Bench(0)));
+}
+
+#[test]
+fn mandibuzz_puts_a_basic_with_70_hp_or_less_from_their_hand_onto_their_bench() {
+    let mut s = ability_base();
+    s.players[0].bench = vec![InPlay::new(mandibuzz(), 0)];
+    s.players[1].hand = vec![vullaby(), kangaskhan(), charmander(), fire()];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    // Their whole hand is revealed; only a Basic with 70 HP or less may be picked.
+    assert_eq!(logged(&game, EventKind::Reveal).len(), 4);
+    let (cards, done) = options(&game);
+    assert!(!done);
+    assert!(cards.contains(&vullaby()));
+    assert!(!cards.contains(&kangaskhan()) && !cards.contains(&fire()));
+    game.step(&Action::ChooseCard(vullaby())).unwrap();
+    assert!(in_main(&game));
+    let opp = &game.state.players[1];
+    assert_eq!(opp.bench.len(), 1);
+    assert_eq!(opp.bench[0].top_card(), vullaby());
+    assert_eq!(opp.bench[0].turn_played, 3);
+    assert_eq!(opp.hand.len(), 3);
+    assert!(!can_use(&game, Slot::Bench(0)));
+
+    // A full Bench: the hand is revealed, nothing can be put there.
+    s.players[1].bench = vec![InPlay::new(froakie(), 0); 5];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[1].hand.len(), 4);
+    // Nothing that fits: the same.
+    s.players[1].bench.clear();
+    s.players[1].hand = vec![kangaskhan(), fire()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    assert!(in_main(&game));
+    assert!(game.state.players[1].bench.is_empty());
+}
+
+#[test]
+fn ambipom_shuffles_a_random_card_from_their_hand_into_their_deck_per_heads() {
+    let mut s = ability_base();
+    s.players[0].bench = vec![InPlay::new(aipom(), 0)];
+    s.players[0].hand = vec![ambipom()];
+    s.players[1].hand = vec![fire(), grass(), lightning()];
+    let play = evolve(ambipom(), Slot::Bench(0));
+    let mut seen = Vec::new();
+    for seed in 0..24 {
+        let mut game = Game::from_state(s.clone(), seed);
+        game.step(&play).unwrap();
+        assert_eq!(game.legal_actions(), vec![Action::Yes, Action::Done]);
+        game.step(&Action::Yes).unwrap();
+        assert!(in_main(&game));
+        let heads = logged(&game, EventKind::CoinFlip)
+            .iter()
+            .filter(|c| c.2 == 1)
+            .count();
+        assert_eq!(logged(&game, EventKind::CoinFlip).len(), 2);
+        let opp = &game.state.players[1];
+        assert_eq!(opp.hand.len(), 3 - heads);
+        assert_eq!(opp.deck.len(), 10 + heads);
+        assert_eq!(logged(&game, EventKind::Reveal).len(), heads);
+        seen.push(heads);
+    }
+    // Every number of heads shows up: the cards really depend on the coins.
+    for heads in 0..=2 {
+        assert!(seen.contains(&heads), "no seed with {heads} heads");
+    }
+
+    // Done at the offer: no coins.
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&play).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert!(logged(&game, EventKind::CoinFlip).is_empty());
+    assert_eq!(game.state.players[1].hand.len(), 3);
+
+    // An empty hand: heads take nothing, the opponent's deck is not shuffled for nothing.
+    s.players[1].hand.clear();
+    let mut game = Game::from_state(s, 1);
+    game.step(&play).unwrap();
+    game.step(&Action::Yes).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[1].deck.len(), 10);
+}
+
+#[test]
+fn ribombee_puts_any_number_of_their_hand_basics_onto_their_bench() {
+    let mut s = ability_base();
+    s.players[0].bench = vec![InPlay::new(cutiefly(), 0)];
+    s.players[0].hand = vec![ribombee()];
+    s.players[1].hand = vec![vullaby(), cottonee(), kangaskhan(), fire()];
+    let play = evolve(ribombee(), Slot::Bench(0));
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&play).unwrap();
+    game.step(&Action::Yes).unwrap();
+    assert_eq!(logged(&game, EventKind::Reveal).len(), 4);
+    // Every Basic Pokémon in their hand, whatever its HP; Done at any time.
+    assert_eq!(
+        options(&game),
+        (sorted(vec![vullaby(), cottonee(), kangaskhan()]), true)
+    );
+    game.step(&Action::ChooseCard(vullaby())).unwrap();
+    game.step(&Action::ChooseCard(kangaskhan())).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert!(in_main(&game));
+    let opp = &game.state.players[1];
+    assert_eq!(opp.bench.len(), 2);
+    assert_eq!(opp.bench[0].top_card(), vullaby());
+    assert_eq!(opp.bench[1].top_card(), kangaskhan());
+    assert_eq!(sorted(opp.hand.clone()), sorted(vec![cottonee(), fire()]));
+
+    // The Bench has room for two more only: the third is not offered.
+    s.players[1].bench = vec![InPlay::new(froakie(), 0); 4];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&play).unwrap();
+    game.step(&Action::Yes).unwrap();
+    game.step(&Action::ChooseCard(vullaby())).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[1].bench.len(), 5);
+
+    // No Basic Pokémon in their hand: the hand is revealed, nothing is asked.
+    s.players[1].hand = vec![fire()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&play).unwrap();
+    game.step(&Action::Yes).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(logged(&game, EventKind::Reveal).len(), 1);
+}
+
+#[test]
+fn dachsbun_ex_heals_every_evolution_pokemon_and_discards_their_energy() {
+    let mut s = ability_base();
+    s.players[0].active = Some(hurt(charmander(), &[fire()], 20));
+    s.players[0].bench = vec![
+        hurt(fidough(), &[water(), water()], 30),
+        hurt(charmeleon(), &[grass()], 40),
+        hurt(charmeleon(), &[fire()], 0),
+    ];
+    s.players[0].hand = vec![dachsbun()];
+    let play = evolve(dachsbun(), Slot::Bench(0));
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&play).unwrap();
+    game.step(&Action::Yes).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    // Dachsbun ex and the damaged Charmeleon: healed, no Energy left.
+    for slot in 0..2 {
+        assert_eq!(me.bench[slot].damage, 0);
+        assert!(me.bench[slot].energy.is_empty());
+    }
+    // The undamaged Charmeleon keeps its Energy; the Basic Charmander is not an Evolution.
+    assert_eq!(me.bench[2].energy, vec![fire()]);
+    assert_eq!(me.active.as_ref().unwrap().damage, 20);
+    assert_eq!(me.active.as_ref().unwrap().energy, vec![fire()]);
+    assert_eq!(
+        sorted(me.discard.clone()),
+        sorted(vec![water(), water(), grass()])
+    );
+
+    // Done at the offer: nothing is healed.
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&play).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert_eq!(game.state.players[0].bench[1].damage, 40);
+
+    // No damage on any Evolution Pokémon: no offer, the Energy stays.
+    s.players[0].bench = vec![hurt(fidough(), &[water()], 30), InPlay::new(froakie(), 0)];
+    s.players[0].bench[0].damage = 0;
+    s.players[0].active.as_mut().unwrap().damage = 50;
+    let mut game = Game::from_state(s, 1);
+    game.step(&play).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].bench[0].energy, vec![water()]);
+}
+
+#[test]
+fn whimsicott_heals_the_active_grass_pokemon_and_discards_its_energy() {
+    let mut s = ability_base();
+    s.players[0].active = Some(hurt(cottonee(), &[grass(), grass()], 30));
+    s.players[0].bench = vec![hurt(froakie(), &[water()], 20)];
+    s.players[0].hand = vec![whimsicott()];
+    let play = evolve(whimsicott(), Slot::Active);
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&play).unwrap();
+    game.step(&Action::Yes).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    let active = me.active.as_ref().unwrap();
+    assert_eq!(active.damage, 0);
+    assert!(active.energy.is_empty());
+    assert_eq!(me.discard, vec![grass(), grass()]);
+    assert_eq!(me.bench[0].damage, 20);
+
+    // An Active that is not a Grass Pokémon: no offer (the Benched Cottonee evolves instead).
+    let mut other = s.clone();
+    other.players[0].active = Some(hurt(charmander(), &[fire()], 30));
+    other.players[0].bench = vec![hurt(cottonee(), &[grass()], 30)];
+    let mut game = Game::from_state(other, 1);
+    game.step(&evolve(whimsicott(), Slot::Bench(0))).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].active.as_ref().unwrap().damage, 30);
+
+    // No damage: no offer, the Energy stays.
+    s.players[0].active.as_mut().unwrap().damage = 0;
+    let mut game = Game::from_state(s, 1);
+    game.step(&play).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(
+        game.state.players[0].active.as_ref().unwrap().energy.len(),
+        2
+    );
+}
+
+#[test]
+fn ledian_switches_in_a_benched_pokemon_with_90_hp_or_less_remaining() {
+    let mut s = ability_base();
+    s.players[0].bench = vec![InPlay::new(ledyba(), 0)];
+    s.players[0].hand = vec![ledian()];
+    // Benched: Vullaby (70 HP), Kangaskhan (big, hurt but still above 90), Cottonee (60 HP).
+    let mut big = InPlay::new(kangaskhan(), 0);
+    big.damage = 10;
+    s.players[1].bench = vec![InPlay::new(vullaby(), 0), big, InPlay::new(cottonee(), 0)];
+    let play = evolve(ledian(), Slot::Bench(0));
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&play).unwrap();
+    game.step(&Action::Yes).unwrap();
+    assert_eq!(
+        game.legal_actions(),
+        vec![theirs(Slot::Bench(0)), theirs(Slot::Bench(2))]
+    );
+    game.step(&theirs(Slot::Bench(2))).unwrap();
+    assert!(in_main(&game));
+    let opp = &game.state.players[1];
+    assert_eq!(opp.active.as_ref().unwrap().top_card(), cottonee());
+    assert_eq!(opp.bench[2].top_card(), charmander());
+
+    // Done at the offer: no switch.
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&play).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert_eq!(
+        game.state.players[1].active.as_ref().unwrap().top_card(),
+        charmander()
+    );
+
+    // A Benched Pokémon with 90 or less HP left because of damage counts; a protected one does
+    // not (Mega Clefable ex stops the effects of Abilities).
+    s.players[1].bench[1].damage = 250;
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&play).unwrap();
+    game.step(&Action::Yes).unwrap();
+    assert!(game.legal_actions().contains(&theirs(Slot::Bench(1))));
+    s.players[1].bench = vec![hurt(clefable(), &[], 250)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&play).unwrap();
+    game.step(&Action::Yes).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[1].bench[0].top_card(), clefable());
 }

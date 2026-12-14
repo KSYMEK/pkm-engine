@@ -2646,3 +2646,102 @@ fn beckoning_tail_discards_a_chill_teaser_toy_to_switch_in_a_benched_pokemon() {
     );
     assert!(!can_use(&game, Slot::Bench(0)));
 }
+
+fn feraligatr() -> CardId {
+    print("TEF", "41")
+}
+
+fn rocket_ampharos() -> CardId {
+    print("DRI", "74")
+}
+
+#[test]
+fn feraligatr_puts_five_counters_on_itself_for_120_more_damage_this_turn() {
+    let ready = || {
+        let mut s = setup(
+            with_energy(feraligatr(), &[EnergyType::Water; 2]),
+            InPlay::new(dragapult(), 0),
+        );
+        s.players[0].bench = vec![InPlay::new(froakie(), 0)];
+        Game::from_state(s, 1)
+    };
+    // Without the Ability: Giant Wave deals 160.
+    let mut game = ready();
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 160)]);
+
+    let mut game = ready();
+    assert!(can_use(&game, Slot::Active));
+    game.step(&use_ability(Slot::Active)).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(damage_on(&game, 0, Slot::Active), 50);
+    assert_eq!(
+        logged(&game, EventKind::Counters),
+        vec![(0, Some(feraligatr()), 50)]
+    );
+    // Once during the turn.
+    assert!(!can_use(&game, Slot::Active));
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 280)]);
+
+    // The Benched Feraligatr's attacks are not used: the bonus is the Active's only if it is
+    // this Pokémon. Another attacker does not get it.
+    let mut s = setup(
+        with_energy(latias(), &[EnergyType::Psychic; 3]),
+        InPlay::new(dragapult(), 0),
+    );
+    s.players[0].bench = vec![InPlay::new(feraligatr(), 0)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    assert_eq!(damage_on(&game, 0, Slot::Bench(0)), 50);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 200)]);
+}
+
+#[test]
+fn darkest_impulse_puts_four_counters_on_the_pokemon_they_evolve_from_hand() {
+    let charmeleon = print("PFL", "12");
+    let mut s = ability_base();
+    s.players[0].bench = vec![InPlay::new(charmander(), 0)];
+    s.players[0].hand = vec![charmeleon];
+    s.players[1].bench = vec![InPlay::new(rocket_ampharos(), 0)];
+    let evolve = Action::Evolve {
+        card: charmeleon,
+        target: Slot::Bench(0),
+    };
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&evolve).unwrap();
+    assert_eq!(damage_on(&game, 0, Slot::Bench(0)), 40);
+    assert_eq!(
+        logged(&game, EventKind::Counters),
+        vec![(0, Some(charmeleon), 40)]
+    );
+
+    // Two Ampharos: the effect doesn't stack.
+    let mut two = s.clone();
+    two.players[1].bench.push(InPlay::new(rocket_ampharos(), 0));
+    let mut game = Game::from_state(two, 1);
+    game.step(&evolve).unwrap();
+    assert_eq!(damage_on(&game, 0, Slot::Bench(0)), 40);
+
+    // Their own Pokémon, or no Ampharos in play: no counters.
+    let mut mine = s.clone();
+    mine.players[1].bench.clear();
+    let mut game = Game::from_state(mine, 1);
+    game.step(&evolve).unwrap();
+    assert_eq!(damage_on(&game, 0, Slot::Bench(0)), 0);
+    let mut own = s.clone();
+    own.players[0].bench.push(InPlay::new(rocket_ampharos(), 0));
+    own.players[1].bench.clear();
+    let mut game = Game::from_state(own, 1);
+    game.step(&evolve).unwrap();
+    assert_eq!(damage_on(&game, 0, Slot::Bench(0)), 0);
+
+    // Enough damage already: the counters Knock Out the new Evolution.
+    s.players[0].bench[0].damage = 80;
+    s.players[1].prizes = vec![water(); 6];
+    let mut game = Game::from_state(s, 1);
+    game.step(&evolve).unwrap();
+    assert!(game.state.players[0].bench.is_empty());
+    assert_eq!(game.state.players[1].prizes.len(), 5);
+}

@@ -2,7 +2,7 @@
 
 use super::{EffectFrame, attacker_slot, passive, shielded, side_player, this_slot};
 use crate::actions::{Action, Side};
-use crate::cards::{Stage, card};
+use crate::cards::{CardId, Stage, card};
 use crate::effects::Target;
 use crate::state::{InPlay, Slot, Source, State};
 
@@ -19,9 +19,10 @@ pub(super) fn target_slots(
         }
         Target::OppActive => (Side::Theirs, 1 - owner, true, false),
         Target::OppAny => (Side::Theirs, 1 - owner, true, true),
-        Target::OppBench | Target::OppBenchEx | Target::OppBenchBasic => {
-            (Side::Theirs, 1 - owner, false, true)
-        }
+        Target::OppBench
+        | Target::OppBenchEx
+        | Target::OppBenchBasic
+        | Target::OppBenchHpAtMost(_) => (Side::Theirs, 1 - owner, false, true),
         // The damaged ones.
         Target::OppAnyDamaged => (Side::Theirs, 1 - owner, true, true),
         Target::OppBenchDamaged => (Side::Theirs, 1 - owner, false, true),
@@ -34,6 +35,8 @@ pub(super) fn target_slots(
         | Target::MyAnyOfEither(..)
         | Target::MyNamed(_)
         | Target::MySubtype(_)
+        | Target::MyNamedEither(..)
+        | Target::MyEvolution
         | Target::MyWithTool(_) => (Side::Mine, owner, true, true),
         Target::MyActive => (Side::Mine, owner, true, false),
         Target::MyBench
@@ -58,10 +61,12 @@ pub(super) fn target_slots(
             && (!matches!(target, Target::OppAnyDamaged | Target::OppBenchDamaged)
                 || mon.damage > 0)
             && (target != Target::MyBasic || passive::plays_as_basic(mon))
+            && (target != Target::MyEvolution
+                || matches!(mon.top().stage(), Some(Stage::Stage1 | Stage::Stage2)))
             && (target != Target::MyMegaEx
                 || (mon.top().has_subtype("MEGA") && mon.top().has_subtype("ex")))
             && match target {
-                Target::MyHpAtMost(n) => {
+                Target::MyHpAtMost(n) | Target::OppBenchHpAtMost(n) => {
                     passive::max_hp(state, mon).saturating_sub(mon.damage) <= n
                 }
                 _ => true,
@@ -75,6 +80,9 @@ pub(super) fn target_slots(
                 }
                 Target::MyBenchOfTypeExcept(t, name) => {
                     passive::types(mon).contains(&t) && mon.top().name != name
+                }
+                Target::MyNamedEither(a, b) => {
+                    mon.top().name.starts_with(a) || mon.top().name.starts_with(b)
                 }
                 Target::MyAnyOfEither(a, b) => {
                     passive::types(mon).contains(&a) || passive::types(mon).contains(&b)
@@ -114,8 +122,22 @@ pub(super) fn blocked(state: &State, f: &EffectFrame, player: usize, slot: Slot)
     match f.source {
         Source::Attack { .. } => shielded(state, f.owner, player, slot, false),
         Source::Ability { .. } => shielded(state, f.owner, player, slot, true),
-        Source::Trainer(_) | Source::Retaliate(..) => false,
+        Source::Trainer(c) => trainer_blocked(state, f.owner, c, player, slot),
+        Source::Retaliate(..) => false,
     }
+}
+
+/// Do the Abilities of (`player`, `slot`) stop the effects of the Trainer `c` that `by` plays?
+fn trainer_blocked(state: &State, by: usize, c: CardId, player: usize, slot: Slot) -> bool {
+    let d = card(c);
+    player != by
+        && passive::trainer_effects_prevented(
+            state,
+            player,
+            slot,
+            d.has_subtype("Supporter"),
+            d.has_subtype("Item"),
+        )
 }
 
 /// Can't this frame put counters on (`player`, `slot`)? Attacks and Abilities: `counters_blocked_by`;
@@ -124,7 +146,7 @@ pub(super) fn counters_blocked(state: &State, f: &EffectFrame, player: usize, sl
     match f.source {
         Source::Attack { .. } => counters_blocked_by(state, f.owner, false, player, slot),
         Source::Ability { .. } => counters_blocked_by(state, f.owner, true, player, slot),
-        Source::Trainer(_) => false,
+        Source::Trainer(c) => trainer_blocked(state, f.owner, c, player, slot),
         Source::Retaliate(..) => passive::bench_counters_blocked(state, f.owner, player, slot),
     }
 }

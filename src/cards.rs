@@ -714,21 +714,21 @@ mod tests {
 
     #[test]
     fn fossil_abilities_must_have_programs() {
-        // Antique Root Fossil (Primal Root) and Antique Sail Fossil (Protective Sail) are not
-        // implemented; Cover, Skull, Plume, Jaw and Armor are.
+        // Antique Root Fossil (Primal Root) is not implemented; Cover, Skull, Plume, Jaw, Armor
+        // and Sail are.
         let root = find_print("SCR", "130").unwrap();
         let missing = missing_texts(root);
         assert_eq!(missing.len(), 1);
         assert_eq!(missing[0].0, "ability");
         assert!(missing[0].1.contains("cost Colorless more"));
         assert!(!is_implemented(root));
-        assert!(!is_implemented(find_print("POR", "69").unwrap())); // Sail
         for (set, number) in [
             ("SCR", "129"),
             ("PBL", "73"),
             ("WHT", "79"),
             ("POR", "68"),
             ("PBL", "72"),
+            ("POR", "69"),
         ] {
             let id = find_print(set, number).unwrap();
             assert!(missing_texts(id).is_empty(), "{set} {number}");

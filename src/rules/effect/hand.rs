@@ -7,13 +7,13 @@ use rand_chacha::ChaCha8Rng;
 
 use super::{
     EffectFrame, choose, count, discard_card, distinct, draw_cards, fits, flip_coin, frame,
-    next_op, players, private_event, public_event, push_event, remove_from_hand, shuffle,
-    shuffle_deck,
+    next_op, passive, players, private_event, public_event, push_event, put_on_bench,
+    remove_from_hand, shuffle, shuffle_deck,
 };
 use crate::actions::Action;
 use crate::cards::{CardId, card};
 use crate::effects::{Dest, Op};
-use crate::state::{EventKind, Source, State};
+use crate::state::{EventKind, InPlay, Source, State};
 
 /// How many cards the owner draws to hold `hand` (0 when they hold that many already).
 fn missing_cards(state: &State, owner: usize, hand: u8) -> u8 {
@@ -53,7 +53,7 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         Op::DiscardFromHand { count, filter } if f.count < count => {
             choose(distinct(&me.hand, |c| fits(filter, c)), false)
         }
-        Op::HandToDeckTop | Op::HandToDeckBottomOne if f.count == 0 => {
+        Op::HandToDeckTop | Op::HandToDeckBottomOne | Op::SwitchHandWithTop if f.count == 0 => {
             choose(distinct(&me.hand, |_| true), false)
         }
         // The opponent picks from their OWN hand; the decision is theirs (`chooser`).
@@ -67,6 +67,13 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             choose(distinct(&me.hand, |_| true), false)
         }
         // The hand was revealed (public), so the candidates leak nothing.
+        // A Pokémon for their Bench needs room there.
+        Op::FromOppHand {
+            dest: Dest::OppBench,
+            ..
+        } if state.players[1 - f.owner].bench.len() >= passive::bench_limit(state, 1 - f.owner) => {
+            Vec::new()
+        }
         Op::FromOppHand {
             max, min, filter, ..
         } if f.count < max => choose(
@@ -161,6 +168,10 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
                     push_event(state, public_event(EventKind::Reveal, p, Some(c), 0));
                 }
             }
+        }
+        Op::RandomToDeckTimes => {
+            let times = frame(state).times.unwrap_or(0).min(u8::MAX as u16) as u8;
+            execute(state, rng, owner, Op::RandomToDeck(times));
         }
         Op::DiscardRandom(n) => {
             for _ in 0..n {
@@ -295,7 +306,10 @@ pub(super) fn apply(state: &mut State, owner: usize, op: Op, action: &Action) {
                 Dest::Discard => discard_card(state, opp, *c),
                 // Public already (the hand was revealed): no event.
                 Dest::DeckBottom => state.players[opp].deck.insert(0, *c),
-                _ => unreachable!("FromOppHand discards or goes under the deck"),
+                Dest::OppBench => {
+                    put_on_bench(state, opp, InPlay::new(*c, state.turn));
+                }
+                _ => unreachable!("FromOppHand discards, goes under the deck or onto the Bench"),
             }
             frame(state).count += 1;
         }
@@ -303,6 +317,17 @@ pub(super) fn apply(state: &mut State, owner: usize, op: Op, action: &Action) {
             remove_from_hand(state, owner, *c);
             // The last card of the deck is its top.
             state.players[owner].put_known_on_top(*c);
+            push_event(state, private_event(owner, *c));
+            frame(state).count += 1;
+        }
+        // The old top card goes to the hand, the chosen card on top; both only the owner sees.
+        (Op::SwitchHandWithTop, Action::ChooseCard(c)) => {
+            remove_from_hand(state, owner, *c);
+            let me = &mut state.players[owner];
+            let top = me.take_top().expect("the Ability needs a deck");
+            me.hand.push(top);
+            me.put_known_on_top(*c);
+            push_event(state, private_event(owner, top));
             push_event(state, private_event(owner, *c));
             frame(state).count += 1;
         }

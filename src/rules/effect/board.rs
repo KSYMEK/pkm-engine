@@ -34,14 +34,14 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         // A gust moves both Pokémon, so it is an effect on the Active too: an Active protected
         // from effects of attacks stops it, and a protected Benched Pokémon
         // can't be chosen.
-        Op::Gust | Op::GustBasic if f.count == 0 => {
+        Op::Gust | Op::GustBasic | Op::GustHpAtMost(_) if f.count == 0 => {
             if blocked(state, f, 1 - f.owner, Slot::Active) {
                 return Vec::new();
             }
-            let target = if op == Op::GustBasic {
-                Target::OppBenchBasic
-            } else {
-                Target::OppBench
+            let target = match op {
+                Op::GustBasic => Target::OppBenchBasic,
+                Op::GustHpAtMost(hp) => Target::OppBenchHpAtMost(hp),
+                _ => Target::OppBench,
             };
             let slots = target_slots(state, f.owner, target, |_| true);
             slot_actions(reachable(state, f, slots))
@@ -276,6 +276,7 @@ fn marker_turn(state: &State, when: When) -> u16 {
     match when {
         When::OppNext => state.turn + 1,
         When::MyNext => state.turn + 2,
+        When::ThisTurn => state.turn,
     }
 }
 
@@ -440,7 +441,7 @@ pub(super) fn apply(
             next_op(state);
         }
         (
-            Op::Gust | Op::GustBasic,
+            Op::Gust | Op::GustBasic | Op::GustHpAtMost(_),
             Action::ChooseSlot {
                 slot: Slot::Bench(i),
                 ..

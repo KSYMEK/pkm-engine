@@ -3,8 +3,8 @@
 use std::mem;
 
 use super::{
-    EffectFrame, attacker_slot, count, counters_blocked, discard_tool, frame, heal, heal_slots,
-    log_counters, next_op, passive, public_event, push_event, put_counters, reachable,
+    EffectFrame, attacker_slot, count, counters_blocked, discard_card, discard_tool, frame, heal,
+    heal_slots, log_counters, next_op, passive, public_event, push_event, put_counters, reachable,
     reachable_counters, side_player, slot_actions, target_slots, this_slot,
 };
 use crate::actions::{Action, MAX_NUMBER, Side};
@@ -257,11 +257,27 @@ pub(super) fn execute(state: &mut State, owner: usize, op: Op) {
                 discard_tool(state, owner, Slot::Active);
             }
         }
+        // Every hurt Pokémon of the target is healed of all its damage; the healed ones lose
+        // their Energy.
+        Op::HealAllDiscardEnergy { target } => {
+            let hurt = target_slots(state, owner, target, |m| m.damage > 0);
+            for (side, slot) in hurt {
+                let p = side_player(side, owner);
+                if heal(state, p, slot, u16::MAX) > 0 {
+                    let mon = state.players[p].slot_mut(slot).expect("in play");
+                    let energy = mem::take(&mut mon.energy);
+                    for e in energy {
+                        discard_card(state, p, e);
+                    }
+                }
+            }
+        }
         Op::CountersOn { n, per, target } => {
             let found = match target {
                 Target::OppActive => Some((1 - owner, Slot::Active)),
                 Target::Attacker => attacker_slot(state, owner),
                 Target::MyActive => Some((owner, Slot::Active)),
+                Target::This => Some((owner, this_slot(frame(state)))),
                 _ => panic!("{target:?} is not a counters target"),
             };
             let counters = counters_of(state, owner, n, per);

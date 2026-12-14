@@ -3,8 +3,8 @@
 use std::iter::once;
 
 use super::{
-    PRIZE_COUNT, candy_slots, energy, evolve, fits, has_energy, heal_slots, passive, players,
-    recoverable, removable_cards, target_slots, zone,
+    PRIZE_COUNT, candy_slots, energy, evolve, evolves_onto, fits, has_energy, heal_slots, passive,
+    players, recoverable, removable_cards, target_slots, zone,
 };
 use crate::cards::{EnergyType, Stage, card, provides};
 use crate::effects::{Cond, Count, Filter, Target};
@@ -48,6 +48,8 @@ pub(super) fn holds(state: &State, owner: usize, source: &Source, cond: Cond) ->
         Cond::CountAtLeast(c, n) => count(state, owner, source, c) >= n as u16,
         // Checked while the played card is still in hand, so "other" is one fewer.
         Cond::OtherCardsInHand(n) => me.hand.len() > n as usize,
+        Cond::HandEvolvesThis => this_pokemon(state, owner, *source)
+            .is_some_and(|m| me.hand.iter().any(|&c| evolves_onto(c, m))),
         Cond::InZone(z, f) => zone(state, owner, z)
             .iter()
             .any(|&c| fits(f, c) && recoverable(z, c)),

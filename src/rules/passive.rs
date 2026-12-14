@@ -128,6 +128,7 @@ fn fits_mon(f: Filter, mon: &InPlay) -> bool {
         Filter::PokemonOfType(t) => types(mon).contains(&t),
         // Every Pokémon in play is a Pokémon, an Antique fossil too.
         Filter::Pokemon => true,
+        Filter::WithSpecialEnergy => mon.energy.iter().any(|&e| fits(Filter::SpecialEnergy, e)),
         _ => fits(f, mon.top_card()),
     }
 }
@@ -885,8 +886,13 @@ pub(crate) fn damage_taken(
         for &p in own {
             match p {
                 Passive::TakesLess(n) => d = d.saturating_sub(n),
-                Passive::PreventDamageFrom(f) if attacker_fits(state, attacker, f) => {
+                Passive::PreventDamageFrom(f) | Passive::PreventAllFrom(f)
+                    if attacker_fits(state, attacker, f) =>
+                {
                     return (0, false);
+                }
+                Passive::TakesLessFrom(f, n) if attacker_fits(state, attacker, f) => {
+                    d = d.saturating_sub(n);
                 }
                 Passive::BenchNoDamage if matches!(slot, Slot::Bench(_)) => return (0, false),
                 _ => {}
@@ -1015,7 +1021,78 @@ pub(crate) fn damage_taken(
             return (0, false);
         }
     }
+    // Drednaw ("if that damage is N or more") compares the final damage too.
+    if !own.is_empty() && abilities_on(state, player, slot) {
+        for &p in own {
+            if let Passive::PreventDamageAtLeast(n) = p
+                && d >= n
+            {
+                return (0, false);
+            }
+        }
+    }
     (d, used)
+}
+
+/// Do the working Abilities of the Pokémon at (`player`, `slot`) stop the effects of the
+/// opponent's attack from `by`'s Active (`ability` false) or of an Ability of `by` (`ability`
+/// true)? Carracosta and Milotic ex (the attacker's kind), Mega Clefable ex (Abilities).
+pub(crate) fn effects_prevented(
+    state: &State,
+    by: usize,
+    player: usize,
+    slot: Slot,
+    ability: bool,
+) -> bool {
+    let Some(mon) = state.players[player].slot(slot) else {
+        return false;
+    };
+    abilities_on(state, player, slot)
+        && passives(mon).iter().any(|&p| match p {
+            Passive::PreventAbilityEffects => ability,
+            Passive::PreventAllFrom(f) => !ability && attacker_fits(state, by, f),
+            _ => false,
+        })
+}
+
+/// Do the working Abilities of the Pokémon at (`player`, `slot`) stop the effects of a Supporter
+/// (or an Item when `item`) the opponent plays from their hand? Cetitan ex, Fraxure, Antique
+/// Sail Fossil.
+pub(crate) fn trainer_effects_prevented(
+    state: &State,
+    player: usize,
+    slot: Slot,
+    supporter: bool,
+    item: bool,
+) -> bool {
+    let Some(mon) = state.players[player].slot(slot) else {
+        return false;
+    };
+    abilities_on(state, player, slot)
+        && passives(mon).iter().any(|&p| match p {
+            Passive::PreventTrainerEffects { items } => supporter || (item && items),
+            _ => false,
+        })
+}
+
+/// Team Rocket's Ampharos: the damage counters `player`'s Pokémon get when they evolve from the
+/// hand, from the opponent's working Abilities (the largest, one effect only).
+pub(crate) fn evolve_counters(state: &State, player: usize) -> u16 {
+    let opp = 1 - player;
+    let pl = &state.players[opp];
+    let bench = (0..pl.bench.len()).map(|i| Slot::Bench(i as u8));
+    let mut n = 0;
+    for slot in pl.active.iter().map(|_| Slot::Active).chain(bench) {
+        let mon = pl.slot(slot).expect("in play");
+        for &p in passives(mon) {
+            if let Passive::OppEvolveCounters(k) = p
+                && abilities_on(state, opp, slot)
+            {
+                n = n.max(k as u16);
+            }
+        }
+    }
+    n
 }
 
 /// Spiteful Swirl: how many damage counters the working `TeamDarkRetaliate` Abilities of

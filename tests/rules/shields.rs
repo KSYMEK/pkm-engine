@@ -8,7 +8,7 @@ use pkm_engine::cards::{CardId, EnergyType};
 use pkm_engine::effects::{Filter, MarkerKind};
 use pkm_engine::game::Game;
 use pkm_engine::state::{EventKind, InPlay, Marker, Rotation, Slot, State};
-use pkm_engine::testing::{blank_state, coin_seed, energy, logged, print};
+use pkm_engine::testing::{blank_state, coin_seed, energy, in_main, logged, print};
 
 fn turtwig() -> CardId {
     print("TEF", "10")
@@ -388,6 +388,24 @@ fn ignore_defender_effects_skips_every_defender_source() {
     let game = attack(ledian, 0, holding(dragapult(), print("ASC", "211")), None);
     assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 70)]);
     // Special Energy: Mist Energy stops attack effects, not damage, so it has no case here.
+    // Impervious Shell (200 or more): Drill 150 plus a 60 "deals more" marker is 210, and lands.
+    let mut boosted = drill();
+    boosted.markers.push(marker(MarkerKind::DealsMore(60)));
+    let game = attack(boosted, 1, InPlay::new(drednaw(), 0), None);
+    assert_eq!(hits(&game, 1), vec![(Some(drednaw()), 210)]);
+    // Mighty Shell: Drill from a Pokémon with a Mist Energy.
+    let mut special = drill();
+    special.energy.push(mist_energy());
+    let game = attack(special, 1, InPlay::new(carracosta(), 0), None);
+    assert_eq!(hits(&game, 1), vec![(Some(carracosta()), 150)]);
+    // Sparkling Scales: Tatsugiri ex SSP 142 Surprise Pump (100, a Tera Pokémon).
+    let pump = with_energy(print("SSP", "142"), &[Fire, Water]);
+    let game = attack(pump, 0, InPlay::new(milotic_ex(), 0), None);
+    assert_eq!(hits(&game, 1), vec![(Some(milotic_ex()), 100)]);
+    // Thick Fat only cuts Fire and Water attackers, so Drill (Colorless, 150) shows nothing; a
+    // Water Dudunsparce ex would be cut by 30, but its damage here ignores the Ability.
+    let game = attack(drill(), 1, InPlay::new(dewgong(), 0), None);
+    assert_eq!(hits(&game, 1), vec![(Some(dewgong()), 150)]);
 }
 
 fn mist_energy() -> CardId {
@@ -977,4 +995,204 @@ fn thick_scale_takes_50_less_from_grass_fire_water_and_lightning() {
     assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 200)]);
     let game = attack(jet(), 0, scaled(), None);
     assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 70)]);
+}
+
+fn drednaw() -> CardId {
+    print("SCR", "44")
+}
+
+fn carracosta() -> CardId {
+    print("BLK", "23")
+}
+
+fn milotic_ex() -> CardId {
+    print("SSP", "42")
+}
+
+fn clefable() -> CardId {
+    print("POR", "31")
+}
+
+fn dewgong() -> CardId {
+    print("PFL", "22")
+}
+
+fn sail_fossil() -> CardId {
+    print("POR", "69")
+}
+
+fn boss() -> CardId {
+    print("MEG", "114")
+}
+
+fn catcher() -> CardId {
+    print("SVI", "187")
+}
+
+#[test]
+fn impervious_shell_prevents_attack_damage_of_200_or_more() {
+    // Eon Blade (200) does nothing; smaller damage lands (Drednaw is weak to Lightning only).
+    assert!(dealt(blade(), 0, InPlay::new(drednaw(), 0)).is_empty());
+    assert_eq!(
+        dealt(jet(), 0, InPlay::new(drednaw(), 0)),
+        vec![(Some(drednaw()), 70)]
+    );
+    // The comparison is the last step: 20 less brings 200 down to 180, which lands in full.
+    let mut cut = InPlay::new(drednaw(), 0);
+    cut.markers.push(marker(MarkerKind::TakesLess(20)));
+    assert_eq!(dealt(blade(), 0, cut), vec![(Some(drednaw()), 180)]);
+    // A Berry stays when the damage is prevented.
+    let game = attack(blade(), 0, holding(drednaw(), haban()), None);
+    assert!(hits(&game, 1).is_empty());
+    assert_eq!(their_tool(&game), Some(haban()));
+}
+
+#[test]
+fn mighty_shell_stops_damage_and_effects_from_pokemon_with_special_energy() {
+    // Jet Headbutt (70) and Mind Bend (60 and Confusion) from a Pokémon with a Mist Energy.
+    let mut jet_mist = jet();
+    jet_mist.energy.push(mist_energy());
+    assert!(dealt(jet_mist, 0, InPlay::new(carracosta(), 0)).is_empty());
+    let game = attack(
+        with_mist(mind_bend()),
+        0,
+        InPlay::new(carracosta(), 0),
+        None,
+    );
+    assert!(hits(&game, 1).is_empty());
+    assert_eq!(conditions(&game), 0);
+    // Cruel Arrow into the Bench is stopped too.
+    let game = arrow_at(
+        InPlay::new(froakie(), 0),
+        vec![InPlay::new(carracosta(), 0)],
+        Slot::Bench(0),
+    );
+    assert_eq!(hits(&game, 1), vec![(Some(carracosta()), 100)]);
+    let mut special_arrow = arrow();
+    special_arrow.energy.push(mist_energy());
+    let mut s = setup(special_arrow, InPlay::new(froakie(), 0));
+    s.players[1].bench = vec![InPlay::new(carracosta(), 0)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    assert!(hits(&game, 1).is_empty());
+    // Only Basic Energy: damage and Confusion land as usual.
+    assert_eq!(
+        dealt(jet(), 0, InPlay::new(carracosta(), 0)),
+        vec![(Some(carracosta()), 70)]
+    );
+    let game = attack(mind_bend(), 0, InPlay::new(carracosta(), 0), None);
+    assert_eq!(conditions(&game), 1);
+}
+
+#[test]
+fn sparkling_scales_stops_damage_and_effects_from_tera_pokemon() {
+    // Dragapult ex is a Tera Pokémon: Jet Headbutt does nothing; Charmander still hurts.
+    assert!(dealt(jet(), 0, InPlay::new(milotic_ex(), 0)).is_empty());
+    assert_eq!(
+        dealt(claws(), 0, InPlay::new(milotic_ex(), 0)),
+        vec![(Some(milotic_ex()), 30)]
+    );
+    // Phantom Dive: no counters on the Benched Milotic ex, so only Charmander is a target.
+    let mut s = setup(dive(), InPlay::new(kangaskhan(), 0));
+    s.players[1].bench = vec![InPlay::new(milotic_ex(), 0), InPlay::new(charmander(), 0)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(1)).unwrap();
+    assert_eq!(game.legal_actions(), vec![theirs(Slot::Bench(1))]);
+    // Munkidori's Mind Bend confuses a Milotic ex: it is not a Tera Pokémon.
+    let game = attack(mind_bend(), 0, InPlay::new(milotic_ex(), 0), None);
+    assert_eq!(conditions(&game), 1);
+}
+
+#[test]
+fn luminous_wing_stops_effects_of_abilities_only() {
+    // Adrena-Brain (an Ability): the protected Pokémon is not offered, as Active or on the Bench.
+    let with = |active: CardId, bench: CardId| {
+        let mut s = setup(InPlay::new(charmander(), 0), InPlay::new(active, 0));
+        s.players[1].bench = vec![InPlay::new(bench, 0)];
+        adrena_brain(s).legal_actions()
+    };
+    assert_eq!(with(skeledirge(), clefable()), vec![theirs(Slot::Active)]);
+    assert_eq!(with(clefable(), skeledirge()), vec![theirs(Slot::Bench(0))]);
+    // Attack effects and damage still reach it: Mind Bend confuses and hurts.
+    let game = attack(mind_bend(), 0, InPlay::new(clefable(), 0), None);
+    assert_eq!(conditions(&game), 1);
+    assert_eq!(hits(&game, 1), vec![(Some(clefable()), 60)]);
+}
+
+#[test]
+fn thick_fat_takes_thirty_less_from_fire_and_water_attackers() {
+    // Talonflame POR 14 Fire Wing (110, Fire) and Quaquaval SSP 52 Hydro Splash (120, Water).
+    let fire = || with_energy(print("POR", "14"), &[Fire, Fire]);
+    let wet = || with_energy(print("SSP", "52"), &[Water, Water]);
+    let thick = || InPlay::new(dewgong(), 0);
+    assert_eq!(dealt(fire(), 0, thick()), vec![(Some(dewgong()), 80)]);
+    assert_eq!(dealt(wet(), 0, thick()), vec![(Some(dewgong()), 90)]);
+    // Other types are not cut: Dragapult Jet Headbutt (Dragon).
+    assert_eq!(dealt(jet(), 0, thick()), vec![(Some(dewgong()), 70)]);
+}
+
+/// Player 0 plays `card` (a gust) against player 1's `protected` Pokémon, as the Active or as
+/// Bench slot 0, with a Benched Charmander as the other choice; the coin of the card flips `heads`.
+fn gust_card(card: CardId, protected: InPlay, on_bench: bool, heads: bool) -> Game {
+    // Only Pokémon Catcher flips a coin.
+    let flips = card == catcher();
+    let mut s = setup(InPlay::new(charmander(), 0), InPlay::new(froakie(), 0));
+    s.players[0].hand = vec![card];
+    if on_bench {
+        s.players[1].bench = vec![protected, InPlay::new(charmander(), 0)];
+    } else {
+        s.players[1].active = Some(protected);
+        s.players[1].bench = vec![InPlay::new(charmander(), 0)];
+    }
+    let play = Action::PlayTrainer(card);
+    let seed = if flips {
+        coin_seed(&s, &play, heads)
+    } else {
+        1
+    };
+    let mut game = Game::from_state(s, seed);
+    game.step(&play).unwrap();
+    game
+}
+
+#[test]
+fn protective_sail_stops_the_effects_of_their_supporters_only() {
+    // Boss's Orders: the fossil on the Bench is not a target, the other Pokémon is.
+    let game = gust_card(boss(), InPlay::new(sail_fossil(), 0), true, true);
+    assert_eq!(game.legal_actions(), vec![theirs(Slot::Bench(1))]);
+    // The fossil as the Active: the gust is stopped, nothing is asked.
+    let game = gust_card(boss(), InPlay::new(sail_fossil(), 0), false, true);
+    assert!(in_main(&game));
+    assert_eq!(
+        game.state.players[1].active.as_ref().unwrap().top_card(),
+        sail_fossil()
+    );
+    // An Item is not a Supporter: Pokémon Catcher may pick the Benched fossil.
+    let game = gust_card(catcher(), InPlay::new(sail_fossil(), 0), true, true);
+    assert_eq!(
+        game.legal_actions(),
+        vec![theirs(Slot::Bench(0)), theirs(Slot::Bench(1))]
+    );
+}
+
+#[test]
+fn snow_camouflage_stops_the_effects_of_their_items_and_supporters() {
+    // Cetitan ex DRI 65 and Fraxure SFA 45 print the same text.
+    for card in [print("DRI", "65"), print("SFA", "45")] {
+        let game = gust_card(boss(), InPlay::new(card, 0), true, true);
+        assert_eq!(game.legal_actions(), vec![theirs(Slot::Bench(1))]);
+        let game = gust_card(catcher(), InPlay::new(card, 0), true, true);
+        assert_eq!(game.legal_actions(), vec![theirs(Slot::Bench(1))]);
+        // As the Active, it stops the Item's gust altogether.
+        let game = gust_card(catcher(), InPlay::new(card, 0), false, true);
+        assert!(in_main(&game));
+        assert_eq!(
+            game.state.players[1].active.as_ref().unwrap().top_card(),
+            card
+        );
+        // Tails: the Item does nothing anyway.
+        let game = gust_card(catcher(), InPlay::new(card, 0), true, false);
+        assert!(in_main(&game));
+    }
 }

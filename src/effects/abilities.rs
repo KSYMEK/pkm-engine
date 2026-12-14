@@ -1,8 +1,8 @@
 //! Ability programs of the effect table. Keys are copied verbatim from data/cards.json.
 
 use super::{
-    ACT, Cond, Count, Dest, Filter, Op, Passive, Table, Target, Trigger, Who, Zone, ability, add,
-    search,
+    ACT, Cond, Count, Dest, Filter, MarkerKind, Op, Passive, Table, Target, Trigger, When, Who,
+    Zone, ability, add, search,
 };
 use crate::cards::EnergyType;
 use crate::cards::EnergyType::{
@@ -2099,6 +2099,295 @@ pub(super) fn add_all(m: &mut Table) {
                     may: false,
                 },
             ],
+        ),
+    );
+    // Infernape (TWM 33): Pyro Dance (one of each type, like X-Boot but from the hand)
+    add(
+        m,
+        "infernape_attaches_basic_fire_and_fighting_energy_from_the_hand",
+        "Once during your turn, you may attach a Basic Fire Energy card, a Basic Fighting Energy card, or 1 of each from your hand to your Pokémon in any way you like.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::InZone(
+                    Zone::Hand,
+                    Filter::AnyOf(&[
+                        Filter::BasicEnergyOfType(Fire),
+                        Filter::BasicEnergyOfType(Fighting),
+                    ]),
+                )),
+                Op::AttachAny {
+                    zone: Zone::Hand,
+                    max: 1,
+                    min: 0,
+                    filter: Filter::BasicEnergyOfType(Fire),
+                    target: Target::MyAny,
+                },
+                Op::AttachAny {
+                    zone: Zone::Hand,
+                    max: 1,
+                    min: 0,
+                    filter: Filter::BasicEnergyOfType(Fighting),
+                    target: Target::MyAny,
+                },
+            ],
+        ),
+    );
+    // Magmortar (DLR 21): Buddy Boost
+    add(
+        m,
+        "buddy_boost_attaches_fire_and_lightning_energy_to_electivire_and_magmortar",
+        "Once during your turn, you may use this Ability. Attach a Basic Fire Energy card, a Basic Lightning Energy card, or 1 of each from your hand to your Electivire and Magmortar in any way you like.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::InZone(
+                    Zone::Hand,
+                    Filter::AnyOf(&[
+                        Filter::BasicEnergyOfType(Fire),
+                        Filter::BasicEnergyOfType(Lightning),
+                    ]),
+                )),
+                Op::AttachAny {
+                    zone: Zone::Hand,
+                    max: 1,
+                    min: 0,
+                    filter: Filter::BasicEnergyOfType(Fire),
+                    target: Target::MyNamedEither("Electivire", "Magmortar"),
+                },
+                Op::AttachAny {
+                    zone: Zone::Hand,
+                    max: 1,
+                    min: 0,
+                    filter: Filter::BasicEnergyOfType(Lightning),
+                    target: Target::MyNamedEither("Electivire", "Magmortar"),
+                },
+            ],
+        ),
+    );
+    // Feraligatr (TEF 41): Torrential Heart
+    add(
+        m,
+        "feraligatr_puts_five_counters_on_itself_for_120_more_damage_this_turn",
+        "Once during your turn, you may put 5 damage counters on this Pokémon. If you do, during this turn, attacks used by this Pokémon do 120 more damage to your opponent's Active Pokémon (before applying Weakness and Resistance).",
+        ability(
+            ACT,
+            vec![
+                Op::CountersOn {
+                    n: 5,
+                    per: None,
+                    target: Target::This,
+                },
+                Op::Mark {
+                    target: Target::This,
+                    kind: MarkerKind::DealsMore(120),
+                    when: When::ThisTurn,
+                },
+            ],
+        ),
+    );
+    // Phantump (CRI 38): Spiteful Evolution (an evolution by an effect, so no "from the hand" Ability)
+    add(
+        m,
+        "phantump_evolves_itself_from_the_hand_and_takes_two_counters",
+        "Once during your turn, you may use this Ability. Choose a card in your hand that evolves from this Pokémon and put it onto this Pokémon to evolve it. If you do, place 2 damage counters on the Pokémon you evolved in this way. You can't use this Ability during your first turn.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::NotMyFirstTurn),
+                Op::Require(Cond::HandEvolvesThis),
+                Op::EvolveThisFromHand,
+                Op::CountersOn {
+                    n: 2,
+                    per: None,
+                    target: Target::This,
+                },
+            ],
+        ),
+    );
+    // Gumshoos (MEG 110): Evidence Gathering
+    add(
+        m,
+        "gumshoos_swaps_a_hand_card_with_the_top_card_of_the_deck",
+        "Once during your turn, you may use this Ability. Switch a card from your hand with the top card of your deck.",
+        ability(
+            ACT,
+            vec![
+                Op::Require(Cond::OtherCardsInHand(0)),
+                Op::Require(Cond::DeckNotEmpty),
+                Op::SwitchHandWithTop,
+            ],
+        ),
+    );
+    // Mandibuzz (WHT 64): Look for Prey
+    add(
+        m,
+        "mandibuzz_puts_a_basic_with_70_hp_or_less_from_their_hand_onto_their_bench",
+        "Once during your turn, you may use this Ability. Your opponent reveals their hand, and you put a Basic Pokémon with 70 HP or less that you find there onto your opponent's Bench.",
+        ability(
+            ACT,
+            vec![
+                Op::RevealHand(Who::Opp),
+                Op::FromOppHand {
+                    max: 1,
+                    min: 1,
+                    filter: Filter::BasicPokemonMaxHp(70),
+                    dest: Dest::OppBench,
+                },
+            ],
+        ),
+    );
+    // Drednaw (SCR 44): Impervious Shell
+    add(
+        m,
+        "impervious_shell_prevents_attack_damage_of_200_or_more",
+        "Prevent all damage done to this Pokémon by attacks from your opponent's Pokémon if that damage is 200 or more.",
+        ability(Trigger::Passive(Passive::PreventDamageAtLeast(200)), vec![]),
+    );
+    // Carracosta (BLK 23): Mighty Shell
+    add(
+        m,
+        "mighty_shell_stops_damage_and_effects_from_pokemon_with_special_energy",
+        "Prevent all damage from and effects of attacks done to this Pokémon by your opponent's Pokémon that have any Special Energy attached.",
+        ability(
+            Trigger::Passive(Passive::PreventAllFrom(Filter::WithSpecialEnergy)),
+            vec![],
+        ),
+    );
+    // Milotic ex (SSP 42): Sparkling Scales
+    add(
+        m,
+        "sparkling_scales_stops_damage_and_effects_from_tera_pokemon",
+        "Prevent all damage from and effects of attacks from your opponent's Tera Pokémon done to this Pokémon.",
+        ability(
+            Trigger::Passive(Passive::PreventAllFrom(Filter::HasSubtype("Tera"))),
+            vec![],
+        ),
+    );
+    // Mega Clefable ex (POR 31): Luminous Wing
+    add(
+        m,
+        "luminous_wing_stops_effects_of_abilities_only",
+        "Prevent all effects of your opponent's Pokémon's Abilities done to this Pokémon.",
+        ability(Trigger::Passive(Passive::PreventAbilityEffects), vec![]),
+    );
+    // Dewgong (PFL 22): Thick Fat
+    add(
+        m,
+        "thick_fat_takes_thirty_less_from_fire_and_water_attackers",
+        "This Pokémon takes 30 less damage from attacks from your opponent's Fire or Water Pokémon (after applying Weakness and Resistance).",
+        ability(
+            Trigger::Passive(Passive::TakesLessFrom(
+                Filter::AnyOf(&[Filter::PokemonOfType(Fire), Filter::PokemonOfType(Water)]),
+                30,
+            )),
+            vec![],
+        ),
+    );
+    // Ambipom (TWM 138): Wicked Tail
+    add(
+        m,
+        "ambipom_shuffles_a_random_card_from_their_hand_into_their_deck_per_heads",
+        "When you play this Pokémon from your hand to evolve 1 of your Pokémon during your turn, you may flip 2 coins. For each heads, choose a random card from your opponent's hand. Your opponent reveals those cards and shuffles them into their deck.",
+        ability(
+            Trigger::OnEvolveFromHand { name_limit: None },
+            vec![Op::FlipCoinsTimes(2), Op::RandomToDeckTimes],
+        ),
+    );
+    // Lillie's Ribombee (JTG 67): Inviting Wink
+    add(
+        m,
+        "ribombee_puts_any_number_of_their_hand_basics_onto_their_bench",
+        "When you play this Pokémon from your hand to evolve 1 of your Pokémon during your turn, you may have your opponent reveal their hand and you put any number of Basic Pokémon you find there onto their Bench.",
+        ability(
+            Trigger::OnEvolveFromHand { name_limit: None },
+            vec![
+                Op::RevealHand(Who::Opp),
+                Op::FromOppHand {
+                    max: u8::MAX,
+                    min: 0,
+                    filter: Filter::BasicPokemon,
+                    dest: Dest::OppBench,
+                },
+            ],
+        ),
+    );
+    // Dachsbun ex (SCR 67): Time to Chow Down
+    add(
+        m,
+        "dachsbun_ex_heals_every_evolution_pokemon_and_discards_their_energy",
+        "When you play this Pokémon from your hand to evolve 1 of your Pokémon during your turn, you may heal all damage from each of your Evolution Pokémon. If you healed any damage in this way, discard all Energy from those Pokémon.",
+        ability(
+            Trigger::OnEvolveFromHand { name_limit: None },
+            vec![
+                Op::Require(Cond::HasHealTarget(Target::MyEvolution, false)),
+                Op::HealAllDiscardEnergy {
+                    target: Target::MyEvolution,
+                },
+            ],
+        ),
+    );
+    // Whimsicott (TEF 15): Wafting Heal
+    add(
+        m,
+        "whimsicott_heals_the_active_grass_pokemon_and_discards_its_energy",
+        "When you play this Pokémon from your hand to evolve 1 of your Pokémon during your turn, you may heal all damage from your Active Grass Pokémon. If you healed any damage in this way, discard all Energy from that Pokémon.",
+        ability(
+            Trigger::OnEvolveFromHand { name_limit: None },
+            vec![
+                Op::Require(Cond::ActiveOfType(Grass)),
+                Op::Require(Cond::HasHealTarget(Target::MyActive, false)),
+                Op::HealAllDiscardEnergy {
+                    target: Target::MyActive,
+                },
+            ],
+        ),
+    );
+    // Ledian (SCR 3): Glittering Star Pattern
+    add(
+        m,
+        "ledian_switches_in_a_benched_pokemon_with_90_hp_or_less_remaining",
+        "When you play this Pokémon from your hand to evolve 1 of your Pokémon during your turn, you may switch in 1 of your opponent's Benched Pokémon that has 90 HP or less remaining to the Active Spot.",
+        ability(
+            Trigger::OnEvolveFromHand { name_limit: None },
+            vec![
+                Op::Require(Cond::HasTarget(Target::OppBenchHpAtMost(90))),
+                Op::GustHpAtMost(90),
+            ],
+        ),
+    );
+    // Goodra (CRI 68): Slimy Sliding
+    add(
+        m,
+        "slimy_sliding_makes_their_retreat_fail_on_tails_and_keeps_the_energy",
+        "When your opponent's Active Pokémon retreats, your opponent flips a coin. If tails, Energy for its Retreat Cost is not discarded, and they don't switch Pokémon. The effect of Slimy Sliding doesn't stack.",
+        ability(Trigger::Passive(Passive::OppRetreatCoin), vec![]),
+    );
+    // Team Rocket's Ampharos (DRI 74): Darkest Impulse
+    add(
+        m,
+        "darkest_impulse_puts_four_counters_on_the_pokemon_they_evolve_from_hand",
+        "Whenever your opponent plays a Pokémon from their hand to evolve 1 of their Pokémon, put 4 damage counters on that Pokémon. The effect of Darkest Impulse doesn't stack.",
+        ability(Trigger::Passive(Passive::OppEvolveCounters(4)), vec![]),
+    );
+    // Antique Sail Fossil (POR 69): Protective Sail
+    add(
+        m,
+        "protective_sail_stops_the_effects_of_their_supporters_only",
+        "Whenever your opponent plays a Supporter card from their hand, prevent all effects of that card done to this Pokémon.",
+        ability(
+            Trigger::Passive(Passive::PreventTrainerEffects { items: false }),
+            vec![],
+        ),
+    );
+    // Cetitan ex (DRI 65) and Fraxure (SFA 45): the same text
+    add(
+        m,
+        "snow_camouflage_stops_the_effects_of_their_items_and_supporters",
+        "Whenever your opponent plays an Item or Supporter card from their hand, prevent all effects of that card done to this Pokémon.",
+        ability(
+            Trigger::Passive(Passive::PreventTrainerEffects { items: true }),
+            vec![],
         ),
     );
 }

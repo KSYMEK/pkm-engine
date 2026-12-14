@@ -915,3 +915,38 @@ fn beat_scales_top_cards_are_private() {
     game.step(&Action::Done).unwrap();
     assert_eq!(reveals(&game.observe(1).events), 0);
 }
+
+/// Gumshoos swaps a card of the hand with the top card of the deck: the card drawn is private to
+/// its owner, and the card put on top is a known top card for the owner only.
+#[test]
+fn gumshoos_swap_shows_the_new_hand_card_to_its_owner_only() {
+    let gumshoos = print("MEG", "110");
+    let (fire, grass, lightning) = (
+        energy(EnergyType::Fire),
+        energy(EnergyType::Grass),
+        energy(EnergyType::Lightning),
+    );
+    let mut s = observe_base(3);
+    s.players[0].bench.push(InPlay::new(gumshoos, 0));
+    s.players[0].hand = vec![fire, grass];
+    s.players[0].deck = vec![energy(EnergyType::Water), lightning];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::UseAbility {
+        slot: Slot::Bench(0),
+        index: 0,
+    })
+    .unwrap();
+    game.step(&Action::ChooseCard(fire)).unwrap();
+    let (mine, theirs) = (game.observe(0), game.observe(1));
+    let shows = |rows: &[[i32; 4]; 32], c: CardId| rows.iter().any(|r| r.contains(&token(c)));
+    // The new hand card and the card put on top are in my events, not in theirs.
+    assert!(shows(&mine.events, lightning));
+    assert!(shows(&mine.events, fire));
+    assert!(!shows(&theirs.events, lightning));
+    assert!(!shows(&theirs.events, fire));
+    // My view knows the card on top of my deck; theirs knows nothing about it.
+    assert_eq!(mine.deck_top, token(fire));
+    assert_eq!(theirs.deck_top, 0);
+    assert!(mine.hand.contains(&token(lightning)));
+    assert!(!theirs.hand.contains(&token(lightning)));
+}

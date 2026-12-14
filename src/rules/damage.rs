@@ -196,7 +196,9 @@ pub(crate) fn shielded(state: &State, by: usize, player: usize, slot: Slot, abil
         return false;
     }
     let both = Passive::PreventEffectsAndAbilities;
-    if passive::has_passive(state, player, slot, both) {
+    if passive::has_passive(state, player, slot, both)
+        || passive::effects_prevented(state, by, player, slot, ability)
+    {
         return true;
     }
     !ability

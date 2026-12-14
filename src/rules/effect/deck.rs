@@ -249,7 +249,9 @@ pub(super) fn apply(state: &mut State, owner: usize, source: Source, op: Op, act
                 }
                 Dest::Held => frame(state).held.push(*c),
                 Dest::AttachThis => unreachable!("only HeldSearch attaches to this Pokémon"),
-                Dest::Discard | Dest::DeckBottom => unreachable!("Search never discards"),
+                Dest::Discard | Dest::DeckBottom | Dest::OppBench => {
+                    unreachable!("Search never discards or benches for the opponent")
+                }
             }
             frame(state).count += 1;
         }

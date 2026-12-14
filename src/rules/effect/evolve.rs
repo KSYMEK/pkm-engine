@@ -103,6 +103,13 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             ),
             None => Vec::new(),
         },
+        // Phantump: a card of the hand that evolves from this Pokémon.
+        Op::EvolveThisFromHand => {
+            let Some(mon) = me.slot(this_slot(f)) else {
+                return Vec::new();
+            };
+            choose(distinct(&me.hand, |c| evolves_onto(c, mon)), false)
+        }
         _ => Vec::new(),
     }
 }
@@ -113,6 +120,12 @@ pub(super) fn apply(state: &mut State, owner: usize, op: Op, action: &Action) {
         (Op::RareCandy, Action::ChooseCard(c)) => {
             remove_from_hand(state, owner, *c);
             frame(state).held.push(*c);
+        }
+        (Op::EvolveThisFromHand, Action::ChooseCard(c)) => {
+            remove_from_hand(state, owner, *c);
+            let slot = this_slot(frame(state));
+            next_op(state);
+            evolve(state, owner, slot, *c, false);
         }
         (Op::EvolveFromDeck(Target::This), Action::ChooseCard(c)) => {
             take(state, owner, Zone::Deck, *c);

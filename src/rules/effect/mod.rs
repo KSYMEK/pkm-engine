@@ -193,6 +193,8 @@ pub(super) fn fits(filter: Filter, c: CardId) -> bool {
         Filter::PokemonNoAbility => pokemon && d.abilities.is_empty(),
         Filter::NameContains(s) => d.name.contains(s),
         Filter::NotSubtype(s) => !d.has_subtype(s),
+        // Only a Pokémon in play has Energy attached: see `passive::fits_mon`.
+        Filter::WithSpecialEnergy => false,
     }
 }
 
@@ -376,6 +378,7 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         Op::LockOppAttack
         | Op::Gust
         | Op::GustBasic
+        | Op::GustHpAtMost(_)
         | Op::SwitchMine(_)
         | Op::MaySwitchMine
         | Op::OppChoosesNewActive
@@ -396,6 +399,7 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         Op::DiscardUpTo { .. }
         | Op::DiscardFromHand { .. }
         | Op::HandToDeckTop
+        | Op::SwitchHandWithTop
         | Op::HandToDeckBottomOne
         | Op::OppDiscards(_)
         | Op::OppDiscardsDownTo(_)
@@ -453,6 +457,7 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         | Op::EvolveFromDeckWith(_)
         | Op::EvolveEachFromDeck
         | Op::EvolveAgainFromDeck
+        | Op::EvolveThisFromHand
         | Op::Devolve(_) => evolve::options(state, f, op),
         // The modes that can do something: an op without a choice always can, a choice op when
         // it has options.
@@ -652,6 +657,15 @@ pub(crate) fn attach_from_hand(state: &mut State, player: usize, c: CardId, slot
     }
 }
 
+/// Team Rocket's Ampharos: the counters a Pokémon of `player` gets when it evolves from the hand
+/// (stopped by a shield like an Ability's counters).
+pub(crate) fn counters_on_evolve(state: &mut State, player: usize, slot: Slot) {
+    let n = passive::evolve_counters(state, player);
+    if n > 0 && !counters_blocked_by(state, 1 - player, true, player, slot) {
+        put_counters(state, player, slot, n);
+    }
+}
+
 /// Puts `counters` damage counters on a Pokémon of `player` at once (one Counters event).
 pub(crate) fn put_counters(state: &mut State, player: usize, slot: Slot, counters: u16) {
     state.players[player]
@@ -827,6 +841,7 @@ fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
         | Op::DiscardRandom(_)
         | Op::DiscardRandomDownTo(_)
         | Op::RandomToDeck(_)
+        | Op::RandomToDeckTimes
         | Op::DrawPrizeBonus { .. }
         | Op::DrawUntil { .. }
         | Op::DrawUntilCount(_)
@@ -848,6 +863,7 @@ fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
         | Op::CountersOnAttackerThenDiscardTool(_)
         | Op::CountersOn { .. }
         | Op::MultiplyCountersEach { .. }
+        | Op::HealAllDiscardEnergy { .. }
         | Op::CountersOnAbilities(_) => counters::execute(state, owner, op),
         Op::FlipOrStop
         | Op::FlipOrStopOnHeads
@@ -1194,6 +1210,7 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             | Op::DiscardDownTo(_)
             | Op::FromOppHand { .. }
             | Op::HandToDeckTop
+            | Op::SwitchHandWithTop
             | Op::HandToDeckBottomOne
             | Op::DrawUntil { .. },
             _,
@@ -1212,6 +1229,7 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
         (
             Op::Gust
             | Op::GustBasic
+            | Op::GustHpAtMost(_)
             | Op::OppChoosesNewActive
             | Op::SwitchMine(_)
             | Op::MaySwitchMine
@@ -1301,6 +1319,7 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             | Op::EvolveFromDeckWith(_)
             | Op::EvolveEachFromDeck
             | Op::EvolveAgainFromDeck
+            | Op::EvolveThisFromHand
             | Op::Devolve(_),
             _,
         ) => evolve::apply(state, owner, op, action),

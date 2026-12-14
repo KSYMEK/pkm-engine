@@ -90,6 +90,9 @@ pub enum Filter {
     NameContains(&'static str),
     /// A card without this subtype ("MEGA").
     NotSubtype(&'static str),
+    /// A Pokémon in play with a Special Energy attached (`passive::fits_mon` only; no card
+    /// has it, Carracosta).
+    WithSpecialEnergy,
 }
 
 /// Which Pokémon in play an operation may pick, relative to the effect's owner.
@@ -145,6 +148,14 @@ pub enum Target {
     MyAnyOfEither(EnergyType, EnergyType),
     /// The owner's Pokémon (Active or Bench) with this subtype ("Future", "Tera").
     MySubtype(&'static str),
+    /// The owner's Pokémon (Active or Bench) whose name starts with one of the two names
+    /// (Magmortar's Buddy Boost).
+    MyNamedEither(&'static str, &'static str),
+    /// The owner's Evolution Pokémon (Stage 1 or Stage 2; Active or Bench; Dachsbun ex).
+    MyEvolution,
+    /// The opponent's Benched Pokémon with at most this much HP remaining (max HP minus damage;
+    /// Ledian).
+    OppBenchHpAtMost(u16),
 }
 
 /// What a turn marker on a Pokémon does during the turn it applies (`state::Marker`).
@@ -204,6 +215,8 @@ pub enum MarkerKind {
 pub enum When {
     OppNext,
     MyNext,
+    /// During this turn (Feraligatr's Torrential Pump).
+    ThisTurn,
 }
 
 /// What an attack's damage is not affected by (`Op::Ignore`); "effects on your opponent's Active
@@ -418,6 +431,8 @@ pub enum Cond {
     /// The owner's Active Pokémon took at least this much damage from the opponent's attacks
     /// this turn (`InPlay::attack_damage`; Tremendous Bomb).
     ActiveTookAtLeast(u16),
+    /// A card in the owner's hand evolves from the Pokémon of the effect (Phantump).
+    HandEvolvesThis,
 }
 
 /// Where found cards go. `Held` keeps them in the effect frame for a later operation.
@@ -432,6 +447,8 @@ pub enum Dest {
     Discard,
     /// Under the opponent's deck (`FromOppHand` only).
     DeckBottom,
+    /// On the opponent's Bench, as a new Basic Pokémon (`FromOppHand` only).
+    OppBench,
 }
 
 /// One step of an effect program.
@@ -1144,6 +1161,23 @@ pub enum Op {
     /// The held cards (a Pokémon Tool found by a search) are attached to this Pokémon as its Tool;
     /// one that already has a Tool discards them (Farfetch'd). A public Attach event each.
     HeldToolToThis,
+    /// Choice (`PromptKind::AttachFromHand`): a card of the owner's hand that evolves from this
+    /// Pokémon is put onto it to evolve it (not "from the hand" for an Ability that triggers on
+    /// that; Phantump).
+    EvolveThisFromHand,
+    /// Choice (`PromptKind::HandToDeckTop`): a card of the owner's hand is swapped with the top
+    /// card of the deck; the card taken is private to the owner (Gumshoos).
+    SwitchHandWithTop,
+    /// Like `RandomToDeck` for the frame's `times` random cards (Ambipom: one per heads).
+    RandomToDeckTimes,
+    /// Every Pokémon of `target` (no choice, only the owner's) with damage is healed of all of it;
+    /// if any damage was healed, the Energy of those Pokémon is discarded (Dachsbun ex, Whimsicott).
+    HealAllDiscardEnergy {
+        target: Target,
+    },
+    /// Like `Gust`, but only a Benched Pokémon with at most this much HP remaining may be picked
+    /// (`Target::OppBenchHpAtMost`; Ledian).
+    GustHpAtMost(u16),
 }
 
 /// What an effect decision asks for (`decision[2]` = kind + 1, see docs/interface.md). The order
@@ -1223,7 +1257,7 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         Op::AttachFromHand { .. } => PromptKind::AttachFromHand,
         Op::HeldSearch { .. } => PromptKind::LookTop,
         Op::DiscardBenchToLimit => PromptKind::DiscardBench,
-        Op::Gust => PromptKind::Gust,
+        Op::Gust | Op::GustHpAtMost(_) => PromptKind::Gust,
         Op::SwitchMine(_) | Op::MaySwitchMine | Op::OppChoosesNewActive => PromptKind::SwitchMine,
         Op::DiscardEnergyFrom(..) => PromptKind::DiscardEnergy,
         Op::LookTopTakeOne(_) => PromptKind::LookTop,
@@ -1240,7 +1274,8 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         Op::PlaceCounters(..) => PromptKind::PlaceCounters,
         Op::MoveCounters { .. } => PromptKind::MoveCounters,
         Op::CopyAttack => PromptKind::ChooseAttack,
-        Op::HandToDeckTop => PromptKind::HandToDeckTop,
+        Op::HandToDeckTop | Op::SwitchHandWithTop => PromptKind::HandToDeckTop,
+        Op::EvolveThisFromHand => PromptKind::AttachFromHand,
         Op::Heal {
             target: Target::MyAny | Target::MyBench,
             ..
@@ -1419,6 +1454,8 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         | Op::HandToDeckBottomRedraw
         | Op::DiscardHandAtEnd(_)
         | Op::NamedExtraPrize(..)
+        | Op::RandomToDeckTimes
+        | Op::HealAllDiscardEnergy { .. }
         | Op::LockPoisonedRetreatNextTurn => return None,
     };
     Some(kind)
@@ -1843,6 +1880,27 @@ pub enum Passive {
         hp_name: &'static str,
         hp: u16,
     },
+    /// Ability: no attack damage AND no effects from an attacker passing the filter reach this
+    /// Pokémon (`passive::damage_taken`, `damage::shielded`; Carracosta, Milotic ex).
+    PreventAllFrom(Filter),
+    /// Ability: the effects of the opponent's Abilities don't reach this Pokémon
+    /// (`damage::shielded`; Mega Clefable ex).
+    PreventAbilityEffects,
+    /// Ability: attack damage of this much or more is prevented, compared after every other
+    /// modifier (`passive::damage_taken`; Drednaw).
+    PreventDamageAtLeast(u16),
+    /// Ability: this Pokémon takes `n` less attack damage from an attacker passing the filter,
+    /// after Weakness and Resistance (Dewgong).
+    TakesLessFrom(Filter, u16),
+    /// Ability: when the opponent's Active Pokémon retreats, they flip a coin; tails: no Energy is
+    /// paid and nothing is switched (`turn::start_retreat`; Goodra, not stacking).
+    OppRetreatCoin,
+    /// Ability: `n` damage counters on each Pokémon the opponent plays from the hand to evolve
+    /// (`turn::evolve`; Team Rocket's Ampharos, not stacking).
+    OppEvolveCounters(u8),
+    /// Ability: the effects of the opponent's Supporter cards (and Item cards when `items`) played
+    /// from the hand don't reach this Pokémon (`targets::blocked`).
+    PreventTrainerEffects { items: bool },
 }
 
 #[derive(Debug)]
