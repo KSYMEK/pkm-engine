@@ -263,6 +263,7 @@ pub fn current_op(s: &State) -> Option<Op> {
         Source::Ability { card, index, .. } => ability_effect(card, index),
         Source::Trainer(c) => card(c).rules.iter().find_map(|r| effect(r)),
         Source::Retaliate(..) => return Some(Op::Retaliate),
+        Source::Rule(..) => return Some(Op::ChooseNextEffect),
     };
     effect.and_then(|e| e.ops.get(f.pc as usize).copied())
 }

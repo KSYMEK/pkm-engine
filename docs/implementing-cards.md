@@ -254,7 +254,8 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   `OnKnockedOut { active_only: true }`; its program's leading `MayFor` asks the owner then (an offer's
   `Yes` skips it, and the gone Pokémon is never marked used).
 - **The Knock Out process.** `resolve_knockouts` counts the Prize values (owed in `State::ko_prizes`), removes the
-  Knocked Out Pokémon and pushes the reaction frames. Once no frame is open, `knockout::settle` (top of
+  Knocked Out Pokémon and pushes the reaction frames; with several, a `Source::Rule` frame above them lets the
+  current player order them (`knockout::next_reactions`). Once no frame is open, `knockout::settle` (top of
   `advance_steps`) takes the owed Prize cards (the current player first), flips the Wonder Kiss coins (Togekiss)
   and runs the win check (`check_prize_win`, the only one). Then `advance_steps` applies the Bench and Tool
   limits and last asks for the promotions (`knockout::promote`, the current player first).
@@ -345,8 +346,9 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   during the mover's turn it runs the opponent's "your opponent's Active Pokémon moves to the Bench" Abilities
   (Team Rocket's Dugtrio, Magcargo) at once and notes each `Trigger::OnMove` Ability the move triggers
   (`InPlay::move_offer`). `turn::offer_on_move`, called from `rules::advance` once no frame or decision is
-  open, offers them one at a time, so never in the middle of the Switch, Prime Catcher or retreat that moved
-  the Pokémon.
+  open, offers them, so never in the middle of the Switch, Prime Catcher or retreat that moved the Pokémon:
+  one with `Yes` / `Done`, several in one decision (`PromptKind::ChooseNextEffect`, a `Source::Rule` frame)
+  where the owner picks the next one, or `Done` for none.
 - **"Can't attack" Abilities.** Power Saver and Restricted Activation give their reason through
   `passive::attack_forbidden` in `attack::guard`, which both `legal_actions` and `attack_blockers` use.
 - **Retreat Cost.** One function, `passive::retreat_cost(state, player, slot)`: printed + "more" - "less", "has no
@@ -672,9 +674,10 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   Maractus, Briar), even when an effect then moved it to the Bench (https://compendium.pokegym.net/ruling/1992/).
   "Switch out your opponent's Active Pokémon" (Push Down) moves an Active already at 0 HP too: its owner picks the
   new Active during the attack, and Photon Cord can't move Energy onto the Knocked Out Pokémon itself
-  (https://compendium.pokegym.net/ruling/2400/). On one Pokémon, the Tools' moves resolve first (in the order attached), then its Abilities',
-  then Diver's Catch with what is left; Diver's Catch asks once per Knocked Out Water Pokémon, however many
-  Huntail are in play.
+  (https://compendium.pokegym.net/ruling/2400/). When several Knock Out reactions wait at once (of any Pokémon,
+  of both players), the current player picks the next one (`PromptKind::ChooseNextEffect`); not when they all
+  come from cards of one name. A reaction to the Knocked Out Pokémon's cards gets what the ones before it left.
+  Diver's Catch asks once per Knocked Out Water Pokémon, however many Huntail are in play.
 - Cursed Blast is a Knock Out by an effect, not by attack damage: normal Prize cards, no Briar, Unown or "was hit
   by an attack" effects. The Pokémon is Knocked Out even when the counters can't be placed, and a Pokémon they
   can't reach (Battle Cage on the Bench, Hide 'n' Sneak) may be chosen (rulings 2264, 2425).
@@ -691,7 +694,8 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
 - "Once during your turn, when this Pokémon moves ..." Abilities (`Trigger::OnMove`) are offered after the
   card or action that moved the Pokémon is over, only in its owner's turn (not for the opponent's gust, not for
   a promotion after a Knock Out in the opponent's turn or at Pokémon Checkup), and not once an attack ended the
-  turn. A promotion in the owner's own turn counts. "Whenever your opponent's Active Pokémon moves to the Bench
+  turn. A promotion in the owner's own turn counts. When one move triggers several, the owner picks the order,
+  and may decline the rest. "Whenever your opponent's Active Pokémon moves to the Bench
   during their turn" (Team Rocket's Dugtrio, each one; Magcargo) also counts a move made by their attack.
 - Nighttime Mine makes every Tera Pokémon's attacks cost 1 Colorless more; Enamorus's Incarnate Solidarity then
   removes all Colorless from its cost.

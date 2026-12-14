@@ -25,7 +25,8 @@ It describes encoding version 7 (`pkm_engine.ENCODING_VERSION == 7`).
   column 28 lost the markers that now have a column of their own. So six kinds that had the
   `Marker` value 9 now take the value of their column: `TakesLessFrom` 3; `SafeFromEx`,
   `PreventDamageFromBasicNonColorless`, `PreventDamageFromBurned` and `TeamPreventFrom` 6;
-  `AttackFlipBoth` 8. The action space, the event kinds and the decision kinds did not change.
+  `AttackFlipBoth` 8. It also added the effect decision kind 26 (`ChooseNextEffect`). The action
+  space and the event kinds did not change.
 - Every card has a stable `id` in `data/cards.json`. The file only grows: `scripts/fetch_cards.py`
   keeps the id of every card it already knows (matched by its gameplay fields), numbers new cards
   after the old ones (by release date, set and number), and keeps cards that left the format with
@@ -242,6 +243,7 @@ the kind. The order of `PromptKind` is part of the format.
 | 23 | ChooseFromOppHand | `ChooseCard` from the opponent's revealed hand (a public `Reveal`), decided by the player of the effect: Eri (up to 2 Items: `Done` after the first, or at any time when an attack uses Eri), Energy Swatter, "you discard a card you find there", Fetch and Hide; `Done` only when taking fewer is allowed | taken / most |
 | 24 | OppDiscardsFromHand | **the opponent decides** (they are the decision player and their `global[2]` is 1): `ChooseCard` from their own hand, with the candidates only in their `choices`: Xerosic's Machinations, Hand Trimmer, "Your opponent discards N cards", Team Rocket's Porygon. With a smaller hand they discard all of it | discarded / required ("until they have N": discarded + excess) |
 | 25 | LockOppAttack | Torment (Team Rocket's Murkrow, Pangoro, Klefki): the attacker's player decides, answering with `Attack(i)` (93–96) for attack i of the top card of the opponent's Active Pokémon; that attack is locked during their next turn. Public | 0 / 1 |
+| 26 | ChooseNextEffect | which of several effects waiting at the same time resolves next: Knock Out reactions of either player (Heavy Baton, Photon Cord, Diver's Catch, Maractus), **the current player decides** with `ChooseCard` of the Tool or of the Pokémon with the Ability, no `Done` (not asked when they all come from cards of one name); several "when this Pokémon moves" Abilities triggered by one move (Buzzing Boost, Fall Back to Reload), the owner decides with `ChooseCard` of the Pokémon, or `Done` to use none. The decision's source card is one of the waiting effects. Public | 0 / 1 |
 
 ## Hidden information
 

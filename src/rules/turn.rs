@@ -8,7 +8,7 @@ use rand_chacha::ChaCha8Rng;
 use super::checkup::flip_coin;
 use super::effect::{
     ability_trigger, active_benched, attach_from_hand, can_start, counters_on_evolve,
-    discard_in_play, discard_tool, knocks_itself_out, mark_used, offer, program, start,
+    discard_in_play, discard_tool, knocks_itself_out, mark_used, offer, program, push_frame, start,
     trainer_trigger,
 };
 use super::knockout::resolve_knockouts;
@@ -17,8 +17,8 @@ use crate::actions::Action;
 use crate::cards::{CardId, EnergyType, Half, Stage, Supertype, card, other_half};
 use crate::effects::{Filter, MarkerKind, Op, Passive, Trigger, rule_effect};
 use crate::state::{
-    Decision, EventKind, GameResult, InPlay, Pending, Rotation, Slot, Source, State, TurnFlags,
-    TurnStep, public_event, push_event,
+    Decision, EventKind, GameResult, InPlay, Pending, Rotation, RuleStep, Slot, Source, State,
+    TurnFlags, TurnStep, public_event, push_event,
 };
 
 /// The turn ends (before the Pokémon Checkup, a phase of its own): its Knock Outs are what "during
@@ -803,41 +803,80 @@ fn note_move(state: &mut State, player: usize, moved: Slot, to_active: bool) {
     }
 }
 
-/// The one place an `OnMove` Ability is offered: from `rules::advance` once no effect or decision
-/// is open, so after the frame or action that moved its Pokémon; one at a time, while it works, is
-/// unused this turn and its conditions hold. Nothing after an attack (also under Festival Grounds,
-/// where the step stays Main) or between turns (a promotion after Pokémon Checkup). True if it
-/// offered one.
-pub(super) fn offer_on_move(state: &mut State) -> bool {
+/// The `OnMove` Abilities of the current player a move noted (`InPlay::move_offer`) that can be
+/// used now: in its owner's Main step, not after an attack (also under Festival Grounds, where the
+/// step stays Main), while it works, unused this turn and its conditions hold. Active first.
+pub(crate) fn move_offers(state: &State) -> Vec<Source> {
     let me = state.current;
+    let mut out = Vec::new();
+    if state.step != TurnStep::Main || state.flags.attacks != 0 {
+        return out;
+    }
     let bench = state.players[me].bench.len();
     for slot in iter::once(Slot::Active).chain((0..bench).map(|i| Slot::Bench(i as u8))) {
+        let Some(mon) = state.players[me].slot(slot) else {
+            continue;
+        };
         for index in 0..2u8 {
-            let Some(mon) = state.players[me].slot_mut(slot) else {
-                continue;
-            };
-            if !take(&mut mon.move_offer[index as usize]) {
-                continue;
-            }
             let (c, used) = (mon.top_card(), mon.ability_used_turn[index as usize]);
             let source = Source::Ability {
                 slot,
                 card: c,
                 index,
             };
-            if state.step == TurnStep::Main
-                && state.flags.attacks == 0
+            if mon.move_offer[index as usize]
                 && used != state.turn
                 && matches!(ability_trigger(c, index), Some(Trigger::OnMove { .. }))
                 && passive::abilities_on(state, me, slot)
                 && can_start(state, me, &source, program(&source).expect("has a program"))
             {
-                offer(state, me, source);
-                return true;
+                out.push(source);
             }
         }
     }
-    false
+    out
+}
+
+/// Forgets every `OnMove` Ability a move noted for the current player.
+pub(crate) fn clear_move_offers(state: &mut State) {
+    let p = &mut state.players[state.current];
+    for mon in p.active.iter_mut().chain(&mut p.bench) {
+        mon.move_offer = [false; 2];
+    }
+}
+
+/// Forgets the noted `OnMove` Ability `source` (it is being used).
+pub(crate) fn take_move_offer(state: &mut State, source: Source) {
+    if let Source::Ability { slot, index, .. } = source
+        && let Some(mon) = state.players[state.current].slot_mut(slot)
+    {
+        mon.move_offer[index as usize] = false;
+    }
+}
+
+/// The one place an `OnMove` Ability is offered: from `rules::advance` once no effect or decision
+/// is open, so after the frame or action that moved its Pokémon, never between turns (a promotion
+/// after Pokémon Checkup). One that can be used is offered (`Yes` / `Done`); several go into one
+/// decision where the owner picks the next one, or `Done` for none (`RuleStep::NextOnMove`). The
+/// rest are forgotten. True if it asked.
+pub(super) fn offer_on_move(state: &mut State) -> bool {
+    let me = state.current;
+    let offers = move_offers(state);
+    match offers[..] {
+        [] => {
+            clear_move_offers(state);
+            false
+        }
+        [source] => {
+            clear_move_offers(state);
+            offer(state, me, source);
+            true
+        }
+        [first, ..] => {
+            push_frame(state, me, Source::Rule(first.card(), RuleStep::NextOnMove));
+            true
+        }
+    }
 }
 
 fn finish_retreat(state: &mut State, to: u8) {

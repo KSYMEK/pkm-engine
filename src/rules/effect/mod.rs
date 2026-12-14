@@ -25,13 +25,13 @@ use super::attack::{end_attack, log_attack};
 use super::checkup::flip_coin;
 use super::damage::{attack_name, deal_attack_damage, deal_own_damage, shielded};
 use super::energy;
-use super::knockout::resolve_knockouts;
+use super::knockout::{apply_next_reaction, next_reactions, resolve_knockouts};
 use super::marker;
 use super::passive;
 use super::setup::{draw, remove_from_hand};
 use super::turn::{
-    end_conditions_on_stage_change, evolve, evolves_onto, put_on_bench, stadium_to_discard,
-    swap_active,
+    clear_move_offers, end_conditions_on_stage_change, evolve, evolves_onto, move_offers,
+    put_on_bench, stadium_to_discard, swap_active, take_move_offer,
 };
 use super::{PRIZE_COUNT, bench, shuffle};
 use crate::actions::{Action, Side};
@@ -41,8 +41,8 @@ use crate::effects::{
     ability_effect, attack_effect_at, choice_kind, effect, rule_effect,
 };
 use crate::state::{
-    CoinStart, Decision, EffectFrame, EventKind, GameResult, InPlay, Pending, Slot, Source,
-    Special, State, TurnStep, private_event, public_event, push_event,
+    CoinStart, Decision, EffectFrame, EventKind, GameResult, InPlay, Pending, RuleStep, Slot,
+    Source, Special, State, TurnStep, private_event, public_event, push_event,
 };
 
 mod attach;
@@ -75,7 +75,7 @@ fn text(source: &Source) -> Option<&'static str> {
         }
         Source::Attack { card: c, index } => &card(c).attacks.get(index as usize)?.text,
         Source::Ability { card: c, index, .. } => &card(c).abilities.get(index as usize)?.text,
-        Source::Retaliate(..) => return None,
+        Source::Retaliate(..) | Source::Rule(..) => return None,
     };
     Some(t.as_str())
 }
@@ -83,14 +83,19 @@ fn text(source: &Source) -> Option<&'static str> {
 /// The program of the queued `Retaliate` reaction.
 static RETALIATE: [Op; 1] = [Op::Retaliate];
 
+/// The program of a `Source::Rule` frame that orders effects waiting at the same time.
+static CHOOSE_NEXT: [Op; 1] = [Op::ChooseNextEffect];
+
 /// The program of an attack without text: just its printed damage.
 static VANILLA_ATTACK: [Op; 1] = [Op::AttackDamage];
 
 /// The program `source` runs; `None` if its text has no program. A table lookup: this runs for
 /// every op, so it never hashes the text.
 pub(crate) fn program(source: &Source) -> Option<&'static [Op]> {
-    if let Source::Retaliate(..) = source {
-        return Some(&RETALIATE);
+    match source {
+        Source::Retaliate(..) => return Some(&RETALIATE),
+        Source::Rule(..) => return Some(&CHOOSE_NEXT),
+        _ => {}
     }
     match *source {
         Source::Trainer(c) => rule_effect(c),
@@ -101,7 +106,7 @@ pub(crate) fn program(source: &Source) -> Option<&'static [Op]> {
             attack_effect_at(c, index)
         }
         Source::Ability { card: c, index, .. } => ability_effect(c, index),
-        Source::Retaliate(..) => None,
+        Source::Retaliate(..) | Source::Rule(..) => None,
     }
     .map(|e| e.ops.as_slice())
 }
@@ -554,6 +559,18 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         return Vec::new();
     }
     match op {
+        // The owner's `OnMove` Abilities (one per card), or `Done` for none; else the waiting
+        // Knock Out reactions.
+        Op::ChooseNextEffect if matches!(f.source, Source::Rule(_, RuleStep::NextOnMove)) => {
+            let mut cards: Vec<CardId> = Vec::new();
+            for s in move_offers(state) {
+                if !cards.contains(&s.card()) {
+                    cards.push(s.card());
+                }
+            }
+            choose(cards, true)
+        }
+        Op::ChooseNextEffect => next_reactions(state),
         Op::LockOppAttack
         | Op::Gust
         | Op::GustBasic
@@ -1349,20 +1366,20 @@ pub(crate) fn takes_ko_cards(f: &EffectFrame) -> bool {
 fn finish(state: &mut State) {
     let mut f = state.effects.pop().expect("an effect is running");
     if takes_ko_cards(&f) {
-        // The Knocked Out Pokémon's cards it left go to the next reaction to them (pushed just
-        // below, not started, holding nothing), else to the discard pile. This matches how
-        // `knockout::resolve_knockouts` stacks those frames (same owner, only the top one holds).
+        // The Knocked Out Pokémon's cards it left go to the next reaction to them (the nearest
+        // not started, holding nothing, with the same owner and `pile`), else to the discard
+        // pile (`knockout::resolve_knockouts` gives them to one of those frames).
         let held = mem::take(&mut f.held);
-        match state.effects.last_mut() {
-            Some(next)
-                if takes_ko_cards(next)
-                    && next.owner == f.owner
-                    && next.pc == 0
-                    && next.held.is_empty() =>
-            {
-                next.held = held;
-            }
-            _ => discard_cards(state, f.held_owner, held),
+        let next = state.effects.iter_mut().rev().find(|n| {
+            takes_ko_cards(n)
+                && n.owner == f.owner
+                && n.pile == f.pile
+                && n.pc == 0
+                && n.held.is_empty()
+        });
+        match next {
+            Some(next) => next.held = held,
+            None => discard_cards(state, f.held_owner, held),
         }
     }
     assert!(f.held.is_empty(), "an effect ended while holding cards");
@@ -1562,6 +1579,7 @@ pub(crate) fn push_frame(state: &mut State, owner: usize, source: Source) {
         may: false,
         reflip: None,
         by_attack: false,
+        pile: None,
     });
 }
 
@@ -1681,6 +1699,24 @@ pub(crate) fn offer(state: &mut State, owner: usize, source: Source) {
     });
 }
 
+/// `Yes` to the Ability offered by the top frame: like `start`, its leading `Require`s were
+/// checked when it was offered; it is marked used and starts.
+fn accept_offer(state: &mut State) {
+    let f = frame(state);
+    let (owner, source) = (f.owner, f.source);
+    let Source::Ability { slot, card, index } = source else {
+        unreachable!("only Abilities are offered")
+    };
+    f.offer = false;
+    f.pc = requires(&source);
+    // Flygon: the offer was the "you may"; its program's leading `MayFor` asks only on its Knock
+    // Out frame.
+    if ability_trigger(card, index) == Some(Trigger::OnEvolveOrKnockedOut) {
+        f.pc += 1;
+    }
+    mark_used(state, owner, slot, card, index);
+}
+
 /// Answer to `Decision::Effect` (already popped), then the program continues.
 pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
     let f = state.effects.last().expect("an effect is running");
@@ -1704,27 +1740,35 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
     if f.offer {
         // `Done` declines; `Yes` uses the Ability (marks it used, then runs it).
         if *action == Action::Yes {
-            // Like `start`: the leading `Require`s were checked when the offer was made.
-            let Source::Ability { slot, card, index } = source else {
-                unreachable!("only Abilities are offered")
-            };
-            let f = frame(state);
-            f.offer = false;
-            f.pc = requires(&source);
-            // Flygon: the offer was the "you may"; its program's leading `MayFor` asks only on
-            // its Knock Out frame.
-            if ability_trigger(card, index) == Some(Trigger::OnEvolveOrKnockedOut) {
-                f.pc += 1;
-            }
-            mark_used(state, owner, slot, card, index);
+            accept_offer(state);
             run(state, rng);
         } else {
             state.effects.pop();
         }
         return;
     }
+    if let Source::Rule(_, RuleStep::NextOnMove) = source {
+        // The owner's pick among their `OnMove` Abilities: it is used at once, in place of this
+        // frame (the others are offered again once it is over); `Done` uses none.
+        state.effects.pop();
+        let picked = move_offers(state)
+            .into_iter()
+            .find(|s| Action::ChooseCard(s.card()) == *action);
+        match picked {
+            Some(source) => {
+                take_move_offer(state, source);
+                push_frame(state, owner, source);
+                accept_offer(state);
+            }
+            None => clear_move_offers(state),
+        }
+        run(state, rng);
+        return;
+    }
     let op = current_op(state);
     match (op, action) {
+        // The chosen Knock Out reaction moves above this frame, which asks again after it.
+        (Op::ChooseNextEffect, _) => apply_next_reaction(state, action),
         (
             Op::DiscardFromHand { .. }
             | Op::DiscardUpTo { .. }

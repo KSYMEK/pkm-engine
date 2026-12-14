@@ -2,7 +2,9 @@
 
 use pkm_engine::actions::{Action, Side};
 use pkm_engine::cards::{CardId, EnergyType};
+use pkm_engine::effects::PromptKind;
 use pkm_engine::game::Game;
+use pkm_engine::observe::effect_prompt;
 use pkm_engine::state::{EventKind, InPlay, Slot};
 use pkm_engine::testing::{blank_state, energy, in_main, in_play, logged, options, print};
 
@@ -1237,6 +1239,56 @@ fn zinnias_trust() -> CardId {
 
 fn boss_orders() -> CardId {
     print("MEG", "114")
+}
+
+#[test]
+fn two_move_offers_let_their_owner_pick_the_order() {
+    // Clawitzer retreats to the Bench (Fall Back to Reload) and Yanmega ex DRI 3 moves to the
+    // Active Spot (Buzzing Boost): one decision for both, the Active's first.
+    let (grass, yanmega) = (energy(EnergyType::Grass), print("DRI", "3"));
+    let board = || {
+        let mut s = ability_base();
+        s.players[0].active = Some(in_play(clawitzer(), &[water(), water()]));
+        s.players[0].bench = vec![InPlay::new(yanmega, 0)];
+        s.players[0].hand = vec![water()];
+        s.players[0].deck = vec![grass, grass];
+        s
+    };
+    let mut game = Game::from_state(board(), 1);
+    game.step(&Action::Retreat { to: 0 }).unwrap();
+    assert_eq!(
+        effect_prompt(&game.state).map(|p| p.kind),
+        Some(PromptKind::ChooseNextEffect)
+    );
+    assert_eq!(
+        game.legal_actions(),
+        vec![
+            Action::ChooseCard(yanmega),
+            Action::ChooseCard(clawitzer()),
+            Action::Done
+        ]
+    );
+    // Fall Back to Reload first, then Buzzing Boost is offered.
+    game.step(&Action::ChooseCard(clawitzer())).unwrap();
+    game.step(&Action::ChooseCard(water())).unwrap();
+    assert_eq!(game.legal_actions(), vec![Action::Yes, Action::Done]);
+    game.step(&Action::Yes).unwrap();
+    game.step(&Action::ChooseCard(grass)).unwrap();
+    game.step(&Action::ChooseCard(grass)).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.bench[0].energy, vec![water()]);
+    assert_eq!(me.active.as_ref().unwrap().energy, vec![grass, grass]);
+    assert_eq!(
+        logged(&game, EventKind::Ability),
+        vec![(0, Some(clawitzer()), 0), (0, Some(yanmega), 0)]
+    );
+    // `Done` declines both.
+    let mut game = Game::from_state(board(), 1);
+    game.step(&Action::Retreat { to: 0 }).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert!(in_main(&game));
+    assert!(logged(&game, EventKind::Ability).is_empty());
 }
 
 #[test]

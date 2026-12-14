@@ -207,7 +207,7 @@ pub(super) fn blocked(state: &State, f: &EffectFrame, player: usize, slot: Slot)
         Source::Ability { .. } => shielded(state, f.owner, player, slot, true),
         Source::Trainer(_) if f.by_attack => shielded(state, f.owner, player, slot, false),
         Source::Trainer(c) => trainer_blocked(state, f.owner, c, player, slot),
-        Source::Retaliate(..) => false,
+        Source::Retaliate(..) | Source::Rule(..) => false,
     }
 }
 
@@ -236,6 +236,7 @@ pub(super) fn counters_blocked(state: &State, f: &EffectFrame, player: usize, sl
         }
         Source::Trainer(c) => trainer_blocked(state, f.owner, c, player, slot),
         Source::Retaliate(..) => passive::bench_counters_blocked(state, f.owner, player, slot),
+        Source::Rule(..) => false,
     }
 }
 

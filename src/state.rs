@@ -313,6 +313,20 @@ pub enum Source {
     /// The counters (second field) of the `Retaliate` markers of this Pokémon's card, taken
     /// when it was hit and put on the Attacking Pokémon after the attack, wherever it is by then.
     Retaliate(CardId, u16),
+    /// A choice the rules ask, not a card's text (`RuleStep`); the card is the one the decision
+    /// shows (`EffectPrompt::source`).
+    Rule(CardId, RuleStep),
+}
+
+/// The choices the rules ask through an effect frame (`Source::Rule`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum RuleStep {
+    /// The current player picks which of several Knock Out reactions resolves next
+    /// (`knockout::next_reactions`).
+    NextReaction,
+    /// The current player picks which of their `OnMove` Abilities is used next, or none
+    /// (`turn::move_offers`).
+    NextOnMove,
 }
 
 impl Source {
@@ -322,7 +336,8 @@ impl Source {
             Source::Trainer(c)
             | Source::Attack { card: c, .. }
             | Source::Ability { card: c, .. }
-            | Source::Retaliate(c, _) => c,
+            | Source::Retaliate(c, _)
+            | Source::Rule(c, _) => c,
         }
     }
 }
@@ -387,6 +402,10 @@ pub struct EffectFrame {
     /// The frame runs another card's program as the effect of an attack (`effect::use_effect`):
     /// a Trainer's effect is then stopped like an attack's, not by Trainer shields (`targets::blocked`).
     pub by_attack: bool,
+    /// A Knock Out reaction to a Knocked Out Pokémon's cards: that Pokémon's slot before it left
+    /// play (`knockout::resolve_knockouts`). Its reactions with the same key take those cards
+    /// in turn (`effect::finish`). Not observed.
+    pub pile: Option<Slot>,
 }
 
 /// What an attack's coin op may change in its frame, as it was before the op.

@@ -24,7 +24,7 @@ fn in_play(p: &PlayerState) -> Vec<&InPlay> {
 fn this_pokemon(state: &State, owner: usize, source: Source) -> Option<&InPlay> {
     let me = &state.players[owner];
     match source {
-        Source::Trainer(_) | Source::Retaliate(..) => None,
+        Source::Trainer(_) | Source::Retaliate(..) | Source::Rule(..) => None,
         Source::Attack { .. } => me.active.as_ref(),
         Source::Ability { slot, .. } => me.slot(slot),
     }
@@ -161,7 +161,7 @@ pub(super) fn holds(state: &State, owner: usize, source: &Source, cond: Cond) ->
         Cond::HasHealTarget(t, recover) => !hurt_slots(state, owner, t, recover).is_empty(),
         Cond::MyPokemonHasEnergy(f) => in_play(me).iter().any(|m| has_energy(state, owner, m, f)),
         Cond::ThisIsActive => match source {
-            Source::Trainer(_) | Source::Retaliate(..) => false,
+            Source::Trainer(_) | Source::Retaliate(..) | Source::Rule(..) => false,
             Source::Attack { .. } => true,
             Source::Ability { slot, .. } => *slot == Slot::Active,
         },

@@ -1615,6 +1615,9 @@ pub enum Op {
     /// Select a Snack). Between its `DiscardTopTimes` and it, no op may set `times` or put cards
     /// in the owner's discard pile.
     DiscardedOneToHand,
+    /// Choice (`PromptKind::ChooseNextEffect`): the next of several effects that wait at the same
+    /// time. Only in the program of a `Source::Rule` frame (`RuleStep`).
+    ChooseNextEffect,
 }
 
 /// What an effect decision asks for (`decision[2]` = kind + 1, see docs/interface.md). The order
@@ -1666,6 +1669,11 @@ pub enum PromptKind {
     /// during their next turn (Torment): `Attack(i)`, `count` 0, `max` 1. Public; there is no
     /// decision when the Active is shielded from attack effects.
     LockOppAttack,
+    /// Which of several effects that wait at the same time resolves next, by its card: Knock Out
+    /// reactions, asked of the current player (`ChooseCard` of the Tool or of the Pokémon with
+    /// the Ability; no `Done`), or the owner's `OnMove` Abilities (`ChooseCard` of the Pokémon,
+    /// or `Done` to use none). `count` 0, `max` 1. Public.
+    ChooseNextEffect,
 }
 
 /// The open effect decision: its kind, how many choices this step already took, the most it
@@ -1684,6 +1692,7 @@ pub struct EffectPrompt {
 pub fn choice_kind(op: Op) -> Option<PromptKind> {
     let kind = match op {
         Op::LockOppAttack => PromptKind::LockOppAttack,
+        Op::ChooseNextEffect => PromptKind::ChooseNextEffect,
         Op::DiscardUpTo { .. } => PromptKind::DiscardFromHand,
         Op::DiscardFromHand { .. } => PromptKind::DiscardFromHand,
         Op::Search { .. } => PromptKind::Search,

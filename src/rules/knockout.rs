@@ -5,15 +5,18 @@ use std::mem;
 use rand_chacha::ChaCha8Rng;
 
 use super::checkup::flip_coin;
-use super::effect::{ability_trigger, attacker_slot, discard_cards, push_frame};
+use super::effect::{
+    ability_trigger, attacker_slot, discard_cards, push_frame, takes_ko_cards, trainer_trigger,
+};
 use super::marker::now;
 use super::passive::{self, knocked_out};
 use super::turn::after_swap;
 use crate::actions::{Action, Side};
-use crate::cards::CardId;
+use crate::cards::{CardId, card};
 use crate::effects::{KoCards, MarkerKind, Passive, Trigger, rule_effect};
 use crate::state::{
-    Decision, EventKind, GameResult, InPlay, Pending, Slot, Source, State, public_event, push_event,
+    Decision, EffectFrame, EventKind, GameResult, InPlay, Pending, RuleStep, Slot, Source, State,
+    public_event, push_event,
 };
 
 /// Prize cards the Knocked Out Pokémon `mon` (of `player`, at `slot`) gives. The printed value;
@@ -477,8 +480,9 @@ pub(crate) fn resolve_knockouts(state: &mut State) {
     }
 
     // Maractus and Pecharunt answer once the Knocked Out Pokémon are gone. The current player's
-    // frames are pushed last, so they resolve first.
+    // frames are pushed last, so they resolve first unless the current player orders them.
     reactions.sort_by_key(|r| r.0 == state.current);
+    let pushed = reactions.len();
     // A Knocked Out Pokémon's cards wait in the top frame of its card reactions, the first to
     // resolve; `effect::finish` hands what it leaves to the next one, then to the discard pile.
     let mut below: Option<(usize, Slot)> = None;
@@ -496,9 +500,94 @@ pub(crate) fn resolve_knockouts(state: &mut State) {
                 }
             };
             state.effects[n - 1].held = pile;
+            state.effects[n - 1].pile = Some(slot);
         }
         below = cards.map(|slot| (owner, slot));
     }
+    // Several at once: the current player orders them (`next_reactions`).
+    if pushed >= 2 {
+        let top = state.effects.last().expect("pushed").source.card();
+        push_frame(
+            state,
+            state.current,
+            Source::Rule(top, RuleStep::NextReaction),
+        );
+        if next_reactions(state).is_empty() {
+            state.effects.pop();
+        }
+    }
+}
+
+/// A Knock Out reaction (`Trigger::OnKnockedOut`, `OnKnockedOutCards`, `OnEvolveOrKnockedOut`).
+fn ko_reaction(f: &EffectFrame) -> bool {
+    let trigger = match f.source {
+        Source::Trainer(c) => trainer_trigger(c),
+        Source::Ability { card, index, .. } => ability_trigger(card, index),
+        _ => None,
+    };
+    let ko = matches!(
+        trigger,
+        Some(
+            Trigger::OnKnockedOut { .. }
+                | Trigger::OnKnockedOutCards(_)
+                | Trigger::OnEvolveOrKnockedOut
+        )
+    );
+    ko && !f.offer
+}
+
+/// The Knock Out reactions waiting right below the top frame (a `RuleStep::NextReaction` frame),
+/// nearest first: indexes in `state.effects` of the frames not started yet.
+fn waiting_reactions(state: &State) -> Vec<usize> {
+    let below = state.effects.len() - 1;
+    (0..below)
+        .rev()
+        .take_while(|&i| state.effects[i].pc == 0 && ko_reaction(&state.effects[i]))
+        .collect()
+}
+
+/// Options of a `RuleStep::NextReaction` frame: the current player picks which waiting Knock
+/// Out reaction resolves next, by its card (one per name: cards of one name do the same). None
+/// when fewer than 2 names wait: then they resolve as pushed, the frame ends.
+pub(crate) fn next_reactions(state: &State) -> Vec<Action> {
+    let mut names: Vec<&str> = Vec::new();
+    let mut out = Vec::new();
+    for i in waiting_reactions(state) {
+        let c = state.effects[i].source.card();
+        let name = card(c).name.as_str();
+        if !names.contains(&name) {
+            names.push(name);
+            out.push(Action::ChooseCard(c));
+        }
+    }
+    if out.len() < 2 {
+        out.clear();
+    }
+    out
+}
+
+/// Answer to a `RuleStep::NextReaction` frame: the nearest waiting reaction with the chosen card's
+/// name moves above it and resolves; the frame asks again once that one is over. A reaction to a
+/// Knocked Out Pokémon's cards takes them along from the frame that held them.
+pub(crate) fn apply_next_reaction(state: &mut State, action: &Action) {
+    let Action::ChooseCard(c) = *action else {
+        return;
+    };
+    let name = &card(c).name;
+    let i = waiting_reactions(state)
+        .into_iter()
+        .find(|&i| card(state.effects[i].source.card()).name == *name)
+        .expect("an offered reaction");
+    let mut f = state.effects.remove(i);
+    if takes_ko_cards(&f) && f.held.is_empty() {
+        let holder = state.effects.iter_mut().find(|h| {
+            takes_ko_cards(h) && h.owner == f.owner && h.pile == f.pile && !h.held.is_empty()
+        });
+        if let Some(h) = holder {
+            f.held = mem::take(&mut h.held);
+        }
+    }
+    state.effects.push(f);
 }
 
 /// The last step of the Knock Out process (`rules::advance`, after `settle` and the Bench and Tool
