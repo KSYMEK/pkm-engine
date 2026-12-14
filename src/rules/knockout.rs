@@ -238,7 +238,7 @@ fn mark_coin_prizes(state: &mut State) {
 }
 
 /// Wonder Kiss: flips the owed coins (the current player's first); heads takes 1 more Prize
-/// card, and the last one wins. Runs before every automatic step (`rules::advance`), the first
+/// card through the Knock Out path (`take_prizes`, `check_prize_win`), and the last one wins. Runs before every automatic step (`rules::advance`), the first
 /// place after a Knock Out that has the game RNG.
 pub(crate) fn coin_prizes(state: &mut State, rng: &mut ChaCha8Rng) {
     for taker in [state.current, 1 - state.current] {
@@ -250,11 +250,10 @@ pub(crate) fn coin_prizes(state: &mut State, rng: &mut ChaCha8Rng) {
             continue;
         }
         if flip_coin(state, rng, taker) {
-            take_prize(state, taker);
-            push_event(state, public_event(EventKind::Prizes, taker, None, 1));
-            if state.players[taker].prizes.is_empty() {
-                state.result = Some(GameResult::Win(taker));
-                // A reaction to a Knocked Out Pokémon's cards may hold them.
+            let mut took = [false; 2];
+            took[taker] = take_prizes(state, taker, 1);
+            // A reaction to a Knocked Out Pokémon's cards may hold them.
+            if check_prize_win(state, took) {
                 close_frames(state);
             }
         }
