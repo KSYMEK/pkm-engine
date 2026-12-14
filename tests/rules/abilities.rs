@@ -4,8 +4,9 @@ use pkm_engine::actions::{Action, Side};
 use pkm_engine::cards::{CardId, EnergyType};
 use pkm_engine::effects::MarkerKind;
 use pkm_engine::game::Game;
+use pkm_engine::observe::effect_prompt;
 use pkm_engine::state::{
-    Decision, EventKind, GameResult, InPlay, Marker, Pending, Rotation, Slot, State,
+    Decision, EventKind, GameResult, InPlay, Marker, Pending, Rotation, Slot, State, TurnStep,
 };
 use pkm_engine::testing::{
     blank_state, coin_seed, energy, in_main, in_play, logged, options, print,
@@ -2744,4 +2745,324 @@ fn darkest_impulse_puts_four_counters_on_the_pokemon_they_evolve_from_hand() {
     game.step(&evolve).unwrap();
     assert!(game.state.players[0].bench.is_empty());
     assert_eq!(game.state.players[1].prizes.len(), 5);
+}
+
+fn cobalion_ex() -> CardId {
+    print("CRI", "64")
+}
+
+fn latios() -> CardId {
+    print("MEG", "101")
+}
+
+fn mega_latias_ex() -> CardId {
+    print("MEG", "100")
+}
+
+fn rocket_dugtrio() -> CardId {
+    print("ASC", "101")
+}
+
+fn magcargo() -> CardId {
+    print("TEF", "29")
+}
+
+fn switch() -> CardId {
+    print("MEG", "130")
+}
+
+fn boss_orders() -> CardId {
+    print("MEG", "114")
+}
+
+fn prime_catcher() -> CardId {
+    print("TEF", "157")
+}
+
+fn metal() -> CardId {
+    energy(EnergyType::Metal)
+}
+
+fn psychic() -> CardId {
+    energy(EnergyType::Psychic)
+}
+
+/// Turn 4, player 1 to act: the opponent's turn for player 0.
+fn opp_turn(mut s: State) -> State {
+    s.turn = 4;
+    s.current = 1;
+    s
+}
+
+#[test]
+fn metal_road_moves_metal_energy_after_moving_to_active() {
+    // Cobalion ex on the Bench; the Active and Froakie hold Metal Energy.
+    let board = |froakie_energy: &[CardId]| {
+        let mut s = ability_base();
+        s.players[0].active = Some(in_play(charmander(), &[metal()]));
+        s.players[0].bench = vec![
+            InPlay::new(cobalion_ex(), 0),
+            in_play(froakie(), froakie_energy),
+        ];
+        s.players[0].hand = vec![switch()];
+        s
+    };
+    let mut game = Game::from_state(board(&[metal(), water(), metal()]), 1);
+    assert!(!can_use(&game, Slot::Bench(0)));
+    game.step(&Action::PlayTrainer(switch())).unwrap();
+    game.step(&mine_slot(Slot::Bench(0))).unwrap();
+    // The Switch is over, then the offer.
+    assert_eq!(game.state.players[0].discard, vec![switch()]);
+    assert_eq!(game.legal_actions(), vec![Action::Yes, Action::Done]);
+    game.step(&Action::Yes).unwrap();
+    // The other Pokémon with Metal Energy (the old Active is Bench 0 now); only Metal moves.
+    assert_eq!(
+        game.legal_actions(),
+        vec![
+            mine_slot(Slot::Bench(0)),
+            mine_slot(Slot::Bench(1)),
+            Action::Done
+        ]
+    );
+    game.step(&mine_slot(Slot::Bench(1))).unwrap();
+    assert_eq!(options(&game), (vec![metal()], true));
+    game.step(&Action::ChooseCard(metal())).unwrap();
+    game.step(&mine_slot(Slot::Bench(1))).unwrap();
+    game.step(&Action::ChooseCard(metal())).unwrap();
+    game.step(&mine_slot(Slot::Bench(0))).unwrap();
+    game.step(&Action::ChooseCard(metal())).unwrap();
+    // Nothing left to move: the Ability is over.
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    let active = me.active.as_ref().unwrap();
+    assert_eq!(active.top_card(), cobalion_ex());
+    assert_eq!(active.energy, vec![metal(); 3]);
+    assert!(me.bench[0].energy.is_empty());
+    assert_eq!(me.bench[1].energy, vec![water()]);
+    assert_eq!(
+        logged(&game, EventKind::Ability),
+        vec![(0, Some(cobalion_ex()), 0)]
+    );
+
+    // No Metal Energy on another Pokémon: nothing is offered.
+    let mut s = board(&[water()]);
+    s.players[0].active = Some(InPlay::new(charmander(), 0));
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(switch())).unwrap();
+    game.step(&mine_slot(Slot::Bench(0))).unwrap();
+    assert!(in_main(&game));
+
+    // Switched in by the opponent's Boss's Orders in their turn: nothing.
+    let mut s = opp_turn(board(&[metal()]));
+    s.players[1].hand = vec![boss_orders()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(boss_orders())).unwrap();
+    game.step(&choose_slot(Side::Theirs, Slot::Bench(0)))
+        .unwrap();
+    assert!(in_main(&game));
+    assert_eq!(
+        game.state.players[0].active.as_ref().unwrap().top_card(),
+        cobalion_ex()
+    );
+    assert!(logged(&game, EventKind::Ability).is_empty());
+}
+
+#[test]
+fn metal_road_after_a_promotion_only_in_its_owners_turn() {
+    // Player 0's Active was Knocked Out: they promote Cobalion ex.
+    let board = |s: State| {
+        let mut s = s;
+        s.players[0].active = None;
+        s.players[0].bench = vec![
+            InPlay::new(cobalion_ex(), 0),
+            in_play(froakie(), &[metal()]),
+        ];
+        s.pending.push(Pending {
+            player: 0,
+            decision: Decision::PromoteActive,
+        });
+        Game::from_state(s, 1)
+    };
+    // In its owner's turn: offered after the promotion.
+    let mut game = board(ability_base());
+    game.step(&mine_slot(Slot::Bench(0))).unwrap();
+    assert_eq!(game.legal_actions(), vec![Action::Yes, Action::Done]);
+    game.step(&Action::Yes).unwrap();
+    game.step(&mine_slot(Slot::Bench(0))).unwrap();
+    game.step(&Action::ChooseCard(metal())).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.active.as_ref().unwrap().energy, vec![metal()]);
+    assert!(me.bench[0].energy.is_empty());
+
+    // In the opponent's turn (Knocked Out by their attack): nothing.
+    let mut game = board(opp_turn(ability_base()));
+    game.step(&mine_slot(Slot::Bench(0))).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.current, 1);
+    assert!(logged(&game, EventKind::Ability).is_empty());
+    assert_eq!(game.state.players[0].bench[0].energy, vec![metal()]);
+
+    // Between turns (Knocked Out at Pokémon Checkup): nothing, the opponent's turn starts.
+    let mut s = ability_base();
+    s.step = TurnStep::StartNextTurn;
+    let mut game = board(s);
+    game.step(&mine_slot(Slot::Bench(0))).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.current, 1);
+    assert!(logged(&game, EventKind::Ability).is_empty());
+}
+
+#[test]
+fn lustrous_assist_moves_bench_energy_when_mega_latias_ex_moves_in() {
+    // Latios and Mega Latias ex on the Bench; the opponent has a Benched Pokémon for the gust.
+    let board = |latios_energy: &[CardId]| {
+        let mut s = ability_base();
+        s.players[0].active = Some(in_play(charmander(), &[water()]));
+        s.players[0].bench = vec![
+            in_play(latios(), latios_energy),
+            InPlay::new(mega_latias_ex(), 0),
+        ];
+        s.players[1].bench = vec![InPlay::new(froakie(), 0)];
+        s.players[0].hand = vec![prime_catcher()];
+        s
+    };
+    let mut game = Game::from_state(board(&[psychic(), water()]), 1);
+    assert!(!can_use(&game, Slot::Bench(0)));
+    game.step(&Action::PlayTrainer(prime_catcher())).unwrap();
+    game.step(&choose_slot(Side::Theirs, Slot::Bench(0)))
+        .unwrap();
+    // Mid-Item: the switch, never the offer.
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine_slot(Slot::Bench(0)), mine_slot(Slot::Bench(1))]
+    );
+    game.step(&mine_slot(Slot::Bench(1))).unwrap();
+    // Latios is offered, on the Bench.
+    assert_eq!(game.legal_actions(), vec![Action::Yes, Action::Done]);
+    assert_eq!(effect_prompt(&game.state).unwrap().source, latios());
+    game.step(&Action::Yes).unwrap();
+    // Any Benched Pokémon's Energy (Latios's own too) goes to the Active, never from it.
+    assert_eq!(
+        game.legal_actions(),
+        vec![
+            mine_slot(Slot::Bench(0)),
+            mine_slot(Slot::Bench(1)),
+            Action::Done
+        ]
+    );
+    game.step(&mine_slot(Slot::Bench(0))).unwrap();
+    assert_eq!(options(&game), (sorted(vec![psychic(), water()]), true));
+    game.step(&Action::ChooseCard(psychic())).unwrap();
+    game.step(&mine_slot(Slot::Bench(1))).unwrap();
+    game.step(&Action::ChooseCard(water())).unwrap();
+    // Latios still has a Water: Done any time.
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine_slot(Slot::Bench(0)), Action::Done]
+    );
+    game.step(&Action::Done).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    let active = me.active.as_ref().unwrap();
+    assert_eq!(active.top_card(), mega_latias_ex());
+    assert_eq!(active.energy, vec![psychic(), water()]);
+    assert_eq!(me.bench[0].energy, vec![water()]);
+    assert!(me.bench[1].energy.is_empty());
+    assert_eq!(
+        logged(&game, EventKind::Ability),
+        vec![(0, Some(latios()), 0)]
+    );
+
+    // Another Pokémon moving in: nothing.
+    let mut game = Game::from_state(board(&[psychic()]), 1);
+    game.step(&Action::PlayTrainer(prime_catcher())).unwrap();
+    game.step(&choose_slot(Side::Theirs, Slot::Bench(0)))
+        .unwrap();
+    game.step(&mine_slot(Slot::Bench(0))).unwrap();
+    assert!(in_main(&game));
+
+    // No Energy on the Bench: nothing is offered.
+    let mut s = board(&[]);
+    s.players[0].active = Some(InPlay::new(charmander(), 0));
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(prime_catcher())).unwrap();
+    game.step(&choose_slot(Side::Theirs, Slot::Bench(0)))
+        .unwrap();
+    game.step(&mine_slot(Slot::Bench(1))).unwrap();
+    assert!(in_main(&game));
+}
+
+#[test]
+fn holes_puts_two_counters_on_the_benched_active() {
+    // Two working Team Rocket's Dugtrio of player 1: each puts its own counters.
+    let mut s = ability_base();
+    s.players[0].active = Some(in_play(charmander(), &[water()]));
+    s.players[0].bench = vec![InPlay::new(froakie(), 0)];
+    s.players[1].bench = vec![
+        InPlay::new(rocket_dugtrio(), 0),
+        InPlay::new(rocket_dugtrio(), 0),
+    ];
+    s.players[1].prizes = vec![water(); 6];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Retreat { to: 0 }).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(damage_on(&game, 0, Slot::Bench(0)), 40);
+    assert_eq!(damage_on(&game, 0, Slot::Active), 0);
+    assert_eq!(
+        logged(&game, EventKind::Counters),
+        vec![(0, Some(charmander()), 40)]
+    );
+
+    // Enough to Knock it Out: player 1 takes a Prize card.
+    s.players[0].active.as_mut().unwrap().damage = 40;
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::Retreat { to: 0 }).unwrap();
+    assert!(in_main(&game));
+    assert!(game.state.players[0].bench.is_empty());
+    assert_eq!(game.state.players[1].prizes.len(), 5);
+
+    // Dugtrio's owner moves the opponent's Active in their own turn (Boss's Orders): nothing.
+    let mut s = ability_base();
+    s.players[0].bench = vec![InPlay::new(rocket_dugtrio(), 0)];
+    s.players[1].bench = vec![InPlay::new(froakie(), 0)];
+    s.players[0].hand = vec![boss_orders()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(boss_orders())).unwrap();
+    game.step(&choose_slot(Side::Theirs, Slot::Bench(0)))
+        .unwrap();
+    assert!(in_main(&game));
+    assert_eq!(damage_on(&game, 1, Slot::Bench(0)), 0);
+    assert!(logged(&game, EventKind::Counters).is_empty());
+}
+
+#[test]
+fn lava_zone_burns_the_new_active() {
+    // Player 1's Magcargo; player 0 switches in their turn.
+    let mut s = ability_base();
+    s.players[0].bench = vec![InPlay::new(froakie(), 0)];
+    s.players[0].hand = vec![switch()];
+    s.players[1].bench = vec![InPlay::new(magcargo(), 0)];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(switch())).unwrap();
+    game.step(&mine_slot(Slot::Bench(0))).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert!(me.active.as_ref().unwrap().burned);
+    assert!(!me.bench[0].burned);
+    assert_eq!(logged(&game, EventKind::Condition).len(), 1);
+    assert_eq!(logged(&game, EventKind::Condition)[0].1, Some(froakie()));
+
+    // Magcargo's owner gusts in their own turn: the new Active is not Burned.
+    let mut s = ability_base();
+    s.players[0].bench = vec![InPlay::new(magcargo(), 0)];
+    s.players[1].bench = vec![InPlay::new(froakie(), 0)];
+    s.players[0].hand = vec![boss_orders()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(boss_orders())).unwrap();
+    game.step(&choose_slot(Side::Theirs, Slot::Bench(0)))
+        .unwrap();
+    assert!(in_main(&game));
+    assert!(!game.state.players[1].active.as_ref().unwrap().burned);
+    assert!(logged(&game, EventKind::Condition).is_empty());
 }

@@ -26,6 +26,15 @@ fn energy_of(state: &State, p: usize, slot: Slot, filter: Filter) -> Vec<CardId>
     }
 }
 
+/// Where `MoveEnergyAnyToThis` (this Pokémon) and `MoveEnergyToActive` (the owner's Active, also
+/// for an Ability of a Benched Pokémon) move the Energy.
+fn move_destination(f: &EffectFrame, op: Op) -> Slot {
+    match op {
+        Op::MoveEnergyToActive(_) => Slot::Active,
+        _ => this_slot(f),
+    }
+}
+
 /// The Pokémon of `target` with an attached Energy passing `filter` (`has_energy`).
 fn slots_with_energy(
     state: &State,
@@ -208,8 +217,8 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
                 _ => Vec::new(),
             }
         }
-        // A Pokémon other than this one with a matching Energy, then one of its cards; `Done`
-        // any time. Nothing to move: no decision.
+        // A Pokémon other than the one the Energy goes to with a matching Energy, then one of its
+        // cards; `Done` any time. Nothing to move: no decision.
         Op::MoveEnergyAnyToThis(_) | Op::MoveEnergyToActive(_) => {
             let (filter, max) = match op {
                 Op::MoveEnergyToActive(n) => (Filter::Energy, n),
@@ -219,7 +228,7 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             if f.count >= max {
                 return Vec::new();
             }
-            let this = this_slot(f);
+            let this = move_destination(f, op);
             match f.target {
                 Some((p, s)) => {
                     let mut out = choose(energy_of(state, p, s, filter), false);
@@ -670,7 +679,7 @@ pub(super) fn apply(
         }
         (Op::MoveEnergyAnyToThis(_) | Op::MoveEnergyToActive(_), Action::ChooseCard(e)) => {
             let (_, from) = frame(state).target.expect("a Pokémon was chosen");
-            let to = this_slot(frame(state));
+            let to = move_destination(frame(state), op);
             let mon = state.players[owner].slot_mut(from).expect("in play");
             let pos = mon.energy.iter().position(|x| x == e);
             mon.energy.remove(pos.expect("energy is attached"));

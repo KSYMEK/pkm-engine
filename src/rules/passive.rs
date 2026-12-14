@@ -1145,6 +1145,25 @@ pub(crate) fn hand_attach_counters(state: &State, player: usize) -> u16 {
     n
 }
 
+/// Team Rocket's Dugtrio: how many damage counters the working Abilities of `player`'s Pokémon in
+/// play put on the opponent's Active Pokémon that moved to the Bench during the opponent's turn.
+pub(crate) fn benched_counters(state: &State, player: usize) -> u16 {
+    let pl = &state.players[player];
+    let bench = (0..pl.bench.len()).map(|i| Slot::Bench(i as u8));
+    let mut n = 0;
+    for slot in pl.active.iter().map(|_| Slot::Active).chain(bench) {
+        let mon = pl.slot(slot).expect("in play");
+        for &p in passives(mon) {
+            if let Passive::OppBenchedCounters(k) = p
+                && abilities_on(state, player, slot)
+            {
+                n += k as u16;
+            }
+        }
+    }
+    n
+}
+
 /// Fezandipiti and Cinccino ex: does the Pokémon at (`player`, `slot`) have a working Ability that
 /// stops attack damage to it on a coin flip of heads (Fezandipiti: it has Energy of the type
 /// attached)? The caller flips.

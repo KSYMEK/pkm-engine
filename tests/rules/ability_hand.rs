@@ -4,7 +4,7 @@ use pkm_engine::actions::{Action, Side};
 use pkm_engine::cards::{CardId, EnergyType};
 use pkm_engine::game::Game;
 use pkm_engine::state::{EventKind, InPlay, Slot};
-use pkm_engine::testing::{blank_state, energy, in_main, logged, options, print};
+use pkm_engine::testing::{blank_state, energy, in_main, in_play, logged, options, print};
 
 use crate::common::{
     ability_base, can_use, charmander, choose_slot, froakie, kangaskhan, mine_slot, sorted, theirs,
@@ -1185,4 +1185,86 @@ fn ledian_switches_in_a_benched_pokemon_with_90_hp_or_less_remaining() {
     game.step(&Action::Yes).unwrap();
     assert!(in_main(&game));
     assert_eq!(game.state.players[1].bench[0].top_card(), clefable());
+}
+
+fn clawitzer() -> CardId {
+    print("MEG", "38")
+}
+
+fn zinnias_trust() -> CardId {
+    print("DLR", "103")
+}
+
+fn boss_orders() -> CardId {
+    print("MEG", "114")
+}
+
+#[test]
+fn fall_back_to_reload_attaches_water_after_moving_to_the_bench() {
+    // Clawitzer (Retreat Cost 2) is Active with 2 Water, Froakie is on the Bench.
+    let board = |hand: Vec<CardId>| {
+        let mut s = ability_base();
+        s.players[0].active = Some(in_play(clawitzer(), &[water(), water()]));
+        s.players[0].bench = vec![InPlay::new(froakie(), 0)];
+        s.players[0].hand = hand;
+        s
+    };
+    // A retreat: offered once the retreat is over, not as an Ability to use.
+    let mut game = Game::from_state(board(vec![water(), water(), water(), fire()]), 1);
+    assert!(!can_use(&game, Slot::Active));
+    game.step(&Action::Retreat { to: 0 }).unwrap();
+    assert_eq!(game.state.players[0].bench[0].top_card(), clawitzer());
+    assert!(game.state.players[0].bench[0].energy.is_empty());
+    assert_eq!(game.legal_actions(), vec![Action::Yes, Action::Done]);
+    game.step(&Action::Yes).unwrap();
+    // One Basic Water Energy first, then up to one more.
+    assert_eq!(options(&game), (vec![water()], false));
+    game.step(&Action::ChooseCard(water())).unwrap();
+    assert_eq!(options(&game), (vec![water()], true));
+    game.step(&Action::ChooseCard(water())).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.bench[0].energy, vec![water(), water()]);
+    assert_eq!(sorted(me.hand.clone()), sorted(vec![water(), fire()]));
+    assert_eq!(
+        logged(&game, EventKind::Ability),
+        vec![(0, Some(clawitzer()), 0)]
+    );
+    assert_eq!(logged(&game, EventKind::Attach).len(), 2);
+    // Not the turn's Energy attachment.
+    assert!(game.legal_actions().contains(&Action::AttachEnergy {
+        card: water(),
+        target: Slot::Bench(0),
+    }));
+
+    // Zinnia's Trust: the offer waits until the Item is over (its Energy move first).
+    let mut game = Game::from_state(board(vec![zinnias_trust(), water()]), 1);
+    game.step(&Action::PlayTrainer(zinnias_trust())).unwrap();
+    game.step(&mine_slot(Slot::Bench(0))).unwrap();
+    assert_eq!(options(&game), (vec![water()], false));
+    game.step(&Action::ChooseCard(water())).unwrap();
+    assert_eq!(game.state.players[0].discard, vec![zinnias_trust()]);
+    assert_eq!(game.legal_actions(), vec![Action::Yes, Action::Done]);
+    // Declining attaches nothing.
+    game.step(&Action::Done).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].bench[0].energy, vec![water()]);
+    assert_eq!(game.state.players[0].hand, vec![water()]);
+
+    // No Basic Water Energy in the hand: nothing is offered.
+    let mut game = Game::from_state(board(vec![fire()]), 1);
+    game.step(&Action::Retreat { to: 0 }).unwrap();
+    assert!(in_main(&game));
+
+    // Moved to the Bench by the opponent's Boss's Orders in their turn: nothing.
+    let mut s = board(vec![water()]);
+    s.turn = 4;
+    s.current = 1;
+    s.players[1].hand = vec![boss_orders()];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(boss_orders())).unwrap();
+    game.step(&theirs(Slot::Bench(0))).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].bench[0].top_card(), clawitzer());
+    assert!(logged(&game, EventKind::Ability).is_empty());
 }

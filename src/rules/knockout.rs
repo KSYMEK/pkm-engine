@@ -5,6 +5,7 @@ use rand_chacha::ChaCha8Rng;
 use super::checkup::flip_coin;
 use super::effect::{ability_trigger, attacker_slot, push_frame};
 use super::passive::{self, knocked_out};
+use super::turn::after_swap;
 use crate::actions::{Action, Side};
 use crate::cards::CardId;
 use crate::effects::{Passive, Trigger, rule_effect};
@@ -371,5 +372,6 @@ pub(super) fn apply_promote(state: &mut State, player: usize, action: &Action) {
         let top = mon.top_card();
         p.active = Some(mon);
         push_event(state, public_event(EventKind::Switch, player, Some(top), 0));
+        after_swap(state, player, None);
     }
 }

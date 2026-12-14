@@ -13,6 +13,12 @@ use crate::state::Special;
 /// "Has Team Rocket in its name": every current card uses the "Team Rocket's " prefix.
 const TR: &str = "Team Rocket's ";
 
+/// "Once during your turn, when this Pokémon moves from your Bench to the Active Spot".
+const TO_ACTIVE: Trigger = Trigger::OnMove {
+    to_active: true,
+    named: None,
+};
+
 pub(super) fn add_all(m: &mut Table) {
     // Team Rocket's Spidops: Charging Up
     add(
@@ -1623,18 +1629,13 @@ pub(super) fn add_all(m: &mut Table) {
         ),
     );
     // Yanmega ex: Buzzing Boost
-    // ponytail: the window lasts until the end of the turn instead of firing the moment this Pokémon
-    // moves (it may be used later in the turn, and a Yanma that moved and then evolved qualifies);
-    // upgrade: a `Trigger::OnMoveToActive` offered after the frame.
     add(
         m,
         "buzzing_boost_after_moving_to_active",
         "Once during your turn, when this Pokémon moves from your Bench to the Active Spot, you may search your deck for up to 3 Basic Grass Energy cards and attach them to this Pokémon. Then, shuffle your deck.",
         ability(
-            ACT,
+            TO_ACTIVE,
             vec![
-                Op::Require(Cond::ThisMovedToActiveThisTurn),
-                Op::Require(Cond::ThisIsActive),
                 Op::Require(Cond::DeckNotEmpty),
                 Op::AttachAny {
                     zone: Zone::Deck,
@@ -2389,5 +2390,75 @@ pub(super) fn add_all(m: &mut Table) {
             Trigger::Passive(Passive::PreventTrainerEffects { items: true }),
             vec![],
         ),
+    );
+    // Clawitzer: Fall Back to Reload
+    add(
+        m,
+        "fall_back_to_reload_attaches_water_after_moving_to_the_bench",
+        "Once during your turn, when this Pokémon moves from the Active Spot to your Bench, you may use this Ability. Attach up to 2 Basic Water Energy cards from your hand to this Pokémon.",
+        ability(
+            Trigger::OnMove {
+                to_active: false,
+                named: None,
+            },
+            vec![
+                Op::Require(Cond::InZone(Zone::Hand, Filter::BasicEnergyOfType(Water))),
+                Op::AttachFromHand {
+                    max: 2,
+                    min: 1,
+                    filter: Filter::BasicEnergyOfType(Water),
+                    target: Target::This,
+                },
+            ],
+        ),
+    );
+    // Cobalion ex: Metal Road (offered with this Pokémon Active: the other Pokémon are the Bench)
+    add(
+        m,
+        "metal_road_moves_metal_energy_after_moving_to_active",
+        "Once during your turn, when this Pokémon moves from your Bench to the Active Spot, you may use this Ability. Move any amount of Metal Energy from your other Pokémon to this Pokémon.",
+        ability(
+            TO_ACTIVE,
+            vec![
+                Op::Require(Cond::CountAtLeast(
+                    Count::HasEnergy(Target::MyBench, Filter::EnergyOfType(Metal)),
+                    1,
+                )),
+                Op::MoveEnergyAnyToThis(Filter::EnergyOfType(Metal)),
+            ],
+        ),
+    );
+    // Latios (MEG 101): Lustrous Assist (offered to Latios, wherever it is)
+    add(
+        m,
+        "lustrous_assist_moves_bench_energy_when_mega_latias_ex_moves_in",
+        "Once during your turn, when your Mega Latias ex moves from your Bench to the Active Spot, you may use this Ability. Move any amount of Energy from your Benched Pokémon to your Active Pokémon.",
+        ability(
+            Trigger::OnMove {
+                to_active: true,
+                named: Some("Mega Latias ex"),
+            },
+            vec![
+                Op::Require(Cond::CountAtLeast(
+                    Count::HasEnergy(Target::MyBench, Filter::Energy),
+                    1,
+                )),
+                Op::MoveEnergyToActive(u8::MAX),
+            ],
+        ),
+    );
+    // Team Rocket's Dugtrio: Holes (the hook is `turn::after_swap`)
+    add(
+        m,
+        "holes_puts_two_counters_on_the_benched_active",
+        "Whenever your opponent's Active Pokémon moves to the Bench during their turn, place 2 damage counters on that Pokémon.",
+        ability(Trigger::Passive(Passive::OppBenchedCounters(2)), vec![]),
+    );
+    // Magcargo: Lava Zone (the hook is `turn::after_swap`)
+    add(
+        m,
+        "lava_zone_burns_the_new_active",
+        "Whenever your opponent's Active Pokémon moves to the Bench during their turn, their new Active Pokémon is now Burned.",
+        ability(Trigger::Passive(Passive::OppNewActiveBurned), vec![]),
     );
 }

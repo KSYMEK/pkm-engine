@@ -36,8 +36,8 @@ use crate::effects::{
     attack_effect_at, choice_kind, effect, rule_effect,
 };
 use crate::state::{
-    CoinStart, Decision, EffectFrame, EventKind, GameResult, InPlay, Pending, Slot, Source, State,
-    TurnStep, private_event, public_event, push_event,
+    CoinStart, Decision, EffectFrame, EventKind, GameResult, InPlay, Pending, Slot, Source,
+    Special, State, TurnStep, private_event, public_event, push_event,
 };
 
 mod attach;
@@ -666,6 +666,23 @@ pub(crate) fn counters_on_evolve(state: &mut State, player: usize, slot: Slot) {
     }
 }
 
+/// `player`'s Active Pokémon moved to the Bench (now at `slot`) during their turn: the opponent's
+/// working Team Rocket's Dugtrio put their counters on it, and a working Magcargo Burns the new
+/// Active (each stopped by a shield like an Ability's effect; Battle Cage stops the counters). A
+/// Knock Out resolves after the action or frame.
+pub(crate) fn active_benched(state: &mut State, player: usize, slot: Slot) {
+    let opp = 1 - player;
+    let n = passive::benched_counters(state, opp);
+    if n > 0 && !counters_blocked_by(state, opp, true, player, slot) {
+        put_counters(state, player, slot, n);
+    }
+    if passive::any_in_play(state, opp, Passive::OppNewActiveBurned)
+        && !shielded(state, opp, player, Slot::Active, true)
+    {
+        board::inflict(state, player, Slot::Active, Special::Burned);
+    }
+}
+
 /// Puts `counters` damage counters on a Pokémon of `player` at once (one Counters event).
 pub(crate) fn put_counters(state: &mut State, player: usize, slot: Slot, counters: u16) {
     state.players[player]
@@ -1152,8 +1169,8 @@ pub(crate) fn mark_used(state: &mut State, owner: usize, slot: Slot, c: CardId, 
     );
 }
 
-/// Pushes a paused frame for an `OnBenchFromHand` / `OnEvolveFromHand` Ability; the owner answers
-/// `Yes` or `Done`.
+/// Pushes a paused frame for an `OnBenchFromHand` / `OnEvolveFromHand` / `OnMove` Ability; the
+/// owner answers `Yes` or `Done`.
 pub(crate) fn offer(state: &mut State, owner: usize, source: Source) {
     push_frame(state, owner, source);
     frame(state).offer = true;

@@ -242,7 +242,7 @@ fn devolve_opp(state: &mut State, rng: &mut ChaCha8Rng, owner: usize) {
 /// The one path for a Special Condition. Asleep, Confused and Paralyzed replace each other;
 /// Poisoned and Burned are independent and a second one changes nothing. A Condition event (who
 /// = the Pokémon's owner) only when the Pokémon did not have that condition yet.
-fn inflict(state: &mut State, player: usize, slot: Slot, s: Special) {
+pub(super) fn inflict(state: &mut State, player: usize, slot: Slot, s: Special) {
     // Only the Active Spot has Special Conditions (a Benched Attacking Pokémon: nothing).
     if slot != Slot::Active || passive::immune_to(state, player, slot, s) {
         return;

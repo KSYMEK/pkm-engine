@@ -59,6 +59,9 @@ pub struct InPlay {
     pub attack_damage: u16,
     /// The turn damage was last healed from this Pokémon (`effect::heal`); 0 = never.
     pub healed_turn: u16,
+    /// By Ability index: an `OnMove` Ability a move triggered during the owner's turn
+    /// (`turn::after_swap`), waiting for `turn::offer_on_move`. Not observed.
+    pub move_offer: [bool; 2],
 }
 
 impl InPlay {
@@ -80,6 +83,7 @@ impl InPlay {
             to_active_turn: 0,
             attack_damage_turn: 0,
             attack_damage: 0,
+            move_offer: [false; 2],
         }
     }
 
@@ -266,7 +270,8 @@ pub struct EffectFrame {
     /// Second chosen Pokémon (the destination of `MoveCounters`).
     pub target2: Option<(usize, Slot)>,
     pub stopped: bool,
-    /// An `OnBenchFromHand` / `OnEvolveFromHand` Ability waiting for its owner's `Yes` or `Done`.
+    /// An `OnBenchFromHand` / `OnEvolveFromHand` / `OnMove` Ability waiting for its owner's `Yes`
+    /// or `Done`.
     pub offer: bool,
     /// Extra attack damage added by the bonus ops; `AttackDamage` reads it.
     pub bonus: u16,

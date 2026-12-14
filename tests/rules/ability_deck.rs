@@ -764,33 +764,34 @@ fn x_boot_attaches_psychic_and_metal() {
     assert!(!can_use(&x_boot_board(vec![]), Slot::Bench(0)));
 }
 
+fn switch() -> CardId {
+    print("MEG", "130")
+}
+
+fn mega_latias_ex() -> CardId {
+    print("MEG", "100")
+}
+
 #[test]
 fn buzzing_boost_after_moving_to_active() {
     let grass = energy(EnergyType::Grass);
-    let board = |active_yanmega: bool| {
+    let board = |deck: Vec<CardId>| {
         let mut s = ability_base();
-        let mut charmander_mon = InPlay::new(charmander(), 0);
-        charmander_mon.energy = vec![water(), water()];
-        let yanmega = InPlay::new(yanmega_ex(), 0);
-        if active_yanmega {
-            s.players[0].active = Some(yanmega);
-            s.players[0].bench = vec![charmander_mon];
-        } else {
-            s.players[0].active = Some(charmander_mon);
-            s.players[0].bench = vec![yanmega];
-        }
-        s.players[0].deck = vec![water(), grass, grass, grass, grass];
-        Game::from_state(s, 1)
+        s.players[0].active = Some(in_play(charmander(), &[water()]));
+        s.players[0].bench = vec![InPlay::new(yanmega_ex(), 0)];
+        s.players[0].hand = vec![switch(), switch()];
+        s.players[0].deck = deck;
+        s
     };
-    // On the Bench: no. Active since before the turn (no move): no.
-    assert!(!can_use(&board(false), Slot::Bench(0)));
-    assert!(!can_use(&board(true), Slot::Active));
+    let deck = vec![water(), grass, grass, grass, grass];
+    // Not an Ability to use: it answers a move.
+    let mut game = Game::from_state(board(deck.clone()), 1);
+    assert!(!can_use(&game, Slot::Bench(0)));
 
-    // Retreat to the Active Spot: up to 3 Basic Grass Energy on it.
-    let mut game = board(false);
+    // A retreat to the Active Spot: offered after it, up to 3 Basic Grass Energy on it.
     game.step(&Action::Retreat { to: 0 }).unwrap();
-    assert!(can_use(&game, Slot::Active));
-    game.step(&use_ability(Slot::Active)).unwrap();
+    assert_eq!(game.legal_actions(), vec![Action::Yes, Action::Done]);
+    game.step(&Action::Yes).unwrap();
     assert_eq!(
         game.legal_actions(),
         vec![Action::ChooseCard(grass), Action::Done]
@@ -803,13 +804,41 @@ fn buzzing_boost_after_moving_to_active() {
     assert_eq!(me.active.as_ref().unwrap().energy, vec![grass; 3]);
     assert_eq!(sorted(me.deck.clone()), sorted(vec![water(), grass]));
     assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
-    // Once per turn.
+    assert_eq!(
+        logged(&game, EventKind::Ability),
+        vec![(0, Some(yanmega_ex()), 0)]
+    );
     assert!(!can_use(&game, Slot::Active));
+    // Later this turn it moves to the Bench and back: once per turn, so not offered again.
+    game.step(&Action::PlayTrainer(switch())).unwrap();
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert!(in_main(&game));
+    game.step(&Action::PlayTrainer(switch())).unwrap();
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert!(in_main(&game));
+    let active = game.state.players[0].active.as_ref().unwrap();
+    assert_eq!(active.top_card(), yanmega_ex());
+    assert_eq!(logged(&game, EventKind::Ability).len(), 1);
 
-    // Fewer than 3 with Done.
-    let mut game = board(false);
+    // Declined: nothing happens, and the next move this turn offers it again; fewer than 3 with Done.
+    let mut game = Game::from_state(board(deck.clone()), 1);
     game.step(&Action::Retreat { to: 0 }).unwrap();
-    game.step(&use_ability(Slot::Active)).unwrap();
+    game.step(&Action::Done).unwrap();
+    assert!(in_main(&game));
+    assert!(
+        game.state.players[0]
+            .active
+            .as_ref()
+            .unwrap()
+            .energy
+            .is_empty()
+    );
+    game.step(&Action::PlayTrainer(switch())).unwrap();
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    game.step(&Action::PlayTrainer(switch())).unwrap();
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert_eq!(game.legal_actions(), vec![Action::Yes, Action::Done]);
+    game.step(&Action::Yes).unwrap();
     game.step(&Action::ChooseCard(grass)).unwrap();
     game.step(&Action::Done).unwrap();
     assert!(in_main(&game));
@@ -817,6 +846,23 @@ fn buzzing_boost_after_moving_to_active() {
         game.state.players[0].active.as_ref().unwrap().energy,
         vec![grass]
     );
+
+    // An empty deck: nothing is offered.
+    let mut game = Game::from_state(board(vec![]), 1);
+    game.step(&Action::Retreat { to: 0 }).unwrap();
+    assert!(in_main(&game));
+
+    // Switched in by an attack (Mega Latias ex's Strafe): the attack ended the turn, nothing.
+    let mut s = board(deck);
+    s.players[0].active = Some(in_play(mega_latias_ex(), &[water()]));
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert_eq!(game.state.current, 1);
+    let me = &game.state.players[0];
+    assert_eq!(me.active.as_ref().unwrap().top_card(), yanmega_ex());
+    assert!(me.active.as_ref().unwrap().energy.is_empty());
+    assert!(logged(&game, EventKind::Ability).is_empty());
 }
 
 fn nincada() -> CardId {

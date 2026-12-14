@@ -30,7 +30,8 @@ or with the texts of the deck you want to support.
   new template with two cards whose numbers differ.
 - Pick the constructor: `play(vec![..])` for Items, Supporters and Stadiums, `attack(vec![..])` for
   an attack text, `ability(Trigger::Activated {..} | Trigger::OnBenchFromHand {..}, vec![..])` for an
-  Ability. The trigger must fit where the text is printed, or `is_implemented` rejects the card.
+  Ability (`Trigger::OnMove { .. }` for "when this Pokémon moves" Abilities). The trigger must fit where the
+  text is printed, or `is_implemented` rejects the card.
   Also supported: `ability(trigger, ops)` on a Pokémon Tool (e.g. Lucky Helmet with
   `Trigger::OnDamagedActive`), `passive_rule(passive, ops)` for a Tool or Stadium that only needs an
   engine hook, `special_energy(provides, trigger, ops)`, `stadium_action(..)` (a Stadium with a once-per-turn action, `UseStadium`), and
@@ -240,7 +241,12 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   (never a Main decision with only `EndTurn`). `TurnFlags.attacks` is 0..=2; there is no Checkup between attacks.
 - **Moving to the Active Spot.** `InPlay.to_active_turn` is set only in `turn::swap_active` and
   `knockout::apply_promote` (retreat, Switch effects, gusts and promotions all go through them); never write it
-  elsewhere. `Cond::ThisMovedToActiveThisTurn` reads it.
+  elsewhere. `Cond::ThisMovedToActiveThisTurn` reads it. Both call `turn::after_swap`, the one hook of a move:
+  during the mover's turn it runs the opponent's "your opponent's Active Pokémon moves to the Bench" Abilities
+  (Team Rocket's Dugtrio, Magcargo) at once and notes each `Trigger::OnMove` Ability the move triggers
+  (`InPlay::move_offer`). `turn::offer_on_move`, called from `rules::advance` once no frame or decision is
+  open, offers them one at a time, so never in the middle of the Switch, Prime Catcher or retreat that moved
+  the Pokémon.
 - **"Can't attack" Abilities.** Power Saver and Restricted Activation give their reason through
   `passive::attack_forbidden` in `attack::guard`, which both `legal_actions` and `attack_blockers` use.
 - **Retreat Cost.** One function, `passive::retreat_cost(state, player, slot)`: printed + "more" - "less", "has no
@@ -368,6 +374,11 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   one of them already saved it.
 - Gale Thrust counts every move from the Bench to the Active Spot this turn: retreat, Switch, Prime Catcher and
   promotion after a Knock Out.
+- "Once during your turn, when this Pokémon moves ..." Abilities (`Trigger::OnMove`) are offered after the
+  card or action that moved the Pokémon is over, only in its owner's turn (not for the opponent's gust, not for
+  a promotion after a Knock Out in the opponent's turn or at Pokémon Checkup), and not once an attack ended the
+  turn. A promotion in the owner's own turn counts. "Whenever your opponent's Active Pokémon moves to the Bench
+  during their turn" (Team Rocket's Dugtrio, each one; Magcargo) also counts a move made by their attack.
 - Nighttime Mine makes every Tera Pokémon's attacks cost 1 Colorless more; Enamorus's Incarnate Solidarity then
   removes all Colorless from its cost.
 - Patrat stops moving damage counters (not placing them); a card that only moves counters is not playable.

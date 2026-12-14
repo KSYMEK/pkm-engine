@@ -971,7 +971,7 @@ pub enum Op {
         tails: u8,
     },
     /// Choice (`PromptKind::MoveEnergy`): up to `n` times, a Benched Pokémon and one of its Energy
-    /// cards, which move to this Pokémon (a Trainer's: the Active); `Done` any time (N's Plan).
+    /// cards, which move to the owner's Active Pokémon; `Done` any time (N's Plan, Latios).
     MoveEnergyToActive(u8),
     /// Choice, a deck search: like `EvolveFromDeck(MyAny)`, only for a card passing the filter,
     /// with no turn or first-turn limit (Salvatore).
@@ -1500,6 +1500,14 @@ pub enum Trigger {
     OnKnockedOut {
         active_only: bool,
     },
+    /// Ability, once during its owner's turn: offered (`Yes` / `Done`) after the frame or action
+    /// that moved a Pokémon of the owner from the Bench to the Active Spot (`to_active`) or back
+    /// (`turn::after_swap` notes it, `turn::offer_on_move` offers it): this Pokémon, or with `named`
+    /// one of the owner's Pokémon with that name (Latios waits for Mega Latias ex).
+    OnMove {
+        to_active: bool,
+        named: Option<&'static str>,
+    },
 }
 
 /// Rules of a card that need no program steps, only a hook in the engine.
@@ -1901,6 +1909,13 @@ pub enum Passive {
     /// Ability: the effects of the opponent's Supporter cards (and Item cards when `items`) played
     /// from the hand don't reach this Pokémon (`targets::blocked`).
     PreventTrainerEffects { items: bool },
+    /// Ability, from anywhere in play, per holder: `n` damage counters on the opponent's Active
+    /// Pokémon that moved to the Bench during their turn (`turn::after_swap`; Team Rocket's
+    /// Dugtrio).
+    OppBenchedCounters(u8),
+    /// Ability: when the opponent's Active Pokémon moves to the Bench during their turn, their new
+    /// Active Pokémon is Burned (`turn::after_swap`; Magcargo).
+    OppNewActiveBurned,
 }
 
 #[derive(Debug)]

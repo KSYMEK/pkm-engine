@@ -103,6 +103,10 @@ fn advance_steps(state: &mut State, rng: &mut ChaCha8Rng) {
             effect::run(state, rng);
             continue;
         }
+        // No frame or decision is open: the frame or action that moved a Pokémon is over.
+        if turn::offer_on_move(state) {
+            continue;
+        }
         if bench::any_above_normal(state) {
             // The Bench limit dropped (a Tera Pokémon left play): discard down to it.
             bench::enforce_bench_limits(state, state.current);

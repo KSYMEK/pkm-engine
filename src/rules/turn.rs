@@ -7,8 +7,8 @@ use rand_chacha::ChaCha8Rng;
 
 use super::checkup::flip_coin;
 use super::effect::{
-    ability_trigger, attach_from_hand, can_start, counters_on_evolve, discard_tool, mark_used,
-    offer, program, start, trainer_trigger,
+    ability_trigger, active_benched, attach_from_hand, can_start, counters_on_evolve, discard_tool,
+    mark_used, offer, program, start, trainer_trigger,
 };
 use super::knockout::resolve_knockouts;
 use super::{MAX_TURNS, attack, bench, energy, marker, passive, setup::remove_from_hand};
@@ -730,6 +730,86 @@ pub(super) fn swap_active(state: &mut State, player: usize, to: u8) {
     let mut new = replace(&mut p.bench[to as usize], old);
     new.to_active_turn = turn;
     p.active = Some(new);
+    after_swap(state, player, Some(to));
+}
+
+/// The one hook of a move between the Bench and the Active Spot, called by its only two paths
+/// (`swap_active`, and `knockout::apply_promote` with `benched` = `None`): `player`'s new Active,
+/// and the old one now at Bench `benched`. Only during `player`'s turn: the opponent's Team
+/// Rocket's Dugtrio and Magcargo answer the Active that went to the Bench at once, and each
+/// `OnMove` Ability the move triggers is noted (`InPlay::move_offer`) to be offered after the frame
+/// or action that moved it (`offer_on_move`), never in the middle of it.
+pub(super) fn after_swap(state: &mut State, player: usize, benched: Option<u8>) {
+    if state.current != player {
+        return;
+    }
+    note_move(state, player, Slot::Active, true);
+    if let Some(i) = benched {
+        note_move(state, player, Slot::Bench(i), false);
+        active_benched(state, player, Slot::Bench(i));
+    }
+}
+
+/// Notes on `player`'s Pokémon the `OnMove` Abilities that the move of the Pokémon at `moved` (to
+/// the Active Spot when `to_active`) triggers: its own, or one waiting for its name (Latios).
+fn note_move(state: &mut State, player: usize, moved: Slot, to_active: bool) {
+    let name = state.players[player]
+        .slot(moved)
+        .expect("moved")
+        .top()
+        .name
+        .as_str();
+    let bench = state.players[player].bench.len();
+    for slot in iter::once(Slot::Active).chain((0..bench).map(|i| Slot::Bench(i as u8))) {
+        let mon = state.players[player].slot_mut(slot).expect("in play");
+        let c = mon.top_card();
+        for index in 0..card(c).abilities.len().min(2) {
+            if let Some(Trigger::OnMove {
+                to_active: t,
+                named,
+            }) = ability_trigger(c, index as u8)
+                && t == to_active
+                && named.map_or(slot == moved, |n| n == name)
+            {
+                mon.move_offer[index] = true;
+            }
+        }
+    }
+}
+
+/// The one place an `OnMove` Ability is offered: from `rules::advance` once no effect or decision
+/// is open, so after the frame or action that moved its Pokémon; one at a time, while it works, is
+/// unused this turn and its conditions hold. Nothing once an attack ended the turn or between
+/// turns (a promotion after Pokémon Checkup). True if it offered one.
+pub(super) fn offer_on_move(state: &mut State) -> bool {
+    let me = state.current;
+    let bench = state.players[me].bench.len();
+    for slot in iter::once(Slot::Active).chain((0..bench).map(|i| Slot::Bench(i as u8))) {
+        for index in 0..2u8 {
+            let Some(mon) = state.players[me].slot_mut(slot) else {
+                continue;
+            };
+            if !take(&mut mon.move_offer[index as usize]) {
+                continue;
+            }
+            let (c, used) = (mon.top_card(), mon.ability_used_turn[index as usize]);
+            let source = Source::Ability {
+                slot,
+                card: c,
+                index,
+            };
+            if state.step == TurnStep::Main
+                && used != state.turn
+                && matches!(ability_trigger(c, index), Some(Trigger::OnMove { .. }))
+                && passive::abilities_on(state, me, slot)
+                && can_start(state, me, &source, program(&source).expect("has a program"))
+            {
+                offer(state, me, source);
+                return true;
+            }
+        }
+    }
+    false
 }
 
 fn finish_retreat(state: &mut State, to: u8) {
