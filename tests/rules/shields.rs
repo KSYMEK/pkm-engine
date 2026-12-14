@@ -402,10 +402,10 @@ fn ignore_defender_effects_skips_every_defender_source() {
     let pump = with_energy(print("SSP", "142"), &[Fire, Water]);
     let game = attack(pump, 0, InPlay::new(milotic_ex(), 0), None);
     assert_eq!(hits(&game, 1), vec![(Some(milotic_ex()), 100)]);
-    // Thick Fat only cuts Fire and Water attackers, so Drill (Colorless, 150) shows nothing; a
-    // Water Dudunsparce ex would be cut by 30, but its damage here ignores the Ability.
-    let game = attack(drill(), 1, InPlay::new(dewgong(), 0), None);
-    assert_eq!(hits(&game, 1), vec![(Some(dewgong()), 150)]);
+    // Thick Fat cuts Water attackers by 30, but Veluza SCR 45 Sonic Edge (Water, 110) ignores it.
+    let sonic = with_energy(print("SCR", "45"), &[Water; 4]);
+    let game = attack(sonic, 0, InPlay::new(dewgong(), 0), None);
+    assert_eq!(hits(&game, 1), vec![(Some(dewgong()), 110)]);
 }
 
 fn mist_energy() -> CardId {

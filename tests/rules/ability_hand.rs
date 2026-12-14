@@ -874,6 +874,14 @@ fn buddy_boost_attaches_fire_and_lightning_energy_to_electivire_and_magmortar() 
     assert_eq!(me.hand, vec![grass()]);
     assert!(!can_use(&game, Slot::Bench(0)));
 
+    // Electivire ex is not Electivire: only the two exact names are targets.
+    let mut ex = s.clone();
+    ex.players[0].bench[1] = InPlay::new(print("DRI", "69"), 0);
+    let mut game = Game::from_state(ex, 1);
+    game.step(&use_ability(Slot::Bench(0))).unwrap();
+    game.step(&Action::ChooseCard(fire())).unwrap();
+    assert_eq!(game.legal_actions(), vec![mine_slot(Slot::Bench(0))]);
+
     // Only Grass in the hand: not offered.
     s.players[0].hand = vec![grass()];
     assert!(!can_use(&Game::from_state(s, 1), Slot::Bench(0)));

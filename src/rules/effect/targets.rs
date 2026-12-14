@@ -81,9 +81,7 @@ pub(super) fn target_slots(
                 Target::MyBenchOfTypeExcept(t, name) => {
                     passive::types(mon).contains(&t) && mon.top().name != name
                 }
-                Target::MyNamedEither(a, b) => {
-                    mon.top().name.starts_with(a) || mon.top().name.starts_with(b)
-                }
+                Target::MyNamedEither(a, b) => mon.top().name == a || mon.top().name == b,
                 Target::MyAnyOfEither(a, b) => {
                     passive::types(mon).contains(&a) || passive::types(mon).contains(&b)
                 }
@@ -116,8 +114,8 @@ pub(super) fn slot_actions(slots: Vec<(Side, Slot)>) -> Vec<Action> {
 }
 
 /// Is (`player`, `slot`) out of reach of this frame's effects? An attack's effects and an
-/// Ability's effects on the opponent's Pokémon can be stopped (`damage::shielded`); Trainers
-/// never are.
+/// Ability's effects on the opponent's Pokémon can be stopped (`damage::shielded`); a Trainer's
+/// only by a Supporter/Item shield (`trainer_blocked`).
 pub(super) fn blocked(state: &State, f: &EffectFrame, player: usize, slot: Slot) -> bool {
     match f.source {
         Source::Attack { .. } => shielded(state, f.owner, player, slot, false),
@@ -141,7 +139,7 @@ fn trainer_blocked(state: &State, by: usize, c: CardId, player: usize, slot: Slo
 }
 
 /// Can't this frame put counters on (`player`, `slot`)? Attacks and Abilities: `counters_blocked_by`;
-/// Trainers never; retaliation counters skip shields but not Battle Cage.
+/// Trainers by `trainer_blocked`; retaliation counters skip shields but not Battle Cage.
 pub(super) fn counters_blocked(state: &State, f: &EffectFrame, player: usize, slot: Slot) -> bool {
     match f.source {
         Source::Attack { .. } => counters_blocked_by(state, f.owner, false, player, slot),
