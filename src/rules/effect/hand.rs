@@ -73,9 +73,15 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         Op::DiscardFromHand { count, filter } if f.count < count => {
             choose(distinct(&me.hand, |c| fits(filter, c)), false)
         }
-        // "If you do": at least one card goes in (Perrin), like Gwynn's discard.
+        // "If you do": at least one card goes in (Perrin), like Gwynn's discard. Then `Done` stays
+        // open (alone if no other card passes) while the hidden hand is not empty.
         Op::HandIntoDeckUpTo { max, filter } if f.count < max => {
-            choose(distinct(&me.hand, |c| fits(filter, c)), f.count >= 1)
+            let found = distinct(&me.hand, |c| fits(filter, c));
+            if f.count == 0 {
+                choose(found, false)
+            } else {
+                choose_or_done(found, !me.hand.is_empty())
+            }
         }
         // Tyme: the owner names a Pokémon of their hand; once it is face down (`held`), the
         // opponent guesses its HP in tens (`chooser`), from 10 to 600 whatever the name.
@@ -418,7 +424,9 @@ pub(super) fn apply(
                     state.players[opp].deck.push(*c);
                     shuffle_deck(state, rng, opp);
                 }
-                _ => unreachable!("FromOppHand discards, goes under the deck or onto the Bench"),
+                _ => unreachable!(
+                    "FromOppHand discards, goes into or under the deck or onto the Bench"
+                ),
             }
             frame(state).count += 1;
         }

@@ -177,6 +177,13 @@ impl PlayerState {
         self.deck.split_off(self.deck.len() - n)
     }
 
+    /// Takes the bottom `n` cards (fewer when the deck is smaller), bottom first.
+    pub fn take_bottom_n(&mut self, n: usize) -> Vec<CardId> {
+        let taken = self.deck.drain(..n.min(self.deck.len())).collect();
+        self.known_top = self.known_top.min(self.deck.len() as u8);
+        taken
+    }
+
     /// Puts `c` on top of the deck where its owner saw it go.
     pub fn put_known_on_top(&mut self, c: CardId) {
         self.deck.push(c);

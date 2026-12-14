@@ -207,6 +207,9 @@ pub(super) fn frame_coins(op: Op) -> bool {
             | Op::FlipUntilTailsBonus(_)
             | Op::FlipUntilTailsTimes
             | Op::FlipPerTimes(_)
+            | Op::FlipAfter(_)
+            | Op::FlipAfterPer(_)
+            | Op::FlipUntilTailsHeads
     )
 }
 
@@ -406,13 +409,8 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
             f.times = Some(0);
             f.bonus += printed.saturating_sub(less);
         }
-        Op::FlipPerTimes(c) => {
-            let source = frame(state).source;
-            let coins = total(state, owner, &source, c).min(u8::MAX as u16) as u8;
-            let heads = flip_coins(state, rng, owner, coins);
-            frame(state).times = Some(heads);
-        }
-        Op::FlipAfterPer(c) => {
+        // `FlipAfterPer` counts the same heads, but stands after the damage.
+        Op::FlipPerTimes(c) | Op::FlipAfterPer(c) => {
             let source = frame(state).source;
             let coins = total(state, owner, &source, c).min(u8::MAX as u16) as u8;
             let heads = flip_coins(state, rng, owner, coins);

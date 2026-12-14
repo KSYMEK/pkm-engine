@@ -745,26 +745,21 @@ fn potent_glare_stops_pokemon_with_abilities_except_team_rockets() {
     assert_eq!(offered(&game), [true; 5]);
 }
 
-/// Player 0 attacks with `attack` of `attacker` with a seed that flips exactly `n` heads in all
-/// its coins; their hand is `theirs`.
-fn flipped(attacker: CardId, attack: u8, theirs: &[CardId], n: usize) -> Game {
-    let heads = |g: &Game| {
-        logged(g, EventKind::CoinFlip)
-            .iter()
-            .filter(|f| f.2 == 1)
-            .count()
-    };
-    for seed in 0..512 {
-        let mut s = setup(armed(attacker), InPlay::new(kangaskhan(), 0));
-        s.players[1].hand = theirs.to_vec();
-        s.players[1].deck = vec![metal(); 10];
-        let mut game = Game::from_state(s, seed);
-        game.step(&Action::Attack(attack)).unwrap();
-        if heads(&game) == n {
-            return game;
-        }
-    }
-    panic!("no seed below 512 flips {n} heads");
+/// Player 0 attacks with `attack` of `attacker`, the coins forced to `coins` (true = heads); their
+/// hand is `theirs`.
+fn flipped(attacker: CardId, attack: u8, theirs: &[CardId], coins: &[bool]) -> Game {
+    let mut s = setup(armed(attacker), InPlay::new(kangaskhan(), 0));
+    s.players[1].hand = theirs.to_vec();
+    s.players[1].deck = vec![metal(); 10];
+    let mut game = Game::from_state(s, 0);
+    game.force_coins(coins);
+    game.step(&Action::Attack(attack)).unwrap();
+    game
+}
+
+/// `n` coins, the first `heads` of them heads.
+fn heads_first(n: usize, heads: usize) -> Vec<bool> {
+    (0..n).map(|i| i < heads).collect()
 }
 
 fn hand_of_three() -> Vec<CardId> {
@@ -776,7 +771,7 @@ fn flip_three_coins_discards_random_cards_from_their_hand_per_heads() {
     // Sharpedo TEF 43 Chew Off (index 0, 50): each heads, a random card of their hand is discarded.
     let sharpedo = print("TEF", "43");
     for h in 0..=3 {
-        let game = flipped(sharpedo, 0, &hand_of_three(), h);
+        let game = flipped(sharpedo, 0, &hand_of_three(), &heads_first(3, h));
         let pl = &game.state.players[1];
         assert_eq!(pl.discard.len(), h, "{h} heads");
         // They drew a Metal Energy at the start of their turn.
@@ -784,52 +779,61 @@ fn flip_three_coins_discards_random_cards_from_their_hand_per_heads() {
         assert_eq!(logged(&game, EventKind::Discard).len(), h);
     }
     // An empty hand: nothing to discard.
-    let game = flipped(sharpedo, 0, &[], 3);
+    let game = flipped(sharpedo, 0, &[], &[true; 3]);
     assert!(game.state.players[1].discard.is_empty());
 }
 
 #[test]
 fn flip_three_coins_shuffles_chosen_cards_of_their_revealed_hand_into_their_deck() {
-    // Watchog CRI 71 Hyper Fang? (index 0): any heads reveals their hand, then I choose one card
-    // per heads and it is shuffled into their deck.
+    // Watchog CRI 71 Snap Inspection (index 0): any heads reveals their hand, then per heads I
+    // choose one of its cards and it is shuffled into their deck.
     let watchog = print("CRI", "71");
     for h in 0..=3 {
-        let mut game = flipped(watchog, 0, &hand_of_three(), h);
+        let mut game = flipped(watchog, 0, &hand_of_three(), &heads_first(3, h));
+        let mut chosen = Vec::new();
         for _ in 0..h {
             assert_eq!(game.decision_player(), 0);
-            let (cards, done) = options(&game);
-            assert!(!cards.is_empty() && !done, "a card is a must, no Done");
-            game.step(&Action::ChooseCard(cards[0])).unwrap();
+            // Any card of their hand; a card is a must, no `Done`.
+            let hand = sorted(game.state.players[1].hand.clone());
+            assert_eq!(options(&game), (hand.clone(), false));
+            game.step(&Action::ChooseCard(hand[0])).unwrap();
+            chosen.push(hand[0]);
         }
         let pl = &game.state.players[1];
         assert_eq!(pl.hand.len(), 3 - h + 1, "{h} heads");
         assert_eq!(pl.deck.len(), 10 + h - 1);
         assert_eq!(game.state.turn, 4);
+        // The chosen cards went into their deck, then they drew its top card for their turn.
+        let mut deck_before_draw = pl.deck.clone();
+        deck_before_draw.push(*pl.hand.last().unwrap());
+        let mut want = vec![metal(); 10];
+        want.extend(&chosen);
+        assert_eq!(sorted(deck_before_draw), sorted(want));
         // Nothing is revealed on no heads.
         assert_eq!(logged(&game, EventKind::Reveal).is_empty(), h == 0);
     }
     // Fewer cards than heads: the hand is emptied, nothing more is asked.
-    let mut game = flipped(watchog, 0, &[fire()], 3);
-    let (cards, _) = options(&game);
-    game.step(&Action::ChooseCard(cards[0])).unwrap();
+    let mut game = flipped(watchog, 0, &[fire()], &[true; 3]);
+    assert_eq!(options(&game), (vec![fire()], false));
+    game.step(&Action::ChooseCard(fire())).unwrap();
     assert_eq!(game.state.turn, 4);
     assert_eq!(game.state.players[1].hand.len(), 1);
 }
 
 #[test]
 fn flip_until_tails_shuffles_random_cards_of_their_hand_into_their_deck() {
-    // Houndstone MEG 66 Hollow Hunt? (index 0, 30): each heads, a random card of their hand is
+    // Houndstone MEG 66 Horrifying Bite (index 0, 30): each heads, a random card of their hand is
     // revealed and shuffled into their deck.
     let houndstone = print("MEG", "66");
     for h in 0..=2 {
-        let game = flipped(houndstone, 0, &hand_of_three(), h);
+        let game = flipped(houndstone, 0, &hand_of_three(), &heads_first(h + 1, h));
         let pl = &game.state.players[1];
         assert_eq!(pl.hand.len(), 3 - h + 1, "{h} heads");
         assert_eq!(pl.deck.len(), 10 + h - 1);
         assert_eq!(logged(&game, EventKind::Reveal).len(), h);
     }
     // An empty hand: nothing is revealed.
-    let game = flipped(houndstone, 0, &[], 2);
+    let game = flipped(houndstone, 0, &[], &[true, true, false]);
     assert!(logged(&game, EventKind::Reveal).is_empty());
 }
 

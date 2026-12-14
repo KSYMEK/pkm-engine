@@ -14,12 +14,12 @@ use crate::cards::{CardId, card};
 use crate::effects::{Dest, Filter, Op, Passive, Who, Zone};
 use crate::state::{EventKind, InPlay, Slot, Source, State, private_event};
 
-/// `SearchTimes` as the `Search` it stands for: up to the frame's `times` cards from the deck
-/// (none when unset). Any other op stays as it is.
+/// `SearchTimes` as the `Search` it stands for: up to the frame's `times` cards (none when
+/// unset). Any other op stays as it is.
 fn plain(f: &EffectFrame, op: Op) -> Op {
     match op {
-        Op::SearchTimes { filter, dest } => Op::Search {
-            zone: Zone::Deck,
+        Op::SearchTimes { zone, filter, dest } => Op::Search {
+            zone,
             filter,
             max: f.times.unwrap_or(0).min(u8::MAX as u16) as u8,
             dest,
@@ -215,7 +215,7 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
             frame(state).held.extend(looked);
         }
         Op::LookBottom(n) => {
-            let looked = take_bottom(state, owner, n);
+            let looked = state.players[owner].take_bottom_n(n as usize);
             for &c in &looked {
                 push_event(state, private_event(owner, c));
             }
@@ -223,7 +223,7 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
         }
         // The Pokémon found go back (shuffled in), the other cards to the discard pile.
         Op::RevealBottomTimes { n, filter } => {
-            let looked = take_bottom(state, owner, n);
+            let looked = state.players[owner].take_bottom_n(n as usize);
             for &c in &looked {
                 push_event(state, public_event(EventKind::Reveal, owner, Some(c), 0));
             }
@@ -334,14 +334,6 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
     }
 }
 
-/// Takes the bottom `n` cards of `player`'s deck (fewer when it is smaller), bottom first.
-fn take_bottom(state: &mut State, player: usize, n: u8) -> Vec<CardId> {
-    let me = &mut state.players[player];
-    let taken = me.deck.drain(..(n as usize).min(me.deck.len())).collect();
-    me.known_top = me.known_top.min(me.deck.len() as u8);
-    taken
-}
-
 /// The top `n` cards of the opponent's deck go to their discard pile (fewer when it runs out).
 fn mill_opp(state: &mut State, owner: usize, n: u16) {
     for _ in 0..n {
@@ -413,7 +405,7 @@ pub(super) fn apply(state: &mut State, owner: usize, source: Source, op: Op, act
                 Dest::Held => frame(state).held.push(*c),
                 Dest::AttachThis => unreachable!("only HeldSearch attaches to this Pokémon"),
                 Dest::Discard | Dest::DeckBottom | Dest::OppBench | Dest::DeckShuffle => {
-                    unreachable!("Search never discards or benches for the opponent")
+                    unreachable!("Search never discards, shuffles in or benches for the opponent")
                 }
             }
             frame(state).count += 1;

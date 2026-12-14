@@ -566,7 +566,9 @@ pub fn deck_search_owner(state: &State) -> Option<usize> {
         Op::Search {
             zone: Zone::Deck, ..
         }
-        | Op::SearchTimes { .. }
+        | Op::SearchTimes {
+            zone: Zone::Deck, ..
+        }
         | Op::SearchEach(_)
         | Op::SearchNamedLikeOpp
         | Op::EvolveFromDeck(_)

@@ -1308,9 +1308,11 @@ pub enum Op {
     /// No choice: the top card of the opponent's deck goes to their discard pile for each of the
     /// frame's `times` (Team Rocket's Diglett, Tyrantrum).
     MillOppTimes,
-    /// Choice, a deck search like `Search` (`up_to`, so `Done` any time) for up to the frame's
-    /// `times` cards (none when it is unset) (Gholdengo's All-You-Can-Grab).
+    /// Choice, a `Search` of `zone` with `up_to` for up to the frame's `times` cards (none when it
+    /// is unset): from the deck `Done` any time (Gholdengo's All-You-Can-Grab, Perrin), from the
+    /// discard pile after the first card (Stoutland's Odor Sleuth).
     SearchTimes {
+        zone: Zone,
         filter: Filter,
         dest: Dest,
     },
@@ -1500,7 +1502,7 @@ pub enum Op {
     /// Heal `amount` damage from each of the owner's Pokémon that can be healed; the turn ends
     /// only when something was healed (Celebratory Fanfare).
     HealMineThenEndTurn(u16),
-    /// Like `FlipAfter`, with one coin per `count` (Maushold's Family Fun).
+    /// Like `FlipAfter`, with one coin per `count` (Maushold's Gnaw Together).
     FlipAfterPer(Count),
     /// Choice (`PromptKind::DiscardFromHand`): up to `max` hand cards passing the filter, one at a
     /// time, each revealed (a public Reveal) and put into the deck; `Done` once one went in. When

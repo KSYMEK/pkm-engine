@@ -115,6 +115,9 @@ Candidates to choose from appear only in the DECIDING player's `choices`; privat
 owner's log. Every new kind of discovery (looking at the top of the deck, searching, a hand reveal)
 needs a test like `reveal_visibility` in `tests/rules/hidden_info.rs`: `game.observe(0)` vs
 `game.observe(1)` for `choices` and `events`. A text containing "reveal" makes the found card public.
+What an open decision shows its decider is listed in `effect::shown_hidden` and `deck_search_owner`, and a
+face-down card it hides (Tyme's named Pokémon) in `effect::face_down`; `Game::determinize` reads all three, so a new
+case adds itself there.
 
 ## 6. Quality commands (all must pass)
 
@@ -371,7 +374,8 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   Wide Wall (`Passive::SupporterEffectsPrevented`) is an arm of `passive::trainer_effects_prevented`, the
   Trainer shield of section 8.
 - **Hand effects.** The opponent's revealed hand is the public `Reveal`; the effect's owner picks with
-  `ChooseFromOppHand` (kind 23). "Your opponent discards" is `OppDiscardsFromHand` (kind 24): the
+  `ChooseFromOppHand` (kind 23); `FromOppHand`'s `Dest::DeckShuffle` shuffles the card into their deck (Watchog).
+  "Your opponent discards" is `OppDiscardsFromHand` (kind 24): the
   OPPONENT decides and only they see the `choices`. Test it with `observe(0)` vs `observe(1)`.
 - **Hand locks.** "Your opponent can't play Items or Tools from their hand" (Oceanic Curse) is
   `passive::hand_locked`, the one gate asked by `turn::can_play_trainer`, the fossil's `PlayBasic` and `AttachTool`.
@@ -410,8 +414,7 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   (kind 16); it waits face down in `held` and its Reveal carries the first card with that name, so only the name is
   public; then `chooser` gives the guess (kind 22, `ChooseNumber(hp / 10)`) to the opponent. Delibird's
   `Op::OppAttachFromHand`: the opponent attaches from their own hand (kind 20, sides seen from them), with `Done`
-  offered even when no card passes, so the decision does not show what their hand holds. Perrin's
-  `Op::HandIntoDeckUpTo` reveals each hand card it puts into the deck and counts them in `times` for `SearchTimes`.
+  offered even when no card passes, so the decision does not show what their hand holds.
 - **Coins that count tails.** `Op::FlipPerTails(count)` (Hypno): the opponent flips one coin per `count`, `times` = tails.
 - **Taking Prize cards.** `Op::TakePrizes(n)` goes through `knockout::take_prizes`, the helper Knock Outs use (as many as remain, one
   public Prizes event of value `n`), and the shared win check `knockout::check_prize_win` (`board::end_if_won` only clears the frames
@@ -448,7 +451,8 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
 - **Ops.** Each op belongs to one family file in `src/rules/effect/` (`deck`, `hand`, `attach`, `attack_damage`,
   `counters`, `board`, `evolve`); `mod.rs` has one dispatcher arm per family and phase. Conditions and counts are in
   `conditions.rs`. Add a variant at the END of the enum.
-- **New ops and conditions.** `Op::FlipAfter(n)` flips after the damage and stores the heads in `frame.times`;
+- **New ops and conditions.** `Op::FlipAfter(n)` flips after the damage and stores the heads in `frame.times`
+  (`Op::FlipAfterPer(count)`: one coin per `count`, Maushold);
   `Cond::HeadsBetween(lo, hi)` reads them (no coin yet counts as 0). `Op::FlipBonusByHeads { coins, bonus }` is
   a bonus op: `bonus[heads]`, at most 3 coins (the table has 4 entries). Other ops: `KeepOppBench`,
   `AttachOppDiscard`, `ThisToDeckTop`, `DiscardDeckBottom`, `TeamAttackLock`, `MayDiscardEnergyMineUpTo`,
@@ -465,12 +469,16 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   `Done`; it is an effect attach, no `OnAttach`, no manual attach used), `MayFor` (kind 1, Yes / Done;
   `Done` skips its next `ops`), `DamageToPer`, `OppEnergyToHand`, `DiscardUpTo`.
 
+- **"For each heads".** Flip with `FlipAfter` / `FlipAfterPer` / `FlipUntilTailsHeads`, then a `*Times` op when one exists
+  (`DiscardEnergyFromTimes`, `MillOppTimes`, `RandomToDeckTimes`, `SearchTimes`); otherwise up to 3 copies of the op, each
+  behind `StopUnless(HeadsBetween(k, n))`; "for each tails" counts down with `HeadsBetween(0, k)` (Heatmor).
 - **Ops added for single texts.** Pick one by its shape; each has its test in `tests/rules/`.
   - Energy: `MoveEnergyToOne { n, to }` (one chosen Pokémon of `to`, then up to `n` of this Pokémon's Energy cards, one at
     a time; `u8::MAX` = all: Jet Cyclone, Sunny Assist),
     `MoveEnergySpreadToBench` (card by card to Benched Pokémon), `MoveEnergyThisToNew` (to the Pokémon the last `Search` benched),
     `DiscardEnergyFromTimes(target, filter)` (one card per `times`).
-  - Counts through `times`: `MillOppTimes`, `SearchTimes` (a `Search` for up to `times` cards), `RevealBottomTimes`
+  - Counts through `times`: `MillOppTimes`, `SearchTimes { zone, .. }` (a `Search` for up to `times` cards; Perrin's
+    `HandIntoDeckUpTo` sets `times` to the Pokémon it reveals and puts into the deck), `RevealBottomTimes`
     (Bug Out: the bottom cards revealed, the Pokémon shuffled back, the rest discarded), `FlipUntilTailsHeads` (use it
     instead of `FlipUntilTailsTimes` when the text's damage is printed and the flips come after `AttackDamage`; the latter is a
     bonus op that multiplies the damage), `RevealTopTimes`, `RevealFromHand`, `PlaceOwnCountersForDamage`.

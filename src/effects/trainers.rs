@@ -1445,6 +1445,7 @@ pub(super) fn add_all(m: &mut Table) {
                 filter: Filter::Pokemon,
             },
             Op::SearchTimes {
+                zone: Zone::Deck,
                 filter: Filter::Pokemon,
                 dest: Dest::Hand,
             },

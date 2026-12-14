@@ -50,6 +50,16 @@ fn mark(target: Target, kind: MarkerKind, when: When) -> Op {
     Op::Mark { target, kind, when }
 }
 
+/// One card of their revealed hand, shuffled into their deck (Watchog).
+fn pick_into_deck() -> Op {
+    Op::FromOppHand {
+        max: 1,
+        min: 1,
+        filter: Filter::Any,
+        dest: Dest::DeckShuffle,
+    }
+}
+
 pub(super) fn add_all(m: &mut Table) {
     // Elgyem
     add(
@@ -2014,6 +2024,7 @@ pub(super) fn add_all(m: &mut Table) {
             Op::FlipUntilTailsTimes,
             Op::AttackDamage,
             Op::SearchTimes {
+                zone: Zone::Deck,
                 filter: Filter::Any,
                 dest: Dest::Hand,
             },
@@ -3516,41 +3527,14 @@ pub(super) fn add_all(m: &mut Table) {
             },
         ]),
     );
-    // Hydreigon: Three-Headed Bite
-    add(
-        m,
-        "three_headed_bite_discards_an_energy_per_heads",
-        "Flip 3 coins. For each heads, discard an Energy from your opponent's Active Pokémon.",
-        attack(vec![
-            Op::AttackDamage,
-            Op::FlipAfter(3),
-            Op::StopUnless(Cond::HeadsBetween(1, 3)),
-            Op::DiscardEnergyFrom(Target::OppActive, Filter::Energy),
-            Op::StopUnless(Cond::HeadsBetween(2, 3)),
-            Op::DiscardEnergyFrom(Target::OppActive, Filter::Energy),
-            Op::StopUnless(Cond::HeadsBetween(3, 3)),
-            Op::DiscardEnergyFrom(Target::OppActive, Filter::Energy),
-        ]),
-    );
-    // Klawf, Centiskorch
-    add(
-        m,
-        "flip_two_coins_discards_their_energy_per_heads",
-        "Flip 2 coins. For each heads, discard an Energy from your opponent's Active Pokémon.",
-        attack(vec![
-            Op::AttackDamage,
-            Op::FlipAfter(2),
-            Op::DiscardEnergyFromTimes(Target::OppActive, Filter::Energy),
-        ]),
-    );
-    // Crawdaunt
+    // Crawdaunt: Snip Snip
     add(
         m,
         "flip_two_coins_mills_a_card_per_heads",
         "Flip 2 coins. For each heads, discard the top card of your opponent's deck.",
         attack(vec![Op::AttackDamage, Op::FlipAfter(2), Op::MillOppTimes]),
     );
-    // Heatmor: one discard per tails, so the guards count the heads down from 2.
+    // Heatmor: Licking Flames. One discard per tails, so the guards count the heads down from 2.
     add(
         m,
         "flip_three_coins_discards_own_energy_per_tails",
@@ -3566,7 +3550,7 @@ pub(super) fn add_all(m: &mut Table) {
             Op::DiscardEnergyFrom(Target::This, Filter::Energy),
         ]),
     );
-    // Sharpedo
+    // Sharpedo: Chew Off
     add(
         m,
         "flip_three_coins_discards_random_cards_from_their_hand_per_heads",
@@ -3582,7 +3566,8 @@ pub(super) fn add_all(m: &mut Table) {
             Op::DiscardRandom(1),
         ]),
     );
-    // Stoutland: "up to" is the search's own Done.
+    // Stoutland: Odor Sleuth. One search for up to the heads; from the public discard pile the
+    // first card is a must, then `Done` ends it.
     add(
         m,
         "flip_three_coins_returns_discarded_cards_per_heads",
@@ -3590,15 +3575,14 @@ pub(super) fn add_all(m: &mut Table) {
         attack(vec![
             Op::AttackDamage,
             Op::FlipAfter(3),
-            Op::StopUnless(Cond::HeadsBetween(1, 3)),
-            search(Zone::Discard, Filter::Any, 1, Dest::Hand),
-            Op::StopUnless(Cond::HeadsBetween(2, 3)),
-            search(Zone::Discard, Filter::Any, 1, Dest::Hand),
-            Op::StopUnless(Cond::HeadsBetween(3, 3)),
-            search(Zone::Discard, Filter::Any, 1, Dest::Hand),
+            Op::SearchTimes {
+                zone: Zone::Discard,
+                filter: Filter::Any,
+                dest: Dest::Hand,
+            },
         ]),
     );
-    // Watchog
+    // Watchog: Snap Inspection
     add(
         m,
         "flip_three_coins_shuffles_chosen_cards_of_their_revealed_hand_into_their_deck",
@@ -3615,7 +3599,7 @@ pub(super) fn add_all(m: &mut Table) {
             pick_into_deck(),
         ]),
     );
-    // Maushold
+    // Maushold: Gnaw Together
     add(
         m,
         "flip_a_coin_per_maushold_mills_two_cards_per_heads",
@@ -3627,7 +3611,7 @@ pub(super) fn add_all(m: &mut Table) {
             Op::MillOppTimes,
         ]),
     );
-    // Houndstone
+    // Houndstone: Horrifying Bite
     add(
         m,
         "flip_until_tails_shuffles_random_cards_of_their_hand_into_their_deck",
@@ -3937,14 +3921,4 @@ pub(super) fn add_all(m: &mut Table) {
             ),
         ]),
     );
-}
-
-/// One card of their revealed hand, shuffled into their deck (Watchog).
-fn pick_into_deck() -> Op {
-    Op::FromOppHand {
-        max: 1,
-        min: 1,
-        filter: Filter::Any,
-        dest: Dest::DeckShuffle,
-    }
 }

@@ -15,7 +15,7 @@ use rand::{RngExt, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 use std::fs;
 
-use crate::common::{charmander, dragapult, froakie, hits, observe_base};
+use crate::common::{charmander, dragapult, froakie, hits, observe_base, water};
 
 fn charmeleon() -> CardId {
     print("PFL", "12")
@@ -1719,6 +1719,20 @@ fn perrin_reveals_the_pokemon_put_in_and_the_pokemon_found() {
             vec![token(froakie()), token(dragapult())]
         );
     }
+
+    // After the first Pokémon, a hand with another Pokémon and one without look the same to the
+    // opponent: the question stays open (only `Done` without one).
+    let after_first = |other: CardId| {
+        let mut s = observe_base(3);
+        s.players[0].hand = vec![perrin, froakie(), other];
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::PlayTrainer(perrin)).unwrap();
+        game.step(&Action::ChooseCard(froakie())).unwrap();
+        game
+    };
+    let (with, without) = (after_first(charmander()), after_first(water()));
+    assert_eq!(without.legal_actions(), vec![Action::Done]);
+    assert_eq!(with.observe(1), without.observe(1));
 }
 
 /// Bug Out reveals the bottom 7 cards of the attacker's deck to both players alike.

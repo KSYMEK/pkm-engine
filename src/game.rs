@@ -219,6 +219,8 @@ impl Game {
     /// keeps its size. Kept where they are: `player`'s hand, the top of their deck they know
     /// (`known_top`), and what their open decision shows (their deck in a search, the top cards
     /// they look at, the opponent's revealed hand), so that decision keeps its legal actions.
+    /// The opponent's face-down card (`rules::face_down`: the Pokémon Tyme names, known only by
+    /// its name) may change places with a card of that name among their hidden cards.
     /// The game's RNG is seeded again too: the coin flips and shuffles to come are not the real
     /// ones. Not in turn 0, whose setup is face down. On `Err` the state is unchanged.
     pub fn determinize(&mut self, player: usize, seed: u64) -> Result<(), String> {

@@ -103,6 +103,18 @@ pub(super) fn template(key: &str, p: &[u16]) -> Option<(&'static str, Vec<Op>)> 
                 Op::DiscardEnergyFrom(Target::OppActive, Filter::Energy),
             ],
         ),
+        // Klawf, Centiskorch (2 coins), Hydreigon (3): the damage is printed, the coins count.
+        (
+            "Flip # coins. For each heads, discard an Energy from your opponent's Active Pokémon.",
+            [n],
+        ) => (
+            "flip_coins_discards_their_energy_per_heads",
+            vec![
+                dmg,
+                Op::FlipAfter(small(n)?),
+                Op::DiscardEnergyFromTimes(Target::OppActive, Filter::Energy),
+            ],
+        ),
         ("Discard an Energy from your opponent's Active Pokémon.", []) => (
             "opponent_energy_discard_attacks",
             vec![
