@@ -515,7 +515,7 @@ pub enum Cond {
     /// A Pokémon of the owner other than the Ability's own has an attached Energy card passing
     /// the filter.
     OtherPokemonHasEnergy(Filter),
-    /// The Ability's Pokémon has at most this much HP left (max HP minus damage; Pidove).
+    /// The effect's Pokémon has at most this much HP left (max HP minus damage; Pidove, Weavile).
     ThisHpAtMost(u16),
     /// An earlier `DiscardAttached` of this frame discarded a Pokémon Tool (N's Joltik).
     DiscardedTool,

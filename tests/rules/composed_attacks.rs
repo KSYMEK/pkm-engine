@@ -1913,3 +1913,65 @@ fn discard_energy_then_paralyze_their_active() {
     assert_eq!(specials(&game, 1).2, None);
     assert_eq!(game.state.players[0].discard.len(), 3);
 }
+
+#[test]
+fn pull_switches_a_benched_pokemon_in_on_heads() {
+    // Drifloon MEP 5 Pull: heads, a chosen Benched Pokémon of theirs becomes Active.
+    let drifloon = print("MEP", "5");
+    let mut s = setup(
+        with_energy(drifloon, &[EnergyType::Psychic]),
+        InPlay::new(dragapult(), 0),
+    );
+    s.players[1].bench = vec![InPlay::new(froakie(), 0), InPlay::new(kangaskhan(), 0)];
+    let attack = Action::Attack(0);
+
+    let heads = coin_seed(&s, &attack, true);
+    let mut game = Game::from_state(s.clone(), heads);
+    game.step(&attack).unwrap();
+    assert_eq!(
+        game.legal_actions(),
+        vec![theirs(Slot::Bench(0)), theirs(Slot::Bench(1))]
+    );
+    game.step(&theirs(Slot::Bench(1))).unwrap();
+    let opp = &game.state.players[1];
+    assert_eq!(opp.active.as_ref().unwrap().top_card(), kangaskhan());
+    assert_eq!(opp.bench[1].top_card(), dragapult());
+    assert_eq!(game.state.turn, 4);
+
+    // Tails: nothing moves.
+    let tails = coin_seed(&s, &attack, false);
+    let mut game = Game::from_state(s.clone(), tails);
+    game.step(&attack).unwrap();
+    let opp = &game.state.players[1];
+    assert_eq!(opp.active.as_ref().unwrap().top_card(), dragapult());
+    assert_eq!(game.state.turn, 4);
+
+    // No Benched Pokémon: the attack just ends.
+    s.players[1].bench.clear();
+    let heads = coin_seed(&s, &attack, true);
+    let mut game = Game::from_state(s, heads);
+    game.step(&attack).unwrap();
+    assert_eq!(game.state.turn, 4);
+}
+
+#[test]
+fn healing_fluff_heals_all_damage_from_a_benched_pokemon() {
+    // Whimsicott MEP 19 (attack 0): ALL damage from 1 Benched Pokémon, not the Active.
+    let mut s = duel(print("MEP", "19"));
+    s.players[0].active.as_mut().unwrap().damage = 30;
+    bench_with_damage(&mut s, &[130, 0, 40]);
+    let mut game = go(s.clone(), 0);
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine(Slot::Bench(0)), mine(Slot::Bench(2))]
+    );
+    game.step(&mine(Slot::Bench(0))).unwrap();
+    assert_eq!(bench_damage(&game), vec![0, 0, 40]);
+    assert_eq!(game.state.players[0].active.as_ref().unwrap().damage, 30);
+    assert_eq!(game.state.turn, 4);
+
+    // No damaged Benched Pokémon: nothing is asked.
+    bench_with_damage(&mut s, &[0]);
+    let game = go(s, 0);
+    assert_eq!(game.state.turn, 4);
+}

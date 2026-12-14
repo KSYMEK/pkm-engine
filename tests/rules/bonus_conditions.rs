@@ -1116,3 +1116,17 @@ fn accelerator_flash_needs_a_move_to_active() {
     game.step(&Action::Retreat { to: 0 }).unwrap();
     assert_eq!(gale_thrust_after(&mut game), Some(140));
 }
+
+#[test]
+fn retaliatory_claw_needs_50_or_less_hp_left() {
+    // Weavile MEP 21 (90 HP): 20, +170 when its remaining HP is 50 or less.
+    let hit_with = |damage: u16| {
+        let mut s = duel(print("MEP", "21"), &[Darkness, Darkness]);
+        s.players[0].active.as_mut().unwrap().damage = damage;
+        hit(&s, 0)
+    };
+    assert_eq!(hit_with(0), Some(20));
+    assert_eq!(hit_with(30), Some(20)); // 60 left
+    assert_eq!(hit_with(40), Some(190)); // exactly 50 left
+    assert_eq!(hit_with(70), Some(190));
+}

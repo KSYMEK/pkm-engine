@@ -896,12 +896,15 @@ fn fossil_quarry_benches_up_to_two_antique_items() {
 fn dizzying_valley() -> CardId {
     print("PFL", "88")
 }
+
 fn ange_floette() -> CardId {
     print("CRI", "75")
 }
+
 fn prism_tower() -> CardId {
     print("CRI", "80")
 }
+
 fn mega_floette() -> CardId {
     print("CRI", "35")
 }
@@ -1104,4 +1107,46 @@ fn world_ender_discards_a_stadium_or_does_nothing() {
     game.step(&Action::Attack(1)).unwrap();
     assert!(hits(&game, 1).is_empty());
     assert_eq!(game.state.turn, 4);
+}
+
+fn celebratory_fanfare() -> CardId {
+    print("MEP", "28")
+}
+
+#[test]
+fn celebratory_fanfare_heals_the_user_and_ends_their_turn() {
+    let mut s = trainer_base(3);
+    s.stadium = Some((celebratory_fanfare(), 1));
+    s.players[0].active.as_mut().unwrap().damage = 20;
+    let mut hurt = InPlay::new(froakie(), 0);
+    hurt.damage = 10;
+    s.players[0].bench = vec![hurt, InPlay::new(froakie(), 0)];
+    s.players[1].active.as_mut().unwrap().damage = 40;
+    let use_stadium = |game: &Game| game.legal_actions().contains(&Action::UseStadium);
+
+    // My turn: 10 off each of my Pokémon, theirs stay, and my turn ends.
+    let mut game = Game::from_state(s.clone(), 1);
+    assert!(use_stadium(&game));
+    game.step(&Action::UseStadium).unwrap();
+    let me = &game.state.players[0];
+    assert_eq!(me.active.as_ref().unwrap().damage, 10);
+    assert_eq!((me.bench[0].damage, me.bench[1].damage), (0, 0));
+    assert_eq!(logged(&game, EventKind::Heal).len(), 2);
+    assert_eq!(game.state.players[1].active.as_ref().unwrap().damage, 40);
+    assert_eq!((game.state.turn, game.state.current), (4, 1));
+
+    // Their turn: it is theirs to use, healing only their Pokémon, and their turn ends too.
+    assert!(use_stadium(&game));
+    game.step(&Action::UseStadium).unwrap();
+    assert_eq!(game.state.players[1].active.as_ref().unwrap().damage, 30);
+    assert_eq!(game.state.players[0].active.as_ref().unwrap().damage, 10);
+    assert_eq!((game.state.turn, game.state.current), (5, 0));
+
+    // Nothing damaged on my side: not offered (theirs being damaged does not matter).
+    let mut healthy = s.clone();
+    healthy.players[0].active.as_mut().unwrap().damage = 0;
+    healthy.players[0].bench[0].damage = 0;
+    let game = Game::from_state(healthy, 1);
+    assert!(!use_stadium(&game));
+    assert!(in_main(&game));
 }

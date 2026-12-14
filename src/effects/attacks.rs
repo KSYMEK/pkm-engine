@@ -1152,6 +1152,38 @@ pub(super) fn add_all(m: &mut Table) {
             },
         ]),
     );
+    // Whimsicott: Healing Fluff
+    add(
+        m,
+        "healing_fluff_heals_all_damage_from_a_benched_pokemon",
+        "Heal all damage from 1 of your Benched Pokémon.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::HealChosen {
+                amount: u16::MAX,
+                target: Target::MyBench,
+                recover: false,
+                energy_to_hand: false,
+            },
+        ]),
+    );
+    // Drifloon: Pull
+    add(
+        m,
+        "pull_switches_a_benched_pokemon_in_on_heads",
+        "Flip a coin. If heads, switch 1 of your opponent's Benched Pokémon with their Active Pokémon.",
+        attack(vec![Op::AttackDamage, Op::FlipOrStop, Op::Gust]),
+    );
+    // Weavile: Retaliatory Claw
+    add(
+        m,
+        "retaliatory_claw_needs_50_or_less_hp_left",
+        "If this Pokémon's remaining HP is 50 or less, this attack does 170 more damage.",
+        attack(vec![
+            Op::BonusDamage(170, Cond::ThisHpAtMost(50)),
+            Op::AttackDamage,
+        ]),
+    );
     // Leafeon ex: Moss Agate
     add(
         m,

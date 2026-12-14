@@ -945,6 +945,23 @@ pub(super) fn add_all(m: &mut Table) {
         "Pokémon in play (both yours and your opponent's) lose any Ability that requires the Pokémon using it to Knock Out itself.",
         ability(Trigger::Passive(Passive::NoSelfKoAbilities), vec![]),
     );
+    // Psyduck MEP: Damp (newer wording of the same Ability)
+    add(
+        m,
+        "mep_psyduck_damp_blocks_self_ko_abilities_on_both_sides",
+        "Pokémon in play (both yours and your opponent's) lose all Abilities that require those Pokémon to be Knocked Out.",
+        ability(Trigger::Passive(Passive::NoSelfKoAbilities), vec![]),
+    );
+    // Slowpoke: Dopey Face
+    add(
+        m,
+        "dopey_face_keeps_slowpoke_from_being_confused",
+        "This Pokémon can't be Confused.",
+        ability(
+            Trigger::Passive(Passive::ImmuneTo(Special::Confused)),
+            vec![],
+        ),
+    );
     // Patrat: Watchful Eye
     add(
         m,

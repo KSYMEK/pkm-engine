@@ -1704,6 +1704,7 @@ mod tests {
                 m.energy.push(energy(EnergyType::Darkness));
                 s.players[0].bench.push(m);
             }),
+            (Cond::ThisHpAtMost(50), attack, |s| active(s, 0).damage = 30), // 80 HP Charmander
             (tera_damaged, trainer, |s| {
                 let mut m = mon("TWM", "130"); // Dragapult ex, a Tera Pokémon
                 m.damage = 10;

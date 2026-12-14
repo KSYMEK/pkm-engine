@@ -3423,3 +3423,17 @@ fn linoone_switches_in_while_a_mega_evolution_ex_is_in_play() {
     let game = board(linoone, vec![mon(kangaskhan())]);
     assert!(!can_use(&game, Slot::Active));
 }
+
+#[test]
+fn mep_psyduck_damp_blocks_self_ko_abilities_on_both_sides() {
+    // Psyduck MEP 7 words Damp differently from ASC 39; it works the same way.
+    let mep_psyduck = print("MEP", "7");
+    assert!(can_use(&blast_base(dusknoir()), Slot::Active));
+    for player in [0, 1] {
+        let mut game = blast_base(dusknoir());
+        game.state.players[player]
+            .bench
+            .push(InPlay::new(mep_psyduck, 0));
+        assert!(!can_use(&game, Slot::Active));
+    }
+}

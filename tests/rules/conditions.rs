@@ -537,3 +537,24 @@ fn ice_age_paralyzes_a_dragon_pokemon() {
     assert!(!paralyzed);
     assert!(logged(&game, EventKind::Condition).is_empty());
 }
+
+#[test]
+fn dopey_face_keeps_slowpoke_from_being_confused() {
+    // Cradily's Ability (choice 1) Confuses; Slowpoke MEP 86 can't be, a Charmander can.
+    let slowpoke = print("MEP", "86");
+    let confuse = |defender: CardId| {
+        let s = setup(in_play(cradily(), &[]), InPlay::new(defender, 0));
+        let seed = coin_seed(&s, &use_ability(Slot::Active), true);
+        let mut game = Game::from_state(s, seed);
+        game.step(&use_ability(Slot::Active)).unwrap();
+        game.step(&Action::ChooseNumber(1)).unwrap();
+        game
+    };
+    assert_eq!(
+        their(&confuse(charmander())).rotation,
+        Some(Rotation::Confused)
+    );
+    let game = confuse(slowpoke);
+    assert_eq!(their(&game).rotation, None);
+    assert!(conditions(&game).is_empty());
+}
