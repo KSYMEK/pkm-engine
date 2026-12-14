@@ -255,12 +255,11 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   Flygon's `Trigger::OnEvolveOrKnockedOut` is offered like `OnEvolveFromHand` and runs there like
   `OnKnockedOut { active_only: true }`; its program's leading `MayFor` asks the owner then (an offer's
   `Yes` skips it, and the gone Pokémon is never marked used).
-- **The Knock Out process.** `resolve_knockouts` counts the Prize values (owed in `State::ko_prizes`), removes the
-  Knocked Out Pokémon and pushes the reaction frames; with several, a `Source::Rule` frame above them lets the
-  current player order them (`knockout::next_reactions`). Once no frame is open, `knockout::settle` (top of
-  `advance_steps`) takes the owed Prize cards (the current player first), flips the Wonder Kiss coins (Togekiss)
-  and runs the win check (`check_prize_win`, the only one). Then `advance_steps` applies the Bench and Tool
-  limits and last asks for the promotions (`knockout::promote`; both at once: the player whose turn is next first).
+- **The Knock Out process.** Its order is stated once, in section 13. One function per step: `resolve_knockouts`
+  counts the Prize values (owed in `State::ko_prizes`), removes the Knocked Out Pokémon and pushes the reaction
+  frames (`knockout::next_reactions` orders several, in a `Source::Rule` frame); `knockout::settle` (top of
+  `advance_steps`, once no frame is open) takes the Prize cards, flips the Wonder Kiss coins (Togekiss) and runs
+  the win check (`check_prize_win`, the only one); `knockout::promote` asks for the promotions.
 - **A Knocked Out Pokémon's cards.** A reaction that takes from them is `Trigger::OnKnockedOutCards` (Heavy Baton,
   Photon Cord, Diver's Catch). `resolve_knockouts` keeps that Pokémon's cards out of the discard pile in the `held`
   of the first of its card reactions to resolve (a reaction the current player picks first takes them along,
@@ -674,16 +673,14 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   Trainer's shielded choice.
 - Psyduck's Damp switches off every Ability whose program Knocks Out its own Pokémon, for both players, as long as
   a Psyduck with a working Damp is in play.
-- Heavy Baton and Photon Cord move Energy before the Prize cards are taken and before their owner promotes, so it
-  can reach the next Active. "Retreat Cost of exactly 4" is the current one (`passive::retreat_cost`); "in the
-  Active Spot" is where the Pokémon was when the attack damaged it (`InPlay::hit_in_active`; also Sandy Flapping,
-  Maractus, Briar), even when an effect then moved it to the Bench (https://compendium.pokegym.net/ruling/1992/).
-  "Switch out your opponent's Active Pokémon" (Push Down) moves an Active already at 0 HP too: its owner picks the
-  new Active during the attack, and Photon Cord can't move Energy onto the Knocked Out Pokémon itself
-  (https://compendium.pokegym.net/ruling/2400/). When several Knock Out reactions wait at once (of any Pokémon,
-  of both players), the current player picks the next one (`PromptKind::ChooseNextEffect`); not when they all
-  come from cards of one name. A reaction to the Knocked Out Pokémon's cards gets what the ones before it left.
-  Diver's Catch asks once per Knocked Out Water Pokémon, however many Huntail are in play.
+- Heavy Baton and Photon Cord are Knock Out reactions (their place: "A Knock Out goes in this order" below), so
+  their Energy can reach the next Active. "Retreat Cost of exactly 4" is the current one (`passive::retreat_cost`);
+  "in the Active Spot" is where the Pokémon was when the attack damaged it (`InPlay::hit_in_active`; also Sandy
+  Flapping, Maractus, Briar), even when an effect then moved it to the Bench
+  (https://compendium.pokegym.net/ruling/1992/). "Switch out your opponent's Active Pokémon" (Push Down) moves an
+  Active already at 0 HP too: its owner picks the new Active during the attack, and Photon Cord can't move Energy
+  onto the Knocked Out Pokémon itself (https://compendium.pokegym.net/ruling/2400/). Diver's Catch asks once per
+  Knocked Out Water Pokémon, however many Huntail are in play.
 - Cursed Blast is a Knock Out by an effect, not by attack damage: normal Prize cards (Plentiful Pollen's 2 more
   still count), no Briar, Unown or "was hit by an attack" effects. The Pokémon is Knocked Out even when the
   counters can't be placed, and a Pokémon they can't reach (Battle Cage on the Bench, Hide 'n' Sneak) may be
@@ -763,10 +760,13 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   the Ability goes away, the owner chooses the Tool to discard; a lower HP (Hero's Cape) then Knocks Out at once.
   When Rotom ex itself is Knocked Out, that discard comes after the Prize cards and before the promotion.
 - A Knock Out goes in this order: its reactions (Heavy Baton, Photon Cord, `OnKnockedOut` Abilities and Tools,
-  Diver's Catch, in the current player's order), the Prize cards (and the Wonder Kiss coin), the Bench and Tool
+  Diver's Catch), the Prize cards (the current player first, then the Wonder Kiss coin), the Bench and Tool
   limits, the promotions (both Actives Knocked Out at once: the player whose turn is next promotes first, also at
-  the Pokémon Checkup). A win is checked once all of it and every running effect are over: each player counts
-  their win conditions (took their last Prize card, the opponent has no Pokémon in play); more conditions wins,
-  the same number is a tie (https://compendium.pokegym.net/ruling/1832/). A printed "you win the game" wins at once.
+  the Pokémon Checkup). When several reactions wait at once (of any Pokémon, of both players), the current player
+  picks the next one (`PromptKind::ChooseNextEffect`); not when they all come from cards of one name. A reaction
+  to the Knocked Out Pokémon's cards gets what the ones before it left. A win is checked once all of it and every
+  running effect are over: each player counts their win conditions (took their last Prize card, the opponent has
+  no Pokémon in play); more conditions wins, the same number is a tie
+  (https://compendium.pokegym.net/ruling/1832/). A printed "you win the game" wins at once.
 - For a rules doubt, check the rules compendium at https://compendium.pokegym.net/ first, then ask the
   maintainers; never guess.
