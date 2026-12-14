@@ -411,9 +411,9 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   `effect::use_effect`: the attack's frame moves past the op and the other program runs in a frame of the attacker
   above it; when that frame ends, the attack goes on where it left off, and only the outermost attack ends the attack
   (`effect::finish`; Knock Outs wait for it). An attack that copies an attack may be copied too and copies by its
-  own text; a copying op nested `attack_damage::MAX_COPIES` (3) deep does nothing, so a chain always ends. A copy
-  is refused only by the copied attack's own text (`attack_damage::locked_attack`); a lock on the copier
-  (`CantUseAttack`) does not count. Whether a Supporter's effect can be used is
+  own text. Engine guard, not a rule: a copying op nested `attack_damage::MAX_COPIES` (3) deep does nothing, so a
+  chain always ends. A copy is refused only by the copied attack's own text or a missing program
+  (`attack_damage::locked_attack`); a lock on the copier (`CantUseAttack`) does not count. Whether a Supporter's effect can be used is
   `effect::can_use_trainer` (its `Require`s as when played from the hand); the card stays where it is and is not the
   turn's Supporter. Such a frame has `EffectFrame::by_attack` (not observed), which the shields read (section 8).
   An effect that ends the game closes every frame with `effect::close_frames` (held cards go to their owners'

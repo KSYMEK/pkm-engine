@@ -24,7 +24,7 @@ fn bench_attacks(state: &State, owner: usize, prefix: &str) -> Vec<Action> {
             continue;
         }
         for i in 0..mon.top().attacks.len() {
-            if !locked_attack(state, owner, mon.top_card(), i as u8) {
+            if !locked_attack(state, owner, mon.top_card(), i as u8, program) {
                 out.push(Action::AttackWith {
                     bench: b as u8,
                     index: i as u8,
@@ -46,9 +46,9 @@ fn opp_attacks(state: &State, owner: usize, filter: Filter) -> Vec<Action> {
     }
 }
 
-/// `Attack(i)` for each attack of card `c` the owner may use as their attack: implemented and not
-/// locked (`locked_attack`). An attack that copies an attack may be copied too; it copies by its
-/// own text (`MAX_COPIES` ends the chain).
+/// `Attack(i)` for each attack of card `c` the owner may use as their attack (`locked_attack`).
+/// An attack that copies an attack may be copied too; it copies by its own text (`MAX_COPIES`
+/// ends the chain).
 fn copyable_attacks(state: &State, owner: usize, c: CardId) -> Vec<Action> {
     copyable_with(state, owner, c, program)
 }
@@ -61,27 +61,32 @@ fn copyable_with(
     program: impl Fn(&Source) -> Option<&'static [Op]>,
 ) -> Vec<Action> {
     (0..card(c).attacks.len() as u8)
-        .filter(|&i| {
-            let source = Source::Attack { card: c, index: i };
-            program(&source).is_some() && !locked_attack(state, owner, c, i)
-        })
+        .filter(|&i| !locked_attack(state, owner, c, i, &program))
         .map(Action::Attack)
         .collect()
 }
 
-/// Does the text of attack `i` of `text_card` forbid using it now (`Op::CantUseIf`, as in
-/// `attack::blocker`)? A lock on the copier (a `CantUseAttack` marker) doesn't count: the
+/// May attack `i` of `text_card` not be copied now? It has no program (`program` finds it; rule
+/// 6: never played as vanilla), or its text forbids using it now (`Op::CantUseIf`, as in
+/// `attack::blocker`). A lock on the copier (a `CantUseAttack` marker) doesn't count: the
 /// copier's attack is the copying one (https://compendium.pokegym.net/ruling/545/).
-fn locked_attack(state: &State, owner: usize, text_card: CardId, i: u8) -> bool {
+fn locked_attack(
+    state: &State,
+    owner: usize,
+    text_card: CardId,
+    i: u8,
+    program: impl Fn(&Source) -> Option<&'static [Op]>,
+) -> bool {
     let source = Source::Attack {
         card: text_card,
         index: i,
     };
-    program(&source).is_some_and(|ops| cant_use(state, owner, &source, ops))
+    program(&source).is_none_or(|ops| cant_use(state, owner, &source, ops))
 }
 
-/// Most copies one attack may nest (a copy of an attack that copies, and so on): a copying op
-/// that many deep does nothing, so a chain of copies always ends.
+/// Engine guard, not a rule: the most copies one attack may nest (a copy of an attack that
+/// copies, and so on). A copying op that many deep does nothing, so a chain of copies always
+/// ends.
 const MAX_COPIES: usize = 3;
 
 /// How many copies the running attack is nested in (`use_effect`'s attack frames).
@@ -157,7 +162,7 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         // Even a single attack is a question (the card is public, so is the choice).
         Op::CopyAttack => match f.discarded {
             Some(c) if fits(Filter::PokemonNoRuleBox, c) => (0..card(c).attacks.len() as u8)
-                .filter(|&i| !locked_attack(state, f.owner, c, i))
+                .filter(|&i| !locked_attack(state, f.owner, c, i, program))
                 .map(Action::Attack)
                 .collect(),
             _ => Vec::new(),
