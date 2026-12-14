@@ -628,3 +628,41 @@ fn arvens_sandwich_heals_100_from_an_arvens_pokemon() {
     s.players[0].active = Some(InPlay::new(toedscool, 0));
     assert!(!can_play(&Game::from_state(s, 1), sandwich));
 }
+
+fn clemonts_quick_wit() -> CardId {
+    print("SSP", "167")
+}
+
+#[test]
+fn clemonts_quick_wit_heals_60_from_each_lightning_pokemon() {
+    let (hands, thorns) = (print("TEF", "61"), print("TEF", "62"));
+    let mut s = trainer_base(3);
+    let mut active = InPlay::new(hands, 0);
+    active.damage = 70;
+    let mut bench = InPlay::new(thorns, 0);
+    bench.damage = 40;
+    let mut fire = InPlay::new(charmander(), 0);
+    fire.damage = 30;
+    s.players[0].active = Some(active);
+    s.players[0].bench = vec![bench, fire];
+    // The opponent's Lightning Pokémon are not healed.
+    let mut theirs = InPlay::new(hands, 0);
+    theirs.damage = 50;
+    s.players[1].active = Some(theirs);
+    s.players[0].hand = vec![clemonts_quick_wit()];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::PlayTrainer(clemonts_quick_wit()))
+        .unwrap();
+    assert_eq!(damage_of(&game, 0, Slot::Active), 10);
+    assert_eq!(damage_of(&game, 0, Slot::Bench(0)), 0);
+    assert_eq!(damage_of(&game, 0, Slot::Bench(1)), 30);
+    assert_eq!(damage_of(&game, 1, Slot::Active), 50);
+    let values: Vec<i16> = heals(&game).iter().map(|h| h.2).collect();
+    assert_eq!(values, vec![60, 40]);
+
+    // No damaged Lightning Pokémon: it can't be played.
+    s.players[0].active = Some(InPlay::new(hands, 0));
+    s.players[0].bench[0].damage = 0;
+    let game = Game::from_state(s, 1);
+    assert!(!can_play(&game, clemonts_quick_wit()));
+}

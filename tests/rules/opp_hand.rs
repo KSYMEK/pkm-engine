@@ -365,3 +365,34 @@ fn their_hand_size_condition() {
         assert_eq!(hits(&game, 1), vec![(Some(kangaskhan()), damage)], "{n}");
     }
 }
+
+fn meddling_memo() -> CardId {
+    print("SSP", "181")
+}
+
+#[test]
+fn meddling_memo_sends_their_hand_under_their_deck_and_they_draw_as_many() {
+    let old = vec![fire(), ultra_ball(), mienfoo()];
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![meddling_memo()];
+    s.players[1].hand = old.clone();
+    s.players[1].deck = vec![metal(); 10];
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::PlayTrainer(meddling_memo())).unwrap();
+    let opp = &game.state.players[1];
+    // They drew 3 cards from the top; the old hand is the bottom of the deck, shuffled.
+    assert_eq!(opp.hand, vec![metal(); 3]);
+    assert_eq!(opp.deck.len(), 10);
+    assert_eq!(sorted(opp.deck[0..3].to_vec()), sorted(old));
+    assert_eq!(logged(&game, EventKind::Draw), vec![(1, None, 3)]);
+    assert_eq!(logged(&game, EventKind::Shuffle), vec![(1, None, 0)]);
+    assert!(game.state.players[0].discard.contains(&meddling_memo()));
+
+    // An empty hand: nothing is shuffled, so nothing is drawn.
+    s.players[1].hand.clear();
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(meddling_memo())).unwrap();
+    assert!(logged(&game, EventKind::Draw).is_empty());
+    assert!(logged(&game, EventKind::Shuffle).is_empty());
+    assert_eq!(game.state.players[1].deck.len(), 10);
+}

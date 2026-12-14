@@ -529,7 +529,7 @@ mod tests {
         assert!(is_implemented(find_basic_energy(EnergyType::Water)));
         assert!(is_implemented(find_print("MEG", "131").unwrap())); // Ultra Ball has a program
         assert!(is_implemented(find_print("JTG", "98").unwrap())); // N's Zoroark ex: Night Joker
-        assert!(!is_implemented(find_print("CRI", "75").unwrap())); // Ange Floette has none
+        assert!(!is_implemented(find_print("TEF", "151").unwrap())); // Heavy Baton has none
         assert!(is_implemented(find_print("TWM", "163").unwrap())); // Secret Box has one
         // Cinderace ex: the Tera and prize rules need no program; both attacks have one (Flare
         // Strike's attack lock since the turn markers).
@@ -661,10 +661,13 @@ mod tests {
 
     #[test]
     fn tool_attacks_need_programs() {
-        // Technical Machine: Fluorite prints an attack that has no program.
+        // Technical Machine: Fluorite prints an attack: a program for its rule is not enough.
         let fluorite = card(find_print("SSP", "188").unwrap());
-        let text = fluorite.attacks[0].text.as_str();
-        assert!(missing_texts(fluorite.id).contains(&("attack", text)));
+        let rule_only = |_: &str, attack: bool| {
+            (!attack).then_some(Trigger::Passive(Passive::ToolAttackUntilEndOfTurn))
+        };
+        assert!(!implemented_with(fluorite, rule_only));
+        assert!(is_implemented(fluorite.id));
         // Mega Rayquaza Cap: programs for its rules are not enough without one for Delta Gift.
         let cap = card(find_print("DLR", "100").unwrap());
         let rules_only =

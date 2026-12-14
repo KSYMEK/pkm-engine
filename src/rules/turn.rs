@@ -23,6 +23,7 @@ use crate::state::{
 /// The turn ends (before the Pokémon Checkup, a phase of its own): its Knock Outs are what "during
 /// your opponent's last turn" means for the next player.
 pub(crate) fn close_turn(state: &mut State) {
+    end_of_turn_discards(state);
     // Ruling: Prizes taken at the Pokémon Checkup (after this) are not "during the turn": they
     // count for neither `prizes_taken_last` (Okidogi's Settle the Score) nor `ko_last_turn`.
     state.ko_last_turn = state.ko_this_turn;
@@ -35,6 +36,30 @@ pub(crate) fn close_turn(state: &mut State) {
     let turn = state.turn;
     for list in &mut state.team_takes_less {
         list.retain(|&(t, ..)| t > turn);
+    }
+}
+
+/// "At the end of your turn" discards of the current player: a Technical Machine on their Pokémon
+/// (its Tool effect works), and the hand when Amarys asked for it and it holds enough cards.
+fn end_of_turn_discards(state: &mut State) {
+    let cur = state.current;
+    let bench = state.players[cur].bench.len();
+    let slots = iter::once(Slot::Active).chain((0..bench).map(|i| Slot::Bench(i as u8)));
+    for slot in slots.collect::<Vec<Slot>>() {
+        let Some(mon) = state.players[cur].slot(slot) else {
+            continue;
+        };
+        if passive::tool_passive(state, mon) == Some(Passive::ToolAttackUntilEndOfTurn) {
+            discard_tool(state, cur, slot);
+        }
+    }
+    if let Some(n) = state.flags.discard_hand_at_end
+        && state.players[cur].hand.len() >= n as usize
+    {
+        for c in take(&mut state.players[cur].hand) {
+            state.players[cur].discard.push(c);
+            push_event(state, public_event(EventKind::Discard, cur, Some(c), 0));
+        }
     }
 }
 
@@ -133,14 +158,20 @@ pub(crate) fn evolves_onto(c: CardId, mon: &InPlay) -> bool {
 /// once, an effect at the end of its frame.
 pub(crate) fn evolve(state: &mut State, player: usize, slot: Slot, c: CardId, from_hand: bool) {
     let turn = state.turn;
+    // Dizzying Valley: a Confused Pokémon stays Confused.
+    let keeps = passive::keeps_confusion(state);
     let mon = state.players[player]
         .slot_mut(slot)
         .expect("evolves a Pokémon in play");
+    let confused = keeps && mon.rotation == Some(Rotation::Confused);
     mon.cards.push(c);
     mon.turn_played = turn;
     // A new card: its Abilities have not been used yet this turn.
     mon.ability_used_turn = [0; 2];
     mon.end_attack_effects();
+    if confused {
+        mon.rotation = Some(Rotation::Confused);
+    }
     push_event(state, public_event(EventKind::Evolve, player, Some(c), 0));
     let mon = state.players[player].slot(slot).expect("just evolved");
     if from_hand && !passive::knocked_out(state, mon) {
@@ -201,10 +232,19 @@ fn can_play_trainer(state: &State, c: CardId) -> bool {
             Some(Half::Left) => other_half(c).is_some_and(|r| state.players[me].hand.contains(&r)),
             Some(Half::Right) => false,
         };
-        halves
-            && state.stadium_lock_turn[me] != state.turn
-            && !state.flags.stadium_played
-            && state.stadium.is_none_or(|(s, _)| card(s).name != d.name)
+        // Ange Floette goes over a Prism Tower, also right after another Stadium was played.
+        let replaced = match e.trigger {
+            Trigger::Passive(Passive::StadiumReplaces { replaces, .. }) => Some(replaces),
+            _ => None,
+        };
+        let room = match replaced {
+            Some(name) => state.stadium.is_some_and(|(s, _)| card(s).name == name),
+            None => {
+                !state.flags.stadium_played
+                    && state.stadium.is_none_or(|(s, _)| card(s).name != d.name)
+            }
+        };
+        halves && state.stadium_lock_turn[me] != state.turn && room
     } else {
         false
     };
@@ -348,6 +388,7 @@ pub(super) fn legal_actions(state: &State) -> Vec<Action> {
         && active.rotation != Some(Rotation::Asleep)
         && !matches!(active.rotation, Some(Rotation::Paralyzed { .. }))
         && !marker::has(active, state.turn, MarkerKind::CantRetreat)
+        && !(active.poisoned && state.poison_retreat_lock_turn[state.current] == state.turn)
         && !passive::is_fossil(state, active.top_card())
         && energy::count(state, state.current, active, Filter::Energy)
             >= passive::retreat_cost(state, state.current, Slot::Active) as u16

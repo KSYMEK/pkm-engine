@@ -268,6 +268,13 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
 - **A coin on every Trainer.** `Op::TrainerCoinNextTurn` (Seismitoad) sets `State::trainer_coin_turn`; `turn::apply` asks
   `trainer_coin_stops` before a `PlayTrainer`, `AttachTool` or fossil `PlayBasic`: tails discards the card (both halves of a
   Legendary Stadium), still uses the turn's Supporter / Stadium, and nothing else happens. Not observed.
+- **End-of-turn discards and next-turn locks.** `turn::end_of_turn_discards` (from `close_turn`) discards a
+  Technical Machine (`Passive::ToolAttackUntilEndOfTurn`) and the hand `Op::DiscardHandAtEnd` asked for
+  (`TurnFlags::discard_hand_at_end`). `Op::LockPoisonedRetreatNextTurn` sets `State::poison_retreat_lock_turn`
+  (checked where `Retreat` is listed; not observed). `Op::NamedExtraPrize` sets `TurnFlags::named_extra_prize`
+  (read by `knockout::prizes_for` beside `tera_extra_prize`). `Passive::StadiumReplaces` (Ange Floette) changes
+  the Stadium play rule in `turn::can_play_trainer` and adds HP in `passive::max_hp`; `Passive::ConfusionStaysOnEvolve`
+  (Dizzying Valley) is read by `passive::keeps_confusion` where evolving and devolving end the conditions.
 - **Torment.** `Op::LockOppAttack` asks the attacker (kind 25, answered with `Attack(i)`, public); the marker
   `CantUseAttack` ends when that Pokémon leaves the Active Spot or evolves. A shield (Mist Energy) skips the question.
 - **An attack's own "can't be used".** `Op::CantUseIf(conds)` runs as nothing; `attack::blocker` (and a copy's

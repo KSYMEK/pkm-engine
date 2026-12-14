@@ -87,13 +87,15 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
                 Vec::new()
             }
         }
-        // The Basic Pokémon in the discard pile first, then the Pokémon it replaces.
-        Op::SwapWithDiscard => match f.discarded {
-            None => choose(
-                distinct(&me.discard, |c| fits(Filter::BasicPokemon, c)),
-                false,
-            ),
-            Some(_) => slot_actions(target_slots(state, f.owner, Target::MyBasic, |_| true)),
+        // The Pokémon in the discard pile first, then the Pokémon it replaces (of the same kind).
+        Op::SwapWithDiscard(filter) => match f.discarded {
+            None => choose(distinct(&me.discard, |c| fits(filter, c)), false),
+            Some(_) if filter == Filter::BasicPokemon => {
+                slot_actions(target_slots(state, f.owner, Target::MyBasic, |_| true))
+            }
+            Some(_) => slot_actions(target_slots(state, f.owner, Target::MyAny, |m| {
+                fits(filter, m.top_card())
+            })),
         },
         // A Pokémon with a Tool or Special Energy, then one of those cards; or the Stadium.
         Op::DiscardToolSpecialOrStadium => match f.target {
@@ -218,12 +220,18 @@ fn devolve_opp(state: &mut State, rng: &mut ChaCha8Rng, owner: usize) {
             evolved && !blocked(state, f, opp, slot)
         })
         .collect();
+    let keeps = passive::keeps_confusion(state);
     for &slot in &slots {
         let mon = state.players[opp].slot_mut(slot).expect("in play");
         let top = mon.cards.pop().expect("an evolved Pokémon");
         // A different top card: its Abilities have not been used yet this turn.
         mon.ability_used_turn = [0; 2];
+        // Dizzying Valley: Confusion stays.
+        let confused = keeps && mon.rotation == Some(Rotation::Confused);
         mon.clear_conditions();
+        if confused {
+            mon.rotation = Some(Rotation::Confused);
+        }
         state.players[opp].deck.push(top);
     }
     if !slots.is_empty() {
@@ -342,6 +350,9 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
         // ponytail: no event, so the observation does not show these two locks (contract v6).
         Op::LockStadiumsNextTurn => state.stadium_lock_turn[1 - owner] = state.turn + 1,
         Op::LockEvolveNextTurn => state.evolve_lock_turn[1 - owner] = state.turn + 1,
+        Op::LockPoisonedRetreatNextTurn => {
+            state.poison_retreat_lock_turn[1 - owner] = state.turn + 1;
+        }
         // ponytail: no event, so the observation does not show it (contract v6).
         Op::TrainerCoinNextTurn => state.trainer_coin_turn[1 - owner] = state.turn + 1,
         // ponytail: no event, so the observation does not show it (contract v6).
@@ -525,8 +536,8 @@ pub(super) fn apply(
             );
             next_op(state);
         }
-        (Op::SwapWithDiscard, Action::ChooseCard(c)) => frame(state).discarded = Some(*c),
-        (Op::SwapWithDiscard, Action::ChooseSlot { slot, .. }) => {
+        (Op::SwapWithDiscard(_), Action::ChooseCard(c)) => frame(state).discarded = Some(*c),
+        (Op::SwapWithDiscard(_), Action::ChooseSlot { slot, .. }) => {
             // The card leaves the discard pile first; everything else on the Pokémon stays.
             let new = frame(state).discarded.expect("a Pokémon was chosen");
             take(state, owner, Zone::Discard, new);
@@ -680,7 +691,7 @@ pub(super) fn prompt(state: &State, f: &EffectFrame, op: Op) -> (u8, u8) {
     match op {
         Op::DiscardTools { max, .. } => (f.count, max),
         Op::DiscardToolSpecialOrStadium => (chosen(f.target), 2),
-        Op::SwapWithDiscard => (f.discarded.is_some() as u8, 2),
+        Op::SwapWithDiscard(_) => (f.discarded.is_some() as u8, 2),
         // Pokémon discarded so far; the Bench still above the limit follows.
         Op::DiscardBenchToLimit => {
             let over = state.players[f.owner]

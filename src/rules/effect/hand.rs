@@ -99,6 +99,49 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
                 draw_cards(state, p, n);
             }
         }
+        Op::DrawKeepTrainer {
+            n,
+            stadium,
+            to_deck,
+        } => {
+            let drew = n > 0 && !state.players[owner].deck.is_empty();
+            draw_cards(state, owner, n);
+            let Source::Trainer(played) = frame(state).source else {
+                panic!("only a Trainer keeps itself");
+            };
+            let named = state
+                .stadium
+                .is_some_and(|(s, _)| card(s).name.contains(stadium));
+            let pos = state.players[owner]
+                .discard
+                .iter()
+                .rposition(|&c| c == played);
+            if let (true, true, Some(pos)) = (drew, named, pos) {
+                state.players[owner].discard.remove(pos);
+                if to_deck {
+                    state.players[owner].deck.push(played);
+                    shuffle_deck(state, rng, owner);
+                } else {
+                    state.players[owner].hand.push(played);
+                    let event = public_event(EventKind::ToHand, owner, Some(played), 0);
+                    push_event(state, event);
+                }
+            }
+        }
+        Op::HandToDeckBottomRedraw => {
+            let opp = 1 - owner;
+            let mut hand = mem::take(&mut state.players[opp].hand);
+            let n = hand.len().min(u8::MAX as usize) as u8;
+            if hand.is_empty() {
+                frame(state).stopped = true;
+            } else {
+                shuffle(rng, &mut hand);
+                state.players[opp].deck.splice(0..0, hand);
+                push_event(state, public_event(EventKind::Shuffle, opp, None, 0));
+                draw_cards(state, opp, n);
+            }
+        }
+        Op::DiscardHandAtEnd(n) => state.flags.discard_hand_at_end = Some(n),
         Op::DrawEach { me, opp } => {
             draw_cards(state, owner, me);
             draw_cards(state, 1 - owner, opp);

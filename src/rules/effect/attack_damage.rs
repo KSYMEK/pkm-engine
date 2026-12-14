@@ -210,6 +210,7 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
         Op::ExAttackBonus(n) => state.flags.ex_attack_bonus += n,
         Op::TurnAttackBonus(filter, n) => state.flags.attack_bonuses.push((filter, n)),
         Op::TeraExtraPrize => state.flags.tera_extra_prize = true,
+        Op::NamedExtraPrize(prefix, n) => state.flags.named_extra_prize = Some((prefix, n)),
         Op::ExtraPrizeThisAttack => state.flags.attack_extra_prize = true,
         Op::BonusDamage(n, cond) => {
             let source = frame(state).source;

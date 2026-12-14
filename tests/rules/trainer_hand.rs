@@ -816,3 +816,124 @@ fn jett_draws_per_opponents_mega_pokemon() {
     play_trainer(&mut game, jett());
     assert!(game.state.players[0].hand.is_empty());
 }
+
+fn caretaker() -> CardId {
+    print("TWM", "144")
+}
+fn community_center() -> CardId {
+    print("TWM", "146")
+}
+fn tate_and_liza() -> CardId {
+    print("DLR", "102")
+}
+fn legendary_pyroduct() -> CardId {
+    print("DLR", "94")
+}
+fn amarys() -> CardId {
+    print("PRE", "93")
+}
+
+#[test]
+fn caretaker_shuffles_into_the_deck_under_community_center() {
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![caretaker()];
+    s.stadium = Some((community_center(), 1));
+    let mut game = Game::from_state(s.clone(), 1);
+    play_trainer(&mut game, caretaker());
+    let me = &game.state.players[0];
+    assert_eq!(me.hand.len(), 2);
+    assert!(me.deck.contains(&caretaker()));
+    assert!(!me.discard.contains(&caretaker()));
+    assert_eq!(me.deck.len(), 9);
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+
+    // No Community Center: it is discarded as usual.
+    s.stadium = None;
+    let mut game = Game::from_state(s.clone(), 1);
+    play_trainer(&mut game, caretaker());
+    let me = &game.state.players[0];
+    assert_eq!((me.hand.len(), me.deck.len()), (2, 8));
+    assert!(me.discard.contains(&caretaker()));
+
+    // Another Stadium does not count.
+    s.stadium = Some((legendary_pyroduct(), 1));
+    let mut game = Game::from_state(s.clone(), 1);
+    play_trainer(&mut game, caretaker());
+    assert!(game.state.players[0].discard.contains(&caretaker()));
+
+    // Nothing drawn (empty deck): the card is discarded even under Community Center.
+    s.stadium = Some((community_center(), 1));
+    s.players[0].deck.clear();
+    let mut game = Game::from_state(s, 1);
+    play_trainer(&mut game, caretaker());
+    let me = &game.state.players[0];
+    assert!(me.hand.is_empty() && me.deck.is_empty());
+    assert!(me.discard.contains(&caretaker()));
+}
+
+#[test]
+fn tate_and_lizas_training_returns_to_the_hand_under_a_legendary_stadium() {
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![tate_and_liza()];
+    s.stadium = Some((legendary_pyroduct(), 1));
+    let mut game = Game::from_state(s.clone(), 1);
+    play_trainer(&mut game, tate_and_liza());
+    let me = &game.state.players[0];
+    assert_eq!(me.hand.len(), 3);
+    assert!(me.hand.contains(&tate_and_liza()));
+    assert!(!me.discard.contains(&tate_and_liza()));
+    // It is a Supporter: the hand copy can't be played again this turn.
+    assert!(!can_play(&game, tate_and_liza()));
+
+    // A Stadium without "Legendary" in its name, or none: discarded.
+    for stadium in [Some((community_center(), 1)), None] {
+        s.stadium = stadium;
+        let mut game = Game::from_state(s.clone(), 1);
+        play_trainer(&mut game, tate_and_liza());
+        let me = &game.state.players[0];
+        assert_eq!(me.hand.len(), 2);
+        assert!(me.discard.contains(&tate_and_liza()));
+    }
+
+    // Nothing drawn: discarded even under a Legendary Stadium.
+    s.stadium = Some((legendary_pyroduct(), 1));
+    s.players[0].deck.clear();
+    let mut game = Game::from_state(s, 1);
+    play_trainer(&mut game, tate_and_liza());
+    let me = &game.state.players[0];
+    assert!(me.hand.is_empty());
+    assert!(me.discard.contains(&tate_and_liza()));
+}
+
+#[test]
+fn amarys_draws_four_and_discards_a_hand_of_five_at_the_end_of_the_turn() {
+    // 4 drawn + 1 other card = 5: the whole hand is discarded when the turn ends.
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![amarys(), ultra_ball()];
+    let mut game = Game::from_state(s.clone(), 1);
+    play_trainer(&mut game, amarys());
+    assert_eq!(game.state.players[0].hand.len(), 5);
+    assert_eq!(game.state.players[0].deck.len(), 6);
+    // Still there during the turn.
+    assert!(logged(&game, EventKind::Discard).is_empty());
+    game.step(&Action::EndTurn).unwrap();
+    let me = &game.state.players[0];
+    assert!(me.hand.is_empty());
+    assert_eq!(me.discard.len(), 6);
+    assert_eq!(logged(&game, EventKind::Discard).len(), 5);
+
+    // Fewer than 5 cards at the end of the turn: nothing is discarded.
+    s.players[0].hand = vec![amarys()];
+    let mut game = Game::from_state(s.clone(), 1);
+    play_trainer(&mut game, amarys());
+    game.step(&Action::EndTurn).unwrap();
+    assert_eq!(game.state.players[0].hand.len(), 4);
+
+    // Playing cards from the hand during the turn counts: 5 - 1 = 4 at the end.
+    s.players[0].hand = vec![amarys(), froakie()];
+    let mut game = Game::from_state(s, 1);
+    play_trainer(&mut game, amarys());
+    game.step(&Action::PlayBasic(froakie())).unwrap();
+    game.step(&Action::EndTurn).unwrap();
+    assert_eq!(game.state.players[0].hand.len(), 4);
+}

@@ -287,7 +287,7 @@ Total Cards: 60
         assert_eq!(deck.cards.iter().filter(|&&c| c == dark).count(), 8); // "Darkness Energy MEE 15" via name fallback
         let problems = deck.problems();
         assert!(matches!(&problems[..], [DeckProblem::NotImplemented(names)]
-                if names.contains(&"Ange Floette".to_string())
+                if names.contains(&"Heavy Baton".to_string())
                     && !names.contains(&"N's Zoroark ex".to_string())
                     && !names.contains(&"Secret Box".to_string())));
     }

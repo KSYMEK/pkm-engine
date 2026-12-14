@@ -199,6 +199,12 @@ pub(super) fn execute(state: &mut State, owner: usize, op: Op) {
                 heal(state, owner, Slot::Bench(i), amount);
             }
         }
+        // Any other target (Lightning Pokémon, Tera Pokémon): each Pokémon it allows.
+        Op::HealEach { amount, target } => {
+            for (side, slot) in target_slots(state, owner, target, |_| true) {
+                heal(state, side_player(side, owner), slot, amount);
+            }
+        }
         Op::Heal {
             amount,
             target: Target::MyActive,

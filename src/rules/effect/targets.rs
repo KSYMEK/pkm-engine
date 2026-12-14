@@ -33,6 +33,7 @@ pub(super) fn target_slots(
         | Target::MyAnyOfType(_)
         | Target::MyAnyOfEither(..)
         | Target::MyNamed(_)
+        | Target::MySubtype(_)
         | Target::MyWithTool(_) => (Side::Mine, owner, true, true),
         Target::MyActive => (Side::Mine, owner, true, false),
         Target::MyBench
@@ -78,6 +79,7 @@ pub(super) fn target_slots(
                 Target::MyAnyOfEither(a, b) => {
                     passive::types(mon).contains(&a) || passive::types(mon).contains(&b)
                 }
+                Target::MySubtype(s) => mon.top().has_subtype(s),
                 Target::MyWithTool(name) => mon.tool.is_some_and(|t| card(t).name == name),
                 _ => true,
             }

@@ -1608,4 +1608,18 @@ pub(super) fn add_all(m: &mut Table) {
         "During your opponent's next turn, whenever they try to use a Trainer card from their hand, they flip a coin. If tails, your opponent discards that Trainer card instead of using it.",
         attack(vec![Op::AttackDamage, Op::TrainerCoinNextTurn]),
     );
+    // Technical Machine: Fluorite (the Tool's rule is in tools.rs)
+    add(
+        m,
+        "fluorite_discards_energy_and_heals_every_tera_pokemon",
+        "Discard all Energy from this Pokémon, and heal all damage from each of your Tera Pokémon.",
+        attack(vec![
+            Op::AttackDamage,
+            Op::DiscardAllEnergyThis,
+            Op::HealEach {
+                amount: u16::MAX,
+                target: Target::MySubtype("Tera"),
+            },
+        ]),
+    );
 }

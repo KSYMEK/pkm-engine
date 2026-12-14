@@ -759,3 +759,41 @@ fn x_boot_search_is_private() {
     assert!(mine.events.iter().all(|r| r[0] != reveal));
     assert!(theirs.events.iter().all(|r| r[0] != reveal));
 }
+
+/// Love Ball searches the deck for a Pokémon named like one of theirs: the opponent sees no
+/// choices, and the deck gives the same question whether or not a match is in it.
+#[test]
+fn love_ball_search_is_private() {
+    let love_ball = print("TWM", "156");
+    let reveal = EventKind::Reveal as i32 + 1;
+    let build = |deck: Vec<CardId>| {
+        let mut s = observe_base(3);
+        s.players[0].hand = vec![love_ball];
+        s.players[0].deck = deck;
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::PlayTrainer(love_ball)).unwrap();
+        game
+    };
+    // Their Active is Froakie (observe_base).
+    let hit = build(vec![energy(EnergyType::Fire), froakie()]);
+    let miss = build(vec![energy(EnergyType::Fire), charmander()]);
+    for game in [&hit, &miss] {
+        let (mine, theirs) = (game.observe(0), game.observe(1));
+        assert_eq!(theirs.choices, [0; 64]);
+        assert_eq!(mine.decision, theirs.decision);
+        let seen = |rows: &[[i32; 4]; 32]| rows.iter().filter(|r| r[0] == reveal).count();
+        assert_eq!(seen(&theirs.events), 0);
+    }
+    assert_eq!(hit.observe(0).choices[..2], [token(froakie()), 0]);
+    assert_eq!(miss.observe(0).choices[0], 0);
+    // The card found is revealed to both.
+    let mut hit = hit;
+    hit.step(&Action::ChooseCard(froakie())).unwrap();
+    for player in [0, 1] {
+        let rows = hit.observe(player).events;
+        assert!(
+            rows.iter()
+                .any(|r| r[0] == reveal && r[2] == token(froakie()))
+        );
+    }
+}

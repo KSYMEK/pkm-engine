@@ -314,4 +314,25 @@ pub(super) fn add_all(m: &mut Table) {
             Op::ShuffleDeck,
         ]),
     );
+    // Dizzying Valley (the hook is `passive::keeps_confusion`)
+    add(
+        m,
+        "dizzying_valley_keeps_confusion_when_evolving_or_devolving",
+        "Confused Pokémon (both yours and your opponent's) don't recover from that Special Condition when they evolve or devolve.",
+        passive_rule(Passive::ConfusionStaysOnEvolve, vec![]),
+    );
+    // Ange Floette (the hooks are `turn::can_play_trainer` and `passive::max_hp`)
+    add(
+        m,
+        "ange_floette_replaces_a_prism_tower_and_gives_mega_floette_ex_150_hp",
+        "You can put this card into play only if you discard a Prism Tower in play, and you can put this card into play during the same turn you play Prism Tower. Each Mega Floette ex in play (both yours and your opponent's) gets +150 HP.",
+        passive_rule(
+            Passive::StadiumReplaces {
+                replaces: "Prism Tower",
+                hp_name: "Mega Floette ex",
+                hp: 150,
+            },
+            vec![],
+        ),
+    );
 }

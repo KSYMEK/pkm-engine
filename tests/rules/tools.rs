@@ -1220,3 +1220,229 @@ fn core_memory_gives_geobuster_to_mega_zygarde() {
     let game = game_with(zygarde, Some(tower()));
     assert_eq!(names(&game), ["Gaia Wave", "Nullifying Zero"]);
 }
+
+fn capsule() -> CardId {
+    print("TEF", "149")
+}
+fn iron_crown() -> CardId {
+    print("SSP", "132")
+}
+fn fluorite() -> CardId {
+    print("SSP", "188")
+}
+fn adversity_policy() -> CardId {
+    print("CRI", "74")
+}
+fn tremendous_bomb() -> CardId {
+    print("PBL", "82")
+}
+fn mega_lucario() -> CardId {
+    print("MEG", "77")
+}
+
+#[test]
+fn future_booster_capsule_drops_the_retreat_cost_and_adds_20_damage() {
+    // Iron Crown (Future, Metal) Slicing Blade (100) against a Dragapult ex, which has no Weakness.
+    let blade = |holder: InPlay, index: u8, stadium: Option<CardId>| {
+        let mut s = board(holder, InPlay::new(dragapult(), 0));
+        s.stadium = stadium.map(|c| (c, 1));
+        let game = attack_with(s, index);
+        hits(&game, 1)[0].1
+    };
+    let crown = || with_energy(iron_crown(), &[Metal, Metal, Metal]);
+    assert_eq!(blade(holding(crown(), capsule()), 1, None), 120);
+    assert_eq!(blade(crown(), 1, None), 100);
+    // Not a Future Pokémon: no bonus (Charmander's Fire Claws, 30).
+    assert_eq!(blade(holding(claws(), capsule()), 0, None), 30);
+    // Off under Jamming Tower.
+    assert_eq!(blade(holding(crown(), capsule()), 1, Some(tower())), 100);
+
+    // Iron Crown has a Retreat Cost of 2 and no Energy: only the Capsule lets it retreat.
+    let can_retreat = |holder: InPlay, stadium: Option<CardId>| {
+        let mut s = board(holder, InPlay::new(froakie(), 0));
+        s.players[0].bench.push(InPlay::new(froakie(), 0));
+        s.stadium = stadium.map(|c| (c, 1));
+        let game = Game::from_state(s, 1);
+        game.legal_actions().contains(&Action::Retreat { to: 0 })
+    };
+    let bare = || InPlay::new(iron_crown(), 0);
+    assert!(can_retreat(holding(bare(), capsule()), None));
+    assert!(!can_retreat(bare(), None));
+    assert!(!can_retreat(holding(bare(), capsule()), Some(tower())));
+    // A Charmander (Retreat Cost 1) is not Future.
+    assert!(!can_retreat(
+        holding(InPlay::new(charmander(), 0), capsule()),
+        None
+    ));
+}
+
+#[test]
+fn technical_machine_fluorite_gives_its_attack_and_discards_at_end_of_turn() {
+    let ready = |stadium: Option<CardId>| {
+        let active = holding(
+            with_energy(charmander(), &[Grass, Water, Psychic]),
+            fluorite(),
+        );
+        let mut s = setup(active, InPlay::new(froakie(), 0));
+        s.stadium = stadium.map(|c| (c, 1));
+        Game::from_state(s, 1)
+    };
+    // Charmander has 1 attack; the Tool's is the second entry and costs [G][W][P].
+    let game = ready(None);
+    assert!(game.legal_actions().contains(&Action::Attack(1)));
+    // Off under Jamming Tower.
+    assert!(
+        !ready(Some(tower()))
+            .legal_actions()
+            .contains(&Action::Attack(1))
+    );
+    // Without the Energy it needs, it is not offered.
+    let mut s = setup(
+        holding(with_energy(charmander(), &[Grass, Water]), fluorite()),
+        InPlay::new(froakie(), 0),
+    );
+    s.stadium = None;
+    assert!(
+        !Game::from_state(s, 1)
+            .legal_actions()
+            .contains(&Action::Attack(1))
+    );
+
+    // The turn ends without an attack: the Tool is discarded with a Discard event.
+    let mut game = ready(None);
+    game.step(&Action::EndTurn).unwrap();
+    let active = game.state.players[0].active.as_ref().unwrap();
+    assert_eq!(active.tool, None);
+    assert!(game.state.players[0].discard.contains(&fluorite()));
+    assert_eq!(discards(&game), vec![(0, Some(fluorite()), 0)]);
+
+    // On the opponent's Pokémon it stays through my turn.
+    let mut s = setup(
+        InPlay::new(charmander(), 0),
+        holding(InPlay::new(froakie(), 0), fluorite()),
+    );
+    s.players[0].hand = vec![];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::EndTurn).unwrap();
+    assert_eq!(
+        game.state.players[1].active.as_ref().unwrap().tool,
+        Some(fluorite())
+    );
+}
+
+#[test]
+fn fluorite_discards_energy_and_heals_every_tera_pokemon() {
+    let mut active = holding(
+        with_energy(charmander(), &[Grass, Water, Psychic]),
+        fluorite(),
+    );
+    active.damage = 20;
+    let mut s = setup(active, InPlay::new(froakie(), 0));
+    let mut tera = InPlay::new(ogerpon(), 0);
+    tera.damage = 90;
+    let mut hurt = InPlay::new(froakie(), 0);
+    hurt.damage = 30;
+    s.players[0].bench = vec![tera, hurt];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(1)).unwrap();
+    let me = &game.state.players[0];
+    let active = me.active.as_ref().unwrap();
+    // All Energy gone; the non-Tera Active keeps its damage.
+    assert!(active.energy.is_empty());
+    assert_eq!(active.damage, 20);
+    assert_eq!(me.bench[0].damage, 0);
+    assert_eq!(me.bench[1].damage, 30);
+    assert_eq!(discards(&game).len(), 4);
+    // The attack ended the turn, so the Tool is gone too.
+    assert_eq!(active.tool, None);
+    assert!(me.discard.contains(&fluorite()));
+    assert_eq!(
+        logged(&game, EventKind::Heal),
+        vec![(0, Some(ogerpon()), 90)]
+    );
+}
+
+#[test]
+fn adversity_policy_draws_three_when_the_active_is_hit_for_weakness() {
+    let draws = |holder: InPlay, attacker: InPlay, index: u8, stadium: Option<CardId>| {
+        let mut s = board(attacker, holder);
+        s.stadium = stadium.map(|c| (c, 1));
+        let game = attack_with(s, index);
+        logged(&game, EventKind::Draw)
+            .iter()
+            .any(|d| d.0 == 1 && d.2 == 3)
+    };
+    // Wellspring Mask Ogerpon ex Sob (Water, 20), Mega Abomasnow ex Frost Barrier (Water, 200).
+    let sob = || with_energy(print("TWM", "64"), &[Water]);
+    let weak = holding(InPlay::new(charmander(), 0), adversity_policy());
+    assert!(draws(weak.clone(), sob(), 0, None));
+    // Even if the hit Knocks it Out: Charmander (80 HP) takes 200 x 2.
+    let abomasnow = || with_energy(print("MEG", "36"), &[Water; 3]);
+    assert!(draws(weak.clone(), abomasnow(), 1, None));
+    // Froakie is Water, not weak to it.
+    let strong = holding(InPlay::new(froakie(), 0), adversity_policy());
+    assert!(!draws(strong, sob(), 0, None));
+    // A Fire attacker does not match Charmander's Weakness.
+    assert!(!draws(weak.clone(), claws(), 0, None));
+    // Off under Jamming Tower.
+    assert!(!draws(weak, sob(), 0, Some(tower())));
+}
+
+#[test]
+fn tremendous_bomb_puts_12_counters_on_a_mega_ex_that_hit_for_240() {
+    let lucario = || with_energy(mega_lucario(), &[Fighting, Fighting]);
+    let hit = |holder: InPlay, stadium: Option<CardId>| {
+        let mut s = board(lucario(), holder);
+        s.stadium = stadium.map(|c| (c, 1));
+        attack_with(s, 1)
+    };
+    // Dragapult ex is no Mega Evolution Pokémon ex: Mega Lucario ex's Mega Brave (270) triggers the Bomb.
+    let game = hit(
+        holding(InPlay::new(dragapult(), 0), tremendous_bomb()),
+        None,
+    );
+    let attacker = game.state.players[0].active.as_ref().unwrap();
+    assert_eq!(attacker.damage, 120);
+    assert_eq!(game.state.players[1].active.as_ref().unwrap().tool, None);
+    assert!(game.state.players[1].discard.contains(&tremendous_bomb()));
+    // A Mega Evolution Pokémon ex holder is spared.
+    let game = hit(
+        holding(InPlay::new(print("MEG", "100"), 0), tremendous_bomb()),
+        None,
+    );
+    assert_eq!(game.state.players[0].active.as_ref().unwrap().damage, 0);
+    assert_eq!(
+        game.state.players[1].active.as_ref().unwrap().tool,
+        Some(tremendous_bomb())
+    );
+    // Less than 240 damage (Mega Lopunny ex's Spiky Hopper, 160).
+    let lopunny = with_energy(print("PFL", "84"), &[Water; 2]);
+    let s = board(
+        lopunny,
+        holding(InPlay::new(dragapult(), 0), tremendous_bomb()),
+    );
+    let game = attack_with(s, 1);
+    assert_eq!(game.state.players[0].active.as_ref().unwrap().damage, 0);
+    assert!(
+        game.state.players[1]
+            .active
+            .as_ref()
+            .unwrap()
+            .tool
+            .is_some()
+    );
+    // Not from a Mega Evolution Pokémon ex: N's Zekrom's 250 is not enough.
+    let zekrom = with_energy(print("ASC", "155"), &[Fire, Lightning, Lightning, Water]);
+    let s = board(
+        zekrom,
+        holding(InPlay::new(dragapult(), 0), tremendous_bomb()),
+    );
+    let game = attack_with(s, 1);
+    assert_eq!(game.state.players[0].active.as_ref().unwrap().damage, 0);
+    // Off under Jamming Tower.
+    let game = hit(
+        holding(InPlay::new(dragapult(), 0), tremendous_bomb()),
+        Some(tower()),
+    );
+    assert_eq!(game.state.players[0].active.as_ref().unwrap().damage, 0);
+}

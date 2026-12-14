@@ -1509,3 +1509,48 @@ fn tm_machine_takes_only_technical_machines() {
     assert!(in_main(&game));
     assert!(game.state.players[0].hand.is_empty());
 }
+
+fn love_ball() -> CardId {
+    print("TWM", "156")
+}
+
+#[test]
+fn love_ball_finds_a_pokemon_named_like_one_of_theirs() {
+    // Their Pokémon in play: Charmander (Active) and Froakie (Bench).
+    let mut s = trainer_base(3);
+    s.players[1].bench = vec![InPlay::new(froakie(), 0)];
+    s.players[0].hand = vec![love_ball()];
+    s.players[0].deck = vec![kangaskhan(), water(), froakie(), charmander()];
+    let mut game = Game::from_state(s.clone(), 1);
+    play_trainer(&mut game, love_ball());
+    // Only the Pokémon that share a name with one of theirs; Done is offered (the deck is hidden).
+    assert_eq!(
+        trainer_options(&game),
+        (sorted(vec![froakie(), charmander()]), true)
+    );
+    game.step(&Action::ChooseCard(froakie())).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.hand, vec![froakie()]);
+    assert_eq!(me.deck.len(), 3);
+    assert!(!me.deck.contains(&froakie()));
+    assert_eq!(
+        logged(&game, EventKind::Reveal),
+        vec![(0, Some(froakie()), 0)]
+    );
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+
+    // No Pokémon in the deck shares a name: still asked, Done only, and the deck is shuffled.
+    s.players[0].deck = vec![kangaskhan(), water()];
+    let mut game = Game::from_state(s.clone(), 1);
+    play_trainer(&mut game, love_ball());
+    assert_eq!(trainer_options(&game), (vec![], true));
+    game.step(&Action::Done).unwrap();
+    assert!(in_main(&game));
+    assert!(game.state.players[0].hand.is_empty());
+    assert_eq!(logged(&game, EventKind::Shuffle).len(), 1);
+
+    // An empty deck: the Item can't be played.
+    s.players[0].deck.clear();
+    assert!(!can_play(&Game::from_state(s, 1), love_ball()));
+}

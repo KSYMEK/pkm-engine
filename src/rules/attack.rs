@@ -57,7 +57,7 @@ pub(crate) fn attack_list(state: &State, player: usize, active: &InPlay) -> Vec<
         .map(|i| (active.top_card(), i))
         .collect();
     let gives = match passive::tool_passive(state, active) {
-        Some(Passive::ToolAttack) => true,
+        Some(Passive::ToolAttack | Passive::ToolAttackUntilEndOfTurn) => true,
         Some(Passive::ToolAttackFor(name)) => active.top().name == name,
         _ => false,
     };

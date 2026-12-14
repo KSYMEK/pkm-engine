@@ -246,6 +246,11 @@ pub(crate) fn tool_passive(state: &State, mon: &InPlay) -> Option<Passive> {
     }
 }
 
+/// Does a Confused Pokémon keep the condition when it evolves or devolves (Dizzying Valley)?
+pub(crate) fn keeps_confusion(state: &State) -> bool {
+    stadium_passive(state) == Some(Passive::ConfusionStaysOnEvolve)
+}
+
 /// Can `player` not play ACE SPEC cards from their hand? A working ACE Nullifier on a Pokémon of
 /// the opponent that has a Tool attached (the Tool needs no effect: Jamming Tower does not lift it).
 pub(crate) fn ace_spec_locked(state: &State, player: usize) -> bool {
@@ -468,6 +473,7 @@ fn is_retreat_source(p: Passive) -> bool {
             | Passive::NoRetreatWithoutEnergy
             | Passive::NoRetreatVsEx
             | Passive::OppActiveRetreatMore(..)
+            | Passive::NoRetreatMoreDamage(..)
     )
 }
 
@@ -535,6 +541,12 @@ pub(crate) fn retreat_cost(state: &State, player: usize, slot: Slot) -> u8 {
     }
     if let Some(Passive::RetreatLessFreeAtHp(_, hp)) = tool
         && max_hp(state, mon).saturating_sub(mon.damage) <= hp
+    {
+        return 0;
+    }
+    // Future Booster Energy Capsule: its holder has no Retreat Cost.
+    if let Some(Passive::NoRetreatMoreDamage(subtype, _)) = tool
+        && mon.top().has_subtype(subtype)
     {
         return 0;
     }
@@ -713,6 +725,11 @@ pub fn max_hp(state: &State, mon: &InPlay) -> u16 {
     }
     if let Some(Passive::BasicHpPlus(n)) = stadium_passive(state)
         && plays_as_basic(mon)
+    {
+        hp += n;
+    }
+    if let Some(Passive::StadiumReplaces { hp_name, hp: n, .. }) = stadium_passive(state)
+        && mon.top().name == hp_name
     {
         hp += n;
     }
@@ -981,6 +998,14 @@ pub(crate) fn damage_taken(
     {
         d = d.saturating_sub(n);
     }
+    if let Some(Passive::TypeTakesLessFromTypes(own, from, n)) = tool_passive(state, target)
+        && types(target).contains(&own)
+        && from
+            .iter()
+            .any(|&t| attacker_fits(state, attacker, Filter::PokemonOfType(t)))
+    {
+        d = d.saturating_sub(n);
+    }
     // Harden ("if that damage is N or less") compares the final damage, after every
     // modifier. A prevention, so no Berry is used up.
     for kind in now(target, state.turn) {
@@ -1131,6 +1156,11 @@ pub(crate) fn attack_bonus(state: &State, owner: usize, vs_ex: bool) -> u16 {
     }
     if let Some(Passive::StadiumNamedDealsMore(prefix, more)) = stadium_passive(state)
         && atk.top().name.starts_with(prefix)
+    {
+        n += more;
+    }
+    if let Some(Passive::NoRetreatMoreDamage(subtype, more)) = tool_passive(state, atk)
+        && atk.top().has_subtype(subtype)
     {
         n += more;
     }

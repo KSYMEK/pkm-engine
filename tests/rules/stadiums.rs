@@ -6,7 +6,7 @@ use pkm_engine::deck::Deck;
 use pkm_engine::game::Game;
 use pkm_engine::max_hp;
 use pkm_engine::state::{EventKind, InPlay, Rotation, Slot, State};
-use pkm_engine::testing::{energy, finish_setup, in_main, logged, print};
+use pkm_engine::testing::{blank_state, energy, finish_setup, in_main, logged, print};
 use std::fs;
 
 use crate::common::{
@@ -889,4 +889,109 @@ fn fossil_quarry_benches_up_to_two_antique_items() {
             .legal_actions()
             .contains(&Action::UseStadium)
     );
+}
+
+fn dizzying_valley() -> CardId {
+    print("PFL", "88")
+}
+fn ange_floette() -> CardId {
+    print("CRI", "75")
+}
+fn prism_tower() -> CardId {
+    print("CRI", "80")
+}
+fn mega_floette() -> CardId {
+    print("CRI", "35")
+}
+
+#[test]
+fn dizzying_valley_keeps_confusion_when_evolving_or_devolving() {
+    let charmeleon = print("PFL", "12");
+    let evolve = |stadium: Option<CardId>, player: usize| {
+        let mut s = blank_state(3 + player as u16, player);
+        for pl in &mut s.players {
+            pl.active = Some(InPlay::new(charmander(), 0));
+            pl.deck = vec![water(); 10];
+        }
+        let mut mon = InPlay::new(charmander(), 0);
+        mon.rotation = Some(Rotation::Confused);
+        mon.poisoned = true;
+        s.players[player].active = Some(mon);
+        s.players[player].hand = vec![charmeleon];
+        s.stadium = stadium.map(|c| (c, 1 - player));
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Evolve {
+            card: charmeleon,
+            target: Slot::Active,
+        })
+        .unwrap();
+        game.state.players[player].active.clone().unwrap()
+    };
+    // Both players' Pokémon: Confused stays, the other Special Conditions still end.
+    for player in [0, 1] {
+        let kept = evolve(Some(dizzying_valley()), player);
+        assert_eq!(kept.rotation, Some(Rotation::Confused));
+        assert!(!kept.poisoned);
+        assert_eq!(evolve(None, player).rotation, None);
+    }
+    // Another Stadium changes nothing.
+    assert_eq!(evolve(Some(lively_stadium()), 0).rotation, None);
+
+    // Devolving (Strange Timepiece, MEG 128) on a Confused evolved Psychic Pokémon.
+    let (ralts, kirlia, timepiece) = (print("MEG", "58"), print("MEG", "59"), print("MEG", "128"));
+    for (stadium, confused) in [(Some(dizzying_valley()), true), (None, false)] {
+        let mut s = trainer_base(3);
+        let mut mon = InPlay::new(kirlia, 1);
+        mon.cards = vec![ralts, kirlia];
+        mon.rotation = Some(Rotation::Confused);
+        s.players[0].active = Some(mon);
+        s.players[0].hand = vec![timepiece];
+        s.stadium = stadium.map(|c| (c, 1));
+        let mut game = Game::from_state(s, 1);
+        play_trainer(&mut game, timepiece);
+        game.step(&mine(Slot::Active)).unwrap();
+        if !in_main(&game) {
+            game.step(&Action::ChooseNumber(1)).unwrap();
+        }
+        let active = game.state.players[0].active.as_ref().unwrap();
+        assert_eq!(active.cards, vec![ralts]);
+        assert_eq!(active.rotation == Some(Rotation::Confused), confused);
+    }
+}
+
+#[test]
+fn ange_floette_replaces_a_prism_tower_and_gives_mega_floette_ex_150_hp() {
+    let hp = |s: &State, p: usize, slot: Slot| max_hp(s, s.players[p].slot(slot).unwrap());
+    let mut s = trainer_base(3);
+    s.players[0].active = Some(InPlay::new(mega_floette(), 0));
+    s.players[1].active = Some(InPlay::new(mega_floette(), 0));
+    s.players[1].bench = vec![InPlay::new(charmander(), 0)];
+    s.players[0].hand = vec![ange_floette()];
+    assert_eq!(hp(&s, 0, Slot::Active), 250);
+    // Not playable without a Prism Tower in play, or over another Stadium.
+    assert!(!can_play(&Game::from_state(s.clone(), 1), ange_floette()));
+    s.stadium = Some((lively_stadium(), 1));
+    assert!(!can_play(&Game::from_state(s.clone(), 1), ange_floette()));
+    // Over the opponent's Prism Tower: it is discarded to its owner's pile.
+    s.stadium = Some((prism_tower(), 1));
+    let mut game = Game::from_state(s.clone(), 1);
+    assert!(can_play(&game, ange_floette()));
+    play_trainer(&mut game, ange_floette());
+    assert_eq!(game.state.stadium, Some((ange_floette(), 0)));
+    assert!(game.state.players[1].discard.contains(&prism_tower()));
+    // Each Mega Floette ex, both players', gets +150 HP; other Pokémon do not.
+    assert_eq!(hp(&game.state, 0, Slot::Active), 400);
+    assert_eq!(hp(&game.state, 1, Slot::Active), 400);
+    assert_eq!(hp(&game.state, 1, Slot::Bench(0)), 80);
+
+    // The same turn Prism Tower is played, even though a Stadium was already played.
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![prism_tower(), ange_floette()];
+    let mut game = Game::from_state(s, 1);
+    play_trainer(&mut game, prism_tower());
+    assert!(!can_play(&game, prism_tower()));
+    assert!(can_play(&game, ange_floette()));
+    play_trainer(&mut game, ange_floette());
+    assert_eq!(game.state.stadium, Some((ange_floette(), 0)));
+    assert!(game.state.players[0].discard.contains(&prism_tower()));
 }

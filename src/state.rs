@@ -422,6 +422,13 @@ pub struct TurnFlags {
     /// Briar: this turn, the opponent's Active Knocked Out by damage from an attack of a Tera
     /// Pokémon of this player gives 1 more Prize card (`knockout::prizes_for`).
     pub tera_extra_prize: bool,
+    /// Anthea & Concordia: this turn, the opponent's Active Knocked Out by damage from an attack of
+    /// this player's Pokémon whose name starts with the text gives that many more Prize cards
+    /// (`knockout::prizes_for`). Not observed.
+    pub named_extra_prize: Option<(&'static str, u8)>,
+    /// Amarys: at the end of this turn, a hand of at least this many cards is discarded
+    /// (`turn::close_turn`). Not observed.
+    pub discard_hand_at_end: Option<u8>,
     /// Unown's Mysterious Signal: this turn, each Pokémon of the opponent Knocked Out by damage
     /// from an attack gives 1 more Prize card (`knockout::prizes_for`).
     pub attack_extra_prize: bool,
@@ -502,6 +509,9 @@ pub struct State {
     /// The player flips a coin for each Trainer card they try to play from their hand on this turn
     /// number (`Op::TrainerCoinNextTurn`, `turn::trainer_coin_stops`); 0 = none. Not observed.
     pub trainer_coin_turn: [u16; 2],
+    /// The player's Poisoned Pokémon can't retreat on this turn number; 0 = none (Roxie's
+    /// Performance). Not observed.
+    pub poison_retreat_lock_turn: [u16; 2],
     /// By owner: (turn number, filter, amount) entries; that player's Pokémon passing the filter
     /// take `amount` less damage from attacks on that turn (`Op::TeamTakesLessNextTurn`, read by
     /// `passive::damage_taken`). Not observed.

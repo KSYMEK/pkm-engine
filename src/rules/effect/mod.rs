@@ -191,6 +191,8 @@ pub(super) fn fits(filter: Filter, c: CardId) -> bool {
         Filter::PokemonMaxHp(hp) => pokemon && d.hp <= hp,
         Filter::HasSubtype(s) => d.has_subtype(s),
         Filter::PokemonNoAbility => pokemon && d.abilities.is_empty(),
+        Filter::NameContains(s) => d.name.contains(s),
+        Filter::NotSubtype(s) => !d.has_subtype(s),
     }
 }
 
@@ -377,7 +379,7 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         | Op::SwitchMine(_)
         | Op::MaySwitchMine
         | Op::OppChoosesNewActive
-        | Op::SwapWithDiscard
+        | Op::SwapWithDiscard(_)
         | Op::DiscardToolSpecialOrStadium
         | Op::DiscardTools { .. }
         | Op::MayDiscardStadium
@@ -404,6 +406,7 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         | Op::Search { .. }
         | Op::SearchEach(_)
         | Op::LookTopTakeOne(_)
+        | Op::SearchNamedLikeOpp
         | Op::HeldBasicsToOppBench
         | Op::HeldOneToHand => deck::options(state, f, op),
         Op::AttachFromHand { .. }
@@ -426,6 +429,7 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         | Op::AttachAnyTimes { .. }
         | Op::AttachToEachFromDeck(..)
         | Op::DiscardEnergyFromHealed
+        | Op::EnergyToHandFrom(..)
         | Op::OppEnergyToHand(_) => attach::options(state, f, op),
         Op::PlaceCounters(..)
         | Op::Heal { .. }
@@ -482,6 +486,7 @@ pub fn deck_search_owner(state: &State) -> Option<usize> {
             zone: Zone::Deck, ..
         }
         | Op::SearchEach(_)
+        | Op::SearchNamedLikeOpp
         | Op::EvolveFromDeck(_)
         | Op::EvolveFromDeckWith(_)
         | Op::EvolveEachFromDeck
@@ -576,7 +581,7 @@ pub fn effect_prompt(state: &State) -> Option<EffectPrompt> {
         Op::DiscardTools { .. }
         | Op::DiscardToolSpecialOrStadium
         | Op::DiscardToolAndSpecialChosen
-        | Op::SwapWithDiscard
+        | Op::SwapWithDiscard(_)
         | Op::DiscardBenchToLimit => board::prompt(state, f, op),
         Op::AttachFromHand { .. }
         | Op::DiscardEnergyFrom(..)
@@ -595,6 +600,7 @@ pub fn effect_prompt(state: &State) -> Option<EffectPrompt> {
         | Op::AttachAnyTimes { .. }
         | Op::AttachToEachFromDeck(..)
         | Op::DiscardEnergyFromHealed
+        | Op::EnergyToHandFrom(..)
         | Op::OppEnergyToHand(_) => attach::prompt(f, op),
         Op::Search { .. } | Op::SearchEach(_) => deck::prompt(f, op),
         Op::DamageTo { .. }
@@ -826,6 +832,9 @@ fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
         | Op::DiscardHand
         | Op::HandToDeckBottom(_)
         | Op::HandsBottomThenCoinDraw
+        | Op::DrawKeepTrainer { .. }
+        | Op::HandToDeckBottomRedraw
+        | Op::DiscardHandAtEnd(_)
         | Op::DiscardOtherCopy => hand::execute(state, rng, owner, op),
         Op::CountersEach { .. }
         | Op::Heal { .. }
@@ -847,6 +856,7 @@ fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
         | Op::ExAttackBonus(_)
         | Op::TurnAttackBonus(..)
         | Op::TeraExtraPrize
+        | Op::NamedExtraPrize(..)
         | Op::ExtraPrizeThisAttack
         | Op::BonusDamage(..)
         | Op::FlipUntilTailsBonus(_)
@@ -869,6 +879,7 @@ fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
         | Op::LockStadiumsNextTurn
         | Op::TrainerCoinNextTurn
         | Op::LockEvolveNextTurn
+        | Op::LockPoisonedRetreatNextTurn
         | Op::TeamTakesLessNextTurn(..)
         | Op::NoCostWhenAffected
         | Op::AttackFirstTurn
@@ -1188,6 +1199,7 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             | Op::HeldSearch { .. }
             | Op::HeldOneToHand
             | Op::HeldBasicsToOppBench
+            | Op::SearchNamedLikeOpp
             | Op::LookTopTakeOne(_),
             _,
         ) => deck::apply(state, owner, source, op, action),
@@ -1199,7 +1211,7 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             | Op::MaySwitchMine
             | Op::DiscardBenchToLimit
             | Op::LockOppAttack
-            | Op::SwapWithDiscard
+            | Op::SwapWithDiscard(_)
             | Op::DiscardTools { .. }
             | Op::MayShuffleThisIntoDeck
             | Op::MayDiscardStadium
@@ -1222,6 +1234,7 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             | Op::AttachToEach { .. }
             | Op::DiscardEnergyThis { .. }
             | Op::EnergyToHand(_)
+            | Op::EnergyToHandFrom(..)
             | Op::MayShuffleEnergyThis(_)
             | Op::MoveEnergy { .. }
             | Op::MoveEnergyAnyToThis(_)

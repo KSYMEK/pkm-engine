@@ -10,7 +10,7 @@ use super::{
     take, this_slot, top_cards, zone,
 };
 use crate::actions::Action;
-use crate::cards::CardId;
+use crate::cards::{CardId, card};
 use crate::effects::{Dest, Filter, Op, Zone};
 use crate::state::{EventKind, InPlay, Source, State, private_event};
 
@@ -51,6 +51,20 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             } else {
                 choose(found, z == Zone::Discard && up_to && f.count >= 1)
             }
+        }
+        // A Pokémon named like one of the opponent's in play; the deck is hidden, so `Done` stays.
+        Op::SearchNamedLikeOpp if f.count == 0 => {
+            let opp = &state.players[1 - f.owner];
+            let theirs: Vec<&str> = opp
+                .active
+                .iter()
+                .chain(&opp.bench)
+                .map(|m| m.top().name.as_str())
+                .collect();
+            let found = distinct(&me.deck, |c| {
+                fits(Filter::Pokemon, c) && theirs.contains(&card(c).name.as_str())
+            });
+            choose_or_done(found, !me.deck.is_empty())
         }
         Op::SearchEach(filters) => {
             let open = |c| (0..filters.len()).any(|k| !taken(f, k) && fits(filters[k], c));
@@ -226,8 +240,16 @@ pub(super) fn apply(state: &mut State, owner: usize, source: Source, op: Op, act
                 }
                 Dest::Held => frame(state).held.push(*c),
                 Dest::AttachThis => unreachable!("only HeldSearch attaches to this Pokémon"),
-                Dest::Discard | Dest::DeckBottom => unreachable!("only FromOppHand uses these"),
+                Dest::Discard | Dest::DeckBottom => unreachable!("Search never discards"),
             }
+            frame(state).count += 1;
+        }
+        (Op::SearchNamedLikeOpp, Action::ChooseCard(c)) => {
+            take(state, owner, Zone::Deck, *c);
+            if reveals(&source) {
+                push_event(state, public_event(EventKind::Reveal, owner, Some(*c), 0));
+            }
+            state.players[owner].hand.push(*c);
             frame(state).count += 1;
         }
         (Op::SearchEach(filters), Action::ChooseCard(c)) => {
@@ -263,8 +285,9 @@ pub(super) fn apply(state: &mut State, owner: usize, source: Source, op: Op, act
                 Dest::Bench => {
                     put_on_bench(state, owner, InPlay::new(*c, state.turn));
                 }
+                Dest::Discard => discard_card(state, owner, *c),
                 _ => unreachable!(
-                    "HeldSearch puts cards in the hand, on the Bench or on this Pokémon"
+                    "HeldSearch puts cards in the hand, on the Bench, on this Pokémon or in the discard pile"
                 ),
             }
         }

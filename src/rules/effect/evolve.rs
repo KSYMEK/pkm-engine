@@ -8,7 +8,7 @@ use super::{
 use crate::actions::{Action, Side};
 use crate::cards::CardId;
 use crate::effects::{Op, Target, Zone};
-use crate::state::{EventKind, Slot, State, public_event, push_event};
+use crate::state::{EventKind, Rotation, Slot, State, public_event, push_event};
 
 /// Does the owner have a Basic Pokémon that may evolve now (`Cond::MyBasicMayEvolve`)? Reads only
 /// the board, never the hidden deck.
@@ -150,13 +150,19 @@ pub(super) fn apply(state: &mut State, owner: usize, op: Op, action: &Action) {
         (Op::Devolve(_), Action::ChooseNumber(n)) => {
             let (_, slot) = frame(state).target.expect("a Pokémon was chosen");
             let turn = state.turn;
+            let keeps = passive::keeps_confusion(state);
             let mon = state.players[owner].slot_mut(slot).expect("in play");
             let removed = mon.cards.split_off(mon.cards.len() - *n as usize);
             // Like an evolved Pokémon: it can't evolve again this turn.
             mon.turn_played = turn;
             // A different top card: its Abilities have not been used yet this turn.
             mon.ability_used_turn = [0; 2];
+            // Dizzying Valley: Confusion stays.
+            let confused = keeps && mon.rotation == Some(Rotation::Confused);
             mon.clear_conditions();
+            if confused {
+                mon.rotation = Some(Rotation::Confused);
+            }
             for c in removed {
                 state.players[owner].hand.push(c);
                 push_event(state, public_event(EventKind::ToHand, owner, Some(c), 0));

@@ -83,6 +83,12 @@ fn prizes_for(state: &State, player: usize, slot: Slot, mon: &InPlay, legacy: bo
         if state.flags.attack_extra_prize {
             more += 1;
         }
+        if let Some((prefix, n)) = state.flags.named_extra_prize
+            && slot == Slot::Active
+            && attacker.is_some_and(|(_, _, a)| a.top().name.starts_with(prefix))
+        {
+            more += n as usize;
+        }
     }
     (base + more).saturating_sub(fewer)
 }

@@ -576,3 +576,51 @@ fn quaking_fist_trainer_coin() {
     assert!(logged(&later, EventKind::CoinFlip).is_empty());
     assert!(!can_play(&later, boss));
 }
+
+fn roxies_performance() -> CardId {
+    print("CRI", "81")
+}
+
+#[test]
+fn roxies_performance_stops_their_poisoned_pokemon_from_retreating() {
+    let can_retreat = |game: &Game| game.legal_actions().contains(&Action::Retreat { to: 0 });
+    let mut s = blank_state_for_roxie();
+    s.players[0].hand = vec![roxies_performance()];
+    // Their Active is already Poisoned, with the Energy to pay for a retreat.
+    s.players[1].active.as_mut().unwrap().poisoned = true;
+    let mut game = Game::from_state(s.clone(), 1);
+    game.step(&Action::PlayTrainer(roxies_performance()))
+        .unwrap();
+    end_turn(&mut game);
+    assert_eq!((game.state.turn, game.state.current), (4, 1));
+    assert!(!can_retreat(&game));
+    // Their next turn only: after it, in turn 6, they can retreat again.
+    end_turn(&mut game);
+    end_turn(&mut game);
+    assert_eq!((game.state.turn, game.state.current), (6, 1));
+    assert!(can_retreat(&game));
+
+    // A Pokémon Poisoned later in that turn can't retreat either.
+    let mut s2 = s.clone();
+    s2.players[1].active.as_mut().unwrap().poisoned = false;
+    let mut game = Game::from_state(s2, 1);
+    game.step(&Action::PlayTrainer(roxies_performance()))
+        .unwrap();
+    end_turn(&mut game);
+    assert!(can_retreat(&game));
+    game.state.players[1].active.as_mut().unwrap().poisoned = true;
+    assert!(!can_retreat(&game));
+
+    // Without the card they retreat while Poisoned.
+    s.players[0].hand.clear();
+    let mut game = Game::from_state(s, 1);
+    end_turn(&mut game);
+    assert!(can_retreat(&game));
+}
+
+/// Turn 3, player 0 to act; player 1's Charmander has 1 Energy and a Froakie waits on the Bench.
+fn blank_state_for_roxie() -> State {
+    let mut s = setup(mon(charmander()), with_energy(charmander(), &[Water]));
+    s.players[1].bench = vec![mon(froakie())];
+    s
+}

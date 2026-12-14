@@ -4,7 +4,7 @@ use pkm_engine::actions::{Action, Side};
 use pkm_engine::cards::{CardId, EnergyType};
 use pkm_engine::game::Game;
 use pkm_engine::state::{EventKind, InPlay, Slot};
-use pkm_engine::testing::{energy, in_main, logged, print};
+use pkm_engine::testing::{blank_state, energy, in_main, in_play, logged, print};
 
 use crate::common::{
     can_play, charmander, choose_slot, froakie, last_kind, mine, play_trainer, sorted,
@@ -525,4 +525,114 @@ fn misty_vitality_attaches_water_energy_and_ends_the_turn() {
     game.step(&Action::Done).unwrap();
     assert!(game.state.players[0].bench[0].energy.is_empty());
     assert_eq!(game.state.turn, 4);
+}
+
+fn reboot_pod() -> CardId {
+    print("TEF", "158")
+}
+fn chill_teaser_toy() -> CardId {
+    print("SSP", "166")
+}
+
+#[test]
+fn reboot_pod_attaches_an_energy_to_each_future_pokemon() {
+    let (miraidon, thorns) = (print("TEF", "121"), print("TEF", "62"));
+    let fire = energy(EnergyType::Fire);
+    let mut s = trainer_base(3);
+    s.players[0].active = Some(InPlay::new(miraidon, 0));
+    s.players[0].bench = vec![InPlay::new(charmander(), 0), InPlay::new(thorns, 0)];
+    s.players[0].hand = vec![reboot_pod()];
+    s.players[0].discard = vec![fire, water(), reboot_pod_target_trainer()];
+    let mut game = Game::from_state(s.clone(), 1);
+    play_trainer(&mut game, reboot_pod());
+    // Each Future Pokémon (the Charmander is not one); no Done: it is "each".
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine(Slot::Active), mine(Slot::Bench(1))]
+    );
+    game.step(&mine(Slot::Bench(1))).unwrap();
+    // Basic Energy only (the Trainer card in the discard pile is not an option).
+    assert_eq!(trainer_options(&game), (sorted(vec![fire, water()]), false));
+    game.step(&Action::ChooseCard(fire)).unwrap();
+    assert_eq!(game.legal_actions(), vec![mine(Slot::Active)]);
+    game.step(&mine(Slot::Active)).unwrap();
+    game.step(&Action::ChooseCard(water())).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(me.active.as_ref().unwrap().energy, vec![water()]);
+    assert_eq!(me.bench[1].energy, vec![fire]);
+    assert!(me.bench[0].energy.is_empty());
+    assert_eq!(logged(&game, EventKind::Attach).len(), 2);
+
+    // Fewer Energy than Future Pokémon: it attaches what there is and ends.
+    s.players[0].discard = vec![fire];
+    let mut game = Game::from_state(s.clone(), 1);
+    play_trainer(&mut game, reboot_pod());
+    game.step(&mine(Slot::Active)).unwrap();
+    game.step(&Action::ChooseCard(fire)).unwrap();
+    assert!(in_main(&game));
+
+    // No Basic Energy in the discard pile, or no Future Pokémon: it can't be played.
+    s.players[0].discard = vec![reboot_pod_target_trainer()];
+    assert!(!can_play(&Game::from_state(s.clone(), 1), reboot_pod()));
+    s.players[0].discard = vec![fire];
+    s.players[0].active = Some(InPlay::new(charmander(), 0));
+    s.players[0].bench = vec![InPlay::new(froakie(), 0)];
+    assert!(!can_play(&Game::from_state(s, 1), reboot_pod()));
+}
+
+/// Any Trainer card, to check that only Basic Energy is offered.
+fn reboot_pod_target_trainer() -> CardId {
+    print("MEG", "131")
+}
+
+#[test]
+fn chill_teaser_toy_returns_their_energy_in_my_first_turn_going_second() {
+    let fire = energy(EnergyType::Fire);
+    // Turn 2, player 0 went second: this is their first turn.
+    let mut s = blank_state(2, 0);
+    s.players[0].active = Some(InPlay::new(charmander(), 0));
+    s.players[0].hand = vec![chill_teaser_toy()];
+    s.players[1].active = Some(in_play(charmander(), &[fire, water()]));
+    s.players[1].bench = vec![in_play(froakie(), &[water()])];
+    for pl in &mut s.players {
+        pl.deck = vec![water(); 10];
+    }
+    let mut game = Game::from_state(s.clone(), 1);
+    play_trainer(&mut game, chill_teaser_toy());
+    // One of their Pokémon with Energy, then one of its Energy.
+    assert_eq!(
+        game.legal_actions(),
+        vec![theirs_slot(Slot::Active), theirs_slot(Slot::Bench(0))]
+    );
+    game.step(&theirs_slot(Slot::Active)).unwrap();
+    assert_eq!(trainer_options(&game), (sorted(vec![fire, water()]), false));
+    game.step(&Action::ChooseCard(fire)).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[1].hand, vec![fire]);
+    assert_eq!(
+        game.state.players[1].active.as_ref().unwrap().energy,
+        vec![water()]
+    );
+
+    // Not when I went first, not on a later turn, and not without any of their Energy.
+    let mut first = s.clone();
+    first.turn = 1;
+    first.first_player = 0;
+    assert!(!can_play(&Game::from_state(first, 1), chill_teaser_toy()));
+    let mut later = s.clone();
+    later.turn = 4;
+    later.first_player = 1;
+    assert!(!can_play(&Game::from_state(later, 1), chill_teaser_toy()));
+    let mut bare = s;
+    bare.players[1].active = Some(InPlay::new(charmander(), 0));
+    bare.players[1].bench.clear();
+    assert!(!can_play(&Game::from_state(bare, 1), chill_teaser_toy()));
+}
+
+fn theirs_slot(slot: Slot) -> Action {
+    Action::ChooseSlot {
+        side: Side::Theirs,
+        slot,
+    }
 }

@@ -296,4 +296,68 @@ pub(super) fn add_all(m: &mut Table) {
         "Once during your turn, after you flip any coins for an attack of the Colorless Pokémon this card is attached to, you may ignore all results of those coin flips and begin flipping those coins again.",
         passive_rule(Passive::ReflipAttackCoins, vec![]),
     );
+    // Future Booster Energy Capsule (the hooks are `passive::retreat_cost` and `passive::attack_bonus`)
+    add(
+        m,
+        "future_booster_capsule_drops_the_retreat_cost_and_adds_20_damage",
+        "The Future Pokémon this card is attached to has no Retreat Cost, and the attacks it uses do 20 more damage to your opponent's Active Pokémon (before applying Weakness and Resistance).",
+        passive_rule(Passive::NoRetreatMoreDamage("Future", 20), vec![]),
+    );
+    // Technical Machine: Fluorite (the hooks are `attack::attack_list` and `turn::close_turn`; the attack is in attacks.rs)
+    add(
+        m,
+        "technical_machine_fluorite_gives_its_attack_and_discards_at_end_of_turn",
+        "The Pokémon this card is attached to can use the attack on this card. (You still need the necessary Energy to use this attack.) If this card is attached to 1 of your Pokémon, discard it at the end of your turn.",
+        passive_rule(Passive::ToolAttackUntilEndOfTurn, vec![]),
+    );
+    // Thick Scale (the hook is `passive::damage_taken`)
+    add(
+        m,
+        "thick_scale_takes_50_less_from_grass_fire_water_and_lightning",
+        "The Dragon Pokémon this card is attached to takes 50 less damage from attacks from your opponent's Grass, Fire, Water, or Lightning Pokémon (after applying Weakness and Resistance).",
+        passive_rule(
+            Passive::TypeTakesLessFromTypes(
+                EnergyType::Dragon,
+                &[
+                    EnergyType::Grass,
+                    EnergyType::Fire,
+                    EnergyType::Water,
+                    EnergyType::Lightning,
+                ],
+                50,
+            ),
+            vec![],
+        ),
+    );
+    // Adversity Policy
+    add(
+        m,
+        "adversity_policy_draws_three_when_the_active_is_hit_for_weakness",
+        "If the Pokémon this card is attached to has Weakness to your opponent's Active Pokémon's type, is in the Active Spot, and is damaged by an attack from your opponent's Pokémon (even if this Pokémon is Knocked Out), draw 3 cards.",
+        ability(
+            Trigger::OnDamagedActive,
+            vec![
+                Op::StopUnless(Cond::ThisWeakToOppActive),
+                Op::Draw(Who::Me, 3),
+            ],
+        ),
+    );
+    // Tremendous Bomb
+    add(
+        m,
+        "tremendous_bomb_puts_12_counters_on_a_mega_ex_that_hit_for_240",
+        "If the Pokémon this card is attached to isn't a Mega Evolution Pokémon ex, is in the Active Spot, and takes 240 or more damage from an attack from your opponent's Mega Evolution Pokémon ex (even if this Pokémon is Knocked Out), place 12 damage counters on the Attacking Pokémon. If you placed any damage counters in this way, discard this card.",
+        ability(
+            Trigger::OnDamagedActive,
+            vec![
+                Op::StopUnless(Cond::ActiveIs(Filter::NotSubtype("MEGA"))),
+                Op::StopUnless(Cond::ActiveTookAtLeast(240)),
+                Op::StopUnless(Cond::OppActiveFits(Filter::AllOf(&[
+                    Filter::HasSubtype("MEGA"),
+                    Filter::PokemonEx,
+                ]))),
+                Op::CountersOnAttackerThenDiscardTool(12),
+            ],
+        ),
+    );
 }

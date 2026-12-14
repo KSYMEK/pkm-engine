@@ -18,6 +18,9 @@ const TARRAGON: Filter = Filter::AnyOf(&[
     Filter::BasicEnergyOfType(EnergyType::Fighting),
 ]);
 
+/// Ogre's Mask: a Pokémon ex that has "Ogerpon" in its name.
+const OGERPON_EX: Filter = Filter::AllOf(&[Filter::PokemonEx, Filter::NameContains("Ogerpon")]);
+
 pub(super) fn add_all(m: &mut Table) {
     // Cook
     add(
@@ -305,6 +308,7 @@ pub(super) fn add_all(m: &mut Table) {
             ))),
             Op::AttachToEach {
                 targets: 2,
+                min: 1,
                 filter: Filter::BasicEnergy,
                 target: Target::MyBenchOfType(EnergyType::Colorless),
                 zone: Zone::Discard,
@@ -590,7 +594,7 @@ pub(super) fn add_all(m: &mut Table) {
             Op::Require(Cond::InZone(Zone::Discard, Filter::BasicPokemon)),
             Op::Require(Cond::HasTarget(Target::MyBasic)),
             Op::DiscardOtherCopy,
-            Op::SwapWithDiscard,
+            Op::SwapWithDiscard(Filter::BasicPokemon),
         ]),
     );
     // Precious Trolley
@@ -1152,6 +1156,7 @@ pub(super) fn add_all(m: &mut Table) {
             Op::Require(Cond::HasTarget(Target::MyAnyOfType(EnergyType::Darkness))),
             Op::AttachToEach {
                 targets: 2,
+                min: 1,
                 filter: Filter::BasicEnergyOfType(EnergyType::Darkness),
                 target: Target::MyAnyOfType(EnergyType::Darkness),
                 zone: Zone::Deck,
@@ -1917,5 +1922,147 @@ pub(super) fn add_all(m: &mut Table) {
             Op::ShuffleDeck,
             Op::EndTurn,
         ]),
+    );
+    // Reboot Pod
+    add(
+        m,
+        "reboot_pod_attaches_an_energy_to_each_future_pokemon",
+        "Attach a Basic Energy card from your discard pile to each of your Future Pokémon.",
+        play(vec![
+            Op::Require(Cond::InZone(Zone::Discard, Filter::BasicEnergy)),
+            Op::Require(Cond::HasTarget(Target::MySubtype("Future"))),
+            // "Each": every Future Pokémon gets one, so no `Done` (8 is more than any Bench).
+            Op::AttachToEach {
+                targets: 8,
+                min: 8,
+                filter: Filter::BasicEnergy,
+                target: Target::MySubtype("Future"),
+                zone: Zone::Discard,
+            },
+        ]),
+    );
+    // Caretaker
+    add(
+        m,
+        "caretaker_shuffles_into_the_deck_under_community_center",
+        "Draw 2 cards. If you drew any cards in this way and if Community Center is in play, shuffle this Caretaker into your deck instead of discarding it.",
+        play(vec![Op::DrawKeepTrainer {
+            n: 2,
+            stadium: "Community Center",
+            to_deck: true,
+        }]),
+    );
+    // Tate & Liza's Training
+    add(
+        m,
+        "tate_and_lizas_training_returns_to_the_hand_under_a_legendary_stadium",
+        "Draw 2 cards. If you drew any cards in this way, and if a Stadium that has \"Legendary\" in its name is in play, put this Tate & Liza's Training into your hand instead of the discard pile.",
+        play(vec![Op::DrawKeepTrainer {
+            n: 2,
+            stadium: "Legendary",
+            to_deck: false,
+        }]),
+    );
+    // Love Ball
+    add(
+        m,
+        "love_ball_finds_a_pokemon_named_like_one_of_theirs",
+        "Search your deck for a Pokémon with the same name as 1 of your opponent's Pokémon in play, reveal it, and put it into your hand. Then, shuffle your deck.",
+        play(vec![
+            Op::Require(Cond::DeckNotEmpty),
+            Op::SearchNamedLikeOpp,
+            Op::ShuffleDeck,
+        ]),
+    );
+    // Ogre's Mask
+    add(
+        m,
+        "ogres_mask_swaps_an_ogerpon_ex_with_one_from_the_discard_pile",
+        "Choose a Pokémon ex in your discard pile that has \"Ogerpon\" in its name, and switch it with 1 of your Pokémon ex in play that has \"Ogerpon\" in its name. Any attached cards, damage counters, Special Conditions, turns in play, and any other effects remain on the new Pokémon.",
+        play(vec![
+            Op::Require(Cond::InZone(Zone::Discard, OGERPON_EX)),
+            Op::Require(Cond::InPlay(OGERPON_EX)),
+            Op::SwapWithDiscard(OGERPON_EX),
+        ]),
+    );
+    // Raifort
+    add(
+        m,
+        "raifort_discards_some_of_the_top_five_and_reorders_the_rest",
+        "Look at the top 5 cards of your deck and discard any number of them. Put the other cards back in any order.",
+        play(vec![
+            Op::Require(Cond::DeckNotEmpty),
+            Op::LookTop(5),
+            Op::HeldSearch {
+                filter: Filter::Any,
+                max: 5,
+                dest: Dest::Discard,
+            },
+            Op::HeldToDeckTop,
+        ]),
+    );
+    // Chill Teaser Toy
+    add(
+        m,
+        "chill_teaser_toy_returns_their_energy_in_my_first_turn_going_second",
+        "You can use this card only if you go second, and only during your first turn. Put an Energy attached to 1 of your opponent's Pokémon into their hand.",
+        play(vec![
+            Op::Require(Cond::WentSecond),
+            Op::Require(Cond::MyFirstTurn),
+            Op::Require(Cond::OppPokemonHasEnergy),
+            Op::EnergyToHandFrom(Target::OppAny, Filter::Energy),
+        ]),
+    );
+    // Clemont's Quick Wit
+    add(
+        m,
+        "clemonts_quick_wit_heals_60_from_each_lightning_pokemon",
+        "Heal 60 damage from each of your Lightning Pokémon.",
+        play(vec![
+            Op::Require(Cond::HasHealTarget(
+                Target::MyAnyOfType(EnergyType::Lightning),
+                false,
+            )),
+            Op::HealEach {
+                amount: 60,
+                target: Target::MyAnyOfType(EnergyType::Lightning),
+            },
+        ]),
+    );
+    // Meddling Memo
+    add(
+        m,
+        "meddling_memo_sends_their_hand_under_their_deck_and_they_draw_as_many",
+        "Your opponent counts the cards in their hand, shuffles those cards, and puts them on the bottom of their deck. If they do, they draw that many cards.",
+        play(vec![Op::HandToDeckBottomRedraw]),
+    );
+    // Amarys
+    add(
+        m,
+        "amarys_draws_four_and_discards_a_hand_of_five_at_the_end_of_the_turn",
+        "Draw 4 cards. At the end of this turn, if you have 5 or more cards in your hand, discard your hand.",
+        play(vec![Op::Draw(Who::Me, 4), Op::DiscardHandAtEnd(5)]),
+    );
+    // Anthea & Concordia
+    add(
+        m,
+        "anthea_and_concordia_takes_3_more_prizes_for_a_knock_out_by_an_ns_pokemon",
+        "You can use this card only if you have N's Darmanitan, N's Zoroark ex, N's Vanilluxe, N's Klinklang, N's Reshiram, and N's Zekrom in play. During this turn, if your opponent's Active Pokémon is Knocked Out by damage from an attack used by your N's Pokémon, take 3 more Prize cards.",
+        play(vec![
+            Op::Require(Cond::CountAtLeast(Count::InPlayNamed("N's Darmanitan"), 1)),
+            Op::Require(Cond::CountAtLeast(Count::InPlayNamed("N's Zoroark ex"), 1)),
+            Op::Require(Cond::CountAtLeast(Count::InPlayNamed("N's Vanilluxe"), 1)),
+            Op::Require(Cond::CountAtLeast(Count::InPlayNamed("N's Klinklang"), 1)),
+            Op::Require(Cond::CountAtLeast(Count::InPlayNamed("N's Reshiram"), 1)),
+            Op::Require(Cond::CountAtLeast(Count::InPlayNamed("N's Zekrom"), 1)),
+            Op::NamedExtraPrize("N's ", 3),
+        ]),
+    );
+    // Roxie's Performance
+    add(
+        m,
+        "roxies_performance_stops_their_poisoned_pokemon_from_retreating",
+        "During your opponent's next turn, their Poisoned Pokémon can't retreat. (This includes newly Poisoned Pokémon.)",
+        play(vec![Op::LockPoisonedRetreatNextTurn]),
     );
 }

@@ -383,6 +383,10 @@ fn ignore_defender_effects_skips_every_defender_source() {
     game.step(&Action::Attack(1)).unwrap();
     assert_eq!(hits(&game, 1), vec![(Some(charmander()), 150)]);
     // Markers: `damage_mods_ignore_resistance_weakness_or_defender_effects` (markers.rs).
+    // Tool: Thick Scale (Dragon takes 50 less from Grass, Fire, Water, Lightning): Ledian Swift (70).
+    let ledian = with_energy(print("PR-SV", "133"), &[Water; 2]);
+    let game = attack(ledian, 0, holding(dragapult(), print("ASC", "211")), None);
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 70)]);
     // Special Energy: Mist Energy stops attack effects, not damage, so it has no case here.
 }
 
@@ -920,4 +924,57 @@ fn adrena_pheromone_is_skipped_by_ignore_defender_effects() {
     let game = attack(drill, 1, with_energy(fezandipiti_twm(), &[Darkness]), None);
     assert!(logged(&game, EventKind::CoinFlip).is_empty());
     assert_eq!(hits(&game, 1), vec![(Some(fezandipiti_twm()), 150)]);
+}
+
+fn thick_scale() -> CardId {
+    print("ASC", "211")
+}
+
+fn jamming_tower() -> CardId {
+    print("TWM", "153")
+}
+
+#[test]
+fn thick_scale_takes_50_less_from_grass_fire_water_and_lightning() {
+    let scaled = || holding(dragapult(), thick_scale());
+    // Mega Camerupt ex Roasting Heat (Fire, 80), Mega Manectric ex Flash Ray (Lightning, 120),
+    // Mega Abomasnow ex Frost Barrier (Water, 200), Mega Heracross ex Mountain Ramming (Grass, 170).
+    let cases = [
+        (print("MEG", "22"), vec![Fire], 0, 80),
+        (print("MEG", "50"), vec![EnergyType::Lightning; 2], 0, 120),
+        (print("MEG", "36"), vec![Water; 3], 1, 200),
+        (print("PFL", "4"), vec![EnergyType::Grass; 3], 1, 170),
+    ];
+    for (card, cost, index, damage) in cases {
+        let game = attack(with_energy(card, &cost), index, scaled(), None);
+        assert_eq!(hits(&game, 1), vec![(Some(dragapult()), damage - 50)]);
+        // Without the Tool, or on a non-Dragon Pokémon, nothing is cut.
+        let game = attack(
+            with_energy(card, &cost),
+            index,
+            InPlay::new(dragapult(), 0),
+            None,
+        );
+        assert_eq!(hits(&game, 1), vec![(Some(dragapult()), damage)]);
+        let game = attack(
+            with_energy(card, &cost),
+            index,
+            holding(kangaskhan(), thick_scale()),
+            None,
+        );
+        assert_eq!(hits(&game, 1)[0].1, damage);
+        // Off under Jamming Tower.
+        let game = attack(
+            with_energy(card, &cost),
+            index,
+            scaled(),
+            Some((jamming_tower(), 1)),
+        );
+        assert_eq!(hits(&game, 1), vec![(Some(dragapult()), damage)]);
+    }
+    // Psychic and Dragon attackers are not cut: Latias ex Eon Blade (200), Dragapult Jet Headbutt (70).
+    let game = attack(blade(), 0, scaled(), None);
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 200)]);
+    let game = attack(jet(), 0, scaled(), None);
+    assert_eq!(hits(&game, 1), vec![(Some(dragapult()), 70)]);
 }

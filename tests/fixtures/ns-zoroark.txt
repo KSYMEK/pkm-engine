@@ -21,7 +21,7 @@ Trainer: 35
 1 Special Red Card CRI 82
 1 Secret Box TWM 163
 2 Binding Mochi PRE 95
-2 Ange Floette CRI 75
+2 Heavy Baton TEF 151
 1 Gravity Mountain SSP 177
 1 N's Castle JTG 152
 Energy: 8

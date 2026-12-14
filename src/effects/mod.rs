@@ -86,6 +86,10 @@ pub enum Filter {
     HasSubtype(&'static str),
     /// A Pokémon card that prints no Ability (Salvatore).
     PokemonNoAbility,
+    /// A card with this text in its name (`contains`: "Ogerpon").
+    NameContains(&'static str),
+    /// A card without this subtype ("MEGA").
+    NotSubtype(&'static str),
 }
 
 /// Which Pokémon in play an operation may pick, relative to the effect's owner.
@@ -139,6 +143,8 @@ pub enum Target {
     MyWithTool(&'static str),
     /// The owner's Pokémon (Active or Bench) of either type (`passive::types`; Steven's Metagross ex).
     MyAnyOfEither(EnergyType, EnergyType),
+    /// The owner's Pokémon (Active or Bench) with this subtype ("Future", "Tera").
+    MySubtype(&'static str),
 }
 
 /// What a turn marker on a Pokémon does during the turn it applies (`state::Marker`).
@@ -406,6 +412,12 @@ pub enum Cond {
     StadiumNamed(&'static str),
     /// The effect's Pokémon has this Special Condition (`None`: any of the five).
     ThisAffected(Option<Special>),
+    /// The owner's Active Pokémon has a Weakness (`passive::weakness`) to the type of the
+    /// opponent's Active Pokémon (Adversity Policy).
+    ThisWeakToOppActive,
+    /// The owner's Active Pokémon took at least this much damage from the opponent's attacks
+    /// this turn (`InPlay::attack_damage`; Tremendous Bomb).
+    ActiveTookAtLeast(u16),
 }
 
 /// Where found cards go. `Held` keeps them in the effect frame for a later operation.
@@ -416,7 +428,7 @@ pub enum Dest {
     Held,
     /// Attached to the Pokémon whose Ability runs (`HeldSearch` only).
     AttachThis,
-    /// The opponent's discard pile (`FromOppHand` only).
+    /// The discard pile of the owner (`HeldSearch`) or of the opponent (`FromOppHand`).
     Discard,
     /// Under the opponent's deck (`FromOppHand` only).
     DeckBottom,
@@ -517,6 +529,8 @@ pub enum Op {
     /// pile, or the hidden deck: `Done` always offered) passing `filter`: a Pokémon, then its card; `Done` once one is attached.
     AttachToEach {
         targets: u8,
+        /// `Done` is offered once this many Pokémon got a card (0 and 1: after the first).
+        min: u8,
         filter: Filter,
         target: Target,
         zone: Zone,
@@ -703,9 +717,10 @@ pub enum Op {
     /// Another card named like the played Trainer goes from the hand to the discard pile
     /// (a `PlayTrainer` event).
     DiscardOtherCopy,
-    /// Choice: a Basic Pokémon in the owner's discard pile, then one of the owner's Basic Pokémon
-    /// in play (`Target::MyBasic`); the discarded card takes its place and keeps everything on it.
-    SwapWithDiscard,
+    /// Choice: a Pokémon in the owner's discard pile passing the filter, then one of the owner's
+    /// Pokémon in play passing it (`BasicPokemon`: a Basic Pokémon, `Target::MyBasic`); the discarded
+    /// card takes its place and keeps everything on it.
+    SwapWithDiscard(Filter),
     /// Choice: a Pokémon of the opponent with a Tool or Special Energy, then that card; or the
     /// Stadium in play (`ChooseCard`). The card goes to its owner's discard pile.
     DiscardToolSpecialOrStadium,
@@ -1093,6 +1108,34 @@ pub enum Op {
     /// discarded instead of used (`State::trainer_coin_turn`, `turn::trainer_coin_stops`; not
     /// observed) (Seismitoad's Quaking Fist).
     TrainerCoinNextTurn,
+    /// Draw `n` cards. If any were drawn and a Stadium with `stadium` in its name is in play, the
+    /// played Trainer card goes from the discard pile back to the hand (`to_deck` false) or into
+    /// the deck, which is then shuffled (`to_deck` true) (Caretaker, Tate & Liza's Training).
+    DrawKeepTrainer {
+        n: u8,
+        stadium: &'static str,
+        to_deck: bool,
+    },
+    /// Choice (`PromptKind::Search`): a Pokémon in the owner's deck with the same name as one of
+    /// the opponent's Pokémon in play goes to the hand, revealed; `Done` always offered (the deck
+    /// is hidden) (Love Ball).
+    SearchNamedLikeOpp,
+    /// Choice (`PromptKind::DiscardEnergy`): a Pokémon of the target with an Energy card passing
+    /// the filter, then one such card; it goes to the hand of the Pokémon's owner (Chill Teaser Toy).
+    EnergyToHandFrom(Target, Filter),
+    /// The opponent shuffles their hand under their deck (a Shuffle event) and draws that many
+    /// cards. An empty hand stops the effect (Meddling Memo).
+    HandToDeckBottomRedraw,
+    /// At the end of this turn, if the owner has at least `n` cards in hand, the hand is discarded
+    /// (`TurnFlags::discard_hand_at_end`; Amarys).
+    DiscardHandAtEnd(u8),
+    /// During this turn, a Knock Out of the opponent's Active by damage from an attack of the owner's
+    /// Pokémon whose name starts with the text takes `n` more Prize cards
+    /// (`TurnFlags::named_extra_prize`; Anthea & Concordia).
+    NamedExtraPrize(&'static str, u8),
+    /// During the opponent's next turn their Poisoned Pokémon can't retreat, also the ones Poisoned
+    /// later (`State::poison_retreat_lock_turn`; Roxie's Performance).
+    LockPoisonedRetreatNextTurn,
 }
 
 /// What an effect decision asks for (`decision[2]` = kind + 1, see docs/interface.md). The order
@@ -1205,7 +1248,9 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         Op::CopyOppActiveAttack(_) => PromptKind::ChooseAttack,
         Op::MayShuffleEnergyThis(_) | Op::MayShuffleThisIntoDeck => PromptKind::UseAbility,
         Op::CopyBenchAttack(_) => PromptKind::ChooseAttack,
-        Op::SwapWithDiscard => PromptKind::SwapPokemon,
+        Op::SwapWithDiscard(_) => PromptKind::SwapPokemon,
+        Op::SearchNamedLikeOpp => PromptKind::Search,
+        Op::EnergyToHandFrom(..) => PromptKind::DiscardEnergy,
         Op::DiscardToolSpecialOrStadium | Op::DiscardTools { .. } => PromptKind::DiscardEnergy,
         Op::MayDiscardStadium => PromptKind::UseAbility,
         Op::OppDiscards(_) | Op::OppDiscardsDownTo(_) => PromptKind::OppDiscardsFromHand,
@@ -1360,6 +1405,11 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         | Op::MultiplyCountersEach { .. }
         | Op::TrainerCoinNextTurn
         | Op::DiscardTopTimes(..) => return None,
+        | Op::DrawKeepTrainer { .. }
+        | Op::HandToDeckBottomRedraw
+        | Op::DiscardHandAtEnd(_)
+        | Op::NamedExtraPrize(..)
+        | Op::LockPoisonedRetreatNextTurn => return None,
     };
     Some(kind)
 }
@@ -1761,6 +1811,28 @@ pub enum Passive {
     /// Tool: once during its owner's turn, right after an attack of its Colorless holder flipped
     /// coins, its owner may flip those coins again (Backtrack Badge; `effect::offer_reflip`).
     ReflipAttackCoins,
+    /// Tool: the holder, a Pokémon with this subtype, has no Retreat Cost, and its attacks do this
+    /// much more damage to the opponent's Active (before Weakness; Future Booster Energy Capsule;
+    /// `passive::retreat_cost`, `passive::attack_bonus`).
+    NoRetreatMoreDamage(&'static str, u16),
+    /// Tool: like `ToolAttack`, and the Tool is discarded at the end of its owner's turn
+    /// (`attack::attack_list`, `turn::close_turn`; Technical Machine: Fluorite).
+    ToolAttackUntilEndOfTurn,
+    /// Stadium: a Confused Pokémon of either player keeps the condition when it evolves or
+    /// devolves (`passive::keeps_confusion`; Dizzying Valley).
+    ConfusionStaysOnEvolve,
+    /// Tool: the holder, if it is of the first type, takes this much less damage from attacks of
+    /// Pokémon of one of the listed types (after Weakness and Resistance; `passive::damage_taken`;
+    /// Thick Scale).
+    TypeTakesLessFromTypes(EnergyType, &'static [EnergyType], u16),
+    /// Stadium: it may be put into play only over a Stadium with this name, on the turn another
+    /// Stadium was played too (`turn::can_play_trainer`); Pokémon with this name in play (`hp_name`,
+    /// "Mega Floette ex") get +`hp` HP (`passive::max_hp`; Ange Floette).
+    StadiumReplaces {
+        replaces: &'static str,
+        hp_name: &'static str,
+        hp: u16,
+    },
 }
 
 #[derive(Debug)]

@@ -268,6 +268,16 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             }
             Some(_) => Vec::new(),
         },
+        // A Pokémon with a matching Energy card, then one of them (a Trainer: nothing shields it).
+        Op::EnergyToHandFrom(t, filter) => match energy_owner(state, f, t) {
+            None => slot_actions(reachable(
+                state,
+                f,
+                slots_with_energy(state, f.owner, t, filter),
+            )),
+            Some((p, s)) if f.count == 0 => choose(energy_of(state, p, s, filter), false),
+            Some(_) => Vec::new(),
+        },
         // A held card first (`discarded` remembers it), then the Pokémon it goes to. The cards
         // looked at are private, so with nothing to attach the decision still offers `Done`.
         Op::HeldAttachAny { max, .. } if f.count >= max => Vec::new(),
@@ -293,6 +303,7 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         }
         Op::AttachToEach {
             targets,
+            min,
             filter,
             target,
             zone: z,
@@ -317,7 +328,7 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             let mut slots = target_slots(state, f.owner, target, |_| true);
             slots.retain(|&(side, slot)| !f.chosen.contains(&(side_player(side, f.owner), slot)));
             let mut out = slot_actions(slots);
-            if !out.is_empty() && !f.chosen.is_empty() {
+            if !out.is_empty() && f.chosen.len() >= min.max(1) as usize {
                 out.push(Action::Done);
             }
             out
@@ -487,7 +498,7 @@ pub(super) fn apply(
             }
         }
         (
-            Op::DiscardEnergyFrom(..) | Op::AttachFromDiscard { .. },
+            Op::DiscardEnergyFrom(..) | Op::EnergyToHandFrom(..) | Op::AttachFromDiscard { .. },
             Action::ChooseSlot { side, slot },
         ) => frame(state).target = Some((side_player(*side, owner), *slot)),
         // Energy of the attacker itself must go through `discard_attacker_energy` (Nitro Fire
@@ -504,6 +515,20 @@ pub(super) fn apply(
             mon.energy.remove(pos);
             state.players[p].discard.push(*e);
             push_event(state, public_event(EventKind::Discard, p, Some(*e), 0));
+            frame(state).count += 1;
+        }
+        (Op::EnergyToHandFrom(t, _), Action::ChooseCard(e)) => {
+            let f = state.effects.last().expect("an effect is running");
+            let (p, s) = energy_owner(state, f, t).expect("a target was chosen");
+            let mon = state.players[p].slot_mut(s).expect("target is in play");
+            let pos = mon
+                .energy
+                .iter()
+                .position(|x| x == e)
+                .expect("energy is attached");
+            mon.energy.remove(pos);
+            state.players[p].hand.push(*e);
+            push_event(state, public_event(EventKind::ToHand, p, Some(*e), 0));
             frame(state).count += 1;
         }
         (Op::DiscardEnergyFromHealed, Action::ChooseCard(e)) => {
@@ -761,7 +786,7 @@ pub(super) fn prompt(f: &EffectFrame, op: Op) -> (u8, u8) {
         Op::AttachFromHand { max, .. } => (chosen(f.target) + f.count, 1 + max),
         // A Pokémon first, then its energy (only the energy for the opponent's Active).
         Op::DiscardEnergyFrom(Target::OppActive | Target::Attacker, _) => (0, 1),
-        Op::DiscardEnergyFrom(..) => (chosen(f.target), 2),
+        Op::DiscardEnergyFrom(..) | Op::EnergyToHandFrom(..) => (chosen(f.target), 2),
         Op::AttachFromDiscard { max, .. } => (chosen(f.target) + f.count, 1 + max),
         // A Pokémon, then its card, for each target.
         Op::AttachToEach { targets, .. } => (f.chosen.len() as u8 + f.count, 2 * targets),

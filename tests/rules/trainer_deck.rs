@@ -834,3 +834,61 @@ fn hole_digging_shovel_discards_the_top_two() {
     assert!(game.state.players[0].deck.is_empty());
     assert_eq!(logged(&game, EventKind::Discard).len(), 1);
 }
+
+fn raifort() -> CardId {
+    print("TWM", "161")
+}
+
+#[test]
+fn raifort_discards_some_of_the_top_five_and_reorders_the_rest() {
+    let fire = energy(EnergyType::Fire);
+    let mut s = trainer_base(3);
+    s.players[0].hand = vec![raifort()];
+    // The top 5 (the end of the vector): Charmander, Froakie, Slowpoke, Ultra Ball, Fire.
+    s.players[0].deck = vec![
+        water(),
+        charmander(),
+        froakie(),
+        slowpoke(),
+        ultra_ball(),
+        fire,
+    ];
+    let mut game = Game::from_state(s.clone(), 1);
+    play_trainer(&mut game, raifort());
+    // Any of them, one at a time; Done stops.
+    let all = sorted(vec![
+        charmander(),
+        froakie(),
+        slowpoke(),
+        ultra_ball(),
+        fire,
+    ]);
+    assert_eq!(trainer_options(&game), (all, true));
+    game.step(&Action::ChooseCard(fire)).unwrap();
+    game.step(&Action::ChooseCard(froakie())).unwrap();
+    game.step(&Action::Done).unwrap();
+    // The other three go back on top, in the order they were in (as Deduction Kit does).
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    assert_eq!(
+        me.deck,
+        vec![water(), charmander(), slowpoke(), ultra_ball()]
+    );
+    assert_eq!(
+        sorted(me.discard.clone()),
+        sorted(vec![raifort(), fire, froakie()])
+    );
+    assert_eq!(logged(&game, EventKind::Discard).len(), 2);
+
+    // Discarding none: the deck is as it was.
+    let mut game = Game::from_state(s.clone(), 1);
+    play_trainer(&mut game, raifort());
+    game.step(&Action::Done).unwrap();
+    assert!(in_main(&game));
+    assert_eq!(game.state.players[0].deck, s.players[0].deck);
+    assert_eq!(game.state.players[0].discard, vec![raifort()]);
+
+    // An empty deck: it can't be played.
+    s.players[0].deck.clear();
+    assert!(!can_play(&Game::from_state(s, 1), raifort()));
+}

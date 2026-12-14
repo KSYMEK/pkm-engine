@@ -6,7 +6,7 @@ use pkm_engine::effects::PromptKind;
 use pkm_engine::game::Game;
 use pkm_engine::observe::effect_prompt;
 use pkm_engine::state::{EventKind, InPlay, Rotation, Slot};
-use pkm_engine::testing::{coin_seed, energy, in_main, logged, print};
+use pkm_engine::testing::{coin_seed, energy, in_main, in_play, logged, print};
 
 use crate::common::{
     can_play, charmander, choose_slot, damage_on, dragapult, froakie, kangaskhan, mine,
@@ -1342,4 +1342,77 @@ fn repel_lets_the_opponent_choose_the_new_active() {
     // No Benched Pokémon to switch in: it can't be played.
     s.players[1].bench = vec![];
     assert!(!can_play(&Game::from_state(s, 1), repel));
+}
+
+fn ogres_mask() -> CardId {
+    print("TWM", "159")
+}
+fn teal_mask_ex() -> CardId {
+    print("TWM", "25")
+}
+fn hearthflame_ex() -> CardId {
+    print("TWM", "40")
+}
+fn wellspring_ex() -> CardId {
+    print("TWM", "64")
+}
+fn teal_mask() -> CardId {
+    print("TWM", "24")
+}
+
+#[test]
+fn ogres_mask_swaps_an_ogerpon_ex_with_one_from_the_discard_pile() {
+    let mut active = in_play(teal_mask_ex(), &[water()]);
+    active.damage = 50;
+    active.poisoned = true;
+    active.tool = Some(print("TWM", "158"));
+    active.turn_played = 2;
+    let mut s = trainer_base(3);
+    s.players[0].active = Some(active);
+    s.players[0].bench = vec![
+        InPlay::new(charmander(), 0),
+        InPlay::new(wellspring_ex(), 0),
+    ];
+    s.players[0].hand = vec![ogres_mask()];
+    // A non-ex Ogerpon in the discard pile is no option.
+    s.players[0].discard = vec![hearthflame_ex(), teal_mask()];
+    let mut game = Game::from_state(s.clone(), 1);
+    play_trainer(&mut game, ogres_mask());
+    assert_eq!(trainer_options(&game), (vec![hearthflame_ex()], false));
+    game.step(&Action::ChooseCard(hearthflame_ex())).unwrap();
+    // Only my Ogerpon ex in play: the Active and Bench 1 (not Charmander).
+    assert_eq!(
+        game.legal_actions(),
+        vec![mine(Slot::Active), mine(Slot::Bench(1))]
+    );
+    game.step(&mine(Slot::Active)).unwrap();
+    assert!(in_main(&game));
+    let me = &game.state.players[0];
+    let new = me.active.as_ref().unwrap();
+    assert_eq!(new.cards, vec![hearthflame_ex()]);
+    // Everything else stays on the new Pokémon.
+    assert_eq!((new.damage, new.energy.clone()), (50, vec![water()]));
+    assert!(new.poisoned);
+    assert_eq!(new.tool, Some(print("TWM", "158")));
+    assert_eq!(new.turn_played, 2);
+    assert!(me.discard.contains(&teal_mask_ex()));
+    assert!(!me.discard.contains(&hearthflame_ex()));
+    assert!(me.discard.contains(&ogres_mask()));
+
+    // A Benched Ogerpon ex can be the one swapped out.
+    let mut game = Game::from_state(s.clone(), 1);
+    play_trainer(&mut game, ogres_mask());
+    game.step(&Action::ChooseCard(hearthflame_ex())).unwrap();
+    game.step(&mine(Slot::Bench(1))).unwrap();
+    assert_eq!(game.state.players[0].bench[1].cards, vec![hearthflame_ex()]);
+    assert!(game.state.players[0].discard.contains(&wellspring_ex()));
+
+    // No Ogerpon ex in the discard pile, or none in play: it can't be played.
+    let mut none = s.clone();
+    none.players[0].discard = vec![teal_mask()];
+    assert!(!can_play(&Game::from_state(none, 1), ogres_mask()));
+    let mut none = s;
+    none.players[0].active = Some(InPlay::new(teal_mask(), 0));
+    none.players[0].bench = vec![InPlay::new(charmander(), 0)];
+    assert!(!can_play(&Game::from_state(none, 1), ogres_mask()));
 }

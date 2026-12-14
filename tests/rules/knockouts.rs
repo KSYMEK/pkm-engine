@@ -337,3 +337,54 @@ fn fainting_spell_knocks_out_attacker_on_heads() {
     assert_eq!(game.state.result, Some(GameResult::Win(0)));
     assert!(logged(&game, EventKind::CoinFlip).is_empty());
 }
+
+fn anthea_and_concordia() -> CardId {
+    print("ASC", "182")
+}
+
+/// Player 0's N's Zekrom is Active and ready to use Shred (70); the other five N's Pokémon the
+/// Supporter asks for are on the Bench. Their Active Charmander has 20 damage.
+fn anthea_board() -> State {
+    let zekrom = with_energy(print("ASC", "155"), &[Water; 3]);
+    let mut theirs = mon(charmander());
+    theirs.damage = 20;
+    let mut s = duel(zekrom, theirs);
+    s.players[0].bench = [
+        print("JTG", "27"),
+        print("JTG", "98"),
+        print("ASC", "51"),
+        print("JTG", "105"),
+        print("JTG", "116"),
+    ]
+    .map(mon)
+    .to_vec();
+    s.players[1].bench = vec![mon(froakie())];
+    s.players[0].hand = vec![anthea_and_concordia()];
+    s
+}
+
+#[test]
+fn anthea_and_concordia_takes_3_more_prizes_for_a_knock_out_by_an_ns_pokemon() {
+    let mut game = Game::from_state(anthea_board(), 1);
+    game.step(&Action::PlayTrainer(anthea_and_concordia()))
+        .unwrap();
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(kos(&game), 1);
+    assert_eq!(game.state.players[0].prizes.len(), 2);
+
+    // Without the Supporter: 1 Prize card.
+    let mut s = anthea_board();
+    s.players[0].hand.clear();
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Attack(0)).unwrap();
+    assert_eq!(game.state.players[0].prizes.len(), 5);
+
+    // All six N's Pokémon are needed: without N's Klinklang it can't be played.
+    let mut s = anthea_board();
+    s.players[0].bench.remove(3);
+    let game = Game::from_state(s, 1);
+    assert!(!can_play(&game, anthea_and_concordia()));
+    // With the other Bench cards, it can.
+    let game = Game::from_state(anthea_board(), 1);
+    assert!(can_play(&game, anthea_and_concordia()));
+}

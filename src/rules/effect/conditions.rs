@@ -179,6 +179,15 @@ pub(super) fn holds(state: &State, owner: usize, source: &Source, cond: Cond) ->
         }
         Cond::WentSecond => state.first_player != owner,
         Cond::NotMyFirstTurn => state.turn != if state.first_player == owner { 1 } else { 2 },
+        Cond::ThisWeakToOppActive => match (&me.active, &opp.active) {
+            (Some(mine), Some(theirs)) => passive::weakness(state, owner, mine, false)
+                .is_some_and(|t| passive::types(theirs).contains(&t)),
+            _ => false,
+        },
+        Cond::ActiveTookAtLeast(n) => me
+            .active
+            .as_ref()
+            .is_some_and(|m| m.attack_damage_turn == state.turn && m.attack_damage >= n),
         Cond::MyFirstTurn => state.turn == if state.first_player == owner { 1 } else { 2 },
         Cond::ActiveHasWorkingAbility(name) => {
             me.active
