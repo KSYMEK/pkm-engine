@@ -539,6 +539,29 @@ fn gale_thrust_after_own_turn_promotion() {
     assert_eq!(gale_thrust_after(&mut game), Some(230));
 }
 
+/// Buneary retreats in, then evolves into Mega Lopunny ex: the move was Buneary's, so Gale Thrust
+/// gets no bonus (https://compendium.pokegym.net/ruling/2265/).
+#[test]
+fn gale_thrust_not_after_evolving() {
+    let lopunny = print("PFL", "84");
+    let mut s = setup(
+        with_energy(charmander(), &[EnergyType::Water]),
+        mon(kangaskhan()),
+    );
+    s.players[0]
+        .bench
+        .push(with_energy(print("PFL", "83"), &[EnergyType::Water]));
+    s.players[0].hand = vec![lopunny];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::Retreat { to: 0 }).unwrap();
+    game.step(&Action::Evolve {
+        card: lopunny,
+        target: Slot::Active,
+    })
+    .unwrap();
+    assert_eq!(gale_thrust_after(&mut game), Some(60));
+}
+
 #[test]
 fn love_resonance_bonus_on_shared_type() {
     // Enamorus TWM 93 Love Resonance: 80, +120 when any of my Pokémon shares a type with any of theirs.

@@ -321,8 +321,8 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   attack is `attack::attack_again`, which offers a second Main decision only if an attack is legal
   (never a Main decision with only `EndTurn`). `TurnFlags.attacks` is 0..=2; there is no Checkup between attacks.
 - **Moving to the Active Spot.** `InPlay.to_active_turn` is set only in `turn::swap_active` and
-  `knockout::apply_promote` (retreat, Switch effects, gusts and promotions all go through them); never write it
-  elsewhere. `Cond::ThisMovedToActiveThisTurn` reads it. Both call `turn::after_swap`, the one hook of a move:
+  `knockout::apply_promote` (retreat, Switch effects, gusts and promotions all go through them), and cleared only
+  by `turn::evolve` (the move was the old card's); never write it elsewhere. `Cond::ThisMovedToActiveThisTurn` reads it. Both call `turn::after_swap`, the one hook of a move:
   during the mover's turn it runs the opponent's "your opponent's Active Pokémon moves to the Bench" Abilities
   (Team Rocket's Dugtrio, Magcargo) at once and notes each `Trigger::OnMove` Ability the move triggers
   (`InPlay::move_offer`). `turn::offer_on_move`, called from `rules::advance` once no frame or decision is
@@ -649,7 +649,7 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
 - Durable Body flips only when the damage would Knock Out the Pokémon, after Sturdy and Survival Brace; no coin if
   one of them already saved it.
 - Gale Thrust counts every move from the Bench to the Active Spot this turn: retreat, Switch, Prime Catcher and
-  promotion after a Knock Out.
+  promotion after a Knock Out. A move made before the Pokémon evolved does not count (ruling 2265).
 - "Once during your turn, when this Pokémon moves ..." Abilities (`Trigger::OnMove`) are offered after the
   card or action that moved the Pokémon is over, only in its owner's turn (not for the opponent's gust, not for
   a promotion after a Knock Out in the opponent's turn or at Pokémon Checkup), and not once an attack ended the

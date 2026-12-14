@@ -172,8 +172,10 @@ pub(crate) fn evolve(state: &mut State, player: usize, slot: Slot, c: CardId, fr
         .expect("evolves a Pokémon in play");
     mon.cards.push(c);
     mon.turn_played = turn;
-    // A new card: its Abilities have not been used yet this turn.
+    // A new card: its Abilities have not been used yet this turn, and an earlier move to the
+    // Active Spot was the old card's (Gale Thrust).
     mon.ability_used_turn = [0; 2];
+    mon.to_active_turn = 0;
     end_conditions_on_stage_change(state, player, slot, false);
     push_event(state, public_event(EventKind::Evolve, player, Some(c), 0));
     if from_hand {
