@@ -783,5 +783,6 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   running effect are over: each player counts their win conditions (took their last Prize card, the opponent has
   no Pokémon in play); more conditions wins, the same number is a tie
   (https://compendium.pokegym.net/ruling/1832/). A printed "you win the game" wins at once.
+  Wonder Kiss reads the Active Pokémon when it is Knocked Out: after Push Down moved it to the Bench there is no coin.
 - For a rules doubt, check the rules compendium at https://compendium.pokegym.net/ first, then ask the
   maintainers; never guess.
