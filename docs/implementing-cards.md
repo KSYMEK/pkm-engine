@@ -771,9 +771,12 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   Scrapper and Minccino may take both Tools of one Pokémon; Ruffian and Blowtorch discard both Tools of the chosen
   Pokémon, with no Tool choice ("a Pokémon Tool" is every Tool attached, ruling 277: an attack ruling; Trainers
   read the phrase the same way).
-  Every damage-reducing Berry is used while the damage is still above 0, but only the first Survival Brace. When
+  Every damage-reducing Berry is used while the damage is still above 0 (a second one stays once the damage is 0),
+  but only the first Survival Brace. When
   the Ability goes away, the owner chooses the Tool to discard; a lower HP (Hero's Cape) then Knocks Out at once.
   When Rotom ex itself is Knocked Out, that discard comes after the Prize cards and before the promotion.
+- "If all of your Benched Pokémon …" is not met with an empty Bench: Drampa's Raging Cannon does no more
+  damage then.
 - A Knock Out goes in this order: its reactions (Heavy Baton, Photon Cord, `OnKnockedOut` Abilities and Tools,
   Diver's Catch), the Prize cards (the current player first, then the Wonder Kiss coin), the Bench and Tool
   limits, the promotions (both Actives Knocked Out at once: the player whose turn is next promotes first, also at
