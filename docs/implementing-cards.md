@@ -178,7 +178,8 @@ Every rule has ONE function; a new card only adds a source to it, never a second
   are face up (`face_up_prizes`; the observation key `prizes`); `prizes` stays the one Prize zone, so every count
   of Prize cards is unchanged.
   `Game::set_hidden` refuses new Prize cards that don't end with the face-up ones; Redeemable Ticket
-  (`Op::PrizesToDeckAndBack`) turns them all face down, and `Op::LookOppPrize` offers only the face-down ones.
+  (`Op::PrizesToDeckAndBack`) turns them all face down, and `Op::LookOppPrize` and `Op::TurnOppPrizeUp` offer only
+  the face-down ones, by position (`turn_prize_up` keeps the order of the others).
 - Pokémon Tools: `InPlay::tools`, oldest first. How many a Pokémon may have: `passive::tool_limit` (2 for a Pokémon
   named like a working `Passive::TwoToolsNamed` Ability of its owner, Rotom ex's Multi Adapter; else 1), asked by
   `AttachTool` and `Op::HeldToolToThis`. When the limit drops (Rotom ex leaves play or loses its Ability),
@@ -593,7 +594,8 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   - Attacks: `CopyOppAnyAttack` (offers attacks that copy an attack too), `CostIfDamaged`, `LockThisAttackUntilLeaves`.
   - Bonuses with a question: `MayDiscardStadiumBonus(n)` and `MayDiscardHandForBonus(n)` (Yes / Done; not asked when there is nothing
     to discard), `MayPrizeUpBonus(n)` (Crescent Purge; not asked without a face-down Prize card).
-  - Prize cards: `TurnOppPrizeUp` (through `deck::turn_prize_up`), `RevealRandomOppHand` (a random card of their hand, public, waits
+  - Prize cards: `TurnOppPrizeUp` (kind 22, `ChooseNumber(i)` like `LookOppPrize`, asked from 2 face-down cards on; through
+    `deck::turn_prize_up`), `RevealRandomOppHand` (a random card of their hand, public, waits
     in `held`) and `MaySwapHeldWithOppPrize` (Yes / Done; `Yes` switches that card with their newest face-up Prize card), with
     `Cond::OppHasFaceDownPrize` or a card in their hand first (Team Rocket's Bother-Bot; when no Prize card turned up,
     `TurnOppPrizeUp`'s `times` 0, the revealed card stays in their hand and nothing is asked).
@@ -750,8 +752,12 @@ vs-Dragapult tests in `tests/fuzz/decks.rs` (and a line in one of the
   starts the op over (a bonus counts from zero); `Done` keeps the Badge for later in the turn. All the coins of an
   attack are flipped again (ruling 2416), so `DamageFlipEach` and `DamageToFlips` flip every coin before dealing
   damage and the Badge asks in between (Tauros's Target Together keeps its chosen Pokémon).
-- Face-up Prize cards (Team Rocket's Bother-Bot, Crescent Purge): face-down Prize cards look alike, so "turn 1 of
-  … face-down Prize cards face up" turns a random one, with no decision. While the taker has a face-up Prize card
+- Face-up Prize cards (Team Rocket's Bother-Bot, Crescent Purge). Bother-Bot's "turn 1 of your opponent's face-down
+  Prize cards face up" says no "random", so its player chooses which, by its position among the face-down ones (not
+  asked when only one is face down); its hand card stays random, as printed. Crescent Purge turns up a random one of
+  the attacker's own: no card in the pool shows a player their own face-down Prize cards, so they can't tell them
+  apart. Turning one up keeps the order of the other face-down ones, so the position Searching Eyes looked at (its
+  private Reveal has the value position + 1) still names the same card. While the taker has a face-up Prize card
   and any other, they pick each Prize card they take, one at a time (`PromptKind::TakePrize`; not when they take
   every one left): a face-up one, or `Done` for a face-down one, which one staying hidden
   (https://compendium.pokegym.net/ruling/809/). Knock Outs and effects (Celebration, Lt. Surge's Bargain) alike.

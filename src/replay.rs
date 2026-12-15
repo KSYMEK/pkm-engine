@@ -6,10 +6,10 @@ use std::collections::BTreeMap;
 use crate::actions::Action;
 use crate::cards::{CardId, card};
 use crate::deck::Deck;
-use crate::effects::{EffectPrompt, PromptKind};
+use crate::effects::{EffectPrompt, Op, PromptKind};
 use crate::encode;
 use crate::game::Game;
-use crate::rules::{deck_search_owner, effect_prompt};
+use crate::rules::{deck_search_owner, effect_prompt, program};
 use crate::state::{Event, GameResult, InPlay, Rotation, RuleStep, Source, State};
 
 /// How many recent events a player view shows.
@@ -181,6 +181,16 @@ fn is_move_offer_frame(state: &State) -> bool {
     matches!(state.effects.last(), Some(f) if matches!(f.source, Source::Rule(_, RuleStep::NextOnMove)))
 }
 
+/// The open decision picks a face-down Prize card by position (Searching Eyes, Team Rocket's
+/// Bother-Bot).
+fn is_prize_choice(state: &State) -> bool {
+    let Some(f) = state.effects.last() else {
+        return false;
+    };
+    let op = program(&f.source).and_then(|ops| ops.get(f.pc as usize));
+    matches!(op, Some(Op::LookOppPrize | Op::TurnOppPrizeUp))
+}
+
 /// A readable line for an open effect decision: the card and what it asks for.
 fn prompt_text(state: &State, prompt: &EffectPrompt) -> String {
     let name = &card(prompt.source).name;
@@ -210,6 +220,9 @@ fn prompt_text(state: &State, prompt: &EffectPrompt) -> String {
         PromptKind::DiscardBench => "discard a Benched Pokémon",
         PromptKind::AttachFromHand => "attach from your hand",
         PromptKind::SwapPokemon => "switch a Pokémon from your discard pile",
+        PromptKind::ChooseMode if is_prize_choice(state) => {
+            "choose a face-down Prize card (0 = the first)"
+        }
         PromptKind::ChooseMode => "choose an effect",
         PromptKind::ChooseFromOppHand => "choose cards from your opponent's hand",
         PromptKind::OppDiscardsFromHand => "discard cards from your hand",

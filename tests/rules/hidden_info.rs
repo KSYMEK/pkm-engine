@@ -1148,6 +1148,38 @@ fn searching_eyes_shows_the_chosen_prize_card_to_its_owner_only() {
     assert!(reveals(&game.observe(0).events).is_empty());
 }
 
+/// Searching Eyes's private Reveal carries the position it looked at (position + 1), so a later
+/// Team Rocket's Bother-Bot of the same player can turn up the very card they saw.
+#[test]
+fn bother_bot_turns_up_the_prize_searching_eyes_saw() {
+    let (blipbug, bother_bot) = (print("DRI", "15"), print("DRI", "172"));
+    let prizes = vec![charmander(), froakie(), dragapult(), print("SSP", "76")];
+    let reveal = EventKind::Reveal as i32 + 1;
+    for k in 0..4 {
+        let mut s = observe_base(3);
+        let mut attacker = InPlay::new(blipbug, 0);
+        attacker.energy = vec![energy(EnergyType::Water)];
+        s.players[0].active = Some(attacker);
+        s.players[0].hand = vec![bother_bot];
+        s.players[1].prizes = prizes.clone();
+        let mut game = Game::from_state(s, 1);
+        game.step(&Action::Attack(0)).unwrap();
+        game.step(&Action::ChooseNumber(k)).unwrap();
+        let seen = |viewer: usize| -> Vec<[i32; 4]> {
+            let events = game.observe(viewer).events;
+            events.into_iter().filter(|r| r[0] == reveal).collect()
+        };
+        let p = prizes[k as usize];
+        assert_eq!(seen(0), vec![[reveal, 0, token(p), k as i32 + 1]]);
+        assert!(seen(1).is_empty());
+        // Player 1's turn passes; player 0 plays Bother-Bot and chooses that position.
+        game.step(&Action::EndTurn).unwrap();
+        game.step(&Action::PlayTrainer(bother_bot)).unwrap();
+        game.step(&Action::ChooseNumber(k)).unwrap();
+        assert_eq!(game.state.players[1].face_up_prizes(), [p]);
+    }
+}
+
 /// Tokens of the Reveal events in an observation (what the observer sees of looked-at cards).
 fn seen_reveals(rows: &[[i32; 4]; 32]) -> Vec<i32> {
     let reveal = EventKind::Reveal as i32 + 1;
@@ -1859,8 +1891,16 @@ fn prize_turned_up_and_bother_bot_reveals_are_public() {
     s.players[1].hand = vec![ultra];
     let mut game = Game::from_state(s, 1);
     game.step(&Action::PlayTrainer(bother_bot)).unwrap();
+    // Which face-down Prize card: asked by position, the same decision in both views.
+    let (mine, theirs) = (game.observe(0), game.observe(1));
+    assert_eq!(mine.decision[2], PromptKind::ChooseMode as i32 + 1);
+    assert_eq!(theirs.decision, mine.decision);
+    assert_eq!((mine.choices, theirs.choices), ([0; 64], [0; 64]));
     hidden(&game, 1);
-    let p = game.state.players[1].face_up_prizes()[0];
+    assert!(rows(&game, 0).is_empty() && rows(&game, 1).is_empty());
+    game.step(&Action::ChooseNumber(1)).unwrap();
+    hidden(&game, 1);
+    let p = prizes[1];
     assert_eq!(
         rows(&game, 0),
         vec![[reveal, 1, token(p), 0], [reveal, 1, token(ultra), 0]]
@@ -1931,8 +1971,9 @@ fn face_up_prizes_show_in_both_observations() {
     let mut game = Game::from_state(s, 1);
     assert_eq!(rows(&game), [none; 2]);
     game.step(&Action::PlayTrainer(bother_bot)).unwrap();
-    let up = game.state.players[1].face_up_prizes()[0];
-    assert_eq!(rows(&game), [none, row(&[up])]);
+    assert_eq!(rows(&game), [none; 2]);
+    game.step(&Action::ChooseNumber(0)).unwrap();
+    assert_eq!(rows(&game), [none, row(&[prizes[0]])]);
     // Switched: the hand card is the face-up Prize card now.
     game.step(&Action::Yes).unwrap();
     assert_eq!(rows(&game), [none, row(&[ultra])]);

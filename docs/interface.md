@@ -171,7 +171,7 @@ kinds are only added at the end.
 | 5 | Attack | the attacker's player | the card whose attack is used: the attacker, a Benched Pokémon (Memory Helix) or a discarded card (Seek Inspiration) | attack number |
 | 6 | Ability | the Pokémon's player | the Pokémon with the Ability | Ability number |
 | 7 | KnockOut | the player of the Knocked Out Pokémon | the Pokémon | 0 |
-| 8 | Reveal | the card's player | the card (see below) | 0 |
+| 8 | Reveal | the card's player | the card (see below) | 0, except Searching Eyes: the position + 1 among the face-down Prize cards |
 | 9 | Draw | the player who draws | 0 (the cards stay hidden) | number of cards |
 | 10 | Discard | the card's player | the card | 0 |
 | 11 | CoinFlip | the player who flips (Confusion: the attacker; Pokémon Checkup: the Pokémon's player, where the player whose turn is ending flips first, Burned before Asleep) | 0 | 1 = heads; one row per coin |
@@ -196,7 +196,9 @@ More on some kinds:
   `Draw` or `Shuffle` makes this knowledge stale. The Pokémon Tyme names is face down: its first public
   `Reveal` carries the first card with that name (only the name is told), the second one the card itself.
 - **Face-up Prize cards.** A Prize card turned face up (Team Rocket's Bother-Bot, Crescent Purge) is
-  a public `Reveal` of its owner, and is in both players' `prizes` from then on. Bother-Bot also
+  a public `Reveal` of its owner, and is in both players' `prizes` from then on. Bother-Bot's player
+  chooses it by position (kind 22); Crescent Purge's is random. The other face-down Prize cards keep
+  their order, so the position in Searching Eyes's private `Reveal` still names the same card. Bother-Bot also
   reveals a random card of the opponent's hand (a public `Reveal`); when its player switches them, the
   face-up Prize card goes to that hand (a public `ToHand`) and the hand card is now the face-up Prize
   card. Face-up Prize cards are taken before face-down ones, the oldest first, each with a public
@@ -239,7 +241,7 @@ the kind. The order of `PromptKind` is part of the format.
 | 19 | DiscardBench | a Benched Pokémon to discard when the Bench is over its limit (Area Zero Underdepths) | discarded / discarded + excess |
 | 20 | AttachFromHand | a card from the hand to attach, and to which Pokémon (Teal Dance); "attach Energy from your hand in any way you like" (same count / most as kind 12); Rare Candy: a Stage 2 from the hand, then the Basic Pokémon that evolves; Phantump's Spiteful Evolution: a card from the hand that evolves this Pokémon (0 / 1); Pleasing Present: **the opponent decides** first, from their own hand to their own Pokémon (sides seen from them), with `Done` always legal | target + attached / 1 + most (no target for "this Pokémon") |
 | 21 | SwapPokemon | a Basic Pokémon from the discard pile, then the Pokémon in play it replaces (Transformation Tome) | 0 / 2, then 1 / 2 |
-| 22 | ChooseMode | the mode of a "Choose 1:" card (Kieran, Brock's Scouting), answered with `ChooseNumber(i)` for mode i; "Choose 1 or both" (Great Haul Net) and "a …, a …, or 1 of each" (Pyro Dance, Buddy Boost) offer 0, 1 and 2 (both). Only modes that would do something are offered (a deck search whenever the deck is not empty). The chosen mode runs as ordinary steps with their own decisions; the other mode does not run. Tyme: **the opponent decides**, guessing the named Pokémon's HP as `ChooseNumber(hp / 10)` (1–60) | 0 / 1 |
+| 22 | ChooseMode | the mode of a "Choose 1:" card (Kieran, Brock's Scouting), answered with `ChooseNumber(i)` for mode i; "Choose 1 or both" (Great Haul Net) and "a …, a …, or 1 of each" (Pyro Dance, Buddy Boost) offer 0, 1 and 2 (both). Only modes that would do something are offered (a deck search whenever the deck is not empty). The chosen mode runs as ordinary steps with their own decisions; the other mode does not run. Tyme: **the opponent decides**, guessing the named Pokémon's HP as `ChooseNumber(hp / 10)` (1–60). Also which of the opponent's face-down Prize cards, `ChooseNumber(i)` for the i-th face-down one: Searching Eyes looks at it, Team Rocket's Bother-Bot turns it face up (asked only when 2 or more are face down) | 0 / 1 |
 | 23 | ChooseFromOppHand | `ChooseCard` from the opponent's revealed hand (a public `Reveal`), decided by the player of the effect: Eri (up to 2 Items: `Done` after the first, or at any time when an attack uses Eri), Energy Swatter, "you discard a card you find there", Fetch and Hide; `Done` only when taking fewer is allowed | taken / most |
 | 24 | OppDiscardsFromHand | **the opponent decides** (they are the decision player and their `global[2]` is 1): `ChooseCard` from their own hand, with the candidates only in their `choices`: Xerosic's Machinations, Hand Trimmer, "Your opponent discards N cards", Team Rocket's Porygon. With a smaller hand they discard all of it | discarded / required ("until they have N": discarded + excess) |
 | 25 | LockOppAttack | Torment (Team Rocket's Murkrow, Pangoro, Klefki): the attacker's player decides, answering with `Attack(i)` (93–96) for attack i of the top card of the opponent's Active Pokémon; that attack is locked during their next turn. Public | 0 / 1 |

@@ -146,6 +146,11 @@ pub(super) fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
             let down = state.players[1 - f.owner].face_down_prizes();
             (0..down as u8).map(Action::ChooseNumber).collect()
         }
+        // The same, from 2 face-down cards on; a lone one turns up without a question (`run`).
+        Op::TurnOppPrizeUp if state.players[1 - f.owner].face_down_prizes() > 1 => {
+            let down = state.players[1 - f.owner].face_down_prizes();
+            (0..down as u8).map(Action::ChooseNumber).collect()
+        }
         // The revealed hand card waits in `held`; nothing held, nothing to switch.
         Op::MaySwapHeldWithOppPrize if !f.held.is_empty() => vec![Action::Yes, Action::Done],
         Op::MayPrizeUpBonus(_) if me.face_down_prizes() > 0 => vec![Action::Yes, Action::Done],
@@ -187,30 +192,27 @@ fn taken(f: &EffectFrame, k: usize) -> bool {
     f.count & (1 << k) != 0
 }
 
-/// The one path for turning a Prize card face up: a face-down Prize card of `player` moves to the
-/// front of the face-up ones (`PlayerState::face_up_prizes`) and is public (a Reveal). Nobody can
-/// tell face-down cards apart, so choosing one is a random pick from the game RNG; a replay may
-/// force the card (`State::forced_picks`, the queue of `random_from_hand`; a card that is not face
-/// down falls back to the RNG). `None` when no Prize card is face down.
-pub(super) fn turn_prize_up(
-    state: &mut State,
-    rng: &mut ChaCha8Rng,
-    player: usize,
-) -> Option<CardId> {
-    let down = state.players[player].face_down_prizes();
-    if down == 0 {
-        return None;
-    }
-    let forced = state.forced_picks.pop_front();
+/// The one path for turning a Prize card face up: the face-down Prize card of `player` at `pos`
+/// (counted among the face-down ones) moves to the front of the face-up ones
+/// (`PlayerState::face_up_prizes`) and is public (a Reveal). The other face-down cards keep their
+/// order, so a position seen earlier (Searching Eyes) still names the same card.
+pub(super) fn turn_prize_up(state: &mut State, player: usize, pos: usize) {
     let p = &mut state.players[player];
-    let pos = forced
-        .and_then(|c| p.prizes[..down].iter().position(|&x| x == c))
-        .unwrap_or_else(|| rng.random_range(0..down));
-    p.prizes.swap(pos, down - 1);
+    let down = p.face_down_prizes();
+    p.prizes[pos..down].rotate_left(1);
     p.prizes_up += 1;
     let c = p.prizes[down - 1];
     push_event(state, public_event(EventKind::Reveal, player, Some(c), 0));
-    Some(c)
+}
+
+/// `TurnOppPrizeUp` with nothing to choose: the opponent's lone face-down Prize card turns up, or
+/// none when none is face down. `times` is 1 when a card turned up, else 0 (`RevealRandomOppHand`).
+pub(super) fn turn_lone_prize_up(state: &mut State, owner: usize) {
+    let up = state.players[1 - owner].face_down_prizes() == 1;
+    if up {
+        turn_prize_up(state, 1 - owner, 0);
+    }
+    frame(state).times = Some(up as u16);
 }
 
 /// Discards the top card of `player`'s deck (a public Discard event); `None` for an empty deck.
@@ -414,11 +416,6 @@ pub(super) fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op:
                 state.players[opp].deck.extend(held);
                 shuffle_deck(state, rng, opp);
             }
-        }
-        // `times`: whether a Prize card was turned up, for `RevealRandomOppHand`.
-        Op::TurnOppPrizeUp => {
-            let up = turn_prize_up(state, rng, 1 - owner).is_some();
-            frame(state).times = Some(up as u16);
         }
         Op::DiscardIntoDeck(filter) => {
             let me = &mut state.players[owner];
@@ -657,15 +654,31 @@ pub(super) fn apply(
             state.players[1 - owner].hand.extend(held);
             next_op(state);
         }
+        // A random one of the owner's own face-down Prize cards: no card shows a player those, so
+        // they can't tell them apart. A replay may force the card (`State::forced_picks`; a card
+        // that is not face down falls back to the RNG).
         (Op::MayPrizeUpBonus(more), Action::Yes) => {
-            turn_prize_up(state, rng, owner);
+            let p = &state.players[owner];
+            let down = p.face_down_prizes();
+            let forced = state.forced_picks.pop_front();
+            let pos = forced
+                .and_then(|c| p.prizes[..down].iter().position(|&x| x == c))
+                .unwrap_or_else(|| rng.random_range(0..down));
+            turn_prize_up(state, owner, pos);
             frame(state).bonus += more;
             next_op(state);
         }
+        (Op::TurnOppPrizeUp, Action::ChooseNumber(i)) => {
+            turn_prize_up(state, 1 - owner, *i as usize);
+            frame(state).times = Some(1);
+            next_op(state);
+        }
         (Op::LookOppPrize, Action::ChooseNumber(i)) => {
-            // Only the owner sees the card; it stays in its place.
+            // Only the owner sees the card, and its position + 1; it stays in its place.
             let seen = state.players[1 - owner].prizes[*i as usize];
-            push_event(state, private_event(owner, seen));
+            let mut e = private_event(owner, seen);
+            e.value = *i as i16 + 1;
+            push_event(state, e);
             next_op(state);
         }
         (_, Action::Done) => next_op(state),

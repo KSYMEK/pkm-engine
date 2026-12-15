@@ -628,6 +628,7 @@ fn options(state: &State, f: &EffectFrame, op: Op) -> Vec<Action> {
         | Op::LookTopTakeOne(_)
         | Op::SearchNamedLikeOpp
         | Op::LookOppPrize
+        | Op::TurnOppPrizeUp
         | Op::HeldBasicsToOppBench
         | Op::HeldBackInOrder(_)
         | Op::HeldOneToHand
@@ -1237,8 +1238,7 @@ fn execute(state: &mut State, rng: &mut ChaCha8Rng, owner: usize, op: Op) {
         | Op::RevealTopTimes { .. }
         | Op::RevealBottomTimes { .. }
         | Op::DiscardTopBothForBonus { .. }
-        | Op::DiscardIntoDeck(_)
-        | Op::TurnOppPrizeUp => deck::execute(state, rng, owner, op),
+        | Op::DiscardIntoDeck(_) => deck::execute(state, rng, owner, op),
         Op::ShuffleHandIntoDeck(_)
         | Op::Draw(..)
         | Op::DrawPer(_)
@@ -1493,6 +1493,9 @@ pub(crate) fn run(state: &mut State, rng: &mut ChaCha8Rng) {
             } else if let Op::HeldBackInOrder(who) = op {
                 // The last held card (or none) goes back without a question.
                 deck::put_back_rest(state, who);
+            } else if let Op::TurnOppPrizeUp = op {
+                // At most one face-down Prize card: it turns up without a question.
+                deck::turn_lone_prize_up(state, owner);
             } else if let Op::ChooseMode(n) = op {
                 // No mode can do anything: none runs.
                 frame(state).pc += n;
@@ -1818,6 +1821,7 @@ pub(crate) fn apply(state: &mut State, rng: &mut ChaCha8Rng, action: &Action) {
             | Op::LookTopTakeOne(_)
             | Op::MayHeldToHand(_)
             | Op::LookOppPrize
+            | Op::TurnOppPrizeUp
             | Op::MaySwapHeldWithOppPrize
             | Op::MayPrizeUpBonus(_),
             _,

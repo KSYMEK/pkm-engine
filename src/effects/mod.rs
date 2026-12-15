@@ -1396,7 +1396,8 @@ pub enum Op {
     /// Knocked Out by the effect (damage = max HP; not damage from an attack) (Yveltal ex).
     KnockOutEachHpAtMost(u16),
     /// Choice (`PromptKind::ChooseMode`, answered `ChooseNumber(i)`): which of the opponent's
-    /// face-down Prize cards to look at; only the owner sees it (Team Rocket's Blipbug).
+    /// face-down Prize cards to look at, the i-th face-down one; only the owner sees it, in a
+    /// private Reveal of value i + 1 (Team Rocket's Blipbug).
     LookOppPrize,
     /// No choice: the top `n` cards of the OPPONENT's deck go into the frame's `held` (their
     /// cards meanwhile); only the owner sees them (a private Reveal each) (Gothorita, Inkay).
@@ -1583,10 +1584,11 @@ pub enum Op {
         n: u8,
         filter: Filter,
     },
-    /// No choice: a random face-down Prize card of the opponent turns face up, a public Reveal
-    /// (`deck::turn_prize_up`; nothing when none is face down; Team Rocket's Bother-Bot). The
-    /// frame's `times` is 1 when a card turned up, else 0; `RevealRandomOppHand` follows it
-    /// directly.
+    /// Choice (`PromptKind::ChooseMode`, answered `ChooseNumber(i)`, as `LookOppPrize`): the owner
+    /// turns the opponent's i-th face-down Prize card face up, a public Reveal
+    /// (`deck::turn_prize_up`). Asked from 2 face-down cards on; a lone one turns up without a
+    /// question, and with none nothing does (Team Rocket's Bother-Bot). The frame's `times` is 1
+    /// when a card turned up, else 0; `RevealRandomOppHand` follows it directly.
     TurnOppPrizeUp,
     /// No choice: a random card of the opponent's hand is revealed (public) and waits in `held`;
     /// nothing for an empty hand. After a `TurnOppPrizeUp` that turned nothing up (`times` 0) the
@@ -1599,8 +1601,9 @@ pub enum Op {
     /// back into their hand. `held` is empty after it (Team Rocket's Bother-Bot).
     MaySwapHeldWithOppPrize,
     /// Bonus op, choice (`PromptKind::UseAbility`, Yes / Done): `Yes` turns a random face-down
-    /// Prize card of the owner face up (`deck::turn_prize_up`) and adds this much damage. No
-    /// face-down Prize card: nothing is asked (Cresselia's Crescent Purge).
+    /// Prize card of the owner face up (`deck::turn_prize_up`) and adds this much damage; random,
+    /// as no card shows a player their own face-down Prize cards. No face-down Prize card:
+    /// nothing is asked (Cresselia's Crescent Purge).
     MayPrizeUpBonus(u16),
     /// Choice (`PromptKind::DiscardEnergy`, a Tool card): the owner discards Tools from their first
     /// Pokémon, in slot order, with more than `passive::tool_limit` until each fits it (Rotom ex's
@@ -1829,7 +1832,7 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         Op::SearchTimes { .. } => PromptKind::Search,
         Op::KnockOutChosen(_) | Op::ShuffleOppIntoDeck(_) => PromptKind::Heal,
         Op::CopyOppAnyAttack => PromptKind::Heal,
-        Op::LookOppPrize => PromptKind::ChooseMode,
+        Op::LookOppPrize | Op::TurnOppPrizeUp => PromptKind::ChooseMode,
         Op::HeldBackInOrder(_) => PromptKind::LookTop,
         Op::MoveEnergySpreadToBench => PromptKind::MoveEnergy,
         Op::ScoopUpBench => PromptKind::Heal,
@@ -1976,7 +1979,6 @@ pub fn choice_kind(op: Op) -> Option<PromptKind> {
         | Op::FlipAfter(_)
         | Op::FlipAfterPer(_)
         | Op::RevealBottomTimes { .. }
-        | Op::TurnOppPrizeUp
         | Op::RevealRandomOppHand => return None,
     };
     Some(kind)

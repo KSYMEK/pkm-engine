@@ -186,8 +186,9 @@ pub struct PlayerState {
     /// Ciphermaniac's Codebreaking). The observation shows the top two (`deck_top`, `deck_top_2`).
     pub known_top: u8,
     /// How many of the last Prize cards are face up: both players see them (Team Rocket's
-    /// Bother-Bot, Crescent Purge; `deck::turn_prize_up`); the taker picks them or a face-down one
-    /// (`knockout::take_prizes`). Observed in `prizes`.
+    /// Bother-Bot, Crescent Purge; `deck::turn_prize_up`, which keeps the order of the face-down
+    /// ones); the taker picks them or a face-down one (`knockout::take_prizes`). Observed in
+    /// `prizes`.
     pub prizes_up: u8,
 }
 
@@ -374,8 +375,8 @@ pub struct EffectFrame {
     ///   (`attack_damage::flip_then_damage`);
     /// - `DamageFlipEach` and `DamageToFlips`: the phase. `None` = coins not yet flipped, `Some` =
     ///   flipped, the damage comes next (Backtrack Badge may ask in between);
-    /// - `TurnOppPrizeUp` for `RevealRandomOppHand`: 1 when a Prize card turned face up, else 0
-    ///   (Team Rocket's Bother-Bot);
+    /// - `TurnOppPrizeUp` for `RevealRandomOppHand`: 1 when a Prize card turned face up (the
+    ///   chosen one, or the lone face-down one), else 0 (Team Rocket's Bother-Bot);
     /// - `DiscardTopTimes` (with `Filter::Any`) for `DiscardedOneToHand`: how many cards went to
     ///   the discard pile (the last ones there; Morpeko's Select a Snack).
     ///
@@ -683,8 +684,8 @@ pub struct State {
     pub absent: Absent,
     /// Replay only, never observed: results the next coin flips consume (true = heads).
     pub forced_coins: VecDeque<bool>,
-    /// Replay only, never observed: cards the next random picks from a hand or from face-down
-    /// Prize cards (`deck::turn_prize_up`) take.
+    /// Replay only, never observed: cards the next random picks from a hand or from the owner's
+    /// own face-down Prize cards (Crescent Purge) take.
     pub forced_picks: VecDeque<CardId>,
 }
 

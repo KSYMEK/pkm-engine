@@ -25,6 +25,7 @@ use turn::start_turn;
 pub use attack::attack_blockers;
 pub(crate) use attack::attack_list;
 pub use bench::MAX_BENCH_SLOTS;
+pub(crate) use effect::program;
 pub use effect::{deck_search_owner, effect_prompt, face_down, shown_hidden};
 pub(crate) use energy::{card_units, changes_units};
 pub(crate) use marker::column as marker_column;

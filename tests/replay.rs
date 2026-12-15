@@ -251,6 +251,22 @@ fn view_names_the_card_and_choice_of_an_effect_decision() {
     game.step(&Action::PlayBasic(meowth)).unwrap();
     let text = player_view(&game.state, 0).pending.unwrap();
     assert_eq!(text, "Meowth ex: use its Ability?");
+
+    // Team Rocket's Bother-Bot asks which face-down Prize card, by position.
+    let bother_bot = print("DRI", "172");
+    let mut s = blank_state(3, 0);
+    for pl in &mut s.players {
+        pl.active = Some(InPlay::new(print("ASC", "20"), 0));
+        pl.prizes = vec![water; 2];
+    }
+    s.players[0].hand = vec![bother_bot];
+    let mut game = Game::from_state(s, 1);
+    game.step(&Action::PlayTrainer(bother_bot)).unwrap();
+    let text = player_view(&game.state, 0).pending.unwrap();
+    assert_eq!(
+        text,
+        "Team Rocket's Bother-Bot: choose a face-down Prize card (0 = the first)"
+    );
 }
 
 /// While a player searches their own deck (Poké Pad), their view lists the whole deck, sorted so
