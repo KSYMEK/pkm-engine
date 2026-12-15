@@ -171,7 +171,7 @@ kinds are only added at the end.
 | 5 | Attack | the attacker's player | the card whose attack is used: the attacker, a Benched Pokémon (Memory Helix) or a discarded card (Seek Inspiration) | attack number |
 | 6 | Ability | the Pokémon's player | the Pokémon with the Ability | Ability number |
 | 7 | KnockOut | the player of the Knocked Out Pokémon | the Pokémon | 0 |
-| 8 | Reveal | the card's player | the card (see below) | 0, except Searching Eyes: the position + 1 among the face-down Prize cards |
+| 8 | Reveal | the card's player (Searching Eyes: the player who looked) | the card (see below) | 0, except Searching Eyes: the position + 1 among the opponent's face-down Prize cards |
 | 9 | Draw | the player who draws | 0 (the cards stay hidden) | number of cards |
 | 10 | Discard | the card's player | the card | 0 |
 | 11 | CoinFlip | the player who flips (Confusion: the attacker; Pokémon Checkup: the Pokémon's player, where the player whose turn is ending flips first, Burned before Asleep) | 0 | 1 = heads; one row per coin |
